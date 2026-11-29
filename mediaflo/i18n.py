@@ -360,6 +360,7 @@ FRENCH.update({
     "Check match: title differs — review": "Vérifier la correspondance : le titre diffère — à relire",
     "Matched to": "Associé à",
     "Cannot identify a single language": "Impossible d'identifier une seule langue",
+    "Before you start": "Avant de commencer",
     "Undo last change…": "Annuler la dernière modification…",
     "Undo": "Annuler",
     "There is nothing to undo.": "Il n'y a rien à annuler.",

@@ -1,5 +1,9 @@
 # Change notes
 
+## 0.6.1
+
+- Show the best-effort and zero-liability notice the first time MediaFlo starts. It is also on the About page.
+
 ## 0.6.0
 
 - Undo last change in the More menu. It puts back names, subtitles, tags, and cover art, removes files the apply created, and restores any artwork file it overwrote. The last 20 changes are kept, and batch renames can be undone too.

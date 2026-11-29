@@ -267,6 +267,18 @@ def release_notes():
         return "Release notes unavailable."
 
 
+def disclaimer_text():
+    return tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app.")
+
+
+def show_disclaimer_once(parent, settings):
+    """Show the disclaimer on the first run only. The answer is remembered in settings."""
+    if settings.value("legal/disclaimer_accepted", False, type=bool):
+        return
+    QMessageBox.information(parent, tr("Before you start"), disclaimer_text())
+    settings.setValue("legal/disclaimer_accepted", True)
+
+
 def natural_filename_key(name):
     return tuple((1, int(part)) if part.isdecimal() else (0, part.casefold()) for part in re.split(r"(\d+)", name))
 
@@ -698,7 +710,7 @@ class SettingsDialog(QDialog):
         attribution.setWordWrap(True)
         attribution.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         about_group_layout.addWidget(attribution)
-        disclaimer = QLabel(tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app."))
+        disclaimer = QLabel(disclaimer_text())
         disclaimer.setObjectName("attribution")
         disclaimer.setWordWrap(True)
         disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
