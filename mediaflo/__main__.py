@@ -11,7 +11,7 @@ def main():
     app.setApplicationName("MediaFlo")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MediaFlo")
-    window = MainWindow()
+    window = MainWindow(check_updates=True)
     app.setWindowIcon(window.windowIcon())
     window.show()
     return app.exec()

@@ -1,0 +1,95 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from mediaflo import __version__
+from mediaflo.ui import MainWindow
+from mediaflo.updates import download, fetch_latest, is_newer, version_tuple
+
+
+def response(payload=None, chunks=(), status=200):
+    fake = MagicMock()
+    fake.json.return_value = payload
+    fake.iter_content.return_value = list(chunks)
+    if status >= 400:
+        import requests
+        fake.raise_for_status.side_effect = requests.HTTPError(f"{status}")
+    fake.__enter__.return_value = fake
+    return fake
+
+
+class VersionTests(unittest.TestCase):
+    def test_versions_compare_numerically(self):
+        self.assertEqual(version_tuple("v0.5.10"), (0, 5, 10))
+        self.assertTrue(is_newer("0.5.10", "0.5.9"))
+        self.assertFalse(is_newer("0.5.2", "0.5.2"))
+        self.assertFalse(is_newer("0.4.1", "0.5.0"))
+
+    def test_the_running_version_is_not_newer_than_itself(self):
+        self.assertFalse(is_newer(__version__))
+
+
+class FetchTests(unittest.TestCase):
+    def test_latest_release_is_read_from_github(self):
+        payload = {"tag_name": "v9.9.9", "html_url": "https://example/release", "body": "Notes", "zipball_url": "https://example/zip"}
+        session = MagicMock()
+        session.get.return_value = response(payload)
+        latest = fetch_latest(session)
+        self.assertEqual(latest, {"version": "9.9.9", "tag": "v9.9.9", "page": "https://example/release",
+                                  "notes": "Notes", "zip_url": "https://example/zip"})
+        self.assertIn("api.github.com", session.get.call_args.args[0])
+
+    def test_download_saves_the_archive_and_removes_partial_files(self):
+        folder = Path(tempfile.mkdtemp())
+        session = MagicMock()
+        session.get.return_value = response(chunks=[b"abc", b"def"])
+        target = download("https://example/zip", folder, "9.9.9", session)
+        self.assertEqual(target.read_bytes(), b"abcdef")
+        session.get.return_value = response(status=500)
+        with self.assertRaises(Exception):
+            download("https://example/zip", folder, "9.9.10", session)
+        self.assertFalse((folder / "MediaFlo-9.9.10.zip").exists())
+
+
+class PromptRuleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+        with patch("mediaflo.ui.QSettings", return_value=settings):
+            self.window = MainWindow()
+        self.addCleanup(self.close_window)
+
+    def close_window(self):
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.window.close()
+        self.window.deleteLater()
+
+    def test_a_manual_check_reports_when_up_to_date(self):
+        self.window.update_manual = True
+        with patch.object(QMessageBox, "information") as information:
+            self.window.update_checked({"version": __version__, "notes": "", "page": "", "zip_url": ""})
+        information.assert_called_once()
+
+    def test_startup_offers_each_new_version_only_once(self):
+        latest = {"version": "99.0.0", "notes": "", "page": "", "zip_url": ""}
+        self.window.update_manual = False
+        with patch.object(self.window, "offer_update") as offer:
+            self.window.update_checked(latest)
+            self.window.update_checked(latest)
+        offer.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

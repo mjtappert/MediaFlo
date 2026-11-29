@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.5.3
+
+- Check GitHub for a newer release when MediaFlo starts, and offer to download it. Turn the startup check off in Settings → About, or check now with the button there.
+- Downloaded updates are saved to your Downloads folder; replace the MediaFlo folder with them, keeping .venv, and run the installer again.
+
 ## 0.5.2
 
 - The welcome guide and other messages describe matching with the metadata sources instead of naming only TMDB.

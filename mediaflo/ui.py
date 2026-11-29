@@ -2,7 +2,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSettings, QStandardPaths, QThreadPool, QUrl, Qt, Slot
+from PySide6.QtCore import QByteArray, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QMenu,
@@ -19,6 +19,7 @@ from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, Media
                       ResultsDialog, SettingsDialog, natural_filename_key)
 from .properties import probe_media
 from .providers import make_client
+from .updates import download, fetch_latest, is_newer
 from .queue_table import DropTable
 from .theme import ThemeController
 from .workers import Worker
@@ -64,7 +65,7 @@ def gather_candidates(clients, item):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, check_updates=False):
         super().__init__()
         self.setWindowTitle(f"MediaFlo {__version__}")
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
@@ -85,8 +86,12 @@ class MainWindow(QMainWindow):
         self.locks = {}
         self.field_notes = {}
         self.reset_buttons = {}
+        self.update_worker = None
+        self.update_manual = False
         self.build_ui()
         self.build_shortcuts()
+        if check_updates and self.settings.value("updates/check_on_start", True, type=bool):
+            QTimer.singleShot(3000, lambda: self.start_update_check(manual=False))
         geometry = self.settings.value("window/geometry")
         if isinstance(geometry, QByteArray):
             self.restoreGeometry(geometry)
@@ -466,6 +471,58 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.subtitle_preview, 1)
         return page
 
+    def start_update_check(self, manual=True):
+        self.update_manual = manual
+        self.update_worker = Worker(fetch_latest)
+        self.update_worker.signals.finished.connect(self.update_checked)
+        self.update_worker.signals.failed.connect(self.update_failed)
+        self.update_worker.start()
+
+    @Slot(object)
+    def update_checked(self, latest):
+        self.update_worker = None
+        if not is_newer(latest["version"]):
+            if self.update_manual:
+                QMessageBox.information(self, "Up to date", f"You have the latest version ({__version__}).")
+            return
+        if not self.update_manual and self.settings.value("updates/last_offered", "", type=str) == latest["version"]:
+            return
+        self.settings.setValue("updates/last_offered", latest["version"])
+        self.offer_update(latest)
+
+    @Slot(str)
+    def update_failed(self, message):
+        self.update_worker = None
+        if self.update_manual:
+            QMessageBox.warning(self, "Update check failed", f"MediaFlo could not check for updates: {message}")
+
+    def offer_update(self, latest):
+        box = QMessageBox(self)
+        box.setWindowTitle("Update available")
+        box.setText(f"MediaFlo {latest['version']} is available. You have {__version__}.")
+        notes = latest["notes"].strip()
+        if notes:
+            box.setInformativeText(notes[:800] + ("…" if len(notes) > 800 else ""))
+        download_button = box.addButton("Download update", QMessageBox.ButtonRole.AcceptRole)
+        page_button = box.addButton("Release page", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is download_button:
+            self.download_update(latest)
+        elif clicked is page_button:
+            QDesktopServices.openUrl(QUrl(latest["page"]))
+
+    def download_update(self, latest):
+        folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or Path.home() / "Downloads")
+        self.run_worker(lambda: download(latest["zip_url"], folder, latest["version"]),
+                        self.update_downloaded, message="Downloading the update…")
+
+    def update_downloaded(self, path):
+        QMessageBox.information(self, "Update downloaded", f"The new version is saved at:\n{path}\n\n"
+                                "Close MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. "
+                                "Then run the installer or launcher again to update the dependencies.")
+
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
@@ -501,6 +558,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
+            self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
             self.theme.set_mode(dialog.appearance.currentData())
             self.settings.sync()
             self.save_current()
