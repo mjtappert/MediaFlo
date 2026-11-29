@@ -15,14 +15,20 @@ from .batch_rename import pattern_names, rename_plan
 from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .providers import make_client
-from .properties import media_property_sections
+from .properties import compare_tracks, media_property_sections
 from .queue_table import ReorderableTable
 from .workers import Worker
+
+
+def close_only(dialog):
+    """Keep only the close button in the title bar, for windows with nothing to choose."""
+    dialog.setWindowFlags(dialog.windowFlags() & ~Qt.WindowType.WindowMinimizeButtonHint & ~Qt.WindowType.WindowMaximizeButtonHint)
 
 
 class MediaPropertiesDialog(QDialog):
     def __init__(self, path, data, parent=None):
         super().__init__(parent)
+        close_only(self)
         self.setWindowTitle(tr("Media properties"))
         self.resize(620, 620)
         layout = QVBoxLayout(self)
@@ -277,6 +283,22 @@ def show_disclaimer_once(parent, settings):
         return
     QMessageBox.information(parent, tr("Before you start"), disclaimer_text())
     settings.setValue("legal/disclaimer_accepted", True)
+
+
+def show_key_notice_once(parent, settings, open_settings):
+    """On the first run, explain that TMDB or TheTVDB needs an API key, unless one is already saved."""
+    if settings.value("setup/key_notice_shown", False, type=bool):
+        return
+    settings.setValue("setup/key_notice_shown", True)
+    if keystore.load_key(settings, "tmdb") or keystore.load_key(settings, "tvdb"):
+        return
+    box = QMessageBox(QMessageBox.Icon.Information, tr("Add an API key"),
+                      tr("MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key."), parent=parent)
+    open_button = box.addButton(tr("Open Settings"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if box.clickedButton() is open_button:
+        open_settings()
 
 
 def natural_filename_key(name):
@@ -619,6 +641,11 @@ class SettingsDialog(QDialog):
             self.metadata_source.addItem(tr(label), value)
         self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
         source_form.addRow(tr("Preferred source"), self.metadata_source)
+        self.match_episodes = QComboBox()
+        self.match_episodes.addItem(tr("Season and episode number"), "number")
+        self.match_episodes.addItem(tr("Episode title (TMDB only)"), "title")
+        self.match_episodes.setCurrentIndex(self.match_episodes.findData(settings.value("metadata/match_episodes", "number", type=str)))
+        source_form.addRow(tr("Match episodes by"), self.match_episodes)
         source_hint = QLabel(tr("Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and wins ties. TMDB can also find an episode from its title; the others match by season and episode number."))
         source_hint.setObjectName("hint")
         source_hint.setWordWrap(True)
@@ -1066,6 +1093,7 @@ class ResultsDialog(QDialog):
 
     def __init__(self, title, summary, rows, parent=None):
         super().__init__(parent)
+        close_only(self)
         self.setWindowTitle(tr(title))
         self.resize(780, 440)
         layout = QVBoxLayout(self)
@@ -1083,6 +1111,109 @@ class ResultsDialog(QDialog):
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip(tr(text))
+                table.setItem(row, column, cell)
+        table.resizeColumnsToContents()
+        layout.addWidget(table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.accept)
+        layout.addWidget(buttons)
+
+
+class UndoDialog(QDialog):
+    """Recent changes, newest first. Choosing one sets `selected_id`."""
+
+    def __init__(self, batches, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Undo changes"))
+        self.resize(780, 440)
+        self.batch_ids = [batch["id"] for batch in reversed(batches)]
+        self.selected_id = None
+        layout = QVBoxLayout(self)
+        heading = QLabel(tr("Recent changes, newest first. Choose one to undo; its names and tags are put back as they were."))
+        heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.table = QTableWidget(len(batches), 3)
+        self.table.setObjectName("undoTable")
+        self.table.setHorizontalHeaderLabels([tr("When"), tr("Change"), tr("Files")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        for row, batch in enumerate(reversed(batches)):
+            names = ", ".join(Path(entry["original"]).name for entry in batch["entries"])
+            for column, text in enumerate([batch["time"].replace("T", " "), batch["description"], names]):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnsToContents()
+        self.table.selectRow(0)
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        undo_button = QPushButton(tr("Undo"))
+        undo_button.clicked.connect(self.choose)
+        buttons.addButton(undo_button, QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def choose(self):
+        row = self.table.currentRow()
+        if row >= 0:
+            self.selected_id = self.batch_ids[row]
+            self.accept()
+
+
+class TrackComparisonDialog(QDialog):
+    """Audio and subtitle languages for each file. Files that differ from the most common set are listed first."""
+
+    def __init__(self, results, parent=None):
+        super().__init__(parent)
+        close_only(self)
+        self.setWindowTitle(tr("Compare tracks"))
+        self.resize(860, 480)
+        profiles = {str(path): languages for path, languages, _ in results if languages is not None}
+        common, differences = compare_tracks(profiles)
+        layout = QVBoxLayout(self)
+        differing = {name for name in differences if any(any(pair) for pair in differences[name].values())}
+        heading = QLabel(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
+            v0=len(differing), v1=len(profiles), v2=", ".join(sorted(common["audio"])) or tr("None"),
+            v3=", ".join(sorted(common["subtitle"])) or tr("None")))
+        heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        highlight = QColor("#c98a1b")
+        highlight.setAlpha(90)
+        rows = sorted(results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
+        table = QTableWidget(len(rows), 4)
+        table.setObjectName("trackTable")
+        table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.verticalHeader().hide()
+        table.horizontalHeader().setStretchLastSection(True)
+        for row, (path, languages, error) in enumerate(rows):
+            name = str(path)
+            if languages is None:
+                values = [path.name, "—", "—", tr("Could not read: {v0}").format(v0=error)]
+                flagged = set()
+            else:
+                parts = []
+                for kind, label in (("audio", tr("audio")), ("subtitle", tr("subtitles"))):
+                    missing, extra = differences[str(path)][kind]
+                    if missing:
+                        parts.append(tr("Missing {v0}: {v1}").format(v0=label, v1=", ".join(missing)))
+                    if extra:
+                        parts.append(tr("Extra {v0}: {v1}").format(v0=label, v1=", ".join(extra)))
+                values = [path.name, ", ".join(languages["audio"]) or tr("None"), ", ".join(languages["subtitle"]) or tr("None"),
+                          "; ".join(parts) or tr("Matches")]
+                flagged = {column for column, kind in ((1, "audio"), (2, "subtitle")) if any(differences[name][kind])}
+                if flagged:
+                    flagged.add(3)
+            for column, text in enumerate(values):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(str(path) if column == 0 else text)
+                if column in flagged:
+                    cell.setBackground(highlight)
                 table.setItem(row, column, cell)
         table.resizeColumnsToContents()
         layout.addWidget(table, 1)

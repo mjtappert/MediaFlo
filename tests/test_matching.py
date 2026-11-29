@@ -6,7 +6,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings
 
 from mediaflo import keystore
-from mediaflo.core import TMDB, Item, find_candidates, match_confidence
+from mediaflo.core import TMDB, Item, episode_title_query, find_candidates, match_confidence
 
 
 class MatchConfidenceTests(unittest.TestCase):
@@ -37,6 +37,41 @@ class FindCandidatesTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0].inferred, inferred)
         self.assertEqual(candidates[0].confidence, "exact")
+
+
+class EpisodeTitleMatchTests(unittest.TestCase):
+    def test_episode_title_query_ignores_the_code_and_release_tags(self):
+        numbered = Item(path=Path("/tmp/none/Show - S01E09 - Red Coast 1080p.mp4"), kind="tv", query="Show", season=1, episode=9)
+        self.assertEqual(episode_title_query(numbered), ("Show", "Red Coast"))
+        titled = Item(path=Path("/tmp/none/Show - Red Coast.mp4"), query="Show")
+        self.assertEqual(episode_title_query(titled), ("Show", "Red Coast"))
+
+    def test_title_match_replaces_wrong_numbers_when_enabled(self):
+        item = Item(path=Path("/tmp/none/Show - S01E09 - Red Coast.mp4"), kind="tv", query="Show", season=1, episode=9)
+        client = TMDB("key")
+        with patch.object(client, "episodes_named", return_value=[({"id": 9, "name": "Show"}, 2, 4)]) as named, \
+             patch.object(client, "search") as search:
+            candidates = find_candidates(client, item, match_by_title=True)
+        named.assert_called_once_with("Show", "Red Coast")
+        search.assert_not_called()
+        self.assertEqual(candidates[0].inferred, ("Show", {"id": 9, "name": "Show"}, 2, 4))
+
+    def test_numbers_are_used_when_the_option_is_off(self):
+        item = Item(path=Path("/tmp/none/Show - S01E09 - Red Coast.mp4"), kind="tv", query="Show", season=1, episode=9)
+        client = TMDB("key")
+        with patch.object(client, "episodes_named") as named, patch.object(client, "episode_by_title", return_value=None), \
+             patch.object(client, "search", return_value=[]):
+            find_candidates(client, item)
+        named.assert_not_called()
+
+    def test_title_match_falls_back_to_search_when_no_episode_has_the_title(self):
+        item = Item(path=Path("/tmp/none/Show - S01E09 - Unknown Title.mp4"), kind="tv", query="Show", season=1, episode=9)
+        client = TMDB("key")
+        with patch.object(client, "episodes_named", return_value=[]), patch.object(client, "episode_by_title", return_value=None), \
+             patch.object(client, "search", return_value=[{"id": 1, "name": "Show"}]) as search:
+            candidates = find_candidates(client, item, match_by_title=True)
+        search.assert_called_once()
+        self.assertEqual(candidates[0].result["id"], 1)
 
 
 class FakeKeyring:

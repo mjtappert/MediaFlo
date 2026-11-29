@@ -12,7 +12,7 @@ from .core import FIELDS
 from .i18n import tr
 
 
-KEEP = 20
+KEEP = 10
 NUMERIC_ATOMS = {"tvsn", "tves"}
 
 
@@ -68,12 +68,17 @@ class History:
             if path:
                 Path(path).unlink(missing_ok=True)
 
-    def undo_last(self):
-        """Undo the most recent batch. Returns (description, problems)."""
+    def blockers(self, batch_id):
+        """Newer batches that touched the same files. Undo them first."""
         batches = self.batches()
-        if not batches:
-            return None, []
-        batch = batches.pop()
+        index = [batch["id"] for batch in batches].index(batch_id)
+        paths = batch_paths(batches[index])
+        return [batch for batch in batches[index + 1:] if batch_paths(batch) & paths]
+
+    def undo(self, batch_id):
+        """Undo one batch. Returns (description, problems)."""
+        batches = self.batches()
+        batch = batches.pop([batch["id"] for batch in batches].index(batch_id))
         problems = []
         for entry in reversed(batch["entries"]):
             problems.extend(undo_entry(entry))
@@ -81,6 +86,15 @@ class History:
             self._discard_files(entry)
         self._save(batches)
         return batch["description"], problems
+
+
+def batch_paths(batch):
+    """Every path a batch touched, before or after its change."""
+    paths = set()
+    for entry in batch["entries"]:
+        paths.update([entry["original"], entry["current"], *entry["created"], *(old["path"] for old in entry["replaced"])])
+        paths.update(path for pair in entry["renames"] for path in pair)
+    return paths
 
 
 def undo_entry(entry):

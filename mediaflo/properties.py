@@ -3,8 +3,11 @@ import os
 import platform
 import shutil
 import subprocess
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
+
+from .core import subtitle_language
 
 
 def ffprobe_executable():
@@ -117,3 +120,54 @@ def media_property_sections(data):
         if not count:
             sections.append((f"{kind.capitalize()} tracks", [("Tracks", "None")]))
     return sections
+
+
+def track_languages(data):
+    """Audio and subtitle languages in probe data. Subtitles keep their forced and hearing-impaired flags."""
+    languages = {"audio": [], "subtitle": []}
+    for stream in data.get("streams", []):
+        if not isinstance(stream, dict) or stream.get("codec_type") not in languages:
+            continue
+        kind = stream["codec_type"]
+        label = subtitle_language((stream.get("tags") or {}).get("language") or "") or "Unknown"
+        disposition = stream.get("disposition") or {}
+        if kind == "subtitle":
+            if disposition.get("forced"):
+                label += " forced"
+            if disposition.get("hearing_impaired"):
+                label += " SDH"
+        languages[kind].append(label)
+    return languages
+
+
+def read_track_languages(files):
+    """Read each file's track languages and add the labels of its linked subtitle files.
+
+    `files` holds (path, linked) pairs. Returns (path, languages, error); languages is None when the file cannot be read.
+    """
+    results = []
+    for path, linked in files:
+        try:
+            languages = track_languages(probe_media(path))
+            languages["subtitle"].extend(linked)
+            results.append((path, languages, ""))
+        except RuntimeError as error:
+            results.append((path, None, str(error)))
+    return results
+
+
+def compare_tracks(profiles):
+    """Compare each file's audio and subtitle languages with the most common set of each kind.
+
+    `profiles` maps a file name to its track_languages() result. Returns (common, differences): the most common set
+    for each kind, and for each file what it lacks (missing) and has beyond that set (extra).
+    """
+    sets = {name: {kind: frozenset(labels) for kind, labels in languages.items()} for name, languages in profiles.items()}
+    common = {}
+    for kind in ("audio", "subtitle"):
+        counts = Counter(languages[kind] for languages in sets.values())
+        common[kind] = counts.most_common(1)[0][0] if counts else frozenset()
+    differences = {name: {kind: (sorted(common[kind] - languages[kind]), sorted(languages[kind] - common[kind]))
+                          for kind in ("audio", "subtitle")}
+                   for name, languages in sets.items()}
+    return common, differences

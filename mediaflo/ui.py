@@ -17,8 +17,8 @@ from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
                    guess, proposed_filename, read_existing, subtitle_entries)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
-                      ResultsDialog, SettingsDialog, natural_filename_key)
-from .properties import probe_media
+                      ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
+from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
 from .updates import download, fetch_latest, is_newer
@@ -29,6 +29,8 @@ from .workers import Worker
 
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
 STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
+LOW_CONFIDENCE = {"close", "weak"}
+LOW_CONFIDENCE_BACKGROUND = QColor(201, 138, 27, 90)
 
 
 def display_status(status):
@@ -53,18 +55,32 @@ def make_clients(keys, languages=("en", "en", "US")):
     return {source: make_client(source, key, *languages) for source, key in keys.items()}
 
 
-def gather_candidates(clients, item):
+def gather_candidates(clients, item, match_by_title=False):
     """Search every source for one file. Returns (item, candidates best first, error text if nothing was found)."""
     candidates, errors = [], []
     for index, (source, client) in enumerate(clients.items()):
         try:
-            candidates += [(index, candidate) for candidate in find_candidates(client, item)]
+            candidates += [(index, candidate) for candidate in find_candidates(client, item, match_by_title)]
         except Exception as error:
             errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[source], v1=client.redact(error)))
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
     ordered = [candidate for _, candidate in candidates]
     return item, ordered, "" if ordered else "; ".join(errors)
 
+
+def linked_subtitle_labels(entries):
+    """Language labels for the subtitle files linked to a video, such as "en (file)" or "en SDH (file)"."""
+    labels = []
+    for entry in entries:
+        if entry.ambiguous:
+            continue
+        if entry.destination is None:
+            code = tr("unidentified")
+        else:
+            tokens = Path(entry.destination.name).stem.split(".")
+            code = f"{tokens[-2]} SDH" if tokens[-1] == "cc" else tokens[-1]
+        labels.append(f"{code} ({tr('file')})")
+    return labels
 
 class MainWindow(QMainWindow):
     def __init__(self, check_updates=False):
@@ -209,7 +225,7 @@ class MainWindow(QMainWindow):
         self.clear_queue_action.setToolTip(tr("Remove all files from the list without deleting or modifying them."))
         self.clear_queue_action.setEnabled(False)
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
-        more_menu.addAction(tr("Undo last change…"), self.undo_last)
+        more_menu.addAction(tr("Undo changes…"), self.undo_changes)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
         self.batch_rename_action.setEnabled(False)
         more = QPushButton()
@@ -343,8 +359,18 @@ class MainWindow(QMainWindow):
         layout.addLayout(actions)
         self.properties_button = QPushButton(tr("Media properties"))
         self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
+        self.properties_button.setObjectName("emphasis")
         self.properties_button.clicked.connect(self.show_media_properties)
-        layout.addWidget(self.properties_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.compare_tracks_button = QPushButton(tr("Compare tracks"))
+        self.compare_tracks_button.setToolTip(tr("Check which audio and subtitle tracks match and which differ across the files in the list."))
+        self.compare_tracks_button.setObjectName("emphasis")
+        self.compare_tracks_button.clicked.connect(self.show_track_comparison)
+        self.compare_tracks_button.setEnabled(False)
+        tracks = QHBoxLayout()
+        tracks.addWidget(self.properties_button)
+        tracks.addWidget(self.compare_tracks_button)
+        tracks.addStretch()
+        layout.addLayout(tracks)
         self.match_detail = QLabel()
         self.match_detail.setObjectName("hint")
         self.match_detail.setWordWrap(True)
@@ -552,6 +578,7 @@ class MainWindow(QMainWindow):
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
             keystore.save_key(self.settings, dialog.tvdb_key.text().strip(), "tvdb")
             self.settings.setValue("metadata/source", dialog.metadata_source.currentData())
+            self.settings.setValue("metadata/match_episodes", dialog.match_episodes.currentData())
             self.settings.setValue("filenames/keep_release_tags", dialog.keep_release_tags.isChecked())
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
@@ -615,6 +642,9 @@ class MainWindow(QMainWindow):
     def metadata_source(self):
         return self.settings.value("metadata/source", "tmdb", type=str)
 
+    def match_episodes_by_title(self):
+        return self.settings.value("metadata/match_episodes", "number", type=str) == "title"
+
 
 
     def language_settings(self):
@@ -656,7 +686,7 @@ class MainWindow(QMainWindow):
             self.add_paths(paths)
 
     def add_folder(self):
-        path = QFileDialog.getExistingDirectory(self, tr("Scan folder (not recursive)"), self.input_directory())
+        path = QFileDialog.getExistingDirectory(self, tr("Scan folder and subfolders"), self.input_directory())
         if path:
             self.settings.setValue("input/last_directory", str(Path(path).absolute()))
             self.settings.sync()
@@ -666,21 +696,36 @@ class MainWindow(QMainWindow):
         if self.busy:
             return
         known = {str(item.path.absolute()) for item in self.items}
-        errors = []
-        for path in collect(paths):
-            if str(path.absolute()) in known:
-                continue
-            item = guess(path)
-            try:
-                read_existing(item)
-            except Exception as error:
-                errors.append(tr("{v0}: {v1}").format(v0=path.name, v1=error))
-                continue
-            item.values = item.existing.copy()
-            self.items.append(item)
-            self.queue_order.append(item)
+
+        def scan(control):
+            found = collect(paths)
+            loaded, errors = [], []
+            for number, path in enumerate(found, 1):
+                if control.cancelled:
+                    break
+                control.report(number, len(found))
+                if str(path.absolute()) in known:
+                    continue
+                item = guess(path)
+                try:
+                    read_existing(item)
+                except Exception as error:
+                    errors.append(tr("{v0}: {v1}").format(v0=path.name, v1=error))
+                    continue
+                item.values = item.existing.copy()
+                loaded.append(item)
+            return found, loaded, errors
+
+        message = tr("Scanning {v0}…").format(v0=Path(paths[0]).name) if len(paths) == 1 else tr("Scanning…")
+        self.run_worker(scan, lambda result: self.paths_added(paths, *result), message=message, progress=True)
+
+    def paths_added(self, paths, found, loaded, errors):
+        known = {str(item.path.absolute()) for item in self.items}
+        added = [item for item in loaded if str(item.path.absolute()) not in known]
+        self.items.extend(added)
+        self.queue_order.extend(added)
+        for item in added:
             self.item_baselines[id(item)] = self.item_state(item)
-            known.add(str(path.absolute()))
         self.refresh()
         if self.current is None and self.items:
             self.table.selectRow(0)
@@ -693,6 +738,13 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("Subtitles not linked yet"), "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
         if errors:
             QMessageBox.warning(self, tr("Could not read some files"), "\n".join(errors))
+        folders = [Path(path).name for path in paths if Path(path).is_dir()]
+        if not found and folders:
+            QMessageBox.information(self, tr("No videos found"), tr("No MP4 or M4V files were found in {v0} or its subfolders.").format(v0=folders[0]))
+        if self.last_cancelled:
+            self.statusBar().showMessage(tr("Scan cancelled. Added {v0} file(s).").format(v0=len(added)), 8000)
+        else:
+            self.statusBar().showMessage(tr("Added {v0} file(s).").format(v0=len(added)), 8000)
 
     def refresh(self):
         self.table.blockSignals(True)
@@ -717,8 +769,13 @@ class MainWindow(QMainWindow):
             except OSError:
                 subtitle_names = []
                 subtitles = "Could not inspect"
+            low_confidence = item.matched and item.match_confidence in LOW_CONFIDENCE
+            if low_confidence:
+                check.setBackground(LOW_CONFIDENCE_BACKGROUND)
             for column, text in enumerate((item.path.name, item.filename, subtitles, display_status(item.status)), 1):
                 cell = QTableWidgetItem(text)
+                if low_confidence:
+                    cell.setBackground(LOW_CONFIDENCE_BACKGROUND)
                 if column == 1:
                     tooltip = str(item.path)
                 elif column == 3 and subtitle_names:
@@ -735,6 +792,7 @@ class MainWindow(QMainWindow):
         self.table.set_empty(not self.items)
         self.clear_queue_action.setEnabled(bool(self.items))
         self.batch_rename_action.setEnabled(bool(self.items))
+        self.compare_tracks_button.setEnabled(bool(self.items))
         self.update_summary()
 
     def update_summary(self):
@@ -1231,6 +1289,7 @@ class MainWindow(QMainWindow):
             return
         keys = self.source_keys()
         languages = self.language_settings()
+        by_title = self.match_episodes_by_title()
 
         def search_all(control):
             clients = make_clients(keys, languages)
@@ -1239,7 +1298,7 @@ class MainWindow(QMainWindow):
                 if control.cancelled:
                     break
                 control.report(index, len(items))
-                rows.append(gather_candidates(clients, item))
+                rows.append(gather_candidates(clients, item, by_title))
             control.report(len(items), len(items))
             return rows
 
@@ -1285,6 +1344,13 @@ class MainWindow(QMainWindow):
         self.run_worker(lambda: probe_media(path), lambda data: MediaPropertiesDialog(path, data, self).exec(),
                         message="Reading media properties…")
 
+    def show_track_comparison(self):
+        if self.busy or not self.items:
+            return
+        files = [(item.path, linked_subtitle_labels(self.subtitle_cache.get(id(item), []))) for item in self.items]
+        self.run_worker(lambda: read_track_languages(files), lambda results: TrackComparisonDialog(results, self).exec(),
+                        message="Comparing audio and subtitle tracks…")
+
     def match_all(self, only=None):
         """Match every unmatched file with the top result from all sources, or from one source when `only` is given."""
         if self.busy:
@@ -1301,6 +1367,7 @@ class MainWindow(QMainWindow):
             items = list(self.items)
         keys = self.source_keys()
         languages = self.language_settings()
+        by_title = self.match_episodes_by_title()
         if only is not None:
             if only not in keys:
                 QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings → Metadata first.").format(v0=SOURCE_NAMES[only]))
@@ -1314,7 +1381,7 @@ class MainWindow(QMainWindow):
                 if control.cancelled:
                     break
                 control.report(index, len(items))
-                _, candidates, error = gather_candidates(clients, item)
+                _, candidates, error = gather_candidates(clients, item, by_title)
                 if not candidates:
                     outcomes.append((item, None, error or "No matches found"))
                     continue
@@ -1460,20 +1527,28 @@ class MainWindow(QMainWindow):
         base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
         return Path(base or Path.home() / ".mediaflo") / "history"
 
-    def undo_last(self):
+    def undo_changes(self):
         if self.busy:
             return
         batches = self.history.batches()
         if not batches:
             QMessageBox.information(self, tr("Undo"), tr("There is nothing to undo."))
             return
-        latest = batches[-1]
-        if QMessageBox.question(self, tr("Undo last change"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
-                v0=latest["description"], v1=latest["time"].replace("T", " ")),
+        dialog = UndoDialog(batches, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        batch = next(batch for batch in batches if batch["id"] == dialog.selected_id)
+        blockers = self.history.blockers(batch["id"])
+        if blockers:
+            QMessageBox.warning(self, tr("Undo changes"), tr("“{v0}” from {v1} changed some of the same files. Undo the newer changes first.").format(
+                v0=blockers[-1]["description"], v1=blockers[-1]["time"].replace("T", " ")))
+            return
+        if QMessageBox.question(self, tr("Undo changes"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
+                v0=batch["description"], v1=batch["time"].replace("T", " ")),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
-        originals = [entry["original"] for entry in latest["entries"]]
-        description, problems = self.history.undo_last()
+        originals = [entry["original"] for entry in batch["entries"]]
+        description, problems = self.history.undo(batch["id"])
         self.add_paths(originals)
         if problems:
             QMessageBox.warning(self, tr("Undo finished with problems"), "\n".join(problems))

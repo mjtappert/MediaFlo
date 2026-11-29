@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from mediaflo.properties import bitrate_text, duration_text, ffprobe_executable, media_property_sections, probe_media
+from mediaflo.properties import bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_property_sections, probe_media, read_track_languages, track_languages
 
 
 class MediaPropertiesTests(unittest.TestCase):
@@ -79,3 +79,43 @@ class MediaPropertiesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrackComparisonTests(unittest.TestCase):
+    def test_track_languages_keep_forced_and_hearing_impaired_subtitles(self):
+        data = {"streams": [
+            {"codec_type": "video", "tags": {"language": "eng"}},
+            {"codec_type": "audio", "tags": {"language": "eng"}},
+            {"codec_type": "audio"},
+            {"codec_type": "subtitle", "tags": {"language": "spa"}, "disposition": {"forced": 1}},
+            {"codec_type": "subtitle", "tags": {"language": "eng"}, "disposition": {"hearing_impaired": 1}},
+            {"codec_type": "data"},
+        ]}
+        self.assertEqual(track_languages(data), {"audio": ["en", "Unknown"], "subtitle": ["spa forced", "en SDH"]})
+
+    def test_read_track_languages_adds_linked_subtitles_and_reports_unreadable_files(self):
+        data = {"streams": [{"codec_type": "audio", "tags": {"language": "fre"}}]}
+        with patch("mediaflo.properties.probe_media", side_effect=[data, RuntimeError("broken file")]):
+            results = read_track_languages([(Path("a.mp4"), ["en (file)"]), (Path("b.mp4"), [])])
+        self.assertEqual(results[0], (Path("a.mp4"), {"audio": ["fr"], "subtitle": ["en (file)"]}, ""))
+        self.assertEqual(results[1], (Path("b.mp4"), None, "broken file"))
+
+    def test_compare_tracks_reports_what_differs_from_the_most_common_set(self):
+        profiles = {
+            "e01": {"audio": ["eng", "fre"], "subtitle": ["eng", "spa forced"]},
+            "e02": {"audio": ["eng", "fre"], "subtitle": ["eng", "spa forced"]},
+            "e03": {"audio": ["eng"], "subtitle": ["eng"]},
+        }
+        common, differences = compare_tracks(profiles)
+        self.assertEqual(common, {"audio": frozenset({"eng", "fre"}), "subtitle": frozenset({"eng", "spa forced"})})
+        self.assertEqual(differences["e01"], {"audio": ([], []), "subtitle": ([], [])})
+        self.assertEqual(differences["e03"], {"audio": (["fre"], []), "subtitle": (["spa forced"], [])})
+
+    def test_compare_tracks_flags_extra_tracks_and_handles_no_files(self):
+        profiles = {"a": {"audio": ["eng"], "subtitle": []}, "b": {"audio": ["eng"], "subtitle": []},
+                    "c": {"audio": ["eng", "ger"], "subtitle": ["eng"]}}
+        _, differences = compare_tracks(profiles)
+        self.assertEqual(differences["c"], {"audio": ([], ["ger"]), "subtitle": ([], ["eng"])})
+        common, differences = compare_tracks({})
+        self.assertEqual(common, {"audio": frozenset(), "subtitle": frozenset()})
+        self.assertEqual(differences, {})
