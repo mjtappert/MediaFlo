@@ -4,7 +4,7 @@ from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
-from .dialogs import show_disclaimer_once
+from .dialogs import show_disclaimer_once, show_key_notice_once
 from .i18n import configure as configure_language, current_language
 from .ui import MainWindow
 
@@ -22,6 +22,7 @@ def main():
     app.setWindowIcon(window.windowIcon())
     window.show()
     show_disclaimer_once(window, QSettings())
+    show_key_notice_once(window, QSettings(), window.configure)
     return app.exec()
 
 

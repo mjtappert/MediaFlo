@@ -231,14 +231,14 @@ class NamingTests(unittest.TestCase):
         self.assertEqual(safe_component("CON"), "_CON")
         self.assertEqual(safe_component("A: B / C"), "A B C")
 
-    def test_scan_is_not_recursive(self):
+    def test_scan_includes_subfolders(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             (folder / "one.mp4").touch()
             (folder / "two.txt").touch()
             (folder / "sub").mkdir()
             (folder / "sub" / "three.mp4").touch()
-            self.assertEqual(collect([folder, folder / "one.mp4"]), [folder / "one.mp4"])
+            self.assertEqual(collect([folder, folder / "one.mp4"]), [folder / "one.mp4", folder / "sub" / "three.mp4"])
 
     def test_subtitle_language_and_caption_parsing(self):
         with tempfile.TemporaryDirectory() as directory:

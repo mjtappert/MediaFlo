@@ -19,6 +19,9 @@ class UndoTests(unittest.TestCase):
         self.folder.mkdir()
         self.history = History(Path(directory.name) / "history")
 
+    def undo_latest(self):
+        return self.history.undo(self.history.batches()[-1]["id"])
+
     def make_video(self, name, title):
         path = self.folder / name
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1",
@@ -45,7 +48,7 @@ class UndoTests(unittest.TestCase):
         self.assertTrue((self.folder / "Dune (2021).en.srt").exists())
         self.history.record("Applied 1 file(s)", [item.undo_log])
 
-        description, problems = self.history.undo_last()
+        description, problems = self.undo_latest()
         self.assertEqual(problems, [])
         self.assertEqual(description, "Applied 1 file(s)")
         self.assertTrue(video.exists())
@@ -67,7 +70,7 @@ class UndoTests(unittest.TestCase):
         nfo = self.folder / "Show - S01E01 - Pilot.nfo"
         self.assertTrue(nfo.exists())
         self.history.record("Applied 1 file(s)", [item.undo_log])
-        self.history.undo_last()
+        self.undo_latest()
         self.assertFalse(nfo.exists())
 
     def apply_with_artwork(self, video):
@@ -85,7 +88,7 @@ class UndoTests(unittest.TestCase):
         self.apply_with_artwork(self.make_video("dune.mp4", "Old title"))
         sidecar = self.folder / "Dune (2021).png"
         self.assertTrue(sidecar.exists())
-        self.history.undo_last()
+        self.undo_latest()
         self.assertFalse(sidecar.exists())
 
     def test_undo_restores_a_sidecar_the_apply_overwrote(self):
@@ -93,7 +96,7 @@ class UndoTests(unittest.TestCase):
         sidecar.write_bytes(b"older artwork")
         self.apply_with_artwork(self.make_video("dune.mp4", "Old title"))
         self.assertNotEqual(sidecar.read_bytes(), b"older artwork")
-        self.history.undo_last()
+        self.undo_latest()
         self.assertEqual(sidecar.read_bytes(), b"older artwork")
 
     def test_batch_renames_can_be_undone(self):
@@ -103,13 +106,47 @@ class UndoTests(unittest.TestCase):
                                                   "renames": [[str(original), str(self.folder / "new name.mp4")]], "created": [],
                                                   "tags": None, "had_artwork": False, "artwork": None}])
         (self.folder / "old name.mp4").rename(self.folder / "new name.mp4")
-        _, problems = self.history.undo_last()
+        _, problems = self.undo_latest()
         self.assertEqual(problems, [])
         self.assertTrue(original.exists())
 
-    def test_only_the_last_twenty_batches_are_kept(self):
-        for number in range(22):
+    def test_only_the_last_ten_batches_are_kept(self):
+        for number in range(12):
             self.history.record(f"batch {number}", [{"original": "a", "current": "b", "renames": [], "created": [],
                                                     "tags": None, "had_artwork": False, "artwork": None}])
-        self.assertEqual(len(self.history.batches()), 20)
+        self.assertEqual(len(self.history.batches()), 10)
         self.assertEqual(self.history.batches()[0]["description"], "batch 2")
+
+    def record_rename(self, old, new):
+        old.rename(new)
+        self.history.record("Renamed 1 file(s)", [{"original": str(old), "current": str(new), "renames": [[str(old), str(new)]],
+                                                  "created": [], "tags": None, "had_artwork": False, "artwork": None}])
+
+    def test_an_older_change_can_be_undone_when_no_newer_change_touched_its_files(self):
+        first = self.folder / "first.mp4"
+        first.touch()
+        second = self.folder / "second.mp4"
+        second.touch()
+        self.record_rename(first, self.folder / "first renamed.mp4")
+        self.record_rename(second, self.folder / "second renamed.mp4")
+        older = self.history.batches()[0]["id"]
+        self.assertEqual(self.history.blockers(older), [])
+        _, problems = self.history.undo(older)
+        self.assertEqual(problems, [])
+        self.assertTrue(first.exists())
+        self.assertTrue((self.folder / "second renamed.mp4").exists())
+        self.assertEqual(len(self.history.batches()), 1)
+
+    def test_undo_waits_for_newer_changes_to_the_same_file(self):
+        first = self.folder / "first.mp4"
+        first.touch()
+        self.record_rename(first, self.folder / "first renamed.mp4")
+        self.record_rename(self.folder / "first renamed.mp4", self.folder / "first again.mp4")
+        older, newer = [batch["id"] for batch in self.history.batches()]
+        self.assertEqual([batch["id"] for batch in self.history.blockers(older)], [newer])
+        self.assertEqual(self.history.blockers(newer), [])
+        self.history.undo(newer)
+        self.assertEqual(self.history.blockers(older), [])
+        _, problems = self.history.undo(older)
+        self.assertEqual(problems, [])
+        self.assertTrue(first.exists())

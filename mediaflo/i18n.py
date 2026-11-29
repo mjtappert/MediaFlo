@@ -361,10 +361,15 @@ FRENCH.update({
     "Matched to": "Associé à",
     "Cannot identify a single language": "Impossible d'identifier une seule langue",
     "Before you start": "Avant de commencer",
-    "Undo last change…": "Annuler la dernière modification…",
+    "Undo changes…": "Annuler des modifications…",
     "Undo": "Annuler",
     "There is nothing to undo.": "Il n'y a rien à annuler.",
-    "Undo last change": "Annuler la dernière modification",
+    "Undo changes": "Annuler des modifications",
+    "Recent changes, newest first. Choose one to undo; its names and tags are put back as they were.": "Modifications récentes, de la plus récente à la plus ancienne. Choisissez-en une à annuler ; ses noms et étiquettes seront rétablis.",
+    "When": "Quand",
+    "Change": "Modification",
+    "Files": "Fichiers",
+    "“{v0}” from {v1} changed some of the same files. Undo the newer changes first.": "« {v0} » du {v1} a modifié certains des mêmes fichiers. Annulez d'abord les modifications plus récentes.",
     "Undo finished with problems": "Annulation terminée avec des problèmes",
     "Renamed {v0} file(s)": "{v0} fichier(s) renommé(s)",
     "Undo “{v0}” from {v1}? Names and tags are put back as they were.": "Annuler « {v0} » du {v1} ? Les noms et étiquettes seront rétablis.",
@@ -429,7 +434,7 @@ FRENCH.update({
     "Renamed with warning": "Renommé avec un avertissement",
     "Result": "Résultat",
     "Save location is not an existing folder: {v0}": "Le dossier d'enregistrement n'existe pas : {v0}",
-    "Scan folder (not recursive)": "Analyser un dossier (sans sous-dossiers)",
+    "Scan folder and subfolders": "Analyser un dossier et ses sous-dossiers",
     "Search again after changing the title, type, season, or episode.":
         "Recherchez à nouveau après avoir modifié le titre, le type, la saison ou l'épisode.",
     "Skipped by subtitle settings": "Ignoré selon les paramètres des sous-titres",
@@ -475,4 +480,48 @@ FRENCH.update({
     "Not applied": "Non appliqué",
     "Not renamed": "Non renommé",
     "Stopped after an earlier failure": "Arrêté après un échec précédent",
+})
+
+FRENCH.update({
+    "Compare tracks": "Comparer les pistes",
+    "Check which audio and subtitle tracks match and which differ across the files in the list.": "Vérifiez quelles pistes audio et de sous-titres correspondent ou diffèrent entre les fichiers de la liste.",
+    "{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.": "{v0} fichier(s) lisible(s) sur {v1} diffèrent des pistes les plus courantes. Audio le plus courant : {v2}. Sous-titres les plus courants : {v3}.",
+    "Audio": "Audio",
+    "Differences": "Différences",
+    "audio": "audio",
+    "subtitles": "sous-titres",
+    "None": "Aucune",
+    "Matches": "Identique",
+    "Could not read: {v0}": "Lecture impossible : {v0}",
+    "Missing {v0}: {v1}": "Manque {v0} : {v1}",
+    "Extra {v0}: {v1}": "En trop {v0} : {v1}",
+})
+
+FRENCH.update({
+    "unidentified": "non identifié",
+    "file": "fichier",
+})
+
+FRENCH.update({
+    "No videos found": "Aucune vidéo trouvée",
+})
+
+FRENCH.update({
+    "Scanning {v0}…": "Analyse de {v0}…",
+    "Scanning…": "Analyse…",
+    "No MP4 or M4V files were found in {v0} or its subfolders.": "Aucun fichier MP4 ou M4V trouvé dans {v0} ni dans ses sous-dossiers.",
+    "Added {v0} file(s).": "{v0} fichier(s) ajouté(s).",
+    "Scan cancelled. Added {v0} file(s).": "Analyse annulée. {v0} fichier(s) ajouté(s).",
+})
+
+FRENCH.update({
+    "Match episodes by": "Associer les épisodes par",
+    "Season and episode number": "Numéro de saison et d'épisode",
+    "Episode title (TMDB only)": "Titre de l'épisode (TMDB uniquement)",
+})
+
+FRENCH.update({
+    "Add an API key": "Ajouter une clé d'API",
+    "MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key.": "MediaFlo a besoin d'une clé d'API TMDB ou TheTVDB pour rechercher des films. Ajoutez l'une des deux, ou les deux, dans Paramètres → Métadonnées. TVMaze recherche les séries sans clé.",
+    "Later": "Plus tard",
 })

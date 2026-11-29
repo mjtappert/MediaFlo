@@ -163,6 +163,16 @@ def episode_after_series(stem, series):
     return stem
 
 
+def episode_title_query(item):
+    """Series and episode title from a filename, ignoring any SxxEyy code and release tags: ('Show', 'Red Coast')."""
+    stem = item.path.stem
+    match = EPISODE_PATTERN.search(stem)
+    series = item.query or series_folder(item.path)[0]
+    episode = stem[match.end():] if match else episode_after_series(stem, series)
+    episode = RELEASE_TAG_PATTERN.sub(" ", re.sub(r"[._]+", " ", episode))
+    return series, re.sub(r"\s+", " ", episode).strip(" -")
+
+
 def guess(path: Path) -> Item:
     stem = path.stem
     match = EPISODE_PATTERN.search(stem)
@@ -201,10 +211,11 @@ def guess_cached(path):
 
 
 def collect(paths):
+    """Video files in the given paths. Folders are searched recursively; symbolic links to folders are not followed."""
     found = []
     seen = set()
     for path in map(Path, paths):
-        candidates = sorted(path.iterdir()) if path.is_dir() else [path]
+        candidates = sorted(Path(root, name) for root, _, names in os.walk(path) for name in names) if path.is_dir() else [path]
         for candidate in candidates:
             if candidate.is_file() and candidate.suffix.lower() in SUPPORTED:
                 key = os.path.normcase(os.path.abspath(candidate))
@@ -368,6 +379,16 @@ class TMDB:
             raise ValueError(tr("More than one episode has this title; select the season and episode manually."))
         return matches[0] if matches else None
 
+    def episode_by_name(self, item):
+        """Find a TV episode by its title, ignoring any season and episode numbers in the filename."""
+        series_name, episode_name = episode_title_query(item)
+        if not series_name or not episode_name:
+            return None
+        matches = self.episodes_named(series_name, episode_name)
+        if len(matches) > 1:
+            raise ValueError(tr("More than one episode has this title; select the season and episode manually."))
+        return (series_name, *matches[0]) if matches else None
+
     def episodes_named(self, series_name, episode_name, season_hint=None):
         search_key = normalized_name(series_name)
         if search_key not in self.episode_search_cache:
@@ -479,7 +500,11 @@ class Candidate:
 CONFIDENCE_ORDER = {"exact": 0, "close": 1, "weak": 2}
 
 
-def find_candidates(client, item):
+def find_candidates(client, item, match_by_title=False):
+    if match_by_title and client.source == "tmdb" and item.kind == "tv":
+        inferred = client.episode_by_name(item)
+        if inferred:
+            return [Candidate(inferred[1], "exact", inferred, source=client.source)]
     inferred = client.episode_by_title(item, include_folder=True) or client.episode_by_title(item)
     if inferred:
         return [Candidate(inferred[1], "exact", inferred, source=client.source)]

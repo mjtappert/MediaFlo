@@ -1,5 +1,17 @@
 # Change notes
 
+## 0.7.0
+
+- Scan folder and drops of folders include subfolders. The scan runs in the background with a progress bar and a Cancel button, and the status bar reports how many files were added.
+- Compare tracks includes subtitle files linked to each video, marked "(file)", so a subtitle you have linked counts alongside the embedded ones.
+- Media properties and Compare tracks buttons have an outlined style so they stand out from the other controls.
+- Media properties, Results, and Compare tracks windows keep only a close button in the title bar.
+- On first launch, explain that MediaFlo needs a TMDB or TheTVDB API key, with a button to open Settings. Shown only when no key is saved.
+- Rows whose match has a similar or different title are highlighted in the queue, so they are easy to spot before applying.
+- Match episodes by episode title with TMDB, ignoring season and episode numbers in the filename. Choose it under Settings → Metadata → Match episodes by; the default is still season and episode number.
+- Compare tracks checks the audio and subtitle languages of every file in the list against the most common set. A summary lists the files that differ first, with what is missing or extra, and highlights those cells.
+- Undo changes in the More menu opens a list of the last 10 changes, newest first. Choose any one to undo it. A change is held back while a newer change touched the same files, and the list says which one to undo first.
+
 ## 0.6.1
 
 - Show the best-effort and zero-liability notice the first time MediaFlo starts. It is also on the About page.

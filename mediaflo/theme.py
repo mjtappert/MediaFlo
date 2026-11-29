@@ -207,6 +207,9 @@ class ThemeController(QObject):
             QPushButton {{ padding: 7px 12px; border: 1px solid {border}; border-radius: 5px; }}
             QPushButton:hover {{ border-color: {accent}; }}
             QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
+            QPushButton#emphasis {{ border: 2px solid {accent}; color: {accent}; font-weight: 600; padding: 6px 13px; }}
+            QPushButton#emphasis:hover {{ background: {panel}; }}
+            QPushButton#emphasis:disabled {{ color: {muted}; background: {panel}; border: 1px solid {border}; }}
             QPushButton:disabled {{ color: {muted}; background: {panel}; border-color: {border}; }}
             QLineEdit, QTextEdit {{ padding: 5px; border: 1px solid {border}; border-radius: 6px; }}
             QLineEdit:focus, QTextEdit:focus {{ border-color: {accent}; }}
