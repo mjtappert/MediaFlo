@@ -1,27 +1,20 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDrag, QPalette
+from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidget
 
 
 class QueueHeader(QHeaderView):
-    def paintSection(self, painter, rect, logical_index):
-        super().paintSection(painter, rect, logical_index)
-        if not rect.isValid():
-            return
-        painter.save()
-        painter.setClipRect(rect)
-        color = self.palette().color(QPalette.ColorRole.WindowText)
-        color.setAlpha(145)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(color)
-        middle = rect.center().y()
-        for offset_x in (8, 12):
-            for offset_y in (-4, 0, 4):
-                painter.drawEllipse(rect.left() + offset_x, middle + offset_y, 2, 2)
-        painter.setPen(color)
-        for offset in (5, 8):
-            painter.drawLine(rect.right() - offset, middle - 5, rect.right() - offset, middle + 5)
-        painter.restore()
+    """Plain header; drag a heading to reorder columns and drag its edge to resize."""
+
+
+WELCOME_HTML = (
+    "<div style='font-size:16px; font-weight:600; margin-bottom:8px'>Start a review</div>"
+    "<div>1 &nbsp; Add files, or drop videos, subtitles, or folders here</div>"
+    "<div>2 &nbsp; Match each file with TMDB</div>"
+    "<div>3 &nbsp; Review its metadata, artwork, and subtitles</div>"
+    "<div>4 &nbsp; Apply to write the changes</div>"
+    "<div style='margin-top:10px'>Ctrl+O add files &nbsp;·&nbsp; Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply</div>"
+)
 
 
 class ReorderableTable(QTableWidget):
@@ -107,12 +100,13 @@ class DropTable(ReorderableTable):
         header.setStretchLastSection(True)
         header.setMinimumSectionSize(90)
         header.setResizeContentsPrecision(-1)
-        apply_width = max(115, header.fontMetrics().horizontalAdvance("Apply") + 70)
-        for column, width in enumerate((apply_width, 300, 300, 110, 150)):
+        apply_width = max(76, header.fontMetrics().horizontalAdvance("Apply") + 40)
+        for column, width in enumerate((apply_width, 170, 170, 96, 110)):
             header.resizeSection(column, width)
         self.verticalHeader().hide()
-        self.empty_label = QLabel("Drop videos, matching subtitles, or folders here.\nOr use Add files or Scan folder to start.", self.viewport())
-        self.empty_label.setObjectName("hint")
+        self.empty_label = QLabel(WELCOME_HTML, self.viewport())
+        self.empty_label.setObjectName("welcome")
+        self.empty_label.setTextFormat(Qt.TextFormat.RichText)
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.set_empty(True)

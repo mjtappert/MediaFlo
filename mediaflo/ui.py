@@ -2,24 +2,29 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSettings, QStandardPaths, QThreadPool, Qt, Slot
-from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QSettings, QStandardPaths, QThreadPool, QUrl, Qt, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QMenu,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QScrollArea, QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget,
+    QScrollArea, QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (FIELDS, TMDB, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
                    guess, proposed_filename, read_existing, subtitle_entries)
-from .dialogs import (ArtworkPicker, BatchRenameDialog, FileOrderControls, MatchReviewDialog, MediaPropertiesDialog,
+from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, natural_filename_key)
 from .properties import probe_media
 from .queue_table import DropTable
 from .theme import ThemeController
 from .workers import Worker
+
+
+CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
+STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 
 
 def display_status(status):
@@ -73,16 +78,17 @@ class MainWindow(QMainWindow):
         root = QWidget()
         root.setObjectName("page")
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(18, 14, 18, 10)
+        layout.setContentsMargins(18, 12, 18, 10)
         layout.setSpacing(10)
 
         header = QHBoxLayout()
         logo = QLabel()
         logo.setObjectName("appLogo")
         logo.setAccessibleName("MediaFlo logo")
-        logo.setPixmap(self.windowIcon().pixmap(48, 48))
+        logo.setPixmap(self.windowIcon().pixmap(40, 40))
         header.addWidget(logo)
         branding = QVBoxLayout()
+        branding.setSpacing(0)
         title = QLabel("MediaFlo")
         title.setObjectName("appTitle")
         subtitle = QLabel("Organize your movies and TV, one review at a time.")
@@ -97,59 +103,6 @@ class MainWindow(QMainWindow):
         header.addWidget(settings_button)
         layout.addLayout(header)
 
-        splitter = self.splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.setChildrenCollapsible(False)
-        splitter.setHandleWidth(10)
-        queue = QGroupBox("1  Add files")
-        queue_layout = QVBoxLayout(queue)
-        toolbar = QHBoxLayout()
-        self.add_button = QPushButton("Add files")
-        self.add_button.setObjectName("primary")
-        self.add_button.setToolTip("Add videos and subtitles (Ctrl+O)")
-        self.add_button.clicked.connect(self.add_files)
-        self.folder_button = QPushButton("Scan folder")
-        self.folder_button.setObjectName("primary")
-        self.folder_button.setToolTip("Add the videos and subtitles directly inside a folder (Ctrl+Shift+O)")
-        self.folder_button.clicked.connect(self.add_folder)
-        self.remove_button = QPushButton("Remove selected")
-        self.remove_button.setToolTip("Remove the selected files from the list (Delete). Files on disk are not changed.")
-        self.remove_button.clicked.connect(self.remove_selected)
-        self.clear_queue_button = QPushButton("Clear queue")
-        self.clear_queue_button.setToolTip("Remove all files from the list without deleting or modifying them.")
-        self.clear_queue_button.setEnabled(False)
-        self.clear_queue_button.clicked.connect(self.clear_queue)
-        self.batch_rename_button = QPushButton("Batch rename…")
-        self.batch_rename_button.setToolTip("Preview and rename checked files without changing metadata (Ctrl+B).")
-        self.batch_rename_button.setEnabled(False)
-        self.batch_rename_button.clicked.connect(self.batch_rename)
-        for button in (self.add_button, self.folder_button, self.remove_button, self.clear_queue_button, self.batch_rename_button):
-            toolbar.addWidget(button)
-        toolbar.addStretch()
-        queue_layout.addLayout(toolbar)
-        self.queue_order_controls = FileOrderControls("Proposed name")
-        self.queue_order_controls.setToolTip("Sort or drag rows to change the queue order.")
-        self.queue_order_controls.sortRequested.connect(self.sort_queue)
-        self.queue_order_controls.moveRequested.connect(self.move_queue_selected)
-        queue_layout.addWidget(self.queue_order_controls)
-        self.table = DropTable()
-        self.table.setToolTip("Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows.")
-        self.table.setAlternatingRowColors(True)
-        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        self.table.verticalHeader().setDefaultSectionSize(34)
-        self.table.dropped.connect(self.add_paths)
-        self.table.rowMoveRequested.connect(self.move_queue_row)
-        self.table.currentCellChanged.connect(self.change_current)
-        self.table.itemChanged.connect(self.checked_changed)
-        self.table.checkToggleRequested.connect(self.toggle_checked)
-        self.table.removeRequested.connect(self.remove_selected)
-        queue_layout.addWidget(self.table)
-        splitter.addWidget(queue)
-
-        details = QWidget()
-        panel = QVBoxLayout(details)
-        panel.setContentsMargins(0, 0, 0, 0)
-        panel.setSpacing(8)
-
         self.key_banner = QWidget()
         banner = QHBoxLayout(self.key_banner)
         banner.setContentsMargins(0, 0, 0, 0)
@@ -159,15 +112,164 @@ class MainWindow(QMainWindow):
         banner_button = QPushButton("Open Settings")
         banner_button.clicked.connect(self.configure)
         banner.addWidget(banner_button)
-        panel.addWidget(self.key_banner)
+        layout.addWidget(self.key_banner)
 
-        match_group = QGroupBox("2  Find the right match")
-        match_layout = QVBoxLayout(match_group)
-        match_hint = QLabel("Find matches for the selected files and review them together, or match every unmatched file at once. "
-                            "Nothing is written until you apply the files.")
-        match_hint.setObjectName("hint")
-        match_hint.setWordWrap(True)
-        match_layout.addWidget(match_hint)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(10)
+        self.splitter.addWidget(self.build_queue_pane())
+        self.splitter.addWidget(self.build_inspector())
+        self.splitter.setStretchFactor(0, 5)
+        self.splitter.setStretchFactor(1, 6)
+        self.splitter.setSizes([660, 540])
+        splitter_state = self.settings.value("queue/splitter_state")
+        if isinstance(splitter_state, QByteArray):
+            self.splitter.restoreState(splitter_state)
+        self.splitter.splitterMoved.connect(self.save_queue_splitter)
+        layout.addWidget(self.splitter, 1)
+
+        footer = QHBoxLayout()
+        self.sidecar = QCheckBox("Save artwork sidecar")
+        self.sidecar.setToolTip("Also save the selected replacement image beside the renamed file, replacing an existing sidecar with the same name.")
+        footer.addWidget(self.sidecar)
+        footer.addStretch()
+        self.apply_count = QLabel()
+        self.apply_count.setObjectName("hint")
+        footer.addWidget(self.apply_count)
+        self.apply_button = QPushButton("Apply checked files")
+        self.apply_button.setObjectName("primary")
+        self.apply_button.setToolTip("Write the checked files (Ctrl+Return)")
+        self.apply_button.clicked.connect(self.apply_checked)
+        footer.addWidget(self.apply_button)
+        layout.addLayout(footer)
+        self.setCentralWidget(root)
+
+        self.summary_label = QLabel()
+        self.summary_label.setObjectName("hint")
+        self.progress = QProgressBar()
+        self.progress.setMaximumWidth(220)
+        self.progress.setVisible(False)
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setVisible(False)
+        self.cancel_button.clicked.connect(self.cancel_task)
+        self.statusBar().addPermanentWidget(self.progress)
+        self.statusBar().addPermanentWidget(self.cancel_button)
+        self.statusBar().addPermanentWidget(self.summary_label)
+        self.update_summary()
+        self.update_episode_fields()
+
+    def build_queue_pane(self):
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        add_menu = QMenu(self)
+        add_menu.addAction("Add files…", self.add_files).setShortcut(QKeySequence("Ctrl+O"))
+        add_menu.addAction("Scan folder…", self.add_folder).setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.add_button = QToolButton()
+        self.add_button.setObjectName("primary")
+        self.add_button.setText("Add ▾")
+        self.add_button.setToolTip("Add videos and subtitles (Ctrl+O), or scan a folder (Ctrl+Shift+O)")
+        self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.add_button.setMenu(add_menu)
+        toolbar.addWidget(self.add_button)
+        self.remove_button = QPushButton("Remove")
+        self.remove_button.setToolTip("Remove the selected files from the list (Delete). Files on disk are not changed.")
+        self.remove_button.clicked.connect(self.remove_selected)
+        toolbar.addWidget(self.remove_button)
+        more_menu = QMenu(self)
+        self.clear_queue_action = more_menu.addAction("Clear queue", self.clear_queue)
+        self.clear_queue_action.setToolTip("Remove all files from the list without deleting or modifying them.")
+        self.clear_queue_action.setEnabled(False)
+        self.batch_rename_action = more_menu.addAction("Batch rename…", self.batch_rename)
+        self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
+        self.batch_rename_action.setEnabled(False)
+        more = QToolButton()
+        more.setText("More ▾")
+        more.setToolTip("Clear the queue or batch rename the checked files")
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more.setMenu(more_menu)
+        toolbar.addWidget(more)
+        toolbar.addStretch()
+        self.sort_combo = QComboBox()
+        self.sort_combo.setToolTip("Sort the list. Drag a row or use the row menu to move it.")
+        for label, value in (("Sort: original name A–Z", "original_asc"), ("Sort: original name Z–A", "original_desc"),
+                             ("Sort: proposed name A–Z", "new_asc"), ("Sort: proposed name Z–A", "new_desc"),
+                             ("Sort: queue order", "queue")):
+            self.sort_combo.addItem(label, value)
+        self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
+        toolbar.addWidget(self.sort_combo)
+        layout.addLayout(toolbar)
+        self.table = DropTable()
+        self.table.setToolTip("Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows.")
+        self.table.setAlternatingRowColors(True)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.show_queue_menu)
+        self.table.dropped.connect(self.add_paths)
+        self.table.rowMoveRequested.connect(self.move_queue_row)
+        self.table.currentCellChanged.connect(self.change_current)
+        self.table.itemChanged.connect(self.checked_changed)
+        self.table.checkToggleRequested.connect(self.toggle_checked)
+        self.table.removeRequested.connect(self.remove_selected)
+        table_header = self.table.horizontalHeader()
+        header_state = self.settings.value("queue/header_state")
+        if isinstance(header_state, QByteArray):
+            table_header.restoreState(header_state)
+        table_header.sectionMoved.connect(self.save_queue_header)
+        table_header.sectionResized.connect(self.save_queue_header)
+        layout.addWidget(self.table, 1)
+        return pane
+
+    def build_inspector(self):
+        self.details = QTabWidget()
+        self.details.setObjectName("inspector")
+        self.details.tabBar().setObjectName("inspectorTabs")
+        self.details.currentChanged.connect(self.mark_inspector_tab)
+        self.details.addTab(self.scrolled(self.build_match_page()), "Match")
+        self.details.addTab(self.scrolled(self.build_metadata_page()), "Metadata")
+        self.details.addTab(self.scrolled(self.build_artwork_page()), "Artwork")
+        self.details.addTab(self.scrolled(self.build_subtitle_page()), "Subtitles")
+        self.details.setEnabled(False)
+        self.mark_inspector_tab(0)
+        self.placeholder = QLabel("Select a file in the list to review its match, metadata, artwork, and subtitles.")
+        self.placeholder.setObjectName("welcome")
+        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.placeholder.setWordWrap(True)
+        self.review_stack = QStackedWidget()
+        self.review_stack.addWidget(self.placeholder)
+        self.review_stack.addWidget(self.details)
+        self.review_page = self.details
+        return self.review_stack
+
+    def mark_inspector_tab(self, index=None):
+        """Show the active inspector tab in the full text colour and the others muted."""
+        active = self.details.currentIndex() if index is None else index
+        bright = self.palette().color(QPalette.ColorRole.WindowText)
+        muted = self.palette().color(QPalette.ColorRole.PlaceholderText)
+        for tab in range(self.details.count()):
+            self.details.tabBar().setTabTextColor(tab, bright if tab == active else muted)
+
+    @staticmethod
+    def scrolled(widget):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(widget)
+        return scroll
+
+    def build_match_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+        hint = QLabel("Choose TMDB matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
         search = QHBoxLayout()
         self.kind = QComboBox()
         self.kind.addItem("Movie", "movie")
@@ -190,37 +292,45 @@ class MainWindow(QMainWindow):
         search.addWidget(self.kind)
         search.addWidget(self.query, 1)
         search.addWidget(self.episode_fields)
-        match_layout.addLayout(search)
-        match_actions = QHBoxLayout()
-        self.search_button = QPushButton("Find matches…")
+        layout.addLayout(search)
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self.search_button = QPushButton("Match selected…")
         self.search_button.setObjectName("primary")
         self.search_button.setToolTip("Find TMDB matches for the selected files and review them together (Ctrl+M).")
         self.search_button.clicked.connect(self.find_matches)
-        self.match_all_button = QPushButton("Match all unmatched")
-        self.match_all_button.setObjectName("primary")
+        self.match_all_button = QPushButton("Match all")
         self.match_all_button.setToolTip("Take the top TMDB result for every unmatched file (Ctrl+Shift+M). "
                                          "Matches with a different title are flagged for checking.")
         self.match_all_button.clicked.connect(self.match_all)
-        self.unmatch_button = QPushButton("Unmatch selected")
+        self.unmatch_button = QPushButton("Unmatch")
         self.unmatch_button.setToolTip("Clear the selected match and restore its original filename and embedded metadata.")
         self.unmatch_button.clicked.connect(self.unmatch)
-        for button in (self.search_button, self.match_all_button, self.unmatch_button):
-            match_actions.addWidget(button)
-        match_actions.addStretch()
+        actions.addWidget(self.search_button)
+        actions.addWidget(self.match_all_button)
+        actions.addWidget(self.unmatch_button)
+        actions.addStretch()
+        layout.addLayout(actions)
         self.properties_button = QPushButton("Media properties")
         self.properties_button.setToolTip("Inspect the selected file's video, audio, and subtitle tracks.")
         self.properties_button.clicked.connect(self.show_media_properties)
-        match_actions.addWidget(self.properties_button)
-        match_layout.addLayout(match_actions)
-        panel.addWidget(match_group)
+        layout.addWidget(self.properties_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.match_detail = QLabel()
+        self.match_detail.setObjectName("hint")
+        self.match_detail.setWordWrap(True)
+        layout.addWidget(self.match_detail)
+        layout.addStretch()
+        return page
 
-        metadata_group = QGroupBox("3  Review filename and metadata")
-        metadata_layout = QVBoxLayout(metadata_group)
-        metadata_hint = QLabel("Edit proposed values. Changed fields are outlined. Keep existing preserves a field's embedded value; "
-                               "the reset arrow returns a field to its proposed value.")
-        metadata_hint.setObjectName("hint")
-        metadata_hint.setWordWrap(True)
-        metadata_layout.addWidget(metadata_hint)
+    def build_metadata_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+        hint = QLabel("Changed fields are outlined. Keep existing preserves a field's embedded value; ↺ returns it to the proposed value.")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
         form = QFormLayout()
         form.setSpacing(8)
         self.filename = QLineEdit()
@@ -228,35 +338,13 @@ class MainWindow(QMainWindow):
         self.filename.textEdited.connect(self.filename_edited)
         self.filename.editingFinished.connect(self.refresh_subtitles)
         form.addRow("Filename", self.filename)
-        self.subtitles = QCheckBox("Rename matching subtitles for all checked videos")
-        self.subtitles.setChecked(self.settings.value("subtitles/rename", True, type=bool))
-        self.subtitles.toggled.connect(self.subtitle_rename_changed)
-        form.addRow("Subtitles", self.subtitles)
-        self.subtitle_summary = QLabel()
-        self.subtitle_summary.setObjectName("subtitleSummary")
-        self.subtitle_summary.setWordWrap(True)
-        self.subtitle_preview = QTableWidget(0, 4)
-        self.subtitle_preview.setObjectName("subtitlePreview")
-        self.subtitle_preview.setHorizontalHeaderLabels(["Status", "Subtitle file", "Will be renamed to", "Details"])
-        self.subtitle_preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.subtitle_preview.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.subtitle_preview.verticalHeader().hide()
-        self.subtitle_preview.horizontalHeader().setStretchLastSection(True)
-        self.subtitle_preview.setWordWrap(False)
-        self.subtitle_preview.setMinimumHeight(130)
-        self.subtitle_preview.setMaximumHeight(200)
-        subtitle_column = QVBoxLayout()
-        subtitle_column.setSpacing(4)
-        subtitle_column.addWidget(self.subtitle_summary)
-        subtitle_column.addWidget(self.subtitle_preview)
-        form.addRow("Subtitle preview", subtitle_column)
         for name, (label, _) in FIELDS.items():
             column = QVBoxLayout()
             column.setSpacing(2)
             row = QHBoxLayout()
             editor = QTextEdit() if name == "description" else QLineEdit()
             if name == "description":
-                editor.setFixedHeight(65)
+                editor.setFixedHeight(64)
             editor.textChanged.connect(self.update_field_states)
             reset = QToolButton()
             reset.setText("↺")
@@ -279,27 +367,25 @@ class MainWindow(QMainWindow):
             self.field_notes[name] = note
             self.reset_buttons[name] = reset
             form.addRow(label, column)
-        metadata_layout.addLayout(form)
-        panel.addWidget(metadata_group)
+        layout.addLayout(form)
+        layout.addStretch()
+        return page
 
-        artwork_group = QGroupBox("4  Review artwork")
-        artwork_layout = QHBoxLayout(artwork_group)
-        artwork_layout.setSpacing(18)
+    def build_artwork_page(self):
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(18)
         self.artwork_label = QLabel("No artwork")
         self.artwork_label.setObjectName("artworkPreview")
-        self.artwork_label.setFixedSize(150, 150)
+        self.artwork_label.setFixedSize(170, 170)
         self.artwork_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.artwork_lock = QCheckBox("Keep existing artwork")
-        self.artwork_lock.setToolTip("Preserve the artwork already embedded in the video, whatever is selected here.")
-        artwork_layout.addWidget(self.artwork_label, 0, Qt.AlignmentFlag.AlignTop)
-        artwork_controls = QVBoxLayout()
-        artwork_controls.setSpacing(8)
-        artwork_heading = QLabel("Artwork to embed")
-        artwork_heading.setObjectName("sectionTitle")
-        artwork_controls.addWidget(artwork_heading)
+        layout.addWidget(self.artwork_label, 0, Qt.AlignmentFlag.AlignTop)
+        controls = QVBoxLayout()
+        controls.setSpacing(8)
         self.artwork_info = QLabel()
         self.artwork_info.setWordWrap(True)
-        artwork_controls.addWidget(self.artwork_info)
+        controls.addWidget(self.artwork_info)
         self.artwork_mode = QComboBox()
         self.artwork_mode.setObjectName("artworkMode")
         for label, value in (("Use matched image", "auto"), ("Keep embedded", "keep"),
@@ -308,85 +394,55 @@ class MainWindow(QMainWindow):
         self.artwork_mode.setToolTip("Matched image uses the TMDB poster or still from the match. Remove deletes embedded artwork "
                                      "when changes are applied. Existing sidecar files are not deleted.")
         self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
-        artwork_controls.addWidget(self.artwork_mode)
-        artwork_actions = QHBoxLayout()
+        controls.addWidget(self.artwork_mode)
+        buttons = QHBoxLayout()
         self.artwork_tmdb = QPushButton("Browse TMDB…")
         self.artwork_tmdb.setToolTip("Choose a poster or episode thumbnail from TMDB.")
         self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
-        self.artwork_local = QPushButton("Choose image file…")
+        self.artwork_local = QPushButton("Choose file…")
         self.artwork_local.setToolTip("Choose a JPEG or PNG image from your computer.")
         self.artwork_local.clicked.connect(self.choose_local_artwork)
-        artwork_actions.addWidget(self.artwork_tmdb)
-        artwork_actions.addWidget(self.artwork_local)
-        artwork_actions.addStretch()
-        artwork_controls.addLayout(artwork_actions)
+        buttons.addWidget(self.artwork_tmdb)
+        buttons.addWidget(self.artwork_local)
+        buttons.addStretch()
+        controls.addLayout(buttons)
+        self.artwork_lock = QCheckBox("Keep existing artwork")
+        self.artwork_lock.setToolTip("Preserve the artwork already embedded in the video, whatever is selected here.")
         self.artwork_lock.toggled.connect(self.update_artwork_preview)
-        artwork_controls.addWidget(self.artwork_lock)
+        controls.addWidget(self.artwork_lock)
         self.artwork_hint = QLabel()
         self.artwork_hint.setObjectName("hint")
         self.artwork_hint.setWordWrap(True)
-        artwork_controls.addWidget(self.artwork_hint)
-        artwork_layout.addLayout(artwork_controls, 1)
-        panel.addWidget(artwork_group)
-        panel.addStretch()
-        scroll = self.review_page = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(details)
-        self.placeholder = QLabel("Select a file in the list to review its match, metadata, and artwork.")
-        self.placeholder.setObjectName("hint")
-        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setWordWrap(True)
-        self.review_stack = QStackedWidget()
-        self.review_stack.addWidget(self.placeholder)
-        self.review_stack.addWidget(scroll)
-        splitter.addWidget(self.review_stack)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
-        splitter.setSizes([380, 440])
-        splitter_state = self.settings.value("queue/splitter_state")
-        if isinstance(splitter_state, QByteArray):
-            splitter.restoreState(splitter_state)
-        splitter.splitterMoved.connect(self.save_queue_splitter)
-        splitter.handle(1).setToolTip("Drag to resize the file list and review panel")
-        layout.addWidget(splitter)
+        controls.addWidget(self.artwork_hint)
+        controls.addStretch()
+        layout.addLayout(controls, 1)
+        return page
 
-        table_header = self.table.horizontalHeader()
-        header_state = self.settings.value("queue/header_state")
-        if isinstance(header_state, QByteArray):
-            table_header.restoreState(header_state)
-        table_header.sectionMoved.connect(self.save_queue_header)
-        table_header.sectionResized.connect(self.save_queue_header)
-
-        footer = QHBoxLayout()
-        self.sidecar = QCheckBox("Save artwork sidecar")
-        self.sidecar.setToolTip("Also save the selected replacement image beside the renamed file, replacing an existing sidecar with the same name.")
-        footer.addWidget(self.sidecar)
-        footer.addStretch()
-        self.apply_button = QPushButton("Apply checked files")
-        self.apply_button.setObjectName("primary")
-        self.apply_button.setToolTip("Write the checked files (Ctrl+Return)")
-        self.apply_button.clicked.connect(self.apply_checked)
-        footer.addWidget(self.apply_button)
-        layout.addLayout(footer)
-        self.setCentralWidget(root)
-
-        self.summary_label = QLabel()
-        self.summary_label.setObjectName("hint")
-        self.progress = QProgressBar()
-        self.progress.setMaximumWidth(220)
-        self.progress.setVisible(False)
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setVisible(False)
-        self.cancel_button.clicked.connect(self.cancel_task)
-        self.statusBar().addPermanentWidget(self.progress)
-        self.statusBar().addPermanentWidget(self.cancel_button)
-        self.statusBar().addPermanentWidget(self.summary_label)
-        self.update_summary()
-        self.details = details
-        self.details.setEnabled(False)
-        self.update_episode_fields()
+    def build_subtitle_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+        self.subtitles = QCheckBox("Rename matching subtitles for all checked videos")
+        self.subtitles.setChecked(self.settings.value("subtitles/rename", True, type=bool))
+        self.subtitles.toggled.connect(self.subtitle_rename_changed)
+        layout.addWidget(self.subtitles)
+        self.subtitle_summary = QLabel()
+        self.subtitle_summary.setObjectName("subtitleSummary")
+        self.subtitle_summary.setWordWrap(True)
+        layout.addWidget(self.subtitle_summary)
+        self.subtitle_preview = QTableWidget(0, 4)
+        self.subtitle_preview.setObjectName("subtitlePreview")
+        self.subtitle_preview.setHorizontalHeaderLabels(["Status", "Subtitle file", "Will be renamed to", "Details"])
+        self.subtitle_preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.subtitle_preview.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.subtitle_preview.verticalHeader().hide()
+        self.subtitle_preview.horizontalHeader().setStretchLastSection(True)
+        self.subtitle_preview.horizontalHeader().setMinimumSectionSize(120)
+        self.subtitle_preview.setWordWrap(False)
+        self.subtitle_preview.setMinimumHeight(160)
+        layout.addWidget(self.subtitle_preview, 1)
+        return page
 
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
@@ -560,24 +616,45 @@ class MainWindow(QMainWindow):
                 else:
                     tooltip = text
                 cell.setToolTip(tooltip)
+                if column == 4 and STATUS_COLORS.get(cell.text()[:1]):
+                    cell.setForeground(QColor(STATUS_COLORS[cell.text()[:1]]))
                 self.table.setItem(row, column, cell)
         self.table.blockSignals(False)
         self.table.set_empty(not self.items)
-        self.clear_queue_button.setEnabled(bool(self.items))
-        self.batch_rename_button.setEnabled(bool(self.items))
+        self.clear_queue_action.setEnabled(bool(self.items))
+        self.batch_rename_action.setEnabled(bool(self.items))
         self.update_summary()
 
     def update_summary(self):
+        checked = sum(item.selected for item in self.items)
+        self.apply_count.setText(f"{checked} checked" if self.items else "")
+        self.apply_button.setText(f"Apply {checked} file{'' if checked == 1 else 's'}" if checked else "Apply checked files")
         if not self.items:
             self.summary_label.setText("No files in the list")
             return
-        checked = sum(item.selected for item in self.items)
         matched = sum(item.matched for item in self.items)
         needs_check = sum(item.status.startswith("Check match") for item in self.items)
-        text = f"{len(self.items)} file{'' if len(self.items) == 1 else 's'} · {checked} checked · {matched} matched"
+        text = f"{len(self.items)} file{'' if len(self.items) == 1 else 's'} · {matched} matched"
         if needs_check:
             text += f" · {needs_check} to check"
         self.summary_label.setText(text)
+
+    def show_queue_menu(self, position):
+        rows = self.selected_rows()
+        if not rows:
+            return
+        menu = QMenu(self)
+        menu.addAction("Match selected…", self.find_matches)
+        menu.addAction("Unmatch", self.unmatch)
+        menu.addSeparator()
+        menu.addAction("Check or uncheck", self.toggle_checked)
+        menu.addAction("Move up", lambda: self.move_queue_selected(-1))
+        menu.addAction("Move down", lambda: self.move_queue_selected(1))
+        menu.addSeparator()
+        folder = self.items[rows[0]].path.parent
+        menu.addAction("Show in folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+        menu.addAction("Remove from list", self.remove_selected)
+        menu.exec(self.table.viewport().mapToGlobal(position))
 
     def checked_changed(self, cell):
         if cell.column() == 0 and cell.row() < len(self.items):
@@ -738,6 +815,11 @@ class MainWindow(QMainWindow):
             self.locks[name].setChecked(name in item.locks)
         self.artwork_lock.setChecked(item.lock_artwork)
         self.artwork_lock.setToolTip("Existing embedded artwork: " + ("yes" if item.existing_artwork else "no"))
+        if item.matched:
+            confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
+            self.match_detail.setText(f"Matched to TMDB {item.tmdb_id} · {confidence}.")
+        else:
+            self.match_detail.setText("Not matched yet. Choose Match selected to find TMDB results.")
         self.refresh_subtitles()
         self.update_field_states()
         self.update_artwork_preview()
@@ -868,6 +950,7 @@ class MainWindow(QMainWindow):
 
     def refresh_subtitles(self):
         self.subtitle_preview.setRowCount(0)
+        self.subtitle_preview.setVisible(False)
         self.subtitle_summary.clear()
         if self.current is None:
             return
@@ -879,6 +962,7 @@ class MainWindow(QMainWindow):
         except OSError as error:
             self.subtitle_summary.setText(f"Could not inspect subtitles: {error}")
             return
+        self.subtitle_preview.setVisible(bool(entries))
         if not entries:
             self.subtitle_summary.setText("No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode.")
             return
@@ -960,7 +1044,7 @@ class MainWindow(QMainWindow):
         self.load_current()
         self.refresh_subtitles()
 
-    def set_busy(self, busy, message="Ready"):
+    def set_busy(self, busy, message=""):
         self.busy = busy
         self.centralWidget().setEnabled(not busy)
         self.statusBar().showMessage(message)

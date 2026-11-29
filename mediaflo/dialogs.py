@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal, Slot
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
-from .core import TMDB, SubtitleOptions, rank_artwork_options, subtitle_language
+from .core import CONFIDENCE_ORDER, TMDB, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language
 from .properties import media_property_sections
 from .queue_table import ReorderableTable
 from .workers import Worker
@@ -54,6 +54,23 @@ class MediaPropertiesDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+
+def tile_icon(pixmap, size=150):
+    """Center an image in a square tile so posters of different shapes line up."""
+    tile = QPixmap(size, size)
+    tile.fill(Qt.GlobalColor.transparent)
+    scaled = pixmap.scaled(size - 10, size - 10, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    painter = QPainter(tile)
+    painter.drawPixmap((size - scaled.width()) // 2, (size - scaled.height()) // 2, scaled)
+    painter.end()
+    return QIcon(tile)
+
+
+def loading_icon(size=150):
+    tile = QPixmap(size, size)
+    tile.fill(QColor(128, 128, 128, 60))
+    return QIcon(tile)
 
 
 LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian", "ja": "Japanese"}
@@ -116,6 +133,7 @@ class ArtworkPicker(QDialog):
             entry.setData(Qt.ItemDataRole.UserRole, option["file_path"])
             entry.setData(Qt.ItemDataRole.UserRole + 1, code)
             entry.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+            entry.setIcon(loading_icon())
             self.list.addItem(entry)
             self.entries[option["file_path"]] = entry
         left.addWidget(self.list, 1)
@@ -180,7 +198,7 @@ class ArtworkPicker(QDialog):
             return
         entry = self.entries.get(path)
         if entry is not None:
-            entry.setIcon(QIcon(pixmap))
+            entry.setIcon(tile_icon(pixmap))
 
     def preview_row(self, row):
         entry = self.list.item(row) if 0 <= row < self.list.count() else None
@@ -439,7 +457,15 @@ class SettingsDialog(QDialog):
         layout.addWidget(intro)
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
-        layout.addWidget(self.tabs, 1)
+        self.tabs.tabBar().setVisible(False)
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        self.nav = QListWidget()
+        self.nav.setObjectName("settingsNav")
+        self.nav.setFixedWidth(170)
+        body.addWidget(self.nav)
+        body.addWidget(self.tabs, 1)
+        layout.addLayout(body, 1)
 
         appearance_page = QWidget()
         appearance_layout = QVBoxLayout(appearance_page)
@@ -580,6 +606,11 @@ class SettingsDialog(QDialog):
         about_scroll.setWidget(about_page)
         self.tabs.addTab(about_scroll, "About")
 
+        for index in range(self.tabs.count()):
+            self.nav.addItem(QListWidgetItem(self.tabs.tabText(index)))
+            self.nav.item(index).setSizeHint(QSize(160, 36))
+        self.nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
+        self.nav.setCurrentRow(0)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("primary")
         buttons.accepted.connect(self.accept)
@@ -612,6 +643,11 @@ class SettingsDialog(QDialog):
 
 
 CONFIDENCE_LABELS = {"exact": "Exact title", "close": "Similar title", "weak": "Different title"}
+CONFIDENCE_REASONS = {
+    "exact": "The TMDB title matches the filename.",
+    "close": "The TMDB title is similar to the filename. Check it before applying.",
+    "weak": "The TMDB title differs from the filename. Check it before applying.",
+}
 
 
 class MatchReviewDialog(QDialog):
@@ -620,34 +656,71 @@ class MatchReviewDialog(QDialog):
     def __init__(self, rows, key, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Choose matches")
-        self.resize(960, 640)
-        self.rows = list(rows)
+        self.resize(1040, 660)
+        self.rows = [(item, list(candidates)) for item, candidates in rows]
         self.key = key
         self.choices = [candidates[0] if candidates else None for _, candidates in self.rows]
-        self.icons = {}
+        self.pixmaps = {}
         self.requested = set()
         self.alive = True
         layout = QVBoxLayout(self)
         heading = QLabel(f"Choose matches for {len(self.rows)} file(s)")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        hint = QLabel("Select a file, then choose its match on the right. “Leave unchanged” skips it. Nothing is written until you apply the files.")
+        hint = QLabel("Pick a result for each file. Leave a file unchanged to skip it. Nothing is written until you apply the files.")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         body = QHBoxLayout()
+        body.setSpacing(16)
+        left = QVBoxLayout()
         self.files = QListWidget()
         self.files.setObjectName("matchFiles")
+        self.files.setMinimumWidth(260)
+        left.addWidget(self.files, 1)
+        search_row = QHBoxLayout()
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Search another title…")
+        self.search_edit.returnPressed.connect(self.search_title)
+        self.search_button = QPushButton("Search")
+        self.search_button.clicked.connect(self.search_title)
+        search_row.addWidget(self.search_edit, 1)
+        search_row.addWidget(self.search_button)
+        left.addLayout(search_row)
+        body.addLayout(left, 3)
         self.candidates = QListWidget()
         self.candidates.setObjectName("matchCandidates")
-        self.candidates.setIconSize(QSize(46, 69))
-        body.addWidget(self.files, 2)
-        body.addWidget(self.candidates, 3)
+        self.candidates.setIconSize(QSize(60, 90))
+        self.candidates.setSpacing(4)
+        body.addWidget(self.candidates, 4)
+        detail = QVBoxLayout()
+        detail.setSpacing(6)
+        self.poster = QLabel("No poster")
+        self.poster.setObjectName("artworkPreview")
+        self.poster.setFixedSize(150, 225)
+        self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        detail.addWidget(self.poster, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.detail_title = QLabel()
+        self.detail_title.setObjectName("sectionTitle")
+        self.detail_title.setWordWrap(True)
+        detail.addWidget(self.detail_title)
+        self.detail_meta = QLabel()
+        self.detail_meta.setObjectName("hint")
+        self.detail_meta.setWordWrap(True)
+        detail.addWidget(self.detail_meta)
+        self.detail_reason = QLabel()
+        self.detail_reason.setWordWrap(True)
+        detail.addWidget(self.detail_reason)
+        self.overview = QLabel()
+        self.overview.setWordWrap(True)
+        self.overview.setAlignment(Qt.AlignmentFlag.AlignTop)
+        overview_scroll = QScrollArea()
+        overview_scroll.setWidgetResizable(True)
+        overview_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        overview_scroll.setWidget(self.overview)
+        detail.addWidget(overview_scroll, 1)
+        body.addLayout(detail, 3)
         layout.addLayout(body, 1)
-        self.detail = QLabel()
-        self.detail.setObjectName("hint")
-        self.detail.setWordWrap(True)
-        layout.addWidget(self.detail)
         actions = QHBoxLayout()
         top = QPushButton("Use top suggestions")
         top.setToolTip("Choose the first suggestion for every file that has one.")
@@ -657,13 +730,14 @@ class MatchReviewDialog(QDialog):
         actions.addWidget(top)
         actions.addWidget(leave)
         actions.addStretch()
-        layout.addLayout(actions)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
+        actions.addWidget(self.buttons)
+        layout.addLayout(actions)
         for row in range(len(self.rows)):
             self.files.addItem(QListWidgetItem())
+            self.files.item(row).setSizeHint(QSize(0, 52))
             self.update_file_row(row)
         self.files.currentRowChanged.connect(self.show_candidates)
         self.candidates.currentRowChanged.connect(self.choose)
@@ -690,14 +764,16 @@ class MatchReviewDialog(QDialog):
             _, candidates = self.rows[row]
             leave = QListWidgetItem("Leave unchanged")
             leave.setData(Qt.ItemDataRole.UserRole, None)
+            leave.setSizeHint(QSize(0, 34))
             self.candidates.addItem(leave)
             for candidate in candidates:
-                entry = QListWidgetItem(f"{candidate.title} ({candidate.year or 'year unknown'})\n{self.confidence_note(candidate)}")
+                entry = QListWidgetItem(f"{candidate.title} ({candidate.year or 'year unknown'})\n{CONFIDENCE_LABELS[candidate.confidence]}")
                 entry.setToolTip(candidate.result.get("overview") or "No overview available.")
                 poster = candidate.result.get("poster_path")
                 entry.setData(Qt.ItemDataRole.UserRole, poster)
-                if poster in self.icons:
-                    entry.setIcon(self.icons[poster])
+                entry.setSizeHint(QSize(0, 100))
+                if poster in self.pixmaps:
+                    entry.setIcon(QIcon(self.pixmaps[poster]))
                 elif poster:
                     self.request_thumbnail(poster)
                 self.candidates.addItem(entry)
@@ -707,12 +783,11 @@ class MatchReviewDialog(QDialog):
         self.show_detail(row)
 
     @staticmethod
-    def confidence_note(candidate):
-        note = CONFIDENCE_LABELS[candidate.confidence]
+    def episode_note(candidate):
         if candidate.inferred:
             _, _, season, episode = candidate.inferred
-            note = f"Episode S{season:02d}E{episode:02d} found from title · {note}"
-        return note
+            return f"Episode S{season:02d}E{episode:02d} was found from the title."
+        return CONFIDENCE_REASONS[candidate.confidence]
 
     def choose(self, index):
         row = self.files.currentRow()
@@ -725,17 +800,28 @@ class MatchReviewDialog(QDialog):
         self.update_summary()
 
     def show_detail(self, row):
-        if not 0 <= row < len(self.rows):
-            self.detail.clear()
+        choice = self.choices[row] if 0 <= row < len(self.rows) else None
+        if choice is None:
+            self.poster.setPixmap(QPixmap())
+            self.poster.setText("No poster")
+            self.detail_title.setText("Leave unchanged" if 0 <= row < len(self.rows) and self.rows[row][1] else "No match found")
+            self.detail_meta.setText("")
+            self.detail_reason.setText("This file will be left unchanged. Search for another title above." if 0 <= row < len(self.rows) and not self.rows[row][1]
+                                       else "This file will be left unchanged.")
+            self.overview.setText("")
             return
-        choice = self.choices[row]
-        if choice is not None:
-            text = f"{choice.result.get('overview') or 'No overview available.'}\nTMDB {choice.result.get('id')}"
-        elif self.rows[row][1]:
-            text = "This file will be left unchanged."
+        self.detail_title.setText(choice.title)
+        self.detail_meta.setText(f"{choice.year or 'Year unknown'} · TMDB {choice.result.get('id')}")
+        self.detail_reason.setText(self.episode_note(choice))
+        self.overview.setText(choice.result.get("overview") or "No overview available.")
+        poster = choice.result.get("poster_path")
+        if poster in self.pixmaps:
+            self.poster.setPixmap(self.pixmaps[poster].scaled(150, 225, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         else:
-            text = "TMDB found no match for this file. It will be left unchanged; search again later."
-        self.detail.setText(text)
+            self.poster.setPixmap(QPixmap())
+            self.poster.setText("Loading poster…" if poster else "No poster")
+            if poster:
+                self.request_thumbnail(poster)
 
     def update_summary(self):
         count = sum(choice is not None for choice in self.choices)
@@ -755,17 +841,53 @@ class MatchReviewDialog(QDialog):
     def leave_all_unchanged(self):
         self.set_all([None for _ in self.rows])
 
+    def search_title(self):
+        row = self.files.currentRow()
+        query = self.search_edit.text().strip()
+        if not 0 <= row < len(self.rows) or not query or not self.key:
+            return
+        self.search_button.setEnabled(False)
+        self.detail_reason.setText(f"Searching TMDB for “{query}”…")
+        worker = Worker(lambda: self.run_search(row, query), self.key)
+        worker.signals.finished.connect(self.search_finished)
+        worker.start()
+
+    def run_search(self, row, query):
+        item = self.rows[row][0]
+        try:
+            return row, query, TMDB(self.key).search(item.kind, query), ""
+        except Exception as error:
+            return row, query, [], TMDB(self.key).redact(error)
+
+    @Slot(object)
+    def search_finished(self, result):
+        row, query, results, error = result
+        self.search_button.setEnabled(True)
+        if not self.alive or not 0 <= row < len(self.rows):
+            return
+        if error:
+            self.detail_reason.setText(f"Search failed: {error}")
+            return
+        candidates = [Candidate(found, match_confidence(query, found.get("title") or found.get("name") or ""))
+                      for found in results]
+        candidates.sort(key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
+        self.rows[row] = (self.rows[row][0], candidates)
+        self.choices[row] = candidates[0] if candidates else None
+        self.update_file_row(row)
+        self.show_candidates(row)
+        self.update_summary()
+
     def request_thumbnail(self, path):
         if path in self.requested or not self.key:
             return
         self.requested.add(path)
-        worker = Worker(lambda: self.fetch_thumbnail(path))
+        worker = Worker(lambda: self.fetch_thumbnail(path), self.key)
         worker.signals.finished.connect(self.thumbnail_loaded)
         worker.start()
 
     def fetch_thumbnail(self, path):
         try:
-            return path, TMDB(self.key).thumbnail(path)
+            return path, TMDB(self.key).thumbnail(path, "w185")
         except Exception:
             return path, None
 
@@ -776,12 +898,15 @@ class MatchReviewDialog(QDialog):
         pixmap = QPixmap()
         if not self.alive or not data or not pixmap.loadFromData(data):
             return
-        icon = QIcon(pixmap)
-        self.icons[path] = icon
+        self.pixmaps[path] = pixmap
         for index in range(self.candidates.count()):
             entry = self.candidates.item(index)
             if entry.data(Qt.ItemDataRole.UserRole) == path:
-                entry.setIcon(icon)
+                entry.setIcon(QIcon(pixmap))
+        row = self.files.currentRow()
+        choice = self.choices[row] if 0 <= row < len(self.rows) else None
+        if choice is not None and choice.result.get("poster_path") == path:
+            self.show_detail(row)
 
     def selected(self):
         return [(item, choice) for (item, _), choice in zip(self.rows, self.choices) if choice is not None]

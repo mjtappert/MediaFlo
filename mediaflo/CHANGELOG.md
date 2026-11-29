@@ -1,5 +1,16 @@
 # Change notes
 
+## 0.5.0
+
+- Reorganize the window into a file list and an inspector with Match, Metadata, Artwork, and Subtitles tabs, so the fields you edit stay in view.
+- Simplify the toolbar: an Add menu, a More menu, a sort dropdown, and an apply bar that shows the checked count.
+- Add a row menu for matching, checking, moving, showing the folder, and removing files.
+- Flatten the file table, color the status, and show a short guide for an empty list.
+- Show the poster, overview, and reason for each match in the match review, and let you search for another title.
+- Keep the TMDB picker's posters aligned in square tiles with a loading placeholder.
+- Use a sidebar for Settings, and drop the "Ready" status message.
+- Rename the matching actions to Match selected, Match all, and Unmatch.
+
 ## 0.4.1
 
 - Fix a crash when background results arrived after the window that requested them had moved on.

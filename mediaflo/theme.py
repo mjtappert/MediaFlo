@@ -179,9 +179,23 @@ class ThemeController(QObject):
         down = chevron_image(arrow, "down").as_posix()
         return f"""
             QMainWindow, QScrollArea, QWidget#page {{ background: {background.name()}; }}
-            QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 8px;
-                         margin-top: 15px; padding: 18px 12px 12px; font-weight: 600; }}
-            QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 5px; }}
+            QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 10px;
+                         margin-top: 14px; padding: 16px 14px 12px; font-weight: 600; }}
+            QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 12px; padding: 0 6px; background: {panel}; }}
+            QCheckBox::indicator {{ width: 16px; height: 16px; }}
+            QLabel#welcome {{ color: {muted}; font-size: 14px; line-height: 150%; }}
+            QToolButton {{ padding: 7px 12px; border: 1px solid {border}; border-radius: 6px; }}
+            QToolButton:hover {{ border-color: {accent}; }}
+            QToolButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
+            QToolButton::menu-indicator {{ image: none; width: 0px; }}
+            QTabWidget#inspector::pane {{ border: 0; border-top: 1px solid {border}; top: -1px; }}
+            QTabBar#inspectorTabs::tab {{ padding: 9px 16px; border: 0; background: transparent; }}
+            QTabBar#inspectorTabs::tab:selected {{ font-weight: 600; border-bottom: 2px solid {accent}; }}
+            QListWidget#settingsNav {{ background: {panel}; border: 0; border-radius: 8px; padding: 6px; outline: 0; }}
+            QListWidget#settingsNav::item {{ padding: 9px 12px; border-radius: 6px; }}
+            QListWidget#settingsNav::item:selected {{ background: {accent}; color: {accent_text}; }}
+            QListWidget#matchFiles::item, QListWidget#matchCandidates::item, QListWidget#artworkOptions::item {{ padding: 8px 10px; min-height: 24px; }}
+            QListWidget#matchFiles, QListWidget#matchCandidates {{ padding: 4px; }}
             QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
             QLabel#subtitle, QLabel#hint, QLabel#attribution {{ color: {muted}; }}
             QLabel#fieldNote {{ color: {muted}; font-size: 12px; }}

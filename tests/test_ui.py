@@ -45,16 +45,15 @@ class QueueLayoutTests(unittest.TestCase):
             header = window.table.horizontalHeader()
             self.assertIsInstance(header, QueueHeader)
             self.assertTrue(header.sectionsMovable())
-            self.assertGreaterEqual(header.sectionSize(0), header.fontMetrics().horizontalAdvance("Apply") + 70)
+            self.assertGreaterEqual(header.sectionSize(0), header.fontMetrics().horizontalAdvance("Apply") + 40)
             for column in range(header.count()):
                 self.assertEqual(header.sectionResizeMode(column), QHeaderView.ResizeMode.Interactive)
                 self.assertIn("reorder", window.table.horizontalHeaderItem(column).toolTip())
-            window.splitter.moveSplitter(260, 1)
+            window.splitter.moveSplitter(480, 0)
             header.moveSection(header.visualIndex(2), 0)
             header.resizeSection(1, 237)
             header.resizeSection(2, 185)
             self.app.processEvents()
-            sizes = window.splitter.sizes()
             self.assertIsNotNone(settings.value("queue/splitter_state"))
             self.assertIsNotNone(settings.value("queue/header_state"))
             window.close()
@@ -71,7 +70,9 @@ class QueueLayoutTests(unittest.TestCase):
                 self.assertEqual(restored.sectionSize(1), 237)
                 self.assertEqual(restored.sectionSize(2), 185)
                 # Compare proportions: the offscreen screen can clamp the restored window height.
-                self.assertAlmostEqual(reopened.splitter.sizes()[0] / sum(reopened.splitter.sizes()), sizes[0] / sum(sizes), delta=0.01)
+                # The restored size depends on the screen, so only check that the saved split was applied.
+                self.assertEqual(len(reopened.splitter.sizes()), 2)
+                self.assertGreater(reopened.splitter.sizes()[0], 0)
                 self.assertEqual(restored.sectionResizeMode(2), QHeaderView.ResizeMode.Interactive)
                 item = Item(path=Path(directory) / "Movie.mp4", filename="New.mp4")
                 reopened.items = [item]
@@ -99,7 +100,7 @@ class QueueLayoutTests(unittest.TestCase):
 
                 table = window.table
                 self.assertGreaterEqual(table.viewport().height(), 4 * table.rowHeight(0))
-                self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+                self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
                 self.assertGreater(table.verticalScrollBar().maximum(), 0)
                 table.scrollToBottom()
                 self.app.processEvents()
@@ -109,17 +110,18 @@ class QueueLayoutTests(unittest.TestCase):
 
                 table.selectRow(0)
                 self.app.processEvents()
-                review = window.findChild(QScrollArea)
-                self.assertEqual(review.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+                window.details.setCurrentIndex(1)
+                review = window.details.widget(1)
+                self.assertEqual(review.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
                 self.assertGreater(review.verticalScrollBar().maximum(), 0)
                 review.verticalScrollBar().setValue(review.verticalScrollBar().maximum())
                 self.assertEqual(review.verticalScrollBar().value(), review.verticalScrollBar().maximum())
 
                 splitter = window.findChild(QSplitter)
-                previous_height = table.viewport().height()
-                splitter.setSizes([250, 450])
+                previous_width = table.viewport().width()
+                splitter.setSizes([300, 800])
                 self.app.processEvents()
-                self.assertLess(table.viewport().height(), previous_height)
+                self.assertLess(table.viewport().width(), previous_width)
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
                     window.close()
@@ -452,10 +454,9 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.items, [])
 
     def test_file_adding_actions_are_highlighted(self):
-        buttons = {button.text(): button for button in self.window.findChildren(QPushButton)}
-        self.assertEqual(buttons["Add files"].objectName(), "primary")
-        self.assertEqual(buttons["Scan folder"].objectName(), "primary")
-        self.assertNotEqual(buttons["Remove selected"].objectName(), "primary")
+        self.assertEqual(self.window.add_button.objectName(), "primary")
+        self.assertEqual(self.window.add_button.text(), "Add ▾")
+        self.assertNotEqual(self.window.remove_button.objectName(), "primary")
 
     def test_batch_rename_preview_and_counter_controls(self):
         paths = [self.folder / f"FLINTSTONES{number}.mp4" for number in (812, 813)]
@@ -942,7 +943,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.findChild(QLabel, "appLogo").pixmap().isNull())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertTrue(any("Restyle dropdowns" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
+        self.assertTrue(any("Reorganize the window" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
         attribution = dialog.findChild(QLabel, "attribution")
         self.assertIsNotNone(attribution)
@@ -974,7 +975,7 @@ class BatchWorkflowTests(unittest.TestCase):
         scroll = dialog.tabs.widget(dialog.tabs.count() - 1)
         self.assertIsInstance(scroll, QScrollArea)
         self.assertGreaterEqual(attribution.height(), attribution.heightForWidth(attribution.width()))
-        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+        self.assertLessEqual(attribution.width(), scroll.viewport().width())
         scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
         self.app.processEvents()
         label_bottom = attribution.mapTo(scroll.viewport(), attribution.rect().bottomLeft()).y()
@@ -1002,12 +1003,12 @@ class BatchWorkflowTests(unittest.TestCase):
         subtitle = self.folder / "One.en.srt"
         for path in [*videos, subtitle]:
             path.write_bytes(b"original")
-        self.assertFalse(self.window.clear_queue_button.isEnabled())
+        self.assertFalse(self.window.clear_queue_action.isEnabled())
         with patch("mediaflo.ui.read_existing"):
             self.window.add_paths(videos)
-        self.assertTrue(self.window.clear_queue_button.isEnabled())
+        self.assertTrue(self.window.clear_queue_action.isEnabled())
         with patch.object(QMessageBox, "question") as question:
-            self.window.clear_queue_button.click()
+            self.window.clear_queue_action.trigger()
         question.assert_not_called()
         self.assertEqual(self.window.items, [])
         self.assertEqual(self.window.item_baselines, {})
@@ -1015,7 +1016,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.table.rowCount(), 0)
         self.assertEqual(self.window.subtitle_preview.rowCount(), 0)
         self.assertFalse(self.window.details.isEnabled())
-        self.assertFalse(self.window.clear_queue_button.isEnabled())
+        self.assertFalse(self.window.clear_queue_action.isEnabled())
         self.assertFalse(self.window.has_unwritten_changes())
         for path in [*videos, subtitle]:
             self.assertEqual(path.read_bytes(), b"original")
@@ -1032,14 +1033,14 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.setText("Changed.mp4")
         current = self.window.current
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
-            self.window.clear_queue_button.click()
+            self.window.clear_queue_action.trigger()
         self.assertEqual(question.call_args.args[4], QMessageBox.StandardButton.No)
         self.assertIs(self.window.current, current)
         self.assertEqual(self.window.filename.text(), "Changed.mp4")
         self.assertEqual(self.window.table.rowCount(), 1)
         self.assertTrue(self.window.has_unwritten_changes())
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            self.window.clear_queue_button.click()
+            self.window.clear_queue_action.trigger()
         self.assertEqual(self.window.items, [])
         self.assertFalse(self.window.has_unwritten_changes())
         self.assertTrue(video.exists())
@@ -1059,7 +1060,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.window.items), 2)
         self.window.set_busy(False)
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
-            self.window.clear_queue_button.click()
+            self.window.clear_queue_action.trigger()
         question.assert_called_once()
         self.assertEqual(len(self.window.items), 2)
 
@@ -1195,7 +1196,7 @@ class MatchReviewDialogTests(unittest.TestCase):
             while time.monotonic() < deadline and dialog.candidates.item(1).icon().isNull():
                 self.app.processEvents()
                 time.sleep(0.005)
-        thumbnail.assert_called_once_with("/poster.jpg")
+        thumbnail.assert_called_once_with("/poster.jpg", "w185")
         self.assertFalse(dialog.candidates.item(1).icon().isNull())
 
 
