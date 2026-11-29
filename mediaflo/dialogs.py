@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThreadPool, Qt, Signal, Slot
+from PySide6.QtCore import QSize, Qt, Signal, Slot
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
@@ -56,41 +56,79 @@ class MediaPropertiesDialog(QDialog):
         layout.addWidget(buttons)
 
 
+LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian", "ja": "Japanese"}
+
+
 class ArtworkPicker(QDialog):
+    """Browse TMDB images as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
+
     def __init__(self, options, key, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Choose TMDB artwork")
-        self.resize(700, 460)
+        self.resize(940, 640)
         self.key = key
         self.options = rank_artwork_options(options)
         self.selection = None
         self.worker = None
-        layout = QHBoxLayout(self)
-        left = QVBoxLayout()
-        heading = QLabel("Available images")
+        self.current_path = None
+        self.alive = True
+        self.entries = {}
+        self.thumbnail_requests = set()
+        layout = QVBoxLayout(self)
+        heading = QLabel("Choose an image")
         heading.setObjectName("sectionTitle")
-        left.addWidget(heading)
-        hint = QLabel("Largest resolution first · Select an image to preview")
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        left.addWidget(hint)
+        layout.addWidget(heading)
+        body = QHBoxLayout()
+        body.setSpacing(18)
+        left = QVBoxLayout()
+        filters = QHBoxLayout()
+        filters.addWidget(QLabel("Language"))
+        self.language = QComboBox()
+        self.language.addItem("All languages", "")
+        codes = []
+        for option in self.options:
+            code = option.get("iso_639_1") or ""
+            if code not in codes:
+                codes.append(code)
+        for code in codes:
+            self.language.addItem(LANGUAGE_NAMES.get(code, code or "No language"), code)
+        self.language.currentIndexChanged.connect(self.apply_filter)
+        filters.addWidget(self.language)
+        filters.addStretch()
+        count = QLabel(f"{len(self.options)} images · largest first")
+        count.setObjectName("hint")
+        filters.addWidget(count)
+        left.addLayout(filters)
         self.list = QListWidget()
         self.list.setObjectName("artworkOptions")
+        self.list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.list.setIconSize(QSize(150, 150))
+        self.list.setGridSize(QSize(176, 206))
+        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.list.setMovement(QListWidget.Movement.Static)
+        self.list.setSpacing(6)
+        self.list.setWordWrap(True)
         for index, option in enumerate(self.options, 1):
-            language_code = option.get("iso_639_1")
-            language = {"en": "English", "fr": "French"}.get(language_code, language_code or "No language")
-            entry = QListWidgetItem(f"Image {index}  ·  {option.get('width', '?')} × {option.get('height', '?')}  ·  {language}")
+            code = option.get("iso_639_1") or ""
+            language = LANGUAGE_NAMES.get(code, code or "No language")
+            entry = QListWidgetItem(f"{option.get('width', '?')} × {option.get('height', '?')}\n{language}")
             entry.setToolTip(option["file_path"])
+            entry.setData(Qt.ItemDataRole.UserRole, option["file_path"])
+            entry.setData(Qt.ItemDataRole.UserRole + 1, code)
+            entry.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             self.list.addItem(entry)
-        left.addWidget(self.list)
-        layout.addLayout(left, 1)
+            self.entries[option["file_path"]] = entry
+        left.addWidget(self.list, 1)
+        body.addLayout(left, 3)
         right = QVBoxLayout()
-        self.preview = QLabel("Select artwork")
+        self.preview = QLabel("Select an image to preview it at full resolution")
         self.preview.setObjectName("artworkPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(270, 280)
+        self.preview.setWordWrap(True)
+        self.preview.setMinimumSize(320, 340)
         right.addWidget(self.preview, 1)
-        self.info = QLabel("Downloading the original-resolution image.")
+        self.info = QLabel()
+        self.info.setObjectName("hint")
         self.info.setWordWrap(True)
         right.addWidget(self.info)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -100,54 +138,101 @@ class ArtworkPicker(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         right.addWidget(self.buttons)
-        layout.addLayout(right)
+        body.addLayout(right, 2)
+        layout.addLayout(body, 1)
         self.list.currentRowChanged.connect(self.preview_row)
-        if self.options:
-            self.list.setCurrentRow(0)
+        self.list.itemDoubleClicked.connect(self.accept_double_click)
+        for option in self.options:
+            self.request_thumbnail(option["file_path"])
+        first = next((row for row in range(self.list.count()) if not self.list.item(row).isHidden()), -1)
+        if first >= 0:
+            self.list.setCurrentRow(first)
 
-    def preview_row(self, row):
-        if not 0 <= row < len(self.options):
+    def apply_filter(self):
+        code = self.language.currentData()
+        for row in range(self.list.count()):
+            entry = self.list.item(row)
+            entry.setHidden(bool(code) and entry.data(Qt.ItemDataRole.UserRole + 1) != code)
+        if self.list.currentItem() is None or self.list.currentItem().isHidden():
+            first = next((row for row in range(self.list.count()) if not self.list.item(row).isHidden()), -1)
+            self.list.setCurrentRow(first)
+
+    def request_thumbnail(self, path):
+        if path in self.thumbnail_requests or not self.key:
             return
-        self.selection = None
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
-        self.list.setEnabled(False)
-        self.preview.setText("Downloading preview…")
-        path = self.options[row]["file_path"]
-        self.worker = Worker(lambda: TMDB(self.key).artwork(path), self.key)
-        self.worker.signals.finished.connect(self.preview_finished)
-        self.worker.signals.failed.connect(self.preview_failed)
-        QThreadPool.globalInstance().start(self.worker)
+        self.thumbnail_requests.add(path)
+        worker = Worker(lambda: self.fetch_thumbnail(path), self.key)
+        worker.signals.finished.connect(self.thumbnail_loaded)
+        worker.start()
+
+    def fetch_thumbnail(self, path):
+        try:
+            return path, TMDB(self.key).thumbnail(path, "w342")
+        except Exception:
+            return path, None
 
     @Slot(object)
-    def preview_finished(self, result):
-        self.worker = None
-        self.list.setEnabled(True)
-        data, image_type = result
+    def thumbnail_loaded(self, result):
+        path, data = result
         pixmap = QPixmap()
-        if not data or not pixmap.loadFromData(data):
+        if not self.alive or not data or not pixmap.loadFromData(data):
+            self.thumbnail_requests.discard(path)
+            return
+        entry = self.entries.get(path)
+        if entry is not None:
+            entry.setIcon(QIcon(pixmap))
+
+    def preview_row(self, row):
+        entry = self.list.item(row) if 0 <= row < self.list.count() else None
+        if entry is None:
+            return
+        path = entry.data(Qt.ItemDataRole.UserRole)
+        self.current_path = path
+        self.selection = None
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        self.preview.setPixmap(QPixmap())
+        self.preview.setText("Downloading the full-resolution image…")
+        self.info.setText("")
+        self.worker = Worker(lambda: self.fetch_full(path), self.key)
+        self.worker.signals.finished.connect(self.preview_loaded)
+        self.worker.start()
+
+    def fetch_full(self, path):
+        try:
+            data, image_type = TMDB(self.key).artwork(path)
+            return path, data, image_type, ""
+        except Exception as error:
+            return path, None, "", TMDB(self.key).redact(error)
+
+    @Slot(object)
+    def preview_loaded(self, result):
+        path, data, image_type, error = result
+        if path != self.current_path:
+            return
+        self.worker = None
+        if not self.alive:
+            return
+        pixmap = QPixmap()
+        if error or not data:
+            self.preview.setText("Preview unavailable")
+            self.info.setText(error)
+            return
+        if not pixmap.loadFromData(data):
             self.preview.setText("Could not decode image")
             return
         self.selection = (data, image_type)
-        self.preview.setPixmap(pixmap.scaled(260, 270, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        self.info.setText(f"Image to embed: {pixmap.width()} × {pixmap.height()} pixels")
+        self.preview.setPixmap(pixmap.scaled(340, 340, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        language = LANGUAGE_NAMES.get(self.list.currentItem().data(Qt.ItemDataRole.UserRole + 1), "no language")
+        self.info.setText(f"{pixmap.width()} × {pixmap.height()} pixels · {language}. Images are embedded at this size.")
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
 
-    @Slot(str)
-    def preview_failed(self, error):
-        self.worker = None
-        self.list.setEnabled(True)
-        self.preview.setText("Preview unavailable")
-        self.info.setText(error)
+    def accept_double_click(self, entry):
+        if self.selection is not None and entry.data(Qt.ItemDataRole.UserRole) == self.current_path:
+            self.accept()
 
-    def reject(self):
-        if self.worker is None:
-            super().reject()
-
-    def closeEvent(self, event):
-        if self.worker is not None:
-            event.ignore()
-        else:
-            super().closeEvent(event)
+    def done(self, result):
+        self.alive = False
+        super().done(result)
 
 
 def release_notes():
@@ -397,6 +482,21 @@ class SettingsDialog(QDialog):
         output_layout.addStretch()
         self.tabs.addTab(self.output_page, "Save location")
 
+        filenames_page = QWidget()
+        filenames_layout = QVBoxLayout(filenames_page)
+        filenames_group = QGroupBox("Release tags")
+        filenames_group_layout = QVBoxLayout(filenames_group)
+        self.keep_release_tags = QCheckBox("Keep release tags such as 1080p, 4K, or pt1 in new filenames")
+        self.keep_release_tags.setChecked(settings.value("filenames/keep_release_tags", True, type=bool))
+        filenames_group_layout.addWidget(self.keep_release_tags)
+        filenames_hint = QLabel("Tags are left out of the TMDB search either way. When kept, they follow the title, for example Dune (2021).1080p.mp4.")
+        filenames_hint.setObjectName("hint")
+        filenames_hint.setWordWrap(True)
+        filenames_group_layout.addWidget(filenames_hint)
+        filenames_layout.addWidget(filenames_group)
+        filenames_layout.addStretch()
+        self.tabs.addTab(filenames_page, "Filenames")
+
         self.subtitle_page = QWidget()
         subtitle_layout = QVBoxLayout(self.subtitle_page)
         subtitle_group = QGroupBox("Subtitle renaming")
@@ -517,8 +617,6 @@ CONFIDENCE_LABELS = {"exact": "Exact title", "close": "Similar title", "weak": "
 class MatchReviewDialog(QDialog):
     """Pick a TMDB match for each of any number of files; nothing is downloaded until the choices are accepted."""
 
-    thumbnailReady = Signal(str, object)
-
     def __init__(self, rows, key, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Choose matches")
@@ -529,7 +627,6 @@ class MatchReviewDialog(QDialog):
         self.icons = {}
         self.requested = set()
         self.alive = True
-        self.thumbnailReady.connect(self.thumbnail_loaded)
         layout = QVBoxLayout(self)
         heading = QLabel(f"Choose matches for {len(self.rows)} file(s)")
         heading.setObjectName("sectionTitle")
@@ -662,12 +759,20 @@ class MatchReviewDialog(QDialog):
         if path in self.requested or not self.key:
             return
         self.requested.add(path)
-        worker = Worker(lambda: TMDB(self.key).thumbnail(path), self.key)
-        worker.signals.finished.connect(lambda data: self.thumbnailReady.emit(path, data))
-        QThreadPool.globalInstance().start(worker)
+        worker = Worker(lambda: self.fetch_thumbnail(path))
+        worker.signals.finished.connect(self.thumbnail_loaded)
+        worker.start()
 
-    @Slot(str, object)
-    def thumbnail_loaded(self, path, data):
+    def fetch_thumbnail(self, path):
+        try:
+            return path, TMDB(self.key).thumbnail(path)
+        except Exception:
+            return path, None
+
+    @Slot(object)
+    def thumbnail_loaded(self, result):
+        path, data = result
+        self.requested.discard(path)
         pixmap = QPixmap()
         if not self.alive or not data or not pixmap.loadFromData(data):
             return

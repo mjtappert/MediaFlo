@@ -32,6 +32,8 @@ EPISODE_PATTERN = re.compile(r"(?i)s(\d{1,3})[\s._-]*e(\d{1,4})(?!\d)")
 SEASON_FOLDER_PATTERN = re.compile(r"(?i)(?:season[ ._-]*|s)(\d{1,3})")
 EPISODE_ONLY_PATTERN = re.compile(r"(?i)^e(?:pisode)?[ ._-]*(\d{1,4})(?!\d)")
 YEAR_PATTERN = re.compile(r"(?:^|\s)[\[(]?(19\d{2}|20\d{2})[\])]?(?:\s|$)")
+# Release tags such as 1080p, 4K, pt1, or Part 2 are kept in filenames but left out of the search.
+RELEASE_TAG_PATTERN = re.compile(r"(?i)\b(?:\d{3,4}p|[248]k|pt\s?\d{1,2}|part\s?\d{1,2}|cd\s?\d{1,2}|disc\s?\d{1,2})\b")
 
 
 @dataclass
@@ -42,6 +44,7 @@ class Item:
     season: int = 0
     episode: int = 0
     filename: str = ""
+    release_tags: tuple = ()
     values: dict = field(default_factory=dict)
     existing: dict = field(default_factory=dict)
     locks: set = field(default_factory=set)
@@ -153,14 +156,27 @@ def guess(path: Path) -> Item:
     prefix = stem[:match.start()] if match else stem
     prefix = re.sub(r"[._]+", " ", prefix)
     prefix = YEAR_PATTERN.sub(" ", prefix)
+    prefix = RELEASE_TAG_PATTERN.sub(" ", prefix)
     query = re.sub(r"\s+", " ", prefix).strip(" -")
+    tags = release_tags(stem)
     if match or episode_only:
         if not match or not query:
             query = folder
         return Item(path=path, kind="tv", query=query,
                     season=int(match.group(1)) if match else folder_season,
-                    episode=int(match.group(2)) if match else int(episode_only.group(1)), filename=path.name)
-    return Item(path=path, query=query, filename=path.name)
+                    episode=int(match.group(2)) if match else int(episode_only.group(1)), filename=path.name,
+                    release_tags=tags)
+    return Item(path=path, query=query, filename=path.name, release_tags=tags)
+
+
+def release_tags(stem):
+    """Release tags in a filename, in order, without repeats (for example 1080p, 4K, pt1)."""
+    tags = []
+    for tag in RELEASE_TAG_PATTERN.findall(re.sub(r"[._]+", " ", stem)):
+        tag = " ".join(tag.split())
+        if tag.casefold() not in {existing.casefold() for existing in tags}:
+            tags.append(tag)
+    return tuple(tags)
 
 
 @lru_cache(maxsize=8192)
@@ -206,7 +222,7 @@ def safe_component(value):
     return value
 
 
-def proposed_filename(item):
+def proposed_filename(item, keep_tags=True):
     title = item.values.get("title", "").strip()
     if item.kind == "tv":
         series = item.values.get("series", "").strip()
@@ -219,6 +235,8 @@ def proposed_filename(item):
         if not title or not year:
             raise ValueError("A movie title and release year are required.")
         name = f"{title} ({year.group()})"
+    if keep_tags and item.release_tags:
+        name += "".join(f".{tag.replace(' ', '')}" for tag in item.release_tags)
     return safe_component(name) + item.path.suffix
 
 
@@ -363,8 +381,8 @@ class TMDB:
             return bytes(data), "png"
         raise ValueError("The downloaded artwork is not a JPEG or PNG image.")
 
-    def thumbnail(self, path):
-        with self.session.get("https://image.tmdb.org/t/p/w92" + path, timeout=20) as response:
+    def thumbnail(self, path, size="w92"):
+        with self.session.get(f"https://image.tmdb.org/t/p/{size}" + path, timeout=20) as response:
             response.raise_for_status()
             return response.content
 

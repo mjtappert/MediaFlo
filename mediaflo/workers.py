@@ -1,12 +1,13 @@
 import threading
 
-from PySide6.QtCore import QObject, QRunnable, Signal
+from PySide6.QtCore import QObject, QRunnable, Signal, Slot, QThreadPool
 
 
 class WorkerSignals(QObject):
     finished = Signal(object)
     failed = Signal(str)
     progress = Signal(int, int)
+    done = Signal(object)
 
 
 class TaskControl:
@@ -27,6 +28,7 @@ class TaskControl:
 class Worker(QRunnable):
     def __init__(self, function, secret="", reports_progress=False):
         super().__init__()
+        self.setAutoDelete(False)
         self.function = function
         self.secret = secret
         self.reports_progress = reports_progress
@@ -35,6 +37,11 @@ class Worker(QRunnable):
 
     def cancel(self):
         self.control.cancel_event.set()
+
+    def start(self, pool=None):
+        """Run on the thread pool, keeping this worker alive until its results have been delivered."""
+        _registry.keep(self)
+        (pool or QThreadPool.globalInstance()).start(self)
 
     def run(self):
         try:
@@ -45,3 +52,24 @@ class Worker(QRunnable):
             if self.secret:
                 message = message.replace(self.secret, "[redacted]")
             self.signals.failed.emit(message)
+        finally:
+            self.signals.done.emit(self)
+
+
+class _Registry(QObject):
+    """Holds running workers so Python cannot free them before their queued results are delivered."""
+
+    def __init__(self):
+        super().__init__()
+        self.active = set()
+
+    def keep(self, worker):
+        self.active.add(worker)
+        worker.signals.done.connect(self.release)
+
+    @Slot(object)
+    def release(self, worker):
+        self.active.discard(worker)
+
+
+_registry = _Registry()

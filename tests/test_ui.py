@@ -9,12 +9,12 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QMimeData, QPointF, QSettings, Qt, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTextEdit
 
 from mediaflo import __version__
-from mediaflo.core import Candidate, Item, SubtitleOptions
+from mediaflo.core import TMDB, Candidate, Item, SubtitleOptions
 from mediaflo.dialogs import ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow
@@ -427,7 +427,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "Save location", "Subtitles", "Artwork", "TMDB", "About"])
+                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "TMDB", "About"])
         self.assertEqual(dialog.appearance.currentData(), "system")
         self.assertEqual(dialog.tmdb_key.echoMode(), QLineEdit.EchoMode.Password)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
@@ -942,7 +942,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.findChild(QLabel, "appLogo").pixmap().isNull())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertTrue(any("last folder" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
+        self.assertTrue(any("Restyle dropdowns" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
         attribution = dialog.findChild(QLabel, "attribution")
         self.assertIsNotNone(attribution)
@@ -1177,6 +1177,26 @@ class MatchReviewDialogTests(unittest.TestCase):
         self.assertIsNone(dialog.choices[1])
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
         self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file(s)")
+
+
+    def test_poster_thumbnails_load_for_each_match_candidate(self):
+        image = QImage(20, 30, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.red)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        png = bytes(buffer.data())
+        show = Item(path=Path("/tmp/library/Show - S01E01.mp4"))
+        candidates = [Candidate({"id": 5, "name": "Show", "poster_path": "/poster.jpg"}, "exact")]
+        with patch.object(TMDB, "thumbnail", return_value=png) as thumbnail:
+            dialog = MatchReviewDialog([(show, candidates)], "key")
+            self.addCleanup(dialog.close)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and dialog.candidates.item(1).icon().isNull():
+                self.app.processEvents()
+                time.sleep(0.005)
+        thumbnail.assert_called_once_with("/poster.jpg")
+        self.assertFalse(dialog.candidates.item(1).icon().isNull())
 
 
 class WindowTests(unittest.TestCase):

@@ -412,7 +412,9 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             options = dialog.options()
+            previous_keep = self.keep_release_tags()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
+            self.settings.setValue("filenames/keep_release_tags", dialog.keep_release_tags.isChecked())
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("output/organize_tv", dialog.organize_tv.isChecked())
@@ -422,9 +424,27 @@ class MainWindow(QMainWindow):
             self.theme.set_mode(dialog.appearance.currentData())
             self.settings.sync()
             self.save_current()
+            self.update_proposed_filenames(previous_keep)
             self.refresh()
+            self.load_current()
             self.refresh_subtitles()
             self.refresh_key_banner()
+
+    def keep_release_tags(self):
+        return self.settings.value("filenames/keep_release_tags", True, type=bool)
+
+    def update_proposed_filenames(self, previous_keep):
+        """Apply a changed release-tag setting to matched files whose filename was not edited by hand."""
+        for item in self.items:
+            if not item.matched:
+                continue
+            try:
+                old = proposed_filename(item, previous_keep)
+                new = proposed_filename(item, self.keep_release_tags())
+            except ValueError:
+                continue
+            if item.filename == old:
+                item.filename = new
 
     def subtitle_options(self):
         return SubtitleOptions(
@@ -957,7 +977,7 @@ class MainWindow(QMainWindow):
         self.cancel_button.setVisible(progress)
         self.cancel_button.setEnabled(True)
         self.cancel_button.setText("Cancel")
-        self.pool.start(self.worker)
+        self.worker.start(self.pool)
 
     @Slot(int, int)
     def update_progress(self, done, total):
@@ -1145,7 +1165,7 @@ class MainWindow(QMainWindow):
         item.values = {**item.existing, **values}
         item.proposed = dict(item.values)
         try:
-            item.filename = proposed_filename(item)
+            item.filename = proposed_filename(item, self.keep_release_tags())
         except ValueError:
             item.filename = item.path.name
         item.matched = True

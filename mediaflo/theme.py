@@ -1,9 +1,10 @@
 import re
 import sys
+import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QTimer, Qt
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPixmap, QPolygon
 from PySide6.QtWidgets import QStyleFactory
 
 
@@ -32,6 +33,26 @@ def read_omarchy_colors(path):
     if not {"background", "foreground"}.issubset(result):
         return {}
     return result
+
+
+ARROW_DIR = Path(tempfile.gettempdir()) / "mediaflo-theme"
+
+
+def chevron_image(color, direction):
+    """Render a chevron as a PNG so style sheets can use it for dropdown and spin box arrows."""
+    ARROW_DIR.mkdir(exist_ok=True)
+    path = ARROW_DIR / f"chevron-{direction}-{color.lstrip('#')}.png"
+    if not path.exists():
+        pixmap = QPixmap(24, 24)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(color), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        points = [QPoint(6, 9), QPoint(12, 15), QPoint(18, 9)] if direction == "down" else [QPoint(6, 15), QPoint(12, 9), QPoint(18, 15)]
+        painter.drawPolyline(QPolygon(points))
+        painter.end()
+        pixmap.save(str(path))
+    return path
 
 
 def mix(first, second, amount):
@@ -151,6 +172,11 @@ class ThemeController(QObject):
         muted = mix(background, foreground, 0.72).name()
         accent = palette.color(QPalette.ColorRole.Highlight).name()
         accent_text = contrast_text(QColor(accent)).name()
+        field = palette.color(QPalette.ColorRole.Base).name()
+        handle = mix(background, foreground, 0.32).name()
+        arrow = mix(background, foreground, 0.78).name()
+        up = chevron_image(arrow, "up").as_posix()
+        down = chevron_image(arrow, "down").as_posix()
         return f"""
             QMainWindow, QScrollArea, QWidget#page {{ background: {background.name()}; }}
             QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 8px;
@@ -167,8 +193,32 @@ class ThemeController(QObject):
             QPushButton:hover {{ border-color: {accent}; }}
             QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
             QPushButton:disabled {{ color: {muted}; background: {panel}; border-color: {border}; }}
-            QLineEdit, QTextEdit, QComboBox, QSpinBox {{ padding: 5px; border: 1px solid {border}; border-radius: 4px; }}
-            QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {accent}; }}
+            QLineEdit, QTextEdit {{ padding: 5px; border: 1px solid {border}; border-radius: 6px; }}
+            QLineEdit:focus, QTextEdit:focus {{ border-color: {accent}; }}
+            QComboBox {{ padding: 5px 10px; padding-right: 30px; border: 1px solid {border}; border-radius: 6px; min-height: 18px; }}
+            QComboBox:hover {{ border-color: {muted}; }}
+            QComboBox:focus, QComboBox:on {{ border-color: {accent}; }}
+            QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: top right; width: 28px; border: 0; background: transparent; }}
+            QComboBox::down-arrow {{ image: url({down}); width: 12px; height: 12px; }}
+            QComboBox QAbstractItemView {{ background: {field}; border: 1px solid {border}; border-radius: 6px; padding: 4px;
+                                           outline: 0; selection-background-color: {accent}; selection-color: {accent_text}; }}
+            QComboBox QAbstractItemView::item {{ min-height: 24px; padding: 4px 8px; border-radius: 4px; }}
+            QSpinBox {{ padding: 5px 10px; padding-right: 30px; border: 1px solid {border}; border-radius: 6px; }}
+            QSpinBox:hover {{ border-color: {muted}; }}
+            QSpinBox:focus {{ border-color: {accent}; }}
+            QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 26px; border: 0; background: transparent; }}
+            QSpinBox::up-button {{ subcontrol-position: top right; height: 13px; margin: 3px 3px 0 0; border-top-right-radius: 4px; }}
+            QSpinBox::down-button {{ subcontrol-position: bottom right; height: 13px; margin: 0 3px 3px 0; border-bottom-right-radius: 4px; }}
+            QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {panel}; }}
+            QSpinBox::up-arrow {{ image: url({up}); width: 12px; height: 12px; }}
+            QSpinBox::down-arrow {{ image: url({down}); width: 12px; height: 12px; }}
+            QScrollBar:vertical {{ background: transparent; width: 14px; margin: 2px 2px 2px 0; }}
+            QScrollBar:horizontal {{ background: transparent; height: 14px; margin: 0 2px 2px 2px; }}
+            QScrollBar::handle:vertical {{ background: {handle}; min-height: 36px; margin: 0 3px; border-radius: 4px; }}
+            QScrollBar::handle:horizontal {{ background: {handle}; min-width: 36px; margin: 3px 0; border-radius: 4px; }}
+            QScrollBar::handle:hover {{ background: {muted}; }}
+            QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: 0; background: none; }}
+            QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
             QLineEdit[changed="true"], QTextEdit[changed="true"] {{ border: 2px solid {accent}; }}
             QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
             QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}

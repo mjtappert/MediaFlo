@@ -676,5 +676,41 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(MP4(self.source)["\xa9nam"], ["New title"])
 
 
+class ReleaseTagSearchTests(unittest.TestCase):
+    def test_resolution_and_part_tags_are_left_out_of_the_search(self):
+        cases = {
+            "Dune.2021.1080p.mp4": "Dune",
+            "The Matrix.4K.mp4": "The Matrix",
+            "Ghostbusters.pt1.mp4": "Ghostbusters",
+            "Ghostbusters.pt2.mp4": "Ghostbusters",
+            "Some Film Part 2.mp4": "Some Film",
+            "Heat (1995) 720p.m4v": "Heat",
+        }
+        for name, query in cases.items():
+            with self.subTest(name=name):
+                item = guess(Path("/tmp/library") / name)
+                self.assertEqual(item.query, query)
+                self.assertEqual(item.filename, name)
+
+    def test_release_tags_are_kept_in_the_proposed_filename_unless_turned_off(self):
+        item = guess(Path("/tmp/library/Dune.2021.1080p.mp4"))
+        self.assertEqual(item.release_tags, ("1080p",))
+        item.values = {"title": "Dune", "date": "2021-10-22"}
+        self.assertEqual(proposed_filename(item), "Dune (2021).1080p.mp4")
+        self.assertEqual(proposed_filename(item, keep_tags=False), "Dune (2021).mp4")
+
+    def test_part_tags_keep_multi_part_movies_apart(self):
+        first = guess(Path("/tmp/library/Ghostbusters.pt1.mp4"))
+        second = guess(Path("/tmp/library/Ghostbusters.pt2.mp4"))
+        for item in (first, second):
+            item.values = {"title": "Ghostbusters", "date": "1984-06-08"}
+        self.assertEqual(proposed_filename(first), "Ghostbusters (1984).pt1.mp4")
+        self.assertEqual(proposed_filename(second), "Ghostbusters (1984).pt2.mp4")
+
+    def test_tags_do_not_change_episode_search(self):
+        item = guess(Path("/tmp/library/3 Body Problem.S01E01.1080p.mp4"))
+        self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "3 Body Problem", 1, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

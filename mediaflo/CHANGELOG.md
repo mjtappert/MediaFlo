@@ -1,5 +1,13 @@
 # Change notes
 
+## 0.4.1
+
+- Fix a crash when background results arrived after the window that requested them had moved on.
+- Load poster thumbnails reliably in the match review, and retry any that fail.
+- Restyle dropdowns, spin box buttons, and scrollbars to match the rest of the app.
+- Keep release tags such as 1080p, 4K, or pt1 in new filenames, separated by a dot, and leave them out of the TMDB search. A new Filenames setting can strip them.
+- Redesign the TMDB artwork picker as a thumbnail grid with a language filter and a larger preview.
+
 ## 0.4.0
 
 - Remember the last folder used to add or scan media.
