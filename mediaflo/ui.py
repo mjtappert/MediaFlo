@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
@@ -30,15 +31,15 @@ STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 
 
 def display_status(status):
-    if status.startswith("Done with warning"):
-        return "⚠ " + status
-    if status == "Done":
-        return "✓ Done"
-    if status.startswith(("Failed", "Match failed")):
-        return "✗ " + status
-    if status.startswith("Check match"):
-        return "⚠ " + status
-    return status
+    """Status values are stored in English; only the text shown to the user is translated."""
+    glyph = ""
+    if status.startswith("Done with warning") or status.startswith("Check match"):
+        glyph = "⚠ "
+    elif status == "Done":
+        glyph = "✓ "
+    elif status.startswith(("Failed", "Match failed")):
+        glyph = "✗ "
+    return glyph + tr(status)
 
 
 def use_candidate_identity(item, candidate):
@@ -47,8 +48,8 @@ def use_candidate_identity(item, candidate):
         item.kind = "tv"
 
 
-def make_clients(keys):
-    return {source: make_client(source, key) for source, key in keys.items()}
+def make_clients(keys, languages=("en", "en", "US")):
+    return {source: make_client(source, key, *languages) for source, key in keys.items()}
 
 
 def gather_candidates(clients, item):
@@ -58,7 +59,7 @@ def gather_candidates(clients, item):
         try:
             candidates += [(index, candidate) for candidate in find_candidates(client, item)]
         except Exception as error:
-            errors.append(f"{SOURCE_NAMES[source]}: {client.redact(error)}")
+            errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[source], v1=client.redact(error)))
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
     ordered = [candidate for _, candidate in candidates]
     return item, ordered, "" if ordered else "; ".join(errors)
@@ -67,7 +68,7 @@ def gather_candidates(clients, item):
 class MainWindow(QMainWindow):
     def __init__(self, check_updates=False):
         super().__init__()
-        self.setWindowTitle(f"MediaFlo {__version__}")
+        self.setWindowTitle(tr("MediaFlo {v0}").format(v0=__version__))
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
         self.resize(1250, 850)
         self.settings = QSettings()
@@ -107,21 +108,21 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         logo = QLabel()
         logo.setObjectName("appLogo")
-        logo.setAccessibleName("MediaFlo logo")
+        logo.setAccessibleName(tr("MediaFlo logo"))
         logo.setPixmap(self.windowIcon().pixmap(40, 40))
         header.addWidget(logo)
         branding = QVBoxLayout()
         branding.setSpacing(0)
-        title = QLabel("MediaFlo")
+        title = QLabel(tr("MediaFlo"))
         title.setObjectName("appTitle")
-        subtitle = QLabel("Organize your movies and TV, one review at a time.")
+        subtitle = QLabel(tr("Organize your movies and TV, one review at a time."))
         subtitle.setObjectName("subtitle")
         branding.addWidget(title)
         branding.addWidget(subtitle)
         header.addLayout(branding)
         header.addStretch()
-        settings_button = QPushButton("Settings")
-        settings_button.setToolTip("Open settings (Ctrl+,)")
+        settings_button = QPushButton(tr("Settings"))
+        settings_button.setToolTip(tr("Open settings (Ctrl+,)"))
         settings_button.clicked.connect(self.configure)
         header.addWidget(settings_button)
         layout.addLayout(header)
@@ -132,7 +133,7 @@ class MainWindow(QMainWindow):
         self.banner_text = QLabel()
         self.banner_text.setWordWrap(True)
         banner.addWidget(self.banner_text, 1)
-        banner_button = QPushButton("Open Settings")
+        banner_button = QPushButton(tr("Open Settings"))
         banner_button.clicked.connect(self.configure)
         banner.addWidget(banner_button)
         layout.addWidget(self.key_banner)
@@ -152,16 +153,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.splitter, 1)
 
         footer = QHBoxLayout()
-        self.sidecar = QCheckBox("Save artwork sidecar")
-        self.sidecar.setToolTip("Also save the selected replacement image beside the renamed file, replacing an existing sidecar with the same name.")
+        self.sidecar = QCheckBox(tr("Save artwork sidecar"))
+        self.sidecar.setToolTip(tr("Also save the selected replacement image beside the renamed file, replacing an existing sidecar with the same name."))
         footer.addWidget(self.sidecar)
         footer.addStretch()
         self.apply_count = QLabel()
         self.apply_count.setObjectName("hint")
         footer.addWidget(self.apply_count)
-        self.apply_button = QPushButton("Apply checked files")
+        self.apply_button = QPushButton(tr("Apply checked files"))
         self.apply_button.setObjectName("primary")
-        self.apply_button.setToolTip("Write the checked files (Ctrl+Return)")
+        self.apply_button.setToolTip(tr("Write the checked files (Ctrl+Return)"))
         self.apply_button.clicked.connect(self.apply_checked)
         footer.addWidget(self.apply_button)
         layout.addLayout(footer)
@@ -172,7 +173,7 @@ class MainWindow(QMainWindow):
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(220)
         self.progress.setVisible(False)
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setVisible(False)
         self.cancel_button.clicked.connect(self.cancel_task)
         self.statusBar().addPermanentWidget(self.progress)
@@ -189,43 +190,43 @@ class MainWindow(QMainWindow):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
         add_menu = QMenu(self)
-        add_menu.addAction("Add files…", self.add_files).setShortcut(QKeySequence("Ctrl+O"))
-        add_menu.addAction("Scan folder…", self.add_folder).setShortcut(QKeySequence("Ctrl+Shift+O"))
+        add_menu.addAction(tr("Add files…"), self.add_files).setShortcut(QKeySequence("Ctrl+O"))
+        add_menu.addAction(tr("Scan folder…"), self.add_folder).setShortcut(QKeySequence("Ctrl+Shift+O"))
         self.add_button = QPushButton()
         self.add_button.setObjectName("primary")
-        self.add_button.setText("Add ▾")
-        self.add_button.setToolTip("Add videos and subtitles (Ctrl+O), or scan a folder (Ctrl+Shift+O)")
+        self.add_button.setText(tr("Add ▾"))
+        self.add_button.setToolTip(tr("Add videos and subtitles (Ctrl+O), or scan a folder (Ctrl+Shift+O)"))
         self.add_button.setMenu(add_menu)
         toolbar.addWidget(self.add_button)
-        self.remove_button = QPushButton("Remove")
-        self.remove_button.setToolTip("Remove the selected files from the list (Delete). Files on disk are not changed.")
+        self.remove_button = QPushButton(tr("Remove"))
+        self.remove_button.setToolTip(tr("Remove the selected files from the list (Delete). Files on disk are not changed."))
         self.remove_button.clicked.connect(self.remove_selected)
         toolbar.addWidget(self.remove_button)
         more_menu = QMenu(self)
-        self.clear_queue_action = more_menu.addAction("Clear queue", self.clear_queue)
-        self.clear_queue_action.setToolTip("Remove all files from the list without deleting or modifying them.")
+        self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
+        self.clear_queue_action.setToolTip(tr("Remove all files from the list without deleting or modifying them."))
         self.clear_queue_action.setEnabled(False)
-        self.batch_rename_action = more_menu.addAction("Batch rename…", self.batch_rename)
+        self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
         self.batch_rename_action.setEnabled(False)
         more = QPushButton()
-        more.setText("More ▾")
-        more.setToolTip("Clear the queue or batch rename the checked files")
+        more.setText(tr("More ▾"))
+        more.setToolTip(tr("Clear the queue or batch rename the checked files"))
         more.setMenu(more_menu)
         toolbar.addWidget(more)
         toolbar.addStretch()
         self.sort_combo = QComboBox()
-        self.sort_combo.setToolTip("Sort the list. Drag a row or use the row menu to move it.")
+        self.sort_combo.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
         for label, value in (("Original name A–Z", "original_asc"), ("Original name Z–A", "original_desc"),
                              ("Proposed name A–Z", "new_asc"), ("Proposed name Z–A", "new_desc"),
                              ("Queue order", "queue")):
-            self.sort_combo.addItem(label, value)
+            self.sort_combo.addItem(tr(label), value)
         self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
-        toolbar.addWidget(QLabel("Sort"))
+        toolbar.addWidget(QLabel(tr("Sort")))
         toolbar.addWidget(self.sort_combo)
         layout.addLayout(toolbar)
         self.table = DropTable()
-        self.table.setToolTip("Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows.")
+        self.table.setToolTip(tr("Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows."))
         self.table.setAlternatingRowColors(True)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.verticalHeader().setDefaultSectionSize(36)
@@ -251,13 +252,13 @@ class MainWindow(QMainWindow):
         self.details.setObjectName("inspector")
         self.details.tabBar().setObjectName("inspectorTabs")
         self.details.currentChanged.connect(self.mark_inspector_tab)
-        self.details.addTab(self.scrolled(self.build_match_page()), "Match")
-        self.details.addTab(self.scrolled(self.build_metadata_page()), "Metadata")
-        self.details.addTab(self.scrolled(self.build_artwork_page()), "Artwork")
-        self.details.addTab(self.scrolled(self.build_subtitle_page()), "Subtitles")
+        self.details.addTab(self.scrolled(self.build_match_page()), tr("Match"))
+        self.details.addTab(self.scrolled(self.build_metadata_page()), tr("Metadata"))
+        self.details.addTab(self.scrolled(self.build_artwork_page()), tr("Artwork"))
+        self.details.addTab(self.scrolled(self.build_subtitle_page()), tr("Subtitles"))
         self.details.setEnabled(False)
         self.mark_inspector_tab(0)
-        self.placeholder = QLabel("Select a file in the list to review its match, metadata, artwork, and subtitles.")
+        self.placeholder = QLabel(tr("Select a file in the list to review its match, metadata, artwork, and subtitles."))
         self.placeholder.setObjectName("welcome")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
@@ -288,17 +289,17 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        hint = QLabel("Choose matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.")
+        hint = QLabel(tr("Choose matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files."))
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         search = QHBoxLayout()
         self.kind = QComboBox()
-        self.kind.addItem("Movie", "movie")
-        self.kind.addItem("TV episode", "tv")
+        self.kind.addItem(tr("Movie"), "movie")
+        self.kind.addItem(tr("TV episode"), "tv")
         self.kind.currentIndexChanged.connect(self.update_episode_fields)
         self.query = QLineEdit()
-        self.query.setPlaceholderText("Movie or series title")
+        self.query.setPlaceholderText(tr("Movie or series title"))
         self.query.returnPressed.connect(self.find_matches)
         self.season = QSpinBox()
         self.season.setRange(0, 999)
@@ -317,29 +318,28 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.episode_fields, 0, Qt.AlignmentFlag.AlignLeft)
         actions = QHBoxLayout()
         actions.setSpacing(8)
-        self.search_button = QPushButton("Match selected…")
+        self.search_button = QPushButton(tr("Match selected…"))
         self.search_button.setObjectName("primary")
-        self.search_button.setToolTip("Find matches for the selected files from every available source and review them together (Ctrl+M).")
+        self.search_button.setToolTip(tr("Find matches for the selected files from every available source and review them together (Ctrl+M)."))
         self.search_button.clicked.connect(self.find_matches)
         match_all_menu = QMenu(self)
-        match_all_menu.addAction("All sources", lambda: self.match_all(None))
+        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None))
         for source in ("tmdb", "tvdb", "tvmaze"):
-            match_all_menu.addAction(f"{SOURCE_NAMES[source]} only", lambda _checked=False, name=source: self.match_all(name))
+            match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]), lambda _checked=False, name=source: self.match_all(name))
         self.match_all_button = QPushButton()
-        self.match_all_button.setText("Match all ▾")
-        self.match_all_button.setToolTip("Take the top result for every unmatched file (Ctrl+Shift+M). Choose a source to use only that one. "
-                                         "Matches with a different title are flagged for checking.")
+        self.match_all_button.setText(tr("Match all ▾"))
+        self.match_all_button.setToolTip(tr("Take the top result for every unmatched file (Ctrl+Shift+M). Choose a source to use only that one. Matches with a different title are flagged for checking."))
         self.match_all_button.setMenu(match_all_menu)
-        self.unmatch_button = QPushButton("Unmatch")
-        self.unmatch_button.setToolTip("Clear the selected match and restore its original filename and embedded metadata.")
+        self.unmatch_button = QPushButton(tr("Unmatch"))
+        self.unmatch_button.setToolTip(tr("Clear the selected match and restore its original filename and embedded metadata."))
         self.unmatch_button.clicked.connect(self.unmatch)
         actions.addWidget(self.search_button)
         actions.addWidget(self.match_all_button)
         actions.addWidget(self.unmatch_button)
         actions.addStretch()
         layout.addLayout(actions)
-        self.properties_button = QPushButton("Media properties")
-        self.properties_button.setToolTip("Inspect the selected file's video, audio, and subtitle tracks.")
+        self.properties_button = QPushButton(tr("Media properties"))
+        self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
         self.properties_button.clicked.connect(self.show_media_properties)
         layout.addWidget(self.properties_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.match_detail = QLabel()
@@ -354,17 +354,17 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        hint = QLabel("Changed fields are outlined. Keep existing preserves a field's embedded value; ↺ returns it to the proposed value.")
+        hint = QLabel(tr("Changed fields are outlined. Keep existing preserves a field's embedded value; ↺ returns it to the proposed value."))
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         form = QFormLayout()
         form.setSpacing(8)
         self.filename = QLineEdit()
-        self.filename.setPlaceholderText("Proposed filename")
+        self.filename.setPlaceholderText(tr("Proposed filename"))
         self.filename.textEdited.connect(self.filename_edited)
         self.filename.editingFinished.connect(self.refresh_subtitles)
-        form.addRow("Filename", self.filename)
+        form.addRow(tr("Filename"), self.filename)
         for name, (label, _) in FIELDS.items():
             column = QVBoxLayout()
             column.setSpacing(2)
@@ -375,11 +375,11 @@ class MainWindow(QMainWindow):
             editor.textChanged.connect(self.update_field_states)
             reset = QToolButton()
             reset.setText("↺")
-            reset.setToolTip("Reset to the proposed value")
-            reset.setAccessibleName(f"Reset {label}")
+            reset.setToolTip(tr("Reset to the proposed value"))
+            reset.setAccessibleName(tr("Reset {v0}").format(v0=label))
             reset.clicked.connect(lambda _checked=False, field_name=name: self.reset_field(field_name))
-            lock = QCheckBox("Keep existing")
-            lock.setToolTip("Preserve this field's current embedded value, even if it is empty.")
+            lock = QCheckBox(tr("Keep existing"))
+            lock.setToolTip(tr("Preserve this field's current embedded value, even if it is empty."))
             lock.toggled.connect(self.update_field_states)
             row.addWidget(editor, 1)
             row.addWidget(reset)
@@ -393,7 +393,7 @@ class MainWindow(QMainWindow):
             self.locks[name] = lock
             self.field_notes[name] = note
             self.reset_buttons[name] = reset
-            form.addRow(label, column)
+            form.addRow(tr(label), column)
         layout.addLayout(form)
         layout.addStretch()
         return page
@@ -403,7 +403,7 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(page)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(18)
-        self.artwork_label = QLabel("No artwork")
+        self.artwork_label = QLabel(tr("No artwork"))
         self.artwork_label.setObjectName("artworkPreview")
         self.artwork_label.setFixedSize(170, 170)
         self.artwork_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -417,24 +417,23 @@ class MainWindow(QMainWindow):
         self.artwork_mode.setObjectName("artworkMode")
         for label, value in (("Use matched image", "auto"), ("Keep embedded", "keep"),
                              ("Remove artwork", "remove"), ("Chosen image", "custom")):
-            self.artwork_mode.addItem(label, value)
-        self.artwork_mode.setToolTip("Matched image uses the poster or still from the matched source. Remove deletes embedded artwork "
-                                     "when changes are applied. Existing sidecar files are not deleted.")
+            self.artwork_mode.addItem(tr(label), value)
+        self.artwork_mode.setToolTip(tr("Matched image uses the poster or still from the matched source. Remove deletes embedded artwork when changes are applied. Existing sidecar files are not deleted."))
         self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
         controls.addWidget(self.artwork_mode)
         buttons = QHBoxLayout()
-        self.artwork_tmdb = QPushButton("Browse artwork…")
-        self.artwork_tmdb.setToolTip("Choose a poster or episode image from the source this file was matched with.")
+        self.artwork_tmdb = QPushButton(tr("Browse artwork…"))
+        self.artwork_tmdb.setToolTip(tr("Choose a poster or episode image from the source this file was matched with."))
         self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
-        self.artwork_local = QPushButton("Choose file…")
-        self.artwork_local.setToolTip("Choose a JPEG or PNG image from your computer.")
+        self.artwork_local = QPushButton(tr("Choose file…"))
+        self.artwork_local.setToolTip(tr("Choose a JPEG or PNG image from your computer."))
         self.artwork_local.clicked.connect(self.choose_local_artwork)
         buttons.addWidget(self.artwork_tmdb)
         buttons.addWidget(self.artwork_local)
         buttons.addStretch()
         controls.addLayout(buttons)
-        self.artwork_lock = QCheckBox("Keep existing artwork")
-        self.artwork_lock.setToolTip("Preserve the artwork already embedded in the video, whatever is selected here.")
+        self.artwork_lock = QCheckBox(tr("Keep existing artwork"))
+        self.artwork_lock.setToolTip(tr("Preserve the artwork already embedded in the video, whatever is selected here."))
         self.artwork_lock.toggled.connect(self.update_artwork_preview)
         controls.addWidget(self.artwork_lock)
         self.artwork_hint = QLabel()
@@ -450,7 +449,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        self.subtitles = QCheckBox("Rename matching subtitles for all checked videos")
+        self.subtitles = QCheckBox(tr("Rename matching subtitles for all checked videos"))
         self.subtitles.setChecked(self.settings.value("subtitles/rename", True, type=bool))
         self.subtitles.toggled.connect(self.subtitle_rename_changed)
         layout.addWidget(self.subtitles)
@@ -460,7 +459,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.subtitle_summary)
         self.subtitle_preview = QTableWidget(0, 4)
         self.subtitle_preview.setObjectName("subtitlePreview")
-        self.subtitle_preview.setHorizontalHeaderLabels(["Status", "Subtitle file", "Will be renamed to", "Details"])
+        self.subtitle_preview.setHorizontalHeaderLabels([tr("Status"), tr("Subtitle file"), tr("Will be renamed to"), tr("Details")])
         self.subtitle_preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.subtitle_preview.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.subtitle_preview.verticalHeader().hide()
@@ -483,7 +482,7 @@ class MainWindow(QMainWindow):
         self.update_worker = None
         if not is_newer(latest["version"]):
             if self.update_manual:
-                QMessageBox.information(self, "Up to date", f"You have the latest version ({__version__}).")
+                QMessageBox.information(self, tr("Up to date"), tr("You have the latest version ({v0}).").format(v0=__version__))
             return
         if not self.update_manual and self.settings.value("updates/last_offered", "", type=str) == latest["version"]:
             return
@@ -494,18 +493,18 @@ class MainWindow(QMainWindow):
     def update_failed(self, message):
         self.update_worker = None
         if self.update_manual:
-            QMessageBox.warning(self, "Update check failed", f"MediaFlo could not check for updates: {message}")
+            QMessageBox.warning(self, tr("Update check failed"), tr("MediaFlo could not check for updates: {v0}").format(v0=message))
 
     def offer_update(self, latest):
         box = QMessageBox(self)
-        box.setWindowTitle("Update available")
-        box.setText(f"MediaFlo {latest['version']} is available. You have {__version__}.")
+        box.setWindowTitle(tr("Update available"))
+        box.setText(tr("MediaFlo {v0} is available. You have {v1}.").format(v0=latest['version'], v1=__version__))
         notes = latest["notes"].strip()
         if notes:
             box.setInformativeText(notes[:800] + ("…" if len(notes) > 800 else ""))
-        download_button = box.addButton("Download update", QMessageBox.ButtonRole.AcceptRole)
-        page_button = box.addButton("Release page", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        download_button = box.addButton(tr("Download update"), QMessageBox.ButtonRole.AcceptRole)
+        page_button = box.addButton(tr("Release page"), QMessageBox.ButtonRole.ActionRole)
+        box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         clicked = box.clickedButton()
         if clicked is download_button:
@@ -519,9 +518,7 @@ class MainWindow(QMainWindow):
                         self.update_downloaded, message="Downloading the update…")
 
     def update_downloaded(self, path):
-        QMessageBox.information(self, "Update downloaded", f"The new version is saved at:\n{path}\n\n"
-                                "Close MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. "
-                                "Then run the installer or launcher again to update the dependencies.")
+        QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
 
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
@@ -540,8 +537,8 @@ class MainWindow(QMainWindow):
         row = self.table.currentRow()
         cell = self.table.item(row, 2) if row >= 0 else None
         if cell is not None:
-            cell.setText(text)
-            cell.setToolTip(text)
+            cell.setText(tr(text))
+            cell.setToolTip(tr(text))
 
     def configure(self):
         dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
@@ -559,7 +556,14 @@ class MainWindow(QMainWindow):
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
+            self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
+            self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
+            self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
             self.theme.set_mode(dialog.appearance.currentData())
+            previous_language = self.settings.value("appearance/language", "system", type=str)
+            self.settings.setValue("appearance/language", dialog.interface_language.currentData())
+            if dialog.interface_language.currentData() != previous_language:
+                QMessageBox.information(self, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
             self.settings.sync()
             self.save_current()
             self.update_proposed_filenames(previous_keep)
@@ -602,6 +606,12 @@ class MainWindow(QMainWindow):
 
 
 
+    def language_settings(self):
+        """(metadata language, artwork language, country) from Settings → Metadata."""
+        return (self.settings.value("metadata/language", "en", type=str),
+                self.settings.value("artwork/language", "en", type=str),
+                self.settings.value("metadata/country", "US", type=str))
+
     def source_keys(self):
         """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
         keys = {}
@@ -615,8 +625,7 @@ class MainWindow(QMainWindow):
 
     def refresh_key_banner(self):
         missing = not (keystore.load_key(self.settings, "tmdb") or keystore.load_key(self.settings, "tvdb"))
-        self.banner_text.setText("Add a TMDB or TheTVDB key in Settings → Metadata to search movies and more sources. "
-                                 "TVMaze searches TV without a key.")
+        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies and more sources. TVMaze searches TV without a key."))
         self.key_banner.setVisible(missing)
 
     def input_directory(self):
@@ -629,14 +638,14 @@ class MainWindow(QMainWindow):
         return str(Path.home())
 
     def add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Add videos and subtitles", self.input_directory(), "Video and subtitles (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Video and subtitles (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)"))
         if paths:
             self.settings.setValue("input/last_directory", str(Path(paths[0]).absolute().parent))
             self.settings.sync()
             self.add_paths(paths)
 
     def add_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Scan folder (not recursive)", self.input_directory())
+        path = QFileDialog.getExistingDirectory(self, tr("Scan folder (not recursive)"), self.input_directory())
         if path:
             self.settings.setValue("input/last_directory", str(Path(path).absolute()))
             self.settings.sync()
@@ -654,7 +663,7 @@ class MainWindow(QMainWindow):
             try:
                 read_existing(item)
             except Exception as error:
-                errors.append(f"{path.name}: {error}")
+                errors.append(tr("{v0}: {v1}").format(v0=path.name, v1=error))
                 continue
             item.values = item.existing.copy()
             self.items.append(item)
@@ -670,9 +679,9 @@ class MainWindow(QMainWindow):
         unmatched_subtitles = [Path(path).name for path in paths if Path(path).suffix.lower() == ".srt"
                                and os.path.normcase(os.path.abspath(path)) not in associated]
         if unmatched_subtitles:
-            QMessageBox.information(self, "Subtitles not linked yet", "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
+            QMessageBox.information(self, tr("Subtitles not linked yet"), "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
         if errors:
-            QMessageBox.warning(self, "Could not read some files", "\n".join(errors))
+            QMessageBox.warning(self, tr("Could not read some files"), "\n".join(errors))
 
     def refresh(self):
         self.table.blockSignals(True)
@@ -691,9 +700,9 @@ class MainWindow(QMainWindow):
                 if not entries:
                     subtitles = "None"
                 elif any(entry.blocking for entry in entries):
-                    subtitles = f"⚠ {len(entries)} linked, needs attention"
+                    subtitles = tr("⚠ {v0} linked, needs attention").format(v0=len(entries))
                 else:
-                    subtitles = f"✓ {len(entries)} linked"
+                    subtitles = tr("✓ {v0} linked").format(v0=len(entries))
             except OSError:
                 subtitle_names = []
                 subtitles = "Could not inspect"
@@ -707,7 +716,7 @@ class MainWindow(QMainWindow):
                     tooltip = item.status
                 else:
                     tooltip = text
-                cell.setToolTip(tooltip)
+                cell.setToolTip(tr(tooltip))
                 if column == 4 and STATUS_COLORS.get(cell.text()[:1]):
                     cell.setForeground(QColor(STATUS_COLORS[cell.text()[:1]]))
                 self.table.setItem(row, column, cell)
@@ -719,33 +728,33 @@ class MainWindow(QMainWindow):
 
     def update_summary(self):
         checked = sum(item.selected for item in self.items)
-        self.apply_count.setText(f"{checked} checked" if self.items else "")
-        self.apply_button.setText(f"Apply {checked} file{'' if checked == 1 else 's'}" if checked else "Apply checked files")
+        self.apply_count.setText(tr("{v0} checked").format(v0=checked) if self.items else "")
+        self.apply_button.setText(tr("Apply {v0} file{v1}").format(v0=checked, v1='' if checked == 1 else 's') if checked else tr("Apply checked files"))
         if not self.items:
-            self.summary_label.setText("No files in the list")
+            self.summary_label.setText(tr("No files in the list"))
             return
         matched = sum(item.matched for item in self.items)
         needs_check = sum(item.status.startswith("Check match") for item in self.items)
-        text = f"{len(self.items)} file{'' if len(self.items) == 1 else 's'} · {matched} matched"
+        text = tr("{v0} file{v1} · {v2} matched").format(v0=len(self.items), v1='' if len(self.items) == 1 else 's', v2=matched)
         if needs_check:
-            text += f" · {needs_check} to check"
-        self.summary_label.setText(text)
+            text += tr(" · {v0} to check").format(v0=needs_check)
+        self.summary_label.setText(tr(text))
 
     def show_queue_menu(self, position):
         rows = self.selected_rows()
         if not rows:
             return
         menu = QMenu(self)
-        menu.addAction("Match selected…", self.find_matches)
-        menu.addAction("Unmatch", self.unmatch)
+        menu.addAction(tr("Match selected…"), self.find_matches)
+        menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addSeparator()
-        menu.addAction("Check or uncheck", self.toggle_checked)
-        menu.addAction("Move up", lambda: self.move_queue_selected(-1))
-        menu.addAction("Move down", lambda: self.move_queue_selected(1))
+        menu.addAction(tr("Check or uncheck"), self.toggle_checked)
+        menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
+        menu.addAction(tr("Move down"), lambda: self.move_queue_selected(1))
         menu.addSeparator()
         folder = self.items[rows[0]].path.parent
-        menu.addAction("Show in folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
-        menu.addAction("Remove from list", self.remove_selected)
+        menu.addAction(tr("Show in folder"), lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+        menu.addAction(tr("Remove from list"), self.remove_selected)
         menu.exec(self.table.viewport().mapToGlobal(position))
 
     def checked_changed(self, cell):
@@ -815,7 +824,7 @@ class MainWindow(QMainWindow):
         self.save_current()
         selected = [item for item in self.items if item.selected]
         if not selected:
-            QMessageBox.information(self, "Nothing selected", "Check the files you want to rename.")
+            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to rename."))
             return
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -829,11 +838,11 @@ class MainWindow(QMainWindow):
             try:
                 warnings = rename_entry(entry)
             except OSError as error:
-                rows.append((old_path.name, "Failed", str(error)))
-                rows.extend((later.item.path.name, "Not renamed", "Stopped after an earlier failure") for later in dialog.plan[index + 1:])
+                rows.append((old_path.name, tr("Failed"), str(error)))
+                rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in dialog.plan[index + 1:])
                 break
             completed += 1
-            rows.append((old_path.name, "Renamed with warning" if warnings else "Renamed", "\n".join(warnings) or entry.target.name))
+            rows.append((old_path.name, tr("Renamed with warning") if warnings else tr("Renamed"), "\n".join(warnings) or entry.target.name))
             baseline = list(self.item_baselines[id(item)])
             if baseline[4] == old_path.name:
                 baseline[4] = item.path.name
@@ -849,7 +858,7 @@ class MainWindow(QMainWindow):
             self.item_baselines[id(item)] = tuple(baseline)
         self.refresh()
         self.load_current()
-        summary = f"Renamed {completed} of {len(dialog.plan)} files."
+        summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(dialog.plan))
         if any(outcome != "Renamed" for _, outcome, _ in rows):
             ResultsDialog("Batch rename results", summary, rows, self).exec()
         else:
@@ -910,9 +919,9 @@ class MainWindow(QMainWindow):
         if item.matched:
             confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
             source = SOURCE_NAMES.get(item.match_source, "")
-            self.match_detail.setText(f"Matched to {(source + ' ') if source else ''}{item.tmdb_id} · {confidence}.")
+            self.match_detail.setText(tr("Matched to {v0}{v1} · {v2}.").format(v0=source + ' ' if source else '', v1=item.tmdb_id, v2=confidence))
         else:
-            self.match_detail.setText("Not matched yet. Choose Match selected to find results.")
+            self.match_detail.setText(tr("Not matched yet. Choose Match selected to find results."))
         self.refresh_subtitles()
         self.update_field_states()
         self.update_artwork_preview()
@@ -974,7 +983,7 @@ class MainWindow(QMainWindow):
         pixmap = QPixmap()
         if data and pixmap.loadFromData(data):
             self.artwork_label.setPixmap(pixmap.scaled(136, 136, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-            source += f"\n{pixmap.width()} × {pixmap.height()} pixels"
+            source += tr("\n{v0} × {v1} pixels").format(v0=pixmap.width(), v1=pixmap.height())
         else:
             self.artwork_label.clear()
             self.artwork_label.setText("Preview unavailable" if data else "No artwork")
@@ -990,7 +999,7 @@ class MainWindow(QMainWindow):
         can_browse = item.matched and item.tmdb_id is not None
         self.artwork_tmdb.setEnabled(not locked and can_browse)
         source = SOURCE_NAMES.get(item.match_source, "")
-        self.artwork_tmdb.setText(f"Browse {source} artwork…" if source else "Browse artwork…")
+        self.artwork_tmdb.setText(tr("Browse {v0} artwork…").format(v0=source) if source else "Browse artwork…")
         self.artwork_tmdb.setToolTip("Choose a poster or episode image from the source this file was matched with." if can_browse
                                      else "Match the file first.")
         self.artwork_hint.setText("Unlock artwork to choose a different option." if locked else
@@ -1003,7 +1012,7 @@ class MainWindow(QMainWindow):
         item = self.current
         if item is None or self.artwork_lock.isChecked():
             return
-        filename, _ = QFileDialog.getOpenFileName(self, "Choose artwork", str(item.path.parent), "Images (*.jpg *.jpeg *.png)")
+        filename, _ = QFileDialog.getOpenFileName(self, tr("Choose artwork"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
         if not filename:
             return
         try:
@@ -1015,10 +1024,10 @@ class MainWindow(QMainWindow):
             if not image_type or not QPixmap().loadFromData(data):
                 raise ValueError("Choose a valid JPEG or PNG image.")
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Invalid artwork", str(error))
+            QMessageBox.warning(self, tr("Invalid artwork"), str(error))
             return
         item.custom_artwork, item.custom_artwork_type = data, image_type
-        item.custom_artwork_source = f"Local image: {Path(filename).name}"
+        item.custom_artwork_source = tr("Local image: {v0}").format(v0=Path(filename).name)
         item.artwork_choice = "custom"
         self.update_artwork_preview()
 
@@ -1030,10 +1039,11 @@ class MainWindow(QMainWindow):
         source = item.match_source or self.metadata_source()
         key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
         if source != "tvmaze" and not key:
-            QMessageBox.information(self, "API key needed", f"Add your {SOURCE_NAMES[source]} API key in Settings first.")
+            QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings first.").format(v0=SOURCE_NAMES[source]))
             return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
-        self.run_worker(lambda: make_client(source, key).artwork_options(*signature),
+        languages = self.language_settings()
+        self.run_worker(lambda: make_client(source, key, *languages).artwork_options(*signature),
                         lambda options: self.show_artwork_options(item, signature, source, key, options),
                         key, "Loading artwork options…")
 
@@ -1041,9 +1051,9 @@ class MainWindow(QMainWindow):
         if not any(candidate is item for candidate in self.items) or not item.matched or signature != (item.kind, item.tmdb_id, item.season, item.episode):
             return
         if not any(option.get("file_path") for option in options):
-            QMessageBox.information(self, "Artwork", "No alternative artwork is available for this title.")
+            QMessageBox.information(self, tr("Artwork"), tr("No alternative artwork is available for this title."))
             return
-        dialog = ArtworkPicker(options, make_client(source, key), self)
+        dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
             item.custom_artwork, item.custom_artwork_type = dialog.selection
             item.custom_artwork_source = SOURCE_NAMES[source]
@@ -1058,37 +1068,37 @@ class MainWindow(QMainWindow):
         if self.current is None:
             return
         if not self.subtitles.isChecked():
-            self.subtitle_summary.setText("Subtitle renaming is off for this batch. Turn it on above to rename matching subtitles.")
+            self.subtitle_summary.setText(tr("Subtitle renaming is off for this batch. Turn it on above to rename matching subtitles."))
             return
         try:
             entries = subtitle_entries(self.current, self.filename.text().strip(), self.subtitle_options(), self.items)
         except OSError as error:
-            self.subtitle_summary.setText(f"Could not inspect subtitles: {error}")
+            self.subtitle_summary.setText(tr("Could not inspect subtitles: {v0}").format(v0=error))
             return
         self.subtitle_preview.setVisible(bool(entries))
         if not entries:
-            self.subtitle_summary.setText("No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode.")
+            self.subtitle_summary.setText(tr("No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode."))
             return
         renamed = sum(entry.destination is not None and entry.destination != entry.path for entry in entries)
         blocked = sum(entry.blocking for entry in entries)
-        summary = f"{len(entries)} subtitle(s) linked to this file: {renamed} will be renamed"
+        summary = tr("{v0} subtitle(s) linked to this file: {v1} will be renamed").format(v0=len(entries), v1=renamed)
         if blocked:
-            summary += f" · {blocked} need attention before this file can be renamed"
-        self.subtitle_summary.setText(summary)
+            summary += tr(" · {v0} need attention before this file can be renamed").format(v0=blocked)
+        self.subtitle_summary.setText(tr(summary))
         self.subtitle_preview.setRowCount(len(entries))
         for row, entry in enumerate(entries):
             if entry.blocking:
-                status, target, details = "⚠ Needs attention", "—", entry.message
+                status, target, details = tr("⚠ Needs attention"), "—", entry.message
             elif entry.destination is None:
-                status, target, details = "– Not renamed", "—", entry.message
+                status, target, details = tr("– Not renamed"), "—", entry.message
             elif entry.destination == entry.path:
-                status, target, details = "✓ Already named", entry.path.name, entry.reason
+                status, target, details = tr("✓ Already named"), entry.path.name, entry.reason
             else:
-                status, target, details = "✓ Will rename", entry.destination.name, entry.reason or entry.message
+                status, target, details = tr("✓ Will rename"), entry.destination.name, entry.reason or entry.message
             will_rename = entry.destination is not None and entry.destination != entry.path and not entry.blocking
             for column, text in enumerate((status, entry.path.name, target, details)):
                 cell = QTableWidgetItem(text)
-                cell.setToolTip(text)
+                cell.setToolTip(tr(text))
                 if column == 2 and will_rename:
                     font = cell.font()
                     font.setBold(True)
@@ -1112,8 +1122,7 @@ class MainWindow(QMainWindow):
         self.save_current()
         removing = [self.items[row] for row in rows]
         if any(self.item_baselines.get(id(item)) != self.item_state(item) for item in removing):
-            if QMessageBox.question(self, "Remove files", "Remove the selected files and discard their unwritten changes? "
-                                    "The files on disk are not changed.", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            if QMessageBox.question(self, tr("Remove files"), tr("Remove the selected files and discard their unwritten changes? The files on disk are not changed."), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         self.current = None
@@ -1133,8 +1142,7 @@ class MainWindow(QMainWindow):
             return
         self.save_current()
         if self.has_unwritten_changes() and QMessageBox.question(
-            self, "Clear queue", "Discard unwritten changes for all files and clear the queue? "
-            "The original files will not be modified or deleted.",
+            self, tr("Clear queue"), tr("Discard unwritten changes for all files and clear the queue? The original files will not be modified or deleted."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -1163,7 +1171,7 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(True)
         self.cancel_button.setVisible(progress)
         self.cancel_button.setEnabled(True)
-        self.cancel_button.setText("Cancel")
+        self.cancel_button.setText(tr("Cancel"))
         self.worker.start(self.pool)
 
     @Slot(int, int)
@@ -1175,7 +1183,7 @@ class MainWindow(QMainWindow):
         if self.worker is not None:
             self.worker.cancel()
             self.cancel_button.setEnabled(False)
-            self.cancel_button.setText("Cancelling…")
+            self.cancel_button.setText(tr("Cancelling…"))
 
     def end_task(self):
         self.worker = None
@@ -1194,7 +1202,7 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def worker_failed(self, error):
         self.end_task()
-        QMessageBox.warning(self, "MediaFlo", error)
+        QMessageBox.warning(self, tr("MediaFlo"), tr(error))
 
     def find_matches(self):
         if self.busy:
@@ -1205,9 +1213,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Select one or more files to find matches for.", 8000)
             return
         keys = self.source_keys()
+        languages = self.language_settings()
 
         def search_all(control):
-            clients = make_clients(keys)
+            clients = make_clients(keys, languages)
             rows = []
             for index, item in enumerate(items):
                 if control.cancelled:
@@ -1227,7 +1236,8 @@ class MainWindow(QMainWindow):
                 item.status = "No matches found"
         self.refresh()
         self.load_current()
-        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], keys, self)
+        languages = self.language_settings()
+        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], keys, self, languages)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         chosen = dialog.selected()
@@ -1235,7 +1245,7 @@ class MainWindow(QMainWindow):
             return
 
         def fetch_chosen(control):
-            clients = make_clients(keys)
+            clients = make_clients(keys, languages)
             outcomes = []
             for index, (item, candidate) in enumerate(chosen):
                 if control.cancelled:
@@ -1267,21 +1277,21 @@ class MainWindow(QMainWindow):
         if not items:
             if not self.items:
                 return
-            if QMessageBox.question(self, "Re-match all", f"Every file is already matched. Re-match all {len(self.items)} files? "
-                                    "Their current matches and unapplied metadata edits will be replaced.",
+            if QMessageBox.question(self, tr("Re-match all"), tr("Every file is already matched. Re-match all {v0} files? Their current matches and unapplied metadata edits will be replaced.").format(v0=len(self.items)),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
             items = list(self.items)
         keys = self.source_keys()
+        languages = self.language_settings()
         if only is not None:
             if only not in keys:
-                QMessageBox.information(self, "API key needed", f"Add your {SOURCE_NAMES[only]} API key in Settings → Metadata first.")
+                QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings → Metadata first.").format(v0=SOURCE_NAMES[only]))
                 return
             keys = {only: keys[only]}
 
         def match_everything(control):
-            clients = make_clients(keys)
+            clients = make_clients(keys, languages)
             outcomes = []
             for index, item in enumerate(items):
                 if control.cancelled:
@@ -1308,7 +1318,7 @@ class MainWindow(QMainWindow):
         for item, candidate, outcome in outcomes:
             if candidate is None or isinstance(outcome, str):
                 item.status = outcome if outcome == "No matches found" else "Match failed: " + outcome
-                rows.append((item.path.name, "Not matched", outcome))
+                rows.append((item.path.name, tr("Not matched"), outcome))
                 continue
             use_candidate_identity(item, candidate)
             item.match_source = candidate.source
@@ -1318,14 +1328,14 @@ class MainWindow(QMainWindow):
                 item.status = "Ready for review"
             else:
                 item.status = "Check match: title differs — review"
-                rows.append((item.path.name, "Check match", f"Matched to “{candidate.title}”. Confirm it is correct."))
+                rows.append((item.path.name, tr("Check match"), tr("Matched to “{v0}”. Confirm it is correct.").format(v0=candidate.title)))
             count += 1
             if warning:
-                rows.append((item.path.name, "Artwork missing", warning))
+                rows.append((item.path.name, tr("Artwork missing"), warning))
         self.refresh()
         self.load_current()
         note = "Cancelled. " if self.last_cancelled else ""
-        message = f"{note}Matched {count} of {len(outcomes)} files. Review each match and its subtitles before applying."
+        message = tr("{v0}Matched {v1} of {v2} files. Review each match and its subtitles before applying.").format(v0=note, v1=count, v2=len(outcomes))
         if rows:
             ResultsDialog("Match results", message, rows, self).exec()
         else:
@@ -1336,7 +1346,7 @@ class MainWindow(QMainWindow):
         item = self.current
         if item is None:
             return
-        if QMessageBox.question(self, "Unmatch file", "Remove this match and restore the original filename, embedded metadata, and artwork? Unsaved edits for this file will be discarded.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, tr("Unmatch file"), tr("Remove this match and restore the original filename, embedded metadata, and artwork? Unsaved edits for this file will be discarded.")) != QMessageBox.StandardButton.Yes:
             return
         item.matched = False
         item.match_signature = None
@@ -1376,15 +1386,15 @@ class MainWindow(QMainWindow):
         self.save_current()
         selected = [item for item in self.items if item.selected]
         if not selected:
-            QMessageBox.information(self, "Nothing selected", "Check the files you want to apply.")
+            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to apply."))
             return
         subtitle_message = "Matching subtitles will also be renamed." if self.subtitles.isChecked() else "Subtitles will be left unchanged."
         destination = self.settings.value("output/directory", "", type=str)
         organize_tv = self.settings.value("output/organize_tv", False, type=bool)
-        location_message = f"Save location: {destination}" if destination else "Save location: original folders"
+        location_message = tr("Save location: {v0}").format(v0=destination) if destination else "Save location: original folders"
         if organize_tv:
             location_message += "\nTV files will be organized into show and season folders."
-        if QMessageBox.question(self, "Apply changes", f"Tag and rename {len(selected)} checked file(s)?\n{subtitle_message}\n{location_message}\n\nFiles are copied before changes are committed. This requires free disk space equal to the largest file.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, tr("Apply changes"), tr("Tag and rename {v0} checked file(s)?\n{v1}\n{v2}\n\nFiles are copied before changes are committed. This requires free disk space equal to the largest file.").format(v0=len(selected), v1=subtitle_message, v2=location_message)) != QMessageBox.StandardButton.Yes:
             return
         sidecar = self.sidecar.isChecked()
         if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
@@ -1403,7 +1413,7 @@ class MainWindow(QMainWindow):
                         overwritten.append(str(path))
                 seen.add(key)
             if overwritten and QMessageBox.question(
-                    self, "Overwrite artwork?", "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
+                    self, tr("Overwrite artwork?"), "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         subtitles = self.subtitles.isChecked()
@@ -1437,13 +1447,13 @@ class MainWindow(QMainWindow):
         rows = []
         for item, error, warnings in outcomes:
             if error is not None:
-                rows.append((item.path.name, "Failed", error))
+                rows.append((item.path.name, tr("Failed"), error))
             elif warnings:
-                rows.append((item.path.name, "Done with warning", "\n".join(warnings)))
+                rows.append((item.path.name, tr("Done with warning"), "\n".join(warnings)))
         if self.last_cancelled:
-            rows.extend((item.path.name, "Not applied", "Cancelled before this file was processed.")
+            rows.extend((item.path.name, tr("Not applied"), tr("Cancelled before this file was processed."))
                         for item in selected[len(outcomes):])
-        summary = f"Completed {done} of {len(selected)} files."
+        summary = tr("Completed {v0} of {v1} files.").format(v0=done, v1=len(selected))
         if self.last_cancelled:
             summary = "Cancelled. " + summary
         if rows:
@@ -1453,13 +1463,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.busy:
-            QMessageBox.information(self, "MediaFlo", "Please wait for the current operation to finish.")
+            QMessageBox.information(self, tr("MediaFlo"), tr("Please wait for the current operation to finish."))
             event.ignore()
             return
         self.save_current()
         if self.has_unwritten_changes():
             answer = QMessageBox.question(
-                self, "Unwritten changes", "You have changes that have not been applied to your files. Close MediaFlo and discard them?",
+                self, tr("Unwritten changes"), tr("You have changes that have not been applied to your files. Close MediaFlo and discard them?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()

@@ -2,6 +2,8 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidget
 
+from .i18n import register, tr
+
 
 class QueueHeader(QHeaderView):
     """Plain header; drag a heading to reorder columns and drag its edge to resize."""
@@ -16,6 +18,16 @@ WELCOME_HTML = (
     "<div style='margin-top:10px'>Ctrl+O add files &nbsp;·&nbsp; Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply</div>"
 )
 
+
+FRENCH_WELCOME_HTML = (
+    "<div style='font-size:16px; font-weight:600; margin-bottom:8px'>Commencer une révision</div>"
+    "<div>1 &nbsp; Ajoutez des fichiers, ou déposez ici des vidéos, des sous-titres ou des dossiers</div>"
+    "<div>2 &nbsp; Associez chaque fichier à ses sources de métadonnées</div>"
+    "<div>3 &nbsp; Vérifiez ses métadonnées, ses images et ses sous-titres</div>"
+    "<div>4 &nbsp; Appliquez pour écrire les modifications</div>"
+    "<div style='margin-top:10px'>Ctrl+O ajouter des fichiers &nbsp;·&nbsp; Ctrl+M associer &nbsp;·&nbsp; Ctrl+Entrée appliquer</div>"
+)
+register(WELCOME_HTML, FRENCH_WELCOME_HTML)
 
 class ReorderableTable(QTableWidget):
     dropped = Signal(list)
@@ -89,9 +101,9 @@ class DropTable(ReorderableTable):
         header = QueueHeader(Qt.Orientation.Horizontal, self)
         header.setObjectName("queueHeader")
         self.setHorizontalHeader(header)
-        self.setHorizontalHeaderLabels(["Apply", "Original", "Proposed", "Subtitles", "Status"])
+        self.setHorizontalHeaderLabels([tr("Apply"), tr("Original"), tr("Proposed"), tr("Subtitles"), tr("Status")])
         for column in range(self.columnCount()):
-            self.horizontalHeaderItem(column).setToolTip("Drag the heading to reorder columns; drag its edge to change the width.")
+            self.horizontalHeaderItem(column).setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -104,7 +116,7 @@ class DropTable(ReorderableTable):
         for column, width in enumerate((apply_width, 170, 170, 96, 110)):
             header.resizeSection(column, width)
         self.verticalHeader().hide()
-        self.empty_label = QLabel(WELCOME_HTML, self.viewport())
+        self.empty_label = QLabel(tr(WELCOME_HTML), self.viewport())
         self.empty_label.setObjectName("welcome")
         self.empty_label.setTextFormat(Qt.TextFormat.RichText)
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

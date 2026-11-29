@@ -5,17 +5,23 @@ import re
 import requests
 
 from .core import TMDB
+from .i18n import tr
 
 
 IMAGE_TYPES = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
 
 
-def make_client(source, key=""):
+TVDB_LANGUAGES = {"en": "eng", "fr": "fra", "de": "deu", "es": "spa", "it": "ita", "pt": "por", "ja": "jpn", "ko": "kor", "zh": "zho"}
+
+
+def make_client(source, key="", language="en", artwork_language="en", country="US"):
+    """A client for one source. `language` is the metadata language, `artwork_language` the preferred artwork
+    language, and `country` the region TMDB uses for release dates and search results."""
     if source == "tvmaze":
-        return TVMaze()
+        return TVMaze(artwork_language)
     if source == "tvdb":
-        return TVDB(key)
-    return TMDB(key)
+        return TVDB(key, language, artwork_language)
+    return TMDB(key, language, artwork_language, country)
 
 
 def download_image(session, url):
@@ -25,11 +31,11 @@ def download_image(session, url):
         for chunk in response.iter_content(65536):
             data.extend(chunk)
             if len(data) > 20 * 1024 * 1024:
-                raise ValueError("Artwork exceeds the 20 MB limit.")
+                raise ValueError(tr("Artwork exceeds the 20 MB limit."))
     for magic, image_type in IMAGE_TYPES.items():
         if data.startswith(magic):
             return bytes(data), image_type
-    raise ValueError("The downloaded artwork is not a JPEG or PNG image.")
+    raise ValueError(tr("The downloaded artwork is not a JPEG or PNG image."))
 
 
 def plain_text(html):
@@ -46,8 +52,9 @@ class TVMaze:
     source = "tvmaze"
     key = ""
 
-    def __init__(self):
+    def __init__(self, artwork_language="en"):
         self.session = requests.Session()
+        self.artwork_language = artwork_language
 
     def get(self, endpoint, **params):
         response = self.session.get("https://api.tvmaze.com/" + endpoint, params=params, timeout=20)
@@ -62,9 +69,9 @@ class TVMaze:
 
     def search(self, kind, query):
         if not query.strip():
-            raise ValueError("Enter a search term.")
+            raise ValueError(tr("Enter a search term."))
         if kind != "tv":
-            raise ValueError("TVMaze covers TV shows only. Match movies with TMDB or TheTVDB.")
+            raise ValueError(tr("TVMaze covers TV shows only. Match movies with TMDB or TheTVDB."))
         results = self.get("search/shows", q=query.strip())
         return [{"id": found["show"]["id"], "name": found["show"]["name"],
                  "first_air_date": found["show"].get("premiered") or "",
@@ -78,7 +85,7 @@ class TVMaze:
             episode = self.get(f"shows/{result['id']}/episodebynumber", season=item.season, number=item.episode)
         except requests.HTTPError as error:
             if error.response is not None and error.response.status_code == 404:
-                raise ValueError(f"TVMaze has no episode S{item.season:02d}E{item.episode:02d} for {show['name']}.") from error
+                raise ValueError(tr("TVMaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=show['name'])) from error
             raise
         values = {"title": episode.get("name"), "date": episode.get("airdate"),
                   "description": plain_text(episode.get("summary")), "series": show.get("name"),
@@ -120,10 +127,12 @@ class TVDB:
     source = "tvdb"
     base = "https://api4.thetvdb.com/v4/"
 
-    def __init__(self, key):
+    def __init__(self, key, language="en", artwork_language="en"):
         self.key = key.strip()
         if not self.key:
-            raise ValueError("Enter your TheTVDB API key in Settings first.")
+            raise ValueError(tr("Enter your TheTVDB API key in Settings first."))
+        self.language = TVDB_LANGUAGES.get(language, "eng")
+        self.artwork_language = artwork_language
         self.session = requests.Session()
         self.token = None
 
@@ -148,7 +157,7 @@ class TVDB:
 
     def search(self, kind, query):
         if not query.strip():
-            raise ValueError("Enter a search term.")
+            raise ValueError(tr("Enter a search term."))
         results = self.get("search", query=query.strip(), type="series" if kind == "tv" else "movie") or []
         return [{"id": int(found["tvdb_id"]), "name": found.get("name") or "",
                  "release_date": f"{found.get('year') or ''}", "first_air_date": f"{found.get('year') or ''}",
@@ -164,11 +173,11 @@ class TVDB:
                       "genre": ", ".join(genre["name"] for genre in movie.get("genres") or [])}
             return {key: value for key, value in values.items() if value}, movie.get("image")
         series = self.get(f"series/{identifier}/extended") or {}
-        episodes = self.get(f"series/{identifier}/episodes/default", season=item.season, episodeNumber=item.episode) or {}
+        episodes = self.get(f"series/{identifier}/episodes/default/{self.language}", season=item.season, episodeNumber=item.episode) or {}
         matches = [episode for episode in episodes.get("episodes", [])
                    if episode.get("seasonNumber") == item.season and episode.get("number") == item.episode]
         if not matches:
-            raise ValueError(f"TheTVDB has no episode S{item.season:02d}E{item.episode:02d} for {series.get('name', 'this series')}.")
+            raise ValueError(tr("TheTVDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=series.get('name', 'this series')))
         episode = matches[0]
         values = {"title": episode.get("name"), "date": episode.get("aired"), "description": episode.get("overview"),
                   "series": series.get("name"), "series_year": year_of(series.get("firstAired")),

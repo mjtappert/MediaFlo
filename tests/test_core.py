@@ -31,6 +31,16 @@ class NamingTests(unittest.TestCase):
             self.assertEqual(client.artwork("/image.jpg"), (b"\xff\xd8\xfforiginal-data", "jpeg"))
         get.assert_called_once_with("https://image.tmdb.org/t/p/original/image.jpg", timeout=30, stream=True)
 
+    def test_english_artwork_is_preferred_over_a_larger_image_in_another_language(self):
+        options = [
+            {"file_path": "/french.jpg", "width": 4000, "height": 6000, "iso_639_1": "fr"},
+            {"file_path": "/english.jpg", "width": 1000, "height": 1500, "iso_639_1": "en"},
+            {"file_path": "/textless.jpg", "width": 2000, "height": 3000, "iso_639_1": None},
+        ]
+        ranked = rank_artwork_options(options)
+        self.assertEqual([option["file_path"] for option in ranked], ["/english.jpg", "/textless.jpg", "/french.jpg"])
+        self.assertEqual(rank_artwork_options(options, "/french.jpg")[-1]["file_path"], "/french.jpg")
+
     def test_highest_resolution_artwork_is_selected_for_movies_and_episodes(self):
         client = TMDB("test-key")
         options = [

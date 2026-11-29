@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 
 from .core import safe_component, subtitle_plan
+from .i18n import tr
 
 
 TOKEN = re.compile(r"<(Original|Inc Nr:(\d{1,10}))>", re.IGNORECASE)
@@ -19,9 +20,9 @@ class RenameEntry:
 
 def pattern_names(items, pattern, step=1):
     if not pattern.strip():
-        raise ValueError("Enter a filename pattern.")
+        raise ValueError(tr("Enter a filename pattern."))
     if step < 1:
-        raise ValueError("The counter step must be at least 1.")
+        raise ValueError(tr("The counter step must be at least 1."))
     names = []
     for index, item in enumerate(items):
         def replace_token(match):
@@ -32,9 +33,9 @@ def pattern_names(items, pattern, step=1):
 
         stem = TOKEN.sub(replace_token, pattern)
         if "<" in stem or ">" in stem:
-            raise ValueError("Unknown or incomplete token. Use <Original> or <Inc Nr:01>.")
+            raise ValueError(tr("Unknown or incomplete token. Use <Original> or <Inc Nr:01>."))
         if stem != safe_component(stem):
-            raise ValueError("The pattern produces an invalid filename. Avoid unsupported characters and leading or trailing spaces or dots.")
+            raise ValueError(tr("The pattern produces an invalid filename. Avoid unsupported characters and leading or trailing spaces or dots."))
         names.append(stem + item.path.suffix)
     return names
 
@@ -46,21 +47,21 @@ def rename_plan(items, pattern, step, include_subtitles, options, peers):
     for item, name in zip(items, pattern_names(items, pattern, step)):
         source = item.path
         if source.is_symlink() or not source.is_file():
-            raise ValueError(f"Not a regular video file: {source}")
+            raise ValueError(tr("Not a regular video file: {v0}").format(v0=source))
         target = source.with_name(name)
         subtitles = tuple((old, new) for old, new in subtitle_plan(item, name, options, peers) if old != new) if include_subtitles else ()
         moves = ([(source, target)] if source != target else []) + list(subtitles)
         for old, new in moves:
             if old.is_symlink() or not old.is_file():
-                raise ValueError(f"Not a regular file: {old}")
+                raise ValueError(tr("Not a regular file: {v0}").format(v0=old))
             source_key = os.path.normcase(os.path.abspath(old))
             target_key = os.path.normcase(os.path.abspath(new))
             if source_key in sources:
-                raise ValueError(f"A file would be renamed more than once: {old}")
+                raise ValueError(tr("A file would be renamed more than once: {v0}").format(v0=old))
             if target_key in destinations:
-                raise ValueError(f"Multiple files would have the same destination: {new}")
+                raise ValueError(tr("Multiple files would have the same destination: {v0}").format(v0=new))
             if new.exists() or new.is_symlink():
-                raise FileExistsError(f"Destination already exists: {new}")
+                raise FileExistsError(tr("Destination already exists: {v0}").format(v0=new))
             sources.add(source_key)
             destinations.add(target_key)
         entries.append(RenameEntry(item, target, subtitles))

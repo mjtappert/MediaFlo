@@ -1,5 +1,7 @@
 """Keep the metadata API keys in the operating system keyring when one is available."""
 
+from .i18n import tr
+
 SERVICE = "MediaFlo"
 ACCOUNT = "tmdb-api-key"
 LEGACY_SETTING = "tmdb_key"
@@ -17,7 +19,7 @@ def _keyring():
 
 
 def storage_name():
-    return "system keyring" if _keyring() else "local settings (no keyring available)"
+    return tr("system keyring") if _keyring() else tr("local settings (no keyring available)")
 
 
 def load_key(settings, source="tmdb"):

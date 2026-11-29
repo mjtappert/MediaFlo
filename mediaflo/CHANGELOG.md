@@ -1,5 +1,12 @@
 # Change notes
 
+## 0.5.4
+
+- Pick artwork in English first, then images without a language, then other languages; within each group the highest resolution wins.
+- Choose the language and country for metadata and the language for artwork in Settings → Metadata. English is the default. Country applies to TMDB.
+- Choose the interface language in Settings → Appearance: follow the system, English, or Français. Restart MediaFlo to apply it.
+- Translate the interface, status messages, and error messages into French, and load Qt's French buttons when French is selected.
+
 ## 0.5.3
 
 - Check GitHub for a newer release when MediaFlo starts, and offer to download it. Turn the startup check off in Settings → About, or check now with the button there.

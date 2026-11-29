@@ -138,3 +138,61 @@ class FakeKeyring:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LanguageDefaultTests(unittest.TestCase):
+    def test_tmdb_defaults_to_english_in_the_united_states(self):
+        client = TMDB("key")
+        self.assertEqual(client.language, "en-US")
+        self.assertEqual(client.region, "US")
+        self.assertEqual(make_client("tmdb", "key").language, "en-US")
+
+    def test_tmdb_uses_the_chosen_language_and_country(self):
+        client = make_client("tmdb", "key", "fr", "fr", "CA")
+        self.assertEqual(client.language, "fr-CA")
+        self.assertEqual(client.region, "CA")
+
+    def test_requests_send_the_language_and_region(self):
+        client = TMDB("key", "fr", "fr", "FR")
+        with patch.object(client.session, "get", return_value=response({"results": []})) as get:
+            client.search("movie", "Dune")
+        params = get.call_args.kwargs["params"]
+        self.assertEqual((params["language"], params["region"]), ("fr-FR", "FR"))
+
+    def test_theTVDB_episodes_use_the_three_letter_code(self):
+        client = TVDB("key", "fr")
+        self.assertEqual(client.language, "fra")
+        self.assertEqual(TVDB("key").language, "eng")
+
+
+class InterfaceLanguageTests(unittest.TestCase):
+    def tearDown(self):
+        from mediaflo import i18n
+        i18n.configure("en")
+
+    def test_french_is_used_when_chosen_and_english_otherwise(self):
+        from mediaflo import i18n
+        i18n.configure("fr")
+        self.assertEqual(i18n.tr("Settings"), "Paramètres")
+        self.assertEqual(i18n.tr("Renamed {v0} of {v1} files."), "{v0} fichier(s) sur {v1} renommé(s).")
+        i18n.configure("en")
+        self.assertEqual(i18n.tr("Settings"), "Settings")
+
+    def test_text_without_a_translation_stays_in_english(self):
+        from mediaflo import i18n
+        i18n.configure("fr")
+        self.assertEqual(i18n.tr("A sentence nobody translated"), "A sentence nobody translated")
+
+    def test_every_string_marked_for_translation_has_a_french_version(self):
+        import ast
+        from pathlib import Path
+        from mediaflo import i18n
+        root = Path(__file__).resolve().parents[1] / "mediaflo"
+        missing = []
+        for path in ["ui.py", "dialogs.py", "queue_table.py", "core.py", "providers.py", "batch_rename.py", "keystore.py"]:
+            tree = ast.parse((root / path).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr" and node.args \
+                        and isinstance(node.args[0], ast.Constant) and node.args[0].value not in i18n.FRENCH:
+                    missing.append(node.args[0].value)
+        self.assertEqual(missing, [])

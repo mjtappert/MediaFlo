@@ -10,9 +10,20 @@ from functools import lru_cache
 from pathlib import Path
 
 import requests
+from .i18n import tr
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
+LANGUAGES = [("en", "English"), ("fr", "French"), ("de", "German"), ("es", "Spanish"), ("it", "Italian"),
+             ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese")]
+
+
+COUNTRIES = [("US", "United States"), ("GB", "United Kingdom"), ("CA", "Canada"), ("AU", "Australia"), ("FR", "France"),
+             ("DE", "Germany"), ("ES", "Spain"), ("IT", "Italy"), ("JP", "Japan"), ("KR", "South Korea"), ("CN", "China")]
+
+
+def tmdb_language(code, country="US"):
+    return f"{code}-{country}"
 SUPPORTED = {".mp4", ".m4v"}
 FIELDS = {
     "title": ("Title", "\xa9nam"),
@@ -218,7 +229,7 @@ def safe_component(value):
     value = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", value)
     value = re.sub(r"\s+", " ", value).strip(" .")
     if not value:
-        raise ValueError("The proposed filename is empty.")
+        raise ValueError(tr("The proposed filename is empty."))
     if re.match(r"(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", value):
         value = "_" + value
     return value
@@ -229,24 +240,37 @@ def proposed_filename(item, keep_tags=True):
     if item.kind == "tv":
         series = item.values.get("series", "").strip()
         if not title or not series:
-            raise ValueError("A series and episode title are required.")
+            raise ValueError(tr("A series and episode title are required."))
         name = f"{series} - S{item.season:02d}E{item.episode:02d} - {title}"
     else:
         date = item.values.get("date", "")
         year = re.match(r"^\d{4}", date)
         if not title or not year:
-            raise ValueError("A movie title and release year are required.")
+            raise ValueError(tr("A movie title and release year are required."))
         name = f"{title} ({year.group()})"
     if keep_tags and item.release_tags:
         name += "".join(f".{tag.replace(' ', '')}" for tag in item.release_tags)
     return safe_component(name) + item.path.suffix
 
 
-def rank_artwork_options(options, preferred_path=None):
+PREFERRED_LANGUAGE = "en"
+
+
+def language_rank(code, preferred=PREFERRED_LANGUAGE):
+    """The preferred language first, then images without a language (often textless), then other languages.
+    An empty preference ranks by resolution alone."""
+    if not preferred:
+        return 0
+    if code == preferred:
+        return 2
+    return 1 if not code else 0
+
+
+def rank_artwork_options(options, preferred_path=None, preferred_language=PREFERRED_LANGUAGE):
     def rank(option):
         width, height = option.get("width"), option.get("height")
         area = width * height if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0 else 0
-        return area, option.get("file_path") == preferred_path
+        return language_rank(option.get("iso_639_1"), preferred_language), area, option.get("file_path") == preferred_path
 
     return sorted((option for option in options if option.get("file_path")), key=rank, reverse=True)
 
@@ -254,10 +278,13 @@ def rank_artwork_options(options, preferred_path=None):
 class TMDB:
     source = "tmdb"
 
-    def __init__(self, key):
+    def __init__(self, key, language="en", artwork_language=PREFERRED_LANGUAGE, country="US"):
         self.key = key.strip()
         if not self.key:
-            raise ValueError("Enter your TMDB API key in Settings first.")
+            raise ValueError(tr("Enter your TMDB API key in Settings first."))
+        self.language = tmdb_language(language, country)
+        self.region = country
+        self.artwork_language = artwork_language
         self.session = requests.Session()
         self.episode_search_cache = {}
         self.episode_series_cache = {}
@@ -265,13 +292,13 @@ class TMDB:
 
     def get(self, endpoint, **params):
         response = self.session.get("https://api.themoviedb.org/3/" + endpoint,
-                                    params={"api_key": self.key, **params}, timeout=20)
+                                    params={"api_key": self.key, "language": self.language, "region": self.region, **params}, timeout=20)
         response.raise_for_status()
         return response.json()
 
     def search(self, kind, query):
         if not query.strip():
-            raise ValueError("Enter a search term.")
+            raise ValueError(tr("Enter a search term."))
         return self.get(f"search/{kind}", query=query.strip()).get("results", [])
 
     def episode_by_title(self, item, include_folder=False):
@@ -295,7 +322,7 @@ class TMDB:
                 if subtitle_parts_by_title and normalized_name(subtitle_parts_by_title[1]) == normalized_name(item.path.stem):
                     hints[normalized_name(subtitle_parts_by_title[0])] = subtitle_parts_by_title
             if len(hints) > 1:
-                raise ValueError("Subtitles suggest more than one series; select the series and episode manually.")
+                raise ValueError(tr("Subtitles suggest more than one series; select the series and episode manually."))
             parts = next(iter(hints.values()), None)
         if not include_folder:
             candidates = [parts] if parts else []
@@ -310,7 +337,7 @@ class TMDB:
             season_hint = folder_season if normalized_name(series_name) == normalized_name(folder) else None
             matches.extend((series_name, *match) for match in self.episodes_named(series_name, episode_name, season_hint))
         if len(matches) > 1:
-            raise ValueError("More than one episode has this title; select the season and episode manually.")
+            raise ValueError(tr("More than one episode has this title; select the season and episode manually."))
         return matches[0] if matches else None
 
     def episodes_named(self, series_name, episode_name, season_hint=None):
@@ -321,7 +348,7 @@ class TMDB:
         series_results = [result for result in results if normalized_name(result.get("name", "")) == normalized_name(series_name)
                           or normalized_name(result.get("original_name", "")) == normalized_name(series_name)]
         if len(series_results) > 5:
-            raise ValueError("Too many series match this title; select a series and episode manually.")
+            raise ValueError(tr("Too many series match this title; select a series and episode manually."))
         matches = []
         for result in series_results:
             identifier = result["id"]
@@ -330,7 +357,7 @@ class TMDB:
             series = self.episode_series_cache[identifier]
             seasons = series.get("seasons", [])
             if len(seasons) > 30:
-                raise ValueError("Too many seasons to identify an episode by title; select it manually.")
+                raise ValueError(tr("Too many seasons to identify an episode by title; select it manually."))
             for season in seasons:
                 number = season.get("season_number")
                 if not isinstance(number, int) or not 0 <= number <= 999:
@@ -378,12 +405,12 @@ class TMDB:
             for chunk in response.iter_content(65536):
                 data.extend(chunk)
                 if len(data) > 20 * 1024 * 1024:
-                    raise ValueError("Artwork exceeds the 20 MB limit.")
+                    raise ValueError(tr("Artwork exceeds the 20 MB limit."))
         if data.startswith(b"\xff\xd8\xff"):
             return bytes(data), "jpeg"
         if data.startswith(b"\x89PNG\r\n\x1a\n"):
             return bytes(data), "png"
-        raise ValueError("The downloaded artwork is not a JPEG or PNG image.")
+        raise ValueError(tr("The downloaded artwork is not a JPEG or PNG image."))
 
     def thumbnail(self, path, size="w92"):
         with self.session.get(f"https://image.tmdb.org/t/p/{size}" + path, timeout=20) as response:
@@ -399,7 +426,8 @@ class TMDB:
         return self.get(f"tv/{identifier}/season/{season}/episode/{episode}/images").get("stills", [])
 
     def best_artwork(self, item, identifier, preferred_path=None):
-        options = rank_artwork_options(self.artwork_options(item.kind, identifier, item.season, item.episode), preferred_path)
+        options = rank_artwork_options(self.artwork_options(item.kind, identifier, item.season, item.episode), preferred_path,
+                                       self.artwork_language)
         return self.artwork(options[0]["file_path"] if options else preferred_path)
 
 
@@ -599,22 +627,22 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
         captions = any(token in {"cc", "sdh"} for token in tokens)
         if (captions and not options.rename_captions) or (not captions and not options.rename_standard):
-            entries.append(SubtitleEntry(candidate, None, "Skipped by subtitle settings"))
+            entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings")))
             continue
         if score in other_scores or (score == 80 and any(subtitle_may_match_episode(candidate, video) for video in other_videos)):
-            entries.append(SubtitleEntry(candidate, None, "Ambiguous: may match more than one video; match the other videos or rename or move the subtitle", True, True))
+            entries.append(SubtitleEntry(candidate, None, tr("Ambiguous: may match more than one video; match the other videos or rename or move the subtitle"), True, True))
             continue
         language_tokens = [token for token in tokens if token not in {"cc", "sdh"}]
         if len(language_tokens) > 1:
-            entries.append(SubtitleEntry(candidate, None, "Cannot identify a single language", True))
+            entries.append(SubtitleEntry(candidate, None, tr("Cannot identify a single language"), True))
             continue
         language = subtitle_language(language_tokens[0]) if language_tokens else subtitle_language(options.default_language)
         if not language:
-            message = "Unrecognized language" if language_tokens else "Missing language; set a default in Subtitle settings"
+            message = tr("Unrecognized language") if language_tokens else tr("Missing language; set a default in Subtitle settings")
             entries.append(SubtitleEntry(candidate, None, message, True))
             continue
         new_suffix = f".{language}{'.cc' if captions else ''}.srt"
-        reason = {100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode")
+        reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
                                      "Matched by filename or episode" if score < 100 else "", reason=reason))
     return entries
@@ -666,38 +694,38 @@ class StagedApply:
 def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
     source = item.path
     if not item.matched:
-        raise ValueError("Match and review this file before applying changes.")
+        raise ValueError(tr("Match and review this file before applying changes."))
     if item.match_signature != (item.kind, item.query, item.season, item.episode):
-        raise ValueError("Search again after changing the title, type, season, or episode.")
+        raise ValueError(tr("Search again after changing the title, type, season, or episode."))
     if not item.filename or Path(item.filename).name != item.filename or item.filename in {".", ".."}:
-        raise ValueError("Enter a filename without a directory path.")
+        raise ValueError(tr("Enter a filename without a directory path."))
     if item.filename != safe_component(Path(item.filename).stem) + source.suffix:
-        raise ValueError("The filename contains unsupported characters or has a different extension.")
+        raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
     if destination and not Path(destination).is_dir():
-        raise ValueError(f"Save location is not an existing folder: {destination}")
+        raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
     target = output_path(item, destination, organize_tv)
     same = target == source
     if not same and (target.exists() or target.is_symlink()):
-        raise FileExistsError(f"Destination already exists: {target.name}")
+        raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
     sidecar_path = artwork_sidecar_path(item, destination, organize_tv) if sidecar else None
     if sidecar_path and (sidecar_path.is_symlink() or (sidecar_path.exists() and not sidecar_path.is_file())):
-        raise ValueError(f"Artwork sidecar is not a regular file: {sidecar_path.name}")
+        raise ValueError(tr("Artwork sidecar is not a regular file: {v0}").format(v0=sidecar_path.name))
     subtitle_moves = [(old, target.parent / new.name) for old, new in subtitle_plan(item, options=subtitle_options, peers=peers)
                       if old != target.parent / new.name] if subtitles else []
     destinations = [os.path.normcase(os.path.abspath(new)) for _, new in subtitle_moves]
     if len(destinations) != len(set(destinations)):
-        raise FileExistsError("Multiple subtitles would have the same destination filename.")
+        raise FileExistsError(tr("Multiple subtitles would have the same destination filename."))
     for old, new in subtitle_moves:
         if old.is_symlink():
-            raise ValueError(f"Subtitle is a symbolic link; move it manually: {old.name}")
+            raise ValueError(tr("Subtitle is a symbolic link; move it manually: {v0}").format(v0=old.name))
         if new.exists() or new.is_symlink():
-            raise FileExistsError(f"Subtitle destination already exists: {new.name}")
+            raise FileExistsError(tr("Subtitle destination already exists: {v0}").format(v0=new.name))
     for name in NUMERIC_FIELDS:
         value = item.values.get(name, "").strip()
         if value and name not in item.locks:
             number = int(value)
             if number < 0 or number > 0xffffffff:
-                raise ValueError(f"{FIELDS[name][0]} must be a non-negative integer.")
+                raise ValueError(tr("{v0} must be a non-negative integer.").format(v0=FIELDS[name][0]))
     return ApplyPlan(target, same, sidecar_path, subtitle_moves)
 
 
@@ -817,7 +845,7 @@ def finish_apply(item, plan, staged):
     if staged.sidecar_temp:
         try:
             if plan.sidecar_path.is_symlink() or (plan.sidecar_path.exists() and not plan.sidecar_path.is_file()):
-                raise ValueError("Destination is not a regular file")
+                raise ValueError(tr("Destination is not a regular file"))
             os.replace(staged.sidecar_temp, plan.sidecar_path)
         except (OSError, ValueError) as error:
             warnings.append(f"The video was saved, but artwork could not be written: {plan.sidecar_path.name}: {error}")
