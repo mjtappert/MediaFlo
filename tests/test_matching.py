@@ -1,0 +1,86 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import QSettings
+
+from mediaflo import keystore
+from mediaflo.core import TMDB, Item, find_candidates, match_confidence
+
+
+class MatchConfidenceTests(unittest.TestCase):
+    def test_exact_close_and_weak_titles(self):
+        self.assertEqual(match_confidence("Dune", "Dune"), "exact")
+        self.assertEqual(match_confidence("Alien", "Aliens"), "close")
+        self.assertEqual(match_confidence("Dune", "Dune: Part Two"), "weak")
+        self.assertEqual(match_confidence("", "Dune"), "weak")
+
+
+class FindCandidatesTests(unittest.TestCase):
+    def test_candidates_are_ordered_by_title_confidence(self):
+        item = Item(path=Path("/tmp/none/Dune.mp4"), query="Dune", filename="Dune.mp4")
+        client = TMDB("key")
+        results = [{"id": 2, "title": "Dune: Part Two"}, {"id": 1, "title": "Dune"}]
+        with patch.object(client, "episode_by_title", return_value=None), patch.object(client, "search", return_value=results):
+            candidates = find_candidates(client, item)
+        self.assertEqual([candidate.result["id"] for candidate in candidates], [1, 2])
+        self.assertEqual([candidate.confidence for candidate in candidates], ["exact", "weak"])
+
+    def test_inferred_episode_is_a_single_exact_candidate(self):
+        item = Item(path=Path("/tmp/none/Show - Pilot.mp4"), query="Show - Pilot")
+        client = TMDB("key")
+        inferred = ("Show", {"id": 9, "name": "Show"}, 1, 1)
+        with patch.object(client, "episode_by_title", return_value=inferred), patch.object(client, "search") as search:
+            candidates = find_candidates(client, item)
+        search.assert_not_called()
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0].inferred, inferred)
+        self.assertEqual(candidates[0].confidence, "exact")
+
+
+class FakeKeyring:
+    def __init__(self):
+        self.passwords = {}
+
+    def get_password(self, service, account):
+        return self.passwords.get((service, account))
+
+    def set_password(self, service, account, value):
+        self.passwords[(service, account)] = value
+
+    def delete_password(self, service, account):
+        self.passwords.pop((service, account), None)
+
+
+class KeystoreTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+
+    def test_key_is_kept_in_settings_when_no_keyring_is_available(self):
+        with patch.object(keystore, "_keyring", return_value=None):
+            keystore.save_key(self.settings, "abc")
+            self.assertEqual(keystore.load_key(self.settings), "abc")
+        self.assertEqual(self.settings.value("tmdb_key"), "abc")
+
+    def test_legacy_setting_moves_into_the_keyring(self):
+        keyring = FakeKeyring()
+        self.settings.setValue("tmdb_key", "old-key")
+        with patch.object(keystore, "_keyring", return_value=keyring):
+            self.assertEqual(keystore.load_key(self.settings), "old-key")
+        self.assertEqual(keyring.passwords[(keystore.SERVICE, keystore.ACCOUNT)], "old-key")
+        self.assertFalse(self.settings.contains("tmdb_key"))
+
+    def test_clearing_the_key_removes_it_from_the_keyring(self):
+        keyring = FakeKeyring()
+        with patch.object(keystore, "_keyring", return_value=keyring):
+            keystore.save_key(self.settings, "new-key")
+            keystore.save_key(self.settings, "")
+            self.assertEqual(keystore.load_key(self.settings), "")
+        self.assertEqual(keyring.passwords, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

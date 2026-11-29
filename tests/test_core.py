@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, patch
 
 from mediaflo.core import (TMDB, SubtitleOptions, apply_item, collect, guess, proposed_filename, rank_artwork_options, read_existing,
                            safe_component, subtitle_entries, subtitle_plan)
@@ -24,7 +24,8 @@ class NamingTests(unittest.TestCase):
 
     def test_artwork_download_uses_original_url(self):
         client = TMDB("test-key")
-        response = Mock()
+        response = MagicMock()
+        response.__enter__.return_value = response
         response.iter_content.return_value = [b"\xff\xd8\xfforiginal-data"]
         with patch.object(client.session, "get", return_value=response) as get:
             self.assertEqual(client.artwork("/image.jpg"), (b"\xff\xd8\xfforiginal-data", "jpeg"))
@@ -352,8 +353,8 @@ class TaggingTests(unittest.TestCase):
         self.item.episode = 1
         self.item.values.update(series="A Show", series_year="2001")
         self.item.match_signature = (self.item.kind, self.item.query, self.item.season, self.item.episode)
-        self.item.artwork = b"\xff\xd8\xffimage"
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = b"\xff\xd8\xffimage"
+        self.item.tmdb_artwork_type = "jpeg"
         actual_link = os.link
         def link_on_one_filesystem(source, target):
             if Path(source).parent != Path(target).parent:
@@ -368,7 +369,7 @@ class TaggingTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertFalse(subtitle.exists())
         self.assertEqual((target_dir / "New title (2020).en.cc.srt").read_text(), "captions")
-        self.assertEqual((target_dir / "New title (2020).jpg").read_bytes(), self.item.artwork)
+        self.assertEqual((target_dir / "New title (2020).jpg").read_bytes(), self.item.tmdb_artwork)
 
     def test_unknown_year_and_movie_destination(self):
         from mediaflo.core import output_path
@@ -446,8 +447,8 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), original)
 
     def test_failed_commit_keeps_original_and_cleans_sidecar(self):
-        self.item.artwork = b"\xff\xd8\xfffake image"
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = b"\xff\xd8\xfffake image"
+        self.item.tmdb_artwork_type = "jpeg"
         original = self.source.read_bytes()
         with patch("mediaflo.core.os.link", side_effect=OSError("link failed")):
             with self.assertRaises(OSError):
@@ -460,8 +461,8 @@ class TaggingTests(unittest.TestCase):
         from mutagen.mp4 import MP4
 
         artwork = b"\xff\xd8\xfffake image"
-        self.item.artwork = artwork
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = artwork
+        self.item.tmdb_artwork_type = "jpeg"
         apply_item(self.item, sidecar=True)
         self.assertEqual(bytes(MP4(self.item.path)["covr"][0]), artwork)
         self.assertEqual(self.item.path.with_suffix(".jpg").read_bytes(), artwork)
@@ -484,9 +485,9 @@ class TaggingTests(unittest.TestCase):
                 item.matched = True
                 item.match_signature = (item.kind, item.query, item.season, item.episode)
                 item.lock_artwork = action.startswith("locked")
-                item.remove_artwork = action.endswith("remove")
+                item.artwork_choice = "remove" if action.endswith("remove") else "custom" if action.endswith("replace") else "auto"
                 if action.endswith("replace"):
-                    item.artwork, item.artwork_type = replacement, "jpeg"
+                    item.custom_artwork, item.custom_artwork_type = replacement, "jpeg"
                 sidecar = path.with_suffix(".jpg")
                 sidecar.write_bytes(b"existing sidecar")
                 apply_item(item, sidecar=True)
@@ -501,17 +502,17 @@ class TaggingTests(unittest.TestCase):
     def test_existing_jpeg_and_png_sidecars_are_overwritten(self):
         for artwork_type, suffix in (("jpeg", ".jpg"), ("png", ".png")):
             with self.subTest(artwork_type=artwork_type):
-                self.item.artwork = b"new artwork " + artwork_type.encode()
-                self.item.artwork_type = artwork_type
+                self.item.tmdb_artwork = b"new artwork " + artwork_type.encode()
+                self.item.tmdb_artwork_type = artwork_type
                 sidecar = self.source.with_name(self.item.filename).with_suffix(suffix)
                 sidecar.write_bytes(b"old artwork")
                 apply_item(self.item, sidecar=True)
-                self.assertEqual(sidecar.read_bytes(), self.item.artwork)
+                self.assertEqual(sidecar.read_bytes(), self.item.tmdb_artwork)
                 self.item.filename = self.item.path.name
 
     def test_existing_sidecar_survives_failed_video_commit(self):
-        self.item.artwork = b"new artwork"
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = b"new artwork"
+        self.item.tmdb_artwork_type = "jpeg"
         sidecar = self.source.with_name(self.item.filename).with_suffix(".jpg")
         sidecar.write_bytes(b"old artwork")
         with patch("mediaflo.core.os.link", side_effect=OSError("link failed")):
@@ -522,8 +523,8 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(list(self.source.parent.glob(".mediaflo-*")), [])
 
     def test_sidecar_write_failure_reports_committed_video(self):
-        self.item.artwork = b"new artwork"
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = b"new artwork"
+        self.item.tmdb_artwork_type = "jpeg"
         sidecar = self.source.with_name(self.item.filename).with_suffix(".jpg")
         sidecar.write_bytes(b"old artwork")
         with patch("mediaflo.core.os.replace", side_effect=OSError("write failed")):
@@ -535,8 +536,8 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(list(self.source.parent.glob(".mediaflo-*")), [])
 
     def test_symlink_sidecar_is_not_overwritten(self):
-        self.item.artwork = b"new artwork"
-        self.item.artwork_type = "jpeg"
+        self.item.tmdb_artwork = b"new artwork"
+        self.item.tmdb_artwork_type = "jpeg"
         existing = self.source.with_name("existing.jpg")
         existing.write_bytes(b"old artwork")
         sidecar = self.source.with_name(self.item.filename).with_suffix(".jpg")

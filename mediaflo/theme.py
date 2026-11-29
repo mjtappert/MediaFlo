@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QStyleFactory
+from PySide6.QtWidgets import QStyleFactory
 
 
 def read_omarchy_colors(path):
@@ -158,6 +158,7 @@ class ThemeController(QObject):
             QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 5px; }}
             QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
             QLabel#subtitle, QLabel#hint, QLabel#attribution {{ color: {muted}; }}
+            QLabel#fieldNote {{ color: {muted}; font-size: 12px; }}
             QLabel#sectionTitle {{ font-size: 15px; font-weight: 600; }}
             QLabel#artworkPreview {{ background: {background.name()}; border: 1px solid {border};
                                      border-radius: 6px; color: {muted}; }}
@@ -168,6 +169,7 @@ class ThemeController(QObject):
             QPushButton:disabled {{ color: {muted}; background: {panel}; border-color: {border}; }}
             QLineEdit, QTextEdit, QComboBox, QSpinBox {{ padding: 5px; border: 1px solid {border}; border-radius: 4px; }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {accent}; }}
+            QLineEdit[changed="true"], QTextEdit[changed="true"] {{ border: 2px solid {accent}; }}
             QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
             QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}
             QHeaderView#queueHeader::section {{ padding-left: 22px; padding-right: 14px; }}

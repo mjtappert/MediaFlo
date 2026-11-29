@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import shutil
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 
 import requests
@@ -43,19 +45,38 @@ class Item:
     values: dict = field(default_factory=dict)
     existing: dict = field(default_factory=dict)
     locks: set = field(default_factory=set)
-    artwork: bytes | None = None
-    artwork_type: str = ""
+    tmdb_artwork: bytes | None = None
+    tmdb_artwork_type: str = ""
+    custom_artwork: bytes | None = None
+    custom_artwork_type: str = ""
+    custom_artwork_source: str = ""
+    artwork_choice: str = "auto"
     existing_artwork: bool = False
     existing_artwork_data: bytes | None = None
     lock_artwork: bool = False
-    remove_artwork: bool = False
-    keep_artwork: bool = False
-    artwork_source: str = ""
     tmdb_id: int | None = None
     selected: bool = True
     matched: bool = False
     match_signature: tuple | None = None
+    match_confidence: str = ""
+    proposed: dict = field(default_factory=dict)
     status: str = "Needs a match"
+
+    # What will be embedded: "auto" uses the matched TMDB image, "custom" a chosen image,
+    # "keep" the embedded image, and "remove" deletes it.
+    @property
+    def artwork(self):
+        return {"auto": self.tmdb_artwork, "custom": self.custom_artwork}.get(self.artwork_choice)
+
+    @property
+    def artwork_type(self):
+        return {"auto": self.tmdb_artwork_type, "custom": self.custom_artwork_type}.get(self.artwork_choice, "")
+
+    @property
+    def artwork_source(self):
+        if self.artwork_choice == "custom":
+            return self.custom_artwork_source
+        return "TMDB" if self.artwork_choice == "auto" and self.tmdb_artwork else ""
 
 
 @dataclass(frozen=True)
@@ -72,6 +93,7 @@ class SubtitleEntry:
     message: str = ""
     blocking: bool = False
     ambiguous: bool = False
+    reason: str = ""
 
 
 def subtitle_language(value):
@@ -85,6 +107,16 @@ def subtitle_language(value):
 
 def normalized_name(value):
     return " ".join(re.findall(r"[^\W_]+", (value or "").casefold(), flags=re.UNICODE))
+
+
+def match_confidence(query, result_title):
+    """How well a TMDB title matches the search: "exact", "close", or "weak"."""
+    wanted, found = normalized_name(query), normalized_name(result_title)
+    if not wanted or not found:
+        return "weak"
+    if wanted == found:
+        return "exact"
+    return "close" if difflib.SequenceMatcher(None, wanted, found).ratio() >= 0.85 else "weak"
 
 
 def episode_title_parts(stem):
@@ -129,6 +161,12 @@ def guess(path: Path) -> Item:
                     season=int(match.group(1)) if match else folder_season,
                     episode=int(match.group(2)) if match else int(episode_only.group(1)), filename=path.name)
     return Item(path=path, query=query, filename=path.name)
+
+
+@lru_cache(maxsize=8192)
+def guess_cached(path):
+    # Read-only: subtitle matching compares names and never edits these items.
+    return guess(path)
 
 
 def collect(paths):
@@ -312,18 +350,26 @@ class TMDB:
     def artwork(self, image):
         if not image:
             return None, ""
-        response = self.session.get("https://image.tmdb.org/t/p/original" + image, timeout=30, stream=True)
-        response.raise_for_status()
-        data = bytearray()
-        for chunk in response.iter_content(65536):
-            data.extend(chunk)
-            if len(data) > 20 * 1024 * 1024:
-                raise ValueError("Artwork exceeds the 20 MB limit.")
+        with self.session.get("https://image.tmdb.org/t/p/original" + image, timeout=30, stream=True) as response:
+            response.raise_for_status()
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data.extend(chunk)
+                if len(data) > 20 * 1024 * 1024:
+                    raise ValueError("Artwork exceeds the 20 MB limit.")
         if data.startswith(b"\xff\xd8\xff"):
             return bytes(data), "jpeg"
         if data.startswith(b"\x89PNG\r\n\x1a\n"):
             return bytes(data), "png"
         raise ValueError("The downloaded artwork is not a JPEG or PNG image.")
+
+    def thumbnail(self, path):
+        with self.session.get("https://image.tmdb.org/t/p/w92" + path, timeout=20) as response:
+            response.raise_for_status()
+            return response.content
+
+    def redact(self, text):
+        return str(text).replace(self.key, "[redacted]")
 
     def artwork_options(self, kind, identifier, season=0, episode=0):
         if kind == "movie":
@@ -335,7 +381,67 @@ class TMDB:
         return self.artwork(options[0]["file_path"] if options else preferred_path)
 
 
+@dataclass(frozen=True)
+class Candidate:
+    """A TMDB result offered for an item; `inferred` holds (series, result, season, episode) for title-only episodes."""
+    result: dict
+    confidence: str
+    inferred: tuple | None = None
+
+    @property
+    def title(self):
+        return self.result.get("title") or self.result.get("name") or "Untitled"
+
+    @property
+    def year(self):
+        return (self.result.get("release_date") or self.result.get("first_air_date") or "")[:4]
+
+
+CONFIDENCE_ORDER = {"exact": 0, "close": 1, "weak": 2}
+
+
+def find_candidates(client, item):
+    inferred = client.episode_by_title(item, include_folder=True) or client.episode_by_title(item)
+    if inferred:
+        return [Candidate(inferred[1], "exact", inferred)]
+    candidates = [Candidate(result, match_confidence(item.query, result.get("title") or result.get("name") or ""))
+                  for result in client.search(item.kind, item.query)]
+    return sorted(candidates, key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
+
+
+def inferred_item(item, inferred):
+    if not inferred:
+        return item
+    series, _, season, episode = inferred
+    return replace(item, kind="tv", query=series, season=season, episode=episode)
+
+
+def fetch_candidate(client, item, candidate):
+    """Return (values, artwork, image_type, warning, tmdb_id) for a chosen candidate."""
+    target = inferred_item(item, candidate.inferred)
+    values, image = client.details(target, candidate.result)
+    try:
+        artwork, image_type = client.best_artwork(target, candidate.result["id"], image)
+        warning = ""
+    except Exception as error:
+        artwork, image_type, warning = None, "", client.redact(error)
+    return values, artwork, image_type, warning, candidate.result["id"]
+
+
 def episode_identity(item):
+    key = (item.path, item.kind, item.query, item.season, item.episode, item.matched,
+           item.values.get("series", "") if item.matched else "", item.values.get("title", "") if item.matched else "")
+    if key not in _identity_cache:
+        if len(_identity_cache) >= 8192:
+            _identity_cache.clear()
+        _identity_cache[key] = _episode_identity(item)
+    return _identity_cache[key]
+
+
+_identity_cache = {}
+
+
+def _episode_identity(item):
     match = EPISODE_PATTERN.search(item.path.stem)
     parts = episode_title_parts(item.path.stem)
     series = item.values.get("series", "") if item.matched else ""
@@ -359,12 +465,33 @@ def subtitle_parts(candidate, item):
         suffix = candidate.name[len(video_stem):]
         if suffix.startswith(".") and suffix.lower().endswith(".srt"):
             return video_stem, suffix[:-4].strip("."), True
-    stem = candidate.stem
-    parts = stem.split(".")
+    stem, qualifiers = split_subtitle_name(candidate.name)
+    return stem, qualifiers, False
+
+
+@lru_cache(maxsize=8192)
+def split_subtitle_name(name):
+    parts = Path(name).stem.split(".")
     qualifiers = []
     while len(parts) > 1 and (parts[-1].casefold() in {"cc", "sdh"} or subtitle_language(parts[-1])):
         qualifiers.insert(0, parts.pop())
-    return ".".join(parts), ".".join(qualifiers), False
+    return ".".join(parts), ".".join(qualifiers)
+
+
+@lru_cache(maxsize=8192)
+def subtitle_keys(name):
+    # Lets subtitle_entries skip files that cannot score for an item without scoring every pair.
+    stem = split_subtitle_name(name)[0]
+    series, _, number = episode_identity(guess_cached(Path(stem + ".mp4")))
+    return normalized_name(stem), series, number
+
+
+def folder_listing(folder, listings=None):
+    if listings is None:
+        return sorted(folder.iterdir(), key=lambda path: path.name)
+    if folder not in listings:
+        listings[folder] = folder_listing(folder)
+    return listings[folder]
 
 
 def subtitle_match_score(candidate, item):
@@ -373,7 +500,7 @@ def subtitle_match_score(candidate, item):
         return 100
     if normalized_name(stem) == normalized_name(item.path.stem):
         return 90
-    subtitle = guess(Path(stem + ".mp4"))
+    subtitle = guess_cached(Path(stem + ".mp4"))
     series, title, number = episode_identity(item)
     subtitle_series, subtitle_title, subtitle_number = episode_identity(subtitle)
     if not series or series != subtitle_series:
@@ -387,7 +514,7 @@ def subtitle_match_score(candidate, item):
 
 def subtitle_may_match_episode(candidate, item):
     stem, _, _ = subtitle_parts(candidate, item)
-    subtitle_series, subtitle_title, subtitle_number = episode_identity(guess(Path(stem + ".mp4")))
+    subtitle_series, subtitle_title, subtitle_number = episode_identity(guess_cached(Path(stem + ".mp4")))
     series, title, number = episode_identity(item)
     if not series or series != subtitle_series or not (subtitle_title or subtitle_number) or not (title or number):
         return False
@@ -398,24 +525,45 @@ def subtitle_may_match_episode(candidate, item):
     return True
 
 
-def subtitle_entries(item, filename=None, options=None, peers=None):
+@lru_cache(maxsize=8192)
+def path_key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def folder_videos(folder, candidates, listings=None):
+    key = ("videos", folder)
+    if listings is not None and key in listings:
+        return listings[key]
+    videos = {}
+    for path in candidates:
+        if path.suffix.lower() in SUPPORTED and path.is_file():
+            videos[path_key(path)] = guess_cached(path)
+    if listings is not None:
+        listings[key] = videos
+    return videos
+
+
+def subtitle_entries(item, filename=None, options=None, peers=None, listings=None):
     options = options or SubtitleOptions()
     filename = item.filename if filename is None else filename
     if not filename or Path(filename).name != filename or filename in {".", ".."}:
         return []
     target_stem = Path(filename).stem
     entries = []
-    candidates = sorted(item.path.parent.iterdir())
-    videos = {os.path.normcase(os.path.abspath(video.path)): video for video in (peers or [])
-              if video.path.parent == item.path.parent}
-    videos[os.path.normcase(os.path.abspath(item.path))] = item
-    for path in candidates:
-        if path.suffix.lower() in SUPPORTED and path.is_file():
-            videos.setdefault(os.path.normcase(os.path.abspath(path)), guess(path))
+    candidates = folder_listing(item.path.parent, listings)
+    videos = dict(folder_videos(item.path.parent, candidates, listings))
+    videos.update((path_key(video.path), video) for video in (peers or []) if video.path.parent == item.path.parent)
+    videos[path_key(item.path)] = item
+    item_stem = normalized_name(item.path.stem)
+    item_series, _, item_number = episode_identity(item)
     for candidate in candidates:
         if candidate.suffix.lower() != ".srt":
             continue
         if not (candidate.is_file() or candidate.is_symlink()):
+            continue
+        stem_key, series_key, number_key = subtitle_keys(candidate.name)
+        same_episode = series_key == item_series and (not number_key or not item_number or number_key == item_number)
+        if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
             continue
         score = subtitle_match_score(candidate, item)
         if not score:
@@ -443,8 +591,9 @@ def subtitle_entries(item, filename=None, options=None, peers=None):
             entries.append(SubtitleEntry(candidate, None, message, True))
             continue
         new_suffix = f".{language}{'.cc' if captions else ''}.srt"
+        reason = {100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode")
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
-                                     "Matched by filename or episode" if score < 100 else ""))
+                                     "Matched by filename or episode" if score < 100 else "", reason=reason))
     return entries
 
 
@@ -468,15 +617,30 @@ def output_path(item, destination=None, organize_tv=False):
 
 
 def artwork_sidecar_path(item, destination=None, organize_tv=False):
-    if not item.artwork or item.remove_artwork or item.lock_artwork or not item.filename or Path(item.filename).name != item.filename:
+    if not item.artwork or item.lock_artwork or not item.filename or Path(item.filename).name != item.filename:
         return None
     target = output_path(item, destination, organize_tv)
     return target.with_suffix(".jpg" if item.artwork_type == "jpeg" else ".png")
 
 
-def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
-    from mutagen.mp4 import MP4, MP4Cover
+@dataclass
+class ApplyPlan:
+    target: Path
+    same: bool
+    sidecar_path: Path | None
+    subtitle_moves: list
 
+
+@dataclass
+class StagedApply:
+    temp: Path
+    sidecar_temp: Path | None = None
+    subtitle_links: list = field(default_factory=list)
+    subtitle_temps: list = field(default_factory=list)
+    subtitle_stats: dict = field(default_factory=dict)
+
+
+def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
     source = item.path
     if not item.matched:
         raise ValueError("Match and review this file before applying changes.")
@@ -511,19 +675,20 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             number = int(value)
             if number < 0 or number > 0xffffffff:
                 raise ValueError(f"{FIELDS[name][0]} must be a non-negative integer.")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=source.suffix, dir=target.parent)
+    return ApplyPlan(target, same, sidecar_path, subtitle_moves)
+
+
+def stage_apply(item, plan):
+    """Write every new file beside the target without touching the originals yet."""
+    from mutagen.mp4 import MP4, MP4Cover
+
+    plan.target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
     os.close(descriptor)
-    temp = Path(temp_name)
-    sidecar_temp = None
-    subtitle_links = []
-    subtitle_temps = []
-    subtitle_stats = {}
-    committed = False
-    warnings = []
+    staged = StagedApply(Path(temp_name))
     try:
-        shutil.copy2(source, temp)
-        audio = MP4(temp)
+        shutil.copy2(item.path, staged.temp)
+        audio = MP4(staged.temp)
         if audio.tags is None:
             audio.add_tags()
         for name, (_, atom) in FIELDS.items():
@@ -532,86 +697,74 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
                 continue
             audio.tags[atom] = [int(value) if name in NUMERIC_FIELDS else value]
         if not item.lock_artwork:
-            if item.remove_artwork:
+            if item.artwork_choice == "remove":
                 audio.tags.pop("covr", None)
             elif item.artwork:
                 image_type = MP4Cover.FORMAT_JPEG if item.artwork_type == "jpeg" else MP4Cover.FORMAT_PNG
                 audio.tags["covr"] = [MP4Cover(item.artwork, imageformat=image_type)]
         audio.save()
-        if sidecar_path:
-            sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=sidecar_path.suffix, dir=target.parent)
-            sidecar_temp = Path(sidecar_name)
+        if plan.sidecar_path:
+            sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
+            staged.sidecar_temp = Path(sidecar_name)
             with os.fdopen(sidecar_descriptor, "wb") as output:
                 output.write(item.artwork)
-        for old, new in subtitle_moves:
+        for old, new in plan.subtitle_moves:
             if old.parent == new.parent:
                 os.link(old, new)
             else:
-                subtitle_stats[old] = old.stat()
-                subtitle_descriptor, subtitle_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=".srt", dir=target.parent)
+                staged.subtitle_stats[old] = old.stat()
+                subtitle_descriptor, subtitle_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=".srt", dir=plan.target.parent)
                 os.close(subtitle_descriptor)
                 subtitle_temp = Path(subtitle_name)
-                subtitle_temps.append(subtitle_temp)
+                staged.subtitle_temps.append(subtitle_temp)
                 shutil.copy2(old, subtitle_temp)
                 os.link(subtitle_temp, new)
-            subtitle_links.append(new)
-        if same:
-            os.replace(temp, source)
-        else:
-            os.link(temp, target)
-            try:
-                source.unlink()
-            except OSError:
-                target.unlink()
-                raise
-        committed = True
-        item.path = target
-        if not item.lock_artwork:
-            if item.remove_artwork:
-                item.existing_artwork = False
-                item.existing_artwork_data = None
-            elif item.artwork:
-                item.existing_artwork = True
-                item.existing_artwork_data = item.artwork
-        item.status = "Done"
-        item.selected = False
-        if sidecar_temp:
-            try:
-                if sidecar_path.is_symlink() or (sidecar_path.exists() and not sidecar_path.is_file()):
-                    raise ValueError("Destination is not a regular file")
-                os.replace(sidecar_temp, sidecar_path)
-            except (OSError, ValueError) as error:
-                warnings.append(f"The video was saved, but artwork could not be written: {sidecar_path.name}: {error}")
+            staged.subtitle_links.append(new)
     except Exception:
-        if not committed:
-            for link in subtitle_links:
-                link.unlink(missing_ok=True)
+        discard_staged(staged)
         raise
-    finally:
-        for subtitle_temp in subtitle_temps:
-            try:
-                subtitle_temp.unlink(missing_ok=True)
-            except OSError as error:
-                if not committed:
-                    raise
-                warnings.append(f"The temporary subtitle could not be removed: {subtitle_temp.name}: {error}")
-        if sidecar_temp:
-            try:
-                sidecar_temp.unlink(missing_ok=True)
-            except OSError as error:
-                if not committed:
-                    raise
-                warnings.append(f"The temporary artwork could not be removed: {sidecar_temp.name}: {error}")
+    return staged
+
+
+def commit_apply(item, plan, staged):
+    """Make the staged video the destination. Raises before any original is removed if this fails."""
+    if plan.same:
+        os.replace(staged.temp, item.path)
+        return
+    os.link(staged.temp, plan.target)
+    try:
+        item.path.unlink()
+    except OSError:
+        plan.target.unlink()
+        raise
+
+
+def discard_staged(staged):
+    """Remove everything staged so far after a failure before the commit."""
+    for link in staged.subtitle_links:
+        link.unlink(missing_ok=True)
+    remove_temps(staged, ignore_errors=True)
+
+
+def remove_temps(staged, ignore_errors=False):
+    warnings = []
+    for path in [*staged.subtitle_temps, staged.sidecar_temp, staged.temp]:
+        if path is None:
+            continue
         try:
-            temp.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
         except OSError as error:
-            if not committed:
-                raise
-            warnings.append(f"The video was saved, but its temporary file could not be removed: {temp.name}: {error}")
-    for old, new in subtitle_moves:
+            if not ignore_errors:
+                warnings.append(f"A temporary file could not be removed: {path.name}: {error}")
+    return warnings
+
+
+def remove_original_subtitles(plan, staged):
+    warnings = []
+    for old, new in plan.subtitle_moves:
         try:
-            if old in subtitle_stats:
-                before, after = subtitle_stats[old], old.stat()
+            if old in staged.subtitle_stats:
+                before, after = staged.subtitle_stats[old], old.stat()
                 unchanged = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
                     after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
             else:
@@ -622,6 +775,42 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             old.unlink()
         except OSError as error:
             warnings.append(f"The renamed subtitle exists, but its original could not be removed: {old.name}: {error}")
+    return warnings
+
+
+def finish_apply(item, plan, staged):
+    """Update the item after the video is committed. Problems from here on are warnings, not failures."""
+    warnings = []
+    item.path = plan.target
+    if not item.lock_artwork:
+        if item.artwork_choice == "remove":
+            item.existing_artwork = False
+            item.existing_artwork_data = None
+        elif item.artwork:
+            item.existing_artwork = True
+            item.existing_artwork_data = item.artwork
+    item.status = "Done"
+    item.selected = False
+    if staged.sidecar_temp:
+        try:
+            if plan.sidecar_path.is_symlink() or (plan.sidecar_path.exists() and not plan.sidecar_path.is_file()):
+                raise ValueError("Destination is not a regular file")
+            os.replace(staged.sidecar_temp, plan.sidecar_path)
+        except (OSError, ValueError) as error:
+            warnings.append(f"The video was saved, but artwork could not be written: {plan.sidecar_path.name}: {error}")
+    warnings.extend(remove_temps(staged))
+    warnings.extend(remove_original_subtitles(plan, staged))
     if warnings:
         item.status = "Done with warning"
     return warnings
+
+
+def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
+    plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
+    staged = stage_apply(item, plan)
+    try:
+        commit_apply(item, plan, staged)
+    except Exception:
+        discard_staged(staged)
+        raise
+    return finish_apply(item, plan, staged)

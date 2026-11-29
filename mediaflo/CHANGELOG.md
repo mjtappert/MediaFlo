@@ -1,5 +1,18 @@
 # Change notes
 
+## 0.4.0
+
+- Remember the last folder used to add or scan media.
+- Find matches for any number of selected files in one review dialog, with posters and title-match labels.
+- Flag matches whose title differs from the filename for checking, and show progress with cancel for matching, applying, and batch work.
+- Show ✓, ⚠, and ✗ status markers, a file summary in the status bar, and keyboard shortcuts.
+- Store the TMDB key in the system keyring when one is available.
+- Simplify artwork to one choice per file; a matched image and a chosen image are kept separately.
+- Confirm before removing files that have unwritten changes; the window size is remembered.
+- Link subtitles faster in large folders.
+- Show linked subtitles in a table with each status, the new name, and why it was linked, plus a summary.
+- Remove the File list settings tab and automatic column fitting; set column widths by dragging.
+
 ## 0.3.0
 
 - Organize processed media in a chosen save location and TV folder hierarchy.
