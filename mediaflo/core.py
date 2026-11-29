@@ -113,6 +113,7 @@ class SubtitleEntry:
     blocking: bool = False
     ambiguous: bool = False
     reason: str = ""
+    episode_only: bool = False
 
 
 def subtitle_language(value):
@@ -767,8 +768,20 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         new_suffix = f".{language}{'.cc' if captions else ''}.srt"
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
-                                     "Matched by filename or episode" if score < 100 else "", reason=reason))
+                                     "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90))
     return entries
+
+
+def subtitle_concern(entries):
+    """How much attention linked subtitles need: "red" blocks renaming, "orange" is a link by episode number alone,
+    "yellow" is left unrenamed by the subtitle settings, and "" needs nothing."""
+    if any(entry.blocking for entry in entries):
+        return "red"
+    if any(entry.episode_only and entry.destination is not None for entry in entries):
+        return "orange"
+    if any(entry.destination is None for entry in entries):
+        return "yellow"
+    return ""
 
 
 def subtitle_plan(item, filename=None, options=None, peers=None):

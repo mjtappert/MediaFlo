@@ -525,3 +525,10 @@ FRENCH.update({
     "MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key.": "MediaFlo a besoin d'une clé d'API TMDB ou TheTVDB pour rechercher des films. Ajoutez l'une des deux, ou les deux, dans Paramètres → Métadonnées. TVMaze recherche les séries sans clé.",
     "Later": "Plus tard",
 })
+
+FRENCH.update({
+    "Subtitles need attention before renaming. Open the Subtitles tab for details.": "Les sous-titres demandent une vérification avant le renommage. Ouvrez l'onglet Sous-titres pour les détails.",
+    "Subtitle linked by episode number only. Check it in the Subtitles tab.": "Sous-titre associé seulement par son numéro d'épisode. Vérifiez-le dans l'onglet Sous-titres.",
+    "Subtitle left unchanged by subtitle settings and will not match the renamed video.": "Sous-titre laissé inchangé par les paramètres des sous-titres ; il ne correspondra plus à la vidéo renommée.",
+    "Click to open the Subtitles tab.": "Cliquez pour ouvrir l'onglet Sous-titres.",
+})

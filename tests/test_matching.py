@@ -7,7 +7,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings
 
 from mediaflo import keystore
-from mediaflo.core import TMDB, Candidate, Item, episode_title_query, fetch_candidate, find_candidates, image_size, match_confidence, tvmaze_still_option
+from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, episode_title_query, fetch_candidate, find_candidates, image_size, match_confidence, subtitle_concern, tvmaze_still_option
 from mediaflo.providers import TVMaze
 
 
@@ -130,6 +130,19 @@ class TVMazeArtworkFallbackTests(unittest.TestCase):
         primary = png_header(320, 180)
         _, artwork, _, _, _ = self.run_fetch(primary, tvmaze_error=ConnectionError("offline"))
         self.assertEqual(artwork, primary)
+
+
+class SubtitleConcernTests(unittest.TestCase):
+    def test_concern_levels_follow_the_most_serious_problem(self):
+        clean = SubtitleEntry(Path("a.en.srt"), Path("Show.en.srt"), reason="Same name as the video")
+        episode_only = SubtitleEntry(Path("b.srt"), Path("Show.fr.srt"), reason="Same episode", episode_only=True)
+        skipped = SubtitleEntry(Path("c.srt"), None, "Skipped by subtitle settings")
+        blocked = SubtitleEntry(Path("d.srt"), None, "Unrecognized language", blocking=True)
+        self.assertEqual(subtitle_concern([clean]), "")
+        self.assertEqual(subtitle_concern([clean, episode_only]), "orange")
+        self.assertEqual(subtitle_concern([clean, skipped]), "yellow")
+        self.assertEqual(subtitle_concern([episode_only, skipped, blocked]), "red")
+        self.assertEqual(subtitle_concern([]), "")
 
 
 class FakeKeyring:

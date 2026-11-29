@@ -15,7 +15,7 @@ from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
-                   guess, proposed_filename, read_existing, subtitle_entries, tvmaze_still_option)
+                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, tvmaze_still_option)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
 from .properties import probe_media, read_track_languages
@@ -30,6 +30,12 @@ from .workers import Worker
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
 STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 LOW_CONFIDENCE = {"close", "weak"}
+SUBTITLE_CONCERN_COLORS = {"yellow": QColor(242, 194, 48, 120), "orange": QColor(232, 135, 30, 120), "red": QColor(214, 69, 65, 120)}
+SUBTITLE_CONCERN_TEXT = {
+    "red": "Subtitles need attention before renaming. Open the Subtitles tab for details.",
+    "orange": "Subtitle linked by episode number only. Check it in the Subtitles tab.",
+    "yellow": "Subtitle left unchanged by subtitle settings and will not match the renamed video.",
+}
 LOW_CONFIDENCE_BACKGROUND = QColor(201, 138, 27, 90)
 
 
@@ -254,6 +260,7 @@ class MainWindow(QMainWindow):
         self.table.dropped.connect(self.add_paths)
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
+        self.table.cellClicked.connect(self.open_subtitle_details)
         self.table.itemChanged.connect(self.checked_changed)
         self.table.checkToggleRequested.connect(self.toggle_checked)
         self.table.removeRequested.connect(self.remove_selected)
@@ -274,7 +281,8 @@ class MainWindow(QMainWindow):
         self.details.addTab(self.scrolled(self.build_match_page()), tr("Match"))
         self.details.addTab(self.scrolled(self.build_metadata_page()), tr("Metadata"))
         self.details.addTab(self.scrolled(self.build_artwork_page()), tr("Artwork"))
-        self.details.addTab(self.scrolled(self.build_subtitle_page()), tr("Subtitles"))
+        self.subtitle_tab = self.scrolled(self.build_subtitle_page())
+        self.details.addTab(self.subtitle_tab, tr("Subtitles"))
         self.details.setEnabled(False)
         self.mark_inspector_tab(0)
         self.placeholder = QLabel(tr("Select a file in the list to review its match, metadata, artwork, and subtitles."))
@@ -756,9 +764,11 @@ class MainWindow(QMainWindow):
             check.setFlags(check.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             check.setCheckState(Qt.CheckState.Checked if item.selected else Qt.CheckState.Unchecked)
             self.table.setItem(row, 0, check)
+            concern = ""
             try:
                 entries = subtitle_entries(item, item.path.name, peers=self.items, listings=listings)
                 self.subtitle_cache[id(item)] = entries
+                concern = subtitle_concern(entries)
                 subtitle_names = [entry.path.name for entry in entries]
                 if not entries:
                     subtitles = "None"
@@ -785,6 +795,13 @@ class MainWindow(QMainWindow):
                 else:
                     tooltip = text
                 cell.setToolTip(tr(tooltip))
+                if column == 3 and concern:
+                    cell.setBackground(SUBTITLE_CONCERN_COLORS[concern])
+                    cell.setData(Qt.ItemDataRole.UserRole, concern)
+                    font = cell.font()
+                    font.setUnderline(True)
+                    cell.setFont(font)
+                    cell.setToolTip("\n".join([tr(SUBTITLE_CONCERN_TEXT[concern]), tr("Click to open the Subtitles tab."), *subtitle_names]))
                 if column == 4 and STATUS_COLORS.get(cell.text()[:1]):
                     cell.setForeground(QColor(STATUS_COLORS[cell.text()[:1]]))
                 self.table.setItem(row, column, cell)
@@ -794,6 +811,12 @@ class MainWindow(QMainWindow):
         self.batch_rename_action.setEnabled(bool(self.items))
         self.compare_tracks_button.setEnabled(bool(self.items))
         self.update_summary()
+
+    def open_subtitle_details(self, row, column):
+        cell = self.table.item(row, 3)
+        if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
+            self.table.selectRow(row)
+            self.details.setCurrentWidget(self.subtitle_tab)
 
     def update_summary(self):
         checked = sum(item.selected for item in self.items)

@@ -1,5 +1,9 @@
 # Change notes
 
+## 0.7.2
+
+- The Subtitles column is coloured when a file's subtitles need a look: red when linking needs attention, orange when a subtitle was linked by episode number alone, and yellow when subtitle settings leave it unrenamed. Click the cell to open the Subtitles tab.
+
 ## 0.7.1
 
 - For TV episodes matched through TMDB or TheTVDB, the TVMaze episode still is also loaded, and the larger image becomes the default artwork.

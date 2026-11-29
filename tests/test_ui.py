@@ -270,6 +270,21 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertNotEqual(self.window.table.item(rows["Close.mp4"], 0).background().style(), Qt.BrushStyle.NoBrush)
         self.assertEqual(self.window.table.item(rows["Exact.mp4"], 1).background().style(), Qt.BrushStyle.NoBrush)
 
+    def test_subtitle_concern_colours_the_column_and_click_opens_the_subtitles_tab(self):
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        blocked = SubtitleEntry(self.folder / "Show - S01E01.de.srt", None, "Unrecognized language", blocking=True)
+        with patch("mediaflo.ui.read_existing"), patch("mediaflo.ui.subtitle_entries", return_value=[blocked]):
+            add_and_wait(self.window, [video])
+            self.window.refresh()
+            cell = self.window.table.item(0, 3)
+            self.assertNotEqual(cell.background().style(), Qt.BrushStyle.NoBrush)
+            self.assertEqual(cell.data(Qt.ItemDataRole.UserRole), "red")
+            self.window.details.setCurrentIndex(0)
+            self.window.open_subtitle_details(0, 3)
+        self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
+        self.assertEqual(self.window.table.currentRow(), 0)
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)
