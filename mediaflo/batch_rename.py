@@ -1,0 +1,91 @@
+"""Preview and perform filename-only batch renames."""
+
+import os
+import re
+from dataclasses import dataclass
+
+from .core import safe_component, subtitle_plan
+
+
+TOKEN = re.compile(r"<(Original|Inc Nr:(\d{1,10}))>", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RenameEntry:
+    item: object
+    target: object
+    subtitles: tuple
+
+
+def pattern_names(items, pattern, step=1):
+    if not pattern.strip():
+        raise ValueError("Enter a filename pattern.")
+    if step < 1:
+        raise ValueError("The counter step must be at least 1.")
+    names = []
+    for index, item in enumerate(items):
+        def replace_token(match):
+            if match.group(1).lower() == "original":
+                return item.path.stem
+            start = match.group(2)
+            return str(int(start) + index * step).zfill(len(start))
+
+        stem = TOKEN.sub(replace_token, pattern)
+        if "<" in stem or ">" in stem:
+            raise ValueError("Unknown or incomplete token. Use <Original> or <Inc Nr:01>.")
+        if stem != safe_component(stem):
+            raise ValueError("The pattern produces an invalid filename. Avoid unsupported characters and leading or trailing spaces or dots.")
+        names.append(stem + item.path.suffix)
+    return names
+
+
+def rename_plan(items, pattern, step, include_subtitles, options, peers):
+    entries = []
+    destinations = set()
+    sources = set()
+    for item, name in zip(items, pattern_names(items, pattern, step)):
+        source = item.path
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Not a regular video file: {source}")
+        target = source.with_name(name)
+        subtitles = tuple((old, new) for old, new in subtitle_plan(item, name, options, peers) if old != new) if include_subtitles else ()
+        moves = ([(source, target)] if source != target else []) + list(subtitles)
+        for old, new in moves:
+            if old.is_symlink() or not old.is_file():
+                raise ValueError(f"Not a regular file: {old}")
+            source_key = os.path.normcase(os.path.abspath(old))
+            target_key = os.path.normcase(os.path.abspath(new))
+            if source_key in sources:
+                raise ValueError(f"A file would be renamed more than once: {old}")
+            if target_key in destinations:
+                raise ValueError(f"Multiple files would have the same destination: {new}")
+            if new.exists() or new.is_symlink():
+                raise FileExistsError(f"Destination already exists: {new}")
+            sources.add(source_key)
+            destinations.add(target_key)
+        entries.append(RenameEntry(item, target, subtitles))
+    return entries
+
+
+def rename_entry(entry):
+    source = entry.item.path
+    moves = list(entry.subtitles)
+    if source != entry.target:
+        moves.append((source, entry.target))
+    linked = []
+    try:
+        for old, new in moves:
+            os.link(old, new, follow_symlinks=False)
+            linked.append(new)
+    except Exception:
+        for path in reversed(linked):
+            path.unlink(missing_ok=True)
+        raise
+    warnings = []
+    for old, new in moves:
+        try:
+            old.unlink()
+        except OSError as error:
+            warnings.append(f"Could not remove original {old}: {error}. Both copies remain.")
+    entry.item.path = entry.target
+    return warnings

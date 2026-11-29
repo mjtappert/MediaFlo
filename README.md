@@ -1,0 +1,81 @@
+# MediaFlo
+
+MediaFlo is an early desktop application for reviewing and batch-renaming and tagging MP4/M4V movies and TV episodes on Linux and Windows. It uses TMDB to look up titles and artwork. Music, MKV, TheTVDB, and fields beyond those shown in the editor are not supported yet.
+
+## Install and run
+
+Install Python 3.10 or later.
+
+**Linux**
+
+Extract or copy the complete MediaFlo folder to a permanent, writable location. Open a terminal in that folder and run:
+
+```sh
+python3 install_linux.py
+```
+
+The installer creates a `.venv` Python environment, installs the dependencies, and adds **MediaFlo** to your applications menu for your user. The first setup needs internet access; no `sudo` is needed. If Python reports that `venv` or `pip` is unavailable, install your distribution's Python venv/pip packages and try again. Run the installer again after updating MediaFlo to refresh dependencies and the launcher.
+
+Keep the project folder in place: the launcher uses its location. If you move the folder, remove or rename its `.venv` folder and run the installer again to recreate the environment and update the launcher. If an unrelated launcher already exists at the install location, setup will ask you to move it rather than overwrite it.
+
+To set up and launch manually instead (this does not install an application-menu entry):
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m mediaflo
+```
+
+On later launches, run `.venv/bin/python -m mediaflo` from the MediaFlo folder without activating the environment.
+
+**Windows**
+
+Extract or copy the complete MediaFlo folder to a writable location, then double-click `MediaFlo.bat`. You can right-click it and choose **Send to → Desktop (create shortcut)** for easier access. Keep the launcher in the MediaFlo folder; a desktop shortcut can point to it there.
+
+The first launch creates a separate `.venv-windows` environment and downloads the required Python packages, so it needs internet access and may take a few minutes. Later launches reuse that environment and open the app without a terminal window. If Python cannot be found, install Python 3.10 or newer from python.org with the Python launcher or PATH option enabled. If setup fails, the launcher keeps its window open with an error message. Internet access is also needed whenever package requirements change.
+
+You need a TMDB account and API key for searches. Enter the **API key**, not the API Read Access Token, under **Settings → TMDB**. It is stored unencrypted in your local user settings; don't share it. The app needs internet access to search and fetch artwork. This product uses the TMDB API but is not endorsed or certified by TMDB. Changes in the settings window take effect when you choose **Save**; **Cancel** discards them.
+
+Use **Settings → Appearance** to follow the system or choose Light or Dark. The choice is saved locally. On Omarchy, System uses the active Omarchy palette and follows theme changes; on other desktops, it uses the color scheme or palette reported by Qt's system integration.
+
+Use **Settings → About** to see the app version, latest change notes, and third-party attribution. The complete [change history](mediaflo/CHANGELOG.md) is in the project.
+
+Select a video and choose **Media properties** to see its resolution, codecs, audio languages and other track details. MediaFlo includes FFprobe for x86-64 Linux (glibc 2.28 or newer) and x86-64 Windows, so no separate FFmpeg installation or internet connection is needed for this feature on those systems. On other architectures it uses FFprobe from the system PATH, if available. See the [FFprobe notices](mediaflo/vendor/ffprobe/README.md) for licenses and source information. Keep the bundled files together when copying the app.
+
+## Workflow
+
+For filename-only batch renaming, check the desired MP4/M4V files and choose **Batch rename…**. Enter a pattern without the extension; for example, `The Flintstones - S02E<Inc Nr:01>` produces episode numbers 01, 02, 03, and so on in the order shown. Sort by original or new name, drag rows, or use **Move up/down** to change that order; restore the initial order with **Original queue order**. Sorting by new name uses the current preview, then recalculates counters. Use the counter controls and **Insert counter** to set its starting number and padding, and **Step** to change the increment. **Insert original name** adds the existing filename without its extension. Review the preview and confirm before files are renamed. Matching SRT subtitles can follow the video according to your subtitle settings. This tool does not require a TMDB match or change embedded metadata. It will not overwrite existing files; rename cycles and destinations that already exist must be handled separately.
+
+1. Add MP4/M4V files and SRT subtitles, drop files or folders onto the list, or scan a folder. Folder scans include only files immediately inside that folder. Matching subtitles appear in their video's Subtitles column and preview, rather than as separate rows. Sort by original or proposed name, drag rows, or use **Move up/down** to reorder the queue. **Original queue order** restores the order files were added.
+2. Select each file and check the search title and movie/TV type; for TV, confirm its season and episode. **Match all files** searches every unmatched file in the list, including unchecked files. MediaFlo recognizes episode codes such as `3 Body ProblemS01E01` and `3 Body Problem_S1E1`. It also tries to identify a series and episode by title, including names such as `3 Body Problem Countdown`, before treating the file as a movie. A series folder and optional season folder (such as `Season 01` or `S1`) can provide missing context; an explicit episode code takes precedence over the folder. Episode-title matching requires a matching TMDB series and episode and can use a series named in a subtitle. Otherwise it chooses the first TMDB result. Review every result; use **Find match for selected** to choose a different result, or **Unmatch selected** to clear a match and restore the original filename and embedded metadata. Ambiguous episode titles require manual selection.
+3. Review the proposed filename and metadata. Edit them as needed; checking **Lock existing** preserves the value already embedded in the file, including an empty field. Hover over a lock to see its existing value. Empty proposed fields leave existing tags unchanged. The artwork panel shows the source and pixel dimensions of the image that will be embedded. When matching, MediaFlo downloads the available TMDB poster or episode still with the highest pixel count at its original resolution. Use **Browse TMDB** or **Choose image file** to pick another image, **Keep embedded** to restore the embedded image, or **No artwork** to remove it. The TMDB picker lists images largest first and previews the original that will be embedded. Images larger than 20 MB are rejected, not downscaled. Locking artwork preserves the existing embedded image regardless of any pending selection; unlock it to change the selection. Matching subtitles in the same folder are previewed and renamed by default; uncheck the subtitle option to leave them alone for the entire batch.
+4. Check the files you want to process and choose **Apply checked files**. Optional sidecar artwork is off by default. When enabled, it replaces an existing JPG or PNG sidecar with the same destination name and format. Video and subtitle destinations are not overwritten.
+
+Drag the divider below the file list to change its height. Column headers show drag handles for reordering and edge grips for resizing; these layout preferences are saved locally. The Original and Proposed columns automatically fit filenames until you resize them manually. Use **Settings → File list** to reset both to automatic sizing without changing column order or other widths.
+
+Use **Clear queue** to remove all files from the list without modifying or deleting them. MediaFlo asks for confirmation if the queue contains unwritten changes.
+
+**Settings → Artwork** controls the warning shown before replacing existing artwork sidecars; the warning is enabled by default and the choice is saved locally. Sidecars are written only for selected replacement artwork, not when preserving or removing embedded artwork. Removing artwork never deletes existing sidecar files. The check is made before processing, so files created during the batch may not be listed. Artwork is staged before the video is committed and replaced afterward; if replacement fails, the video remains saved and the batch reports a warning. Symbolic-link and non-file artwork destinations are not replaced.
+
+**Settings → Save location** optionally moves processed videos, matching subtitles, and enabled artwork sidecars to a selected folder. Leave it empty to keep files in their original folders. Enable TV organization to create `Show Name (Year)/Season 01/` beneath the selected folder; the year is the series start year from TMDB, and is omitted if unknown. Movies go directly in the selected folder. The filename-only batch renamer always works in the original folder.
+
+MediaFlo copies each video to a temporary file in its destination folder, updates its tags, then replaces the original or moves the finished copy to its new filename. This works across drives, requires enough free space at the destination for the largest file, and requires destination filesystem support for hard links when renaming. Files are processed individually; a failure does not roll back earlier successes. Keep backups of important media and try a small batch first. The list and edits are not saved when the app closes.
+
+Closing with unapplied file edits or match choices asks for confirmation. Simply adding files does not change them and does not trigger the warning.
+
+Subtitles must be in the same folder as the video. MediaFlo accepts the original video basename, and can also link differently named subtitles using a matching series and episode number or a matched episode title. For example, after matching `3 Body Problem - Red Coast.mp4`, it can link `3 Body Problem_S01E01.en.srt`. Links that match multiple videos are flagged instead of guessed; rename or move the subtitle to resolve them. Check the subtitle preview after matching and before applying changes. Subtitle filenames need a language such as `.en.srt` or `.fr.srt`; language codes are case-insensitive, and English/ENG and French/FRE/FRA are also recognized. Other two- or three-letter codes are kept as given. A CC or SDH marker, before or after the language, becomes `.cc` after it: for example, `.en.SDH.srt` becomes `.en.cc.srt`. Separators between markers can be dots, spaces, hyphens, or underscores. Adjacent subtitles are discovered automatically and previewed; only their filenames change, not their contents or metadata.
+
+Open **Settings → Subtitles** to set an optional default language for filenames without one, or choose whether to rename regular subtitles and CC/SDH captions. With no default, a missing or ambiguous language prevents the associated video from being changed; the preview explains why. Set a default only if you know the unlabeled files' language. Turning off a subtitle category or subtitle renaming leaves those files behind unchanged when the video is renamed. These choices are saved locally. A conflicting subtitle destination prevents that video from being changed. Symbolic-link subtitles are not renamed. If removing an original subtitle fails after the video is saved, both copies are kept and the batch reports a warning.
+
+Movie filenames default to `Title (Year).mp4`; TV filenames default to `Series - S01E01 - Episode Title.mp4`. The proposed name can be edited. Plex and Jellyfin may prefer online or sidecar metadata depending on their library configuration; embedding artwork does not guarantee either player will display it.
+
+## Development
+
+For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`.
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Tests that create MP4 files require `ffmpeg` on the system path. No TMDB account is needed for the tests.

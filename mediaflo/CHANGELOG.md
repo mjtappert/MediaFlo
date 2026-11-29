@@ -1,0 +1,80 @@
+# Change notes
+
+## 0.3.0
+
+- Organize processed media in a chosen save location and TV folder hierarchy.
+- Sort and reorder files in the queue and batch renamer.
+- Rename batches with patterns, counters, and matching subtitles.
+
+## 0.2.9
+
+- Sort or drag rows in the file queue and batch renamer to control their order.
+- Choose a save location and optionally organize TV into show and season folders.
+
+## 0.2.8
+
+- Preview and rename checked files with patterns and counters, without changing metadata.
+- Highlight the Add files and Scan folder actions.
+
+## 0.2.7
+
+- Make About attribution readable, including with larger text.
+
+## 0.2.6
+
+- Add a portable Linux installer and application-menu launcher.
+
+## 0.2.5
+
+- Add a double-click Windows launcher with automatic first-run setup.
+
+## 0.2.4
+
+- Recognize more TV episode filenames and use series and season folders when matching.
+- Match episode titles without a separator before falling back to movies.
+
+## 0.2.3
+
+- Show video and audio track details in a media properties window.
+- Bundle FFprobe for 64-bit Linux and Windows and credit FFmpeg in About.
+- Widen the Apply column so its header fits beside the handles.
+
+## 0.2.2
+
+- Identify TV episodes by series and episode title when season and episode numbers are missing.
+- Match differently named subtitles by episode, while flagging ambiguous links.
+
+## 0.2.1
+
+- Clear the file queue, with confirmation before discarding unwritten changes.
+- Replace file-list instructions with column drag and resize handles.
+
+## 0.2.0
+
+- Refresh artwork review controls and the TMDB image picker for easier selection.
+
+## 0.1.3
+
+- Download original-resolution TMDB artwork and choose the largest image by default.
+
+## 0.1.2
+
+- Move the TMDB attribution to Settings → About.
+- Use the MediaFlo logo in the desktop launcher.
+
+## 0.1.1
+
+- Preview embedded, local, and TMDB artwork with image dimensions.
+- Choose alternative TMDB or local artwork, or remove embedded artwork.
+
+## 0.1.0
+
+- Automatically fit filename columns, with a settings reset and column drag guidance.
+- Remember the file list's height and customizable column layout.
+- Manage settings and About in a single tabbed window.
+- Replace existing artwork sidecars, with an optional overwrite warning.
+- Review, match, tag, and rename movie and TV files in batches.
+- Discover adjacent SRT subtitles and rename them with language and caption markers.
+- Customize subtitle handling and follow system or manual appearance settings.
+- Add a MediaFlo logo, app version, and change notes.
+- Warn before closing with unapplied changes.

@@ -1,0 +1,181 @@
+import re
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Qt
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QStyleFactory
+
+
+def read_omarchy_colors(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return {}
+    values = {}
+    for line in text.splitlines():
+        match = re.match(r'^\s*([\w-]+)\s*=\s*(?:["\']([^"\']*)["\']|([^\s]+))', line)
+        if match:
+            values[match.group(1)] = match.group(2) or match.group(3)
+    result = {}
+    for key, names in {
+        "background": ("background", "bg", "color0"),
+        "foreground": ("foreground", "fg", "color7"),
+        "accent": ("accent", "blue", "color4"),
+        "selection": ("selection", "selection_background", "color8"),
+    }.items():
+        for name in names:
+            color = QColor(values.get(name, ""))
+            if color.isValid():
+                result[key] = color
+                break
+    if not {"background", "foreground"}.issubset(result):
+        return {}
+    return result
+
+
+def mix(first, second, amount):
+    return QColor.fromRgbF(*(first.getRgbF()[index] * (1 - amount) +
+                             second.getRgbF()[index] * amount for index in range(3)))
+
+
+def luminance(color):
+    def linear(channel):
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+    return sum(weight * linear(channel) for weight, channel in
+               zip((0.2126, 0.7152, 0.0722), color.getRgbF()[:3]))
+
+
+def contrast_text(color):
+    return QColor("black" if luminance(color) > 0.179 else "white")
+
+
+def make_palette(background, foreground, accent, selection=None):
+    panel = mix(background, foreground, 0.07)
+    field = mix(background, foreground, 0.12)
+    if selection:
+        high, low = sorted((luminance(selection), luminance(foreground)), reverse=True)
+        if (high + 0.05) / (low + 0.05) >= 4.5:
+            panel = selection
+    palette = QPalette()
+    colors = {
+        QPalette.ColorRole.Window: background,
+        QPalette.ColorRole.WindowText: foreground,
+        QPalette.ColorRole.Base: field,
+        QPalette.ColorRole.AlternateBase: panel,
+        QPalette.ColorRole.Text: foreground,
+        QPalette.ColorRole.Button: field,
+        QPalette.ColorRole.ButtonText: foreground,
+        QPalette.ColorRole.Highlight: accent,
+        QPalette.ColorRole.HighlightedText: contrast_text(accent),
+        QPalette.ColorRole.ToolTipBase: field,
+        QPalette.ColorRole.ToolTipText: foreground,
+        QPalette.ColorRole.PlaceholderText: mix(background, foreground, 0.68),
+        QPalette.ColorRole.Link: accent,
+    }
+    for role, color in colors.items():
+        palette.setColor(role, color)
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, mix(background, foreground, 0.48))
+    return palette
+
+
+class ThemeController(QObject):
+    def __init__(self, app, settings, theme_path=None, parent=None):
+        super().__init__(parent)
+        self.app = app
+        self.settings = settings
+        self.mode = settings.value("appearance", "system", type=str)
+        if self.mode not in {"system", "light", "dark"}:
+            self.mode = "system"
+        self.theme_path = Path(theme_path) if theme_path else Path.home() / ".local/state/omarchy/current/theme/colors.toml"
+        self.system_palette = QPalette(app.palette())
+        self.watcher = QFileSystemWatcher(self)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.reload)
+        self.watcher.fileChanged.connect(self.schedule_reload)
+        self.watcher.directoryChanged.connect(self.schedule_reload)
+        app.styleHints().colorSchemeChanged.connect(self.system_changed)
+        app.setStyle(QStyleFactory.create("Fusion"))
+        self.reload()
+
+    def schedule_reload(self, path):
+        self.timer.start()
+
+    def system_changed(self, scheme):
+        if self.mode == "system":
+            self.reload()
+
+    def set_mode(self, mode):
+        if mode not in {"system", "light", "dark"}:
+            return
+        self.mode = mode
+        self.settings.setValue("appearance", mode)
+        self.settings.sync()
+        self.reload()
+
+    def reload(self):
+        watched = self.watcher.files() + self.watcher.directories()
+        if watched:
+            self.watcher.removePaths(watched)
+        if sys.platform.startswith("linux"):
+            current = self.theme_path.parent.parent
+            ancestor = current
+            while not ancestor.exists() and ancestor != ancestor.parent:
+                ancestor = ancestor.parent
+            candidates = {ancestor, ancestor.parent, current, self.theme_path.parent, self.theme_path}
+            self.watcher.addPaths([str(path) for path in candidates if path.exists()])
+        colors = read_omarchy_colors(self.theme_path) if sys.platform.startswith("linux") else {}
+        if self.mode == "system" and colors:
+            background = colors["background"]
+            foreground = colors["foreground"]
+            accent = colors.get("accent", QColor("#4d83df"))
+            palette = make_palette(background, foreground, accent, colors.get("selection"))
+        elif self.mode == "dark" or (self.mode == "system" and self.app.styleHints().colorScheme() == Qt.ColorScheme.Dark):
+            palette = make_palette(QColor("#17191e"), QColor("#f0f2f5"), QColor("#8cb4ff"))
+        elif self.mode == "light" or (self.mode == "system" and self.app.styleHints().colorScheme() == Qt.ColorScheme.Light):
+            palette = make_palette(QColor("#f1f3f6"), QColor("#202631"), QColor("#285db4"))
+        else:
+            palette = QPalette(self.system_palette)
+        self.app.setPalette(palette)
+        self.app.setStyleSheet(self.stylesheet(palette))
+
+    @staticmethod
+    def stylesheet(palette):
+        background = palette.color(QPalette.ColorRole.Window)
+        foreground = palette.color(QPalette.ColorRole.WindowText)
+        panel = mix(background, foreground, 0.07).name()
+        border = mix(background, foreground, 0.24).name()
+        muted = mix(background, foreground, 0.72).name()
+        accent = palette.color(QPalette.ColorRole.Highlight).name()
+        accent_text = contrast_text(QColor(accent)).name()
+        return f"""
+            QMainWindow, QScrollArea, QWidget#page {{ background: {background.name()}; }}
+            QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 8px;
+                         margin-top: 15px; padding: 18px 12px 12px; font-weight: 600; }}
+            QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 5px; }}
+            QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
+            QLabel#subtitle, QLabel#hint, QLabel#attribution {{ color: {muted}; }}
+            QLabel#sectionTitle {{ font-size: 15px; font-weight: 600; }}
+            QLabel#artworkPreview {{ background: {background.name()}; border: 1px solid {border};
+                                     border-radius: 6px; color: {muted}; }}
+            QListWidget#artworkOptions::item {{ padding: 7px; border-bottom: 1px solid {border}; }}
+            QPushButton {{ padding: 7px 12px; border: 1px solid {border}; border-radius: 5px; }}
+            QPushButton:hover {{ border-color: {accent}; }}
+            QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
+            QPushButton:disabled {{ color: {muted}; background: {panel}; border-color: {border}; }}
+            QLineEdit, QTextEdit, QComboBox, QSpinBox {{ padding: 5px; border: 1px solid {border}; border-radius: 4px; }}
+            QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {accent}; }}
+            QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
+            QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}
+            QHeaderView#queueHeader::section {{ padding-left: 22px; padding-right: 14px; }}
+            QCheckBox {{ spacing: 6px; }}
+            QTabWidget#settingsTabs::pane {{ border: 1px solid {border}; border-radius: 6px; background: {panel}; }}
+            QTabWidget#settingsTabs QTabBar::tab {{ padding: 9px 14px; border: 1px solid {border};
+                                                    border-bottom: 0; border-top-left-radius: 5px;
+                                                    border-top-right-radius: 5px; background: {background.name()}; }}
+            QTabWidget#settingsTabs QTabBar::tab:selected {{ background: {panel}; border-top: 3px solid {accent}; }}
+            QTabWidget#settingsTabs QTabBar::tab:hover {{ color: {accent}; }}
+        """

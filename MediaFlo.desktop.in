@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MediaFlo
+Comment=Review, rename, and tag your movie and TV files
+Exec=env @EXEC@ -m mediaflo
+Path=@PATH@
+Icon=@ICON@
+Terminal=false
+Categories=AudioVideo;Video;
+StartupNotify=true
+X-MediaFlo-Managed=true
