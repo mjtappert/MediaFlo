@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,8 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings
 
 from mediaflo import keystore
-from mediaflo.core import TMDB, Item, episode_title_query, find_candidates, match_confidence
+from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, episode_title_query, fetch_candidate, find_candidates, image_size, match_confidence, subtitle_concern, tvmaze_still_option
+from mediaflo.providers import TVMaze
 
 
 class MatchConfidenceTests(unittest.TestCase):
@@ -72,6 +74,75 @@ class EpisodeTitleMatchTests(unittest.TestCase):
             candidates = find_candidates(client, item, match_by_title=True)
         search.assert_called_once()
         self.assertEqual(candidates[0].result["id"], 1)
+
+
+def png_header(width, height):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height)
+
+
+class ArtworkSizeTests(unittest.TestCase):
+    def test_image_size_reads_png_and_jpeg_headers(self):
+        jpeg = b"\xff\xd8" + b"\xff\xe0" + struct.pack(">H", 4) + b"\x00\x00" + b"\xff\xc0" + struct.pack(">H", 11) + b"\x08" + struct.pack(">HH", 1000, 1500) + b"\x03"
+        self.assertEqual(image_size(png_header(1280, 720)), (1280, 720))
+        self.assertEqual(image_size(jpeg), (1500, 1000))
+        self.assertIsNone(image_size(b"not an image"))
+
+
+class TVMazeStillOptionTests(unittest.TestCase):
+    def test_tvmaze_still_is_an_option_sized_from_its_header(self):
+        tvmaze = TVMaze()
+        still = png_header(640, 360)
+        with patch.object(tvmaze, "search", return_value=[{"id": 9, "name": "Show"}]), \
+             patch.object(tvmaze, "artwork_options", return_value=[{"file_path": "http://example/still.png", "label": "Episode still"}]), \
+             patch.object(tvmaze, "artwork", return_value=(still, "png")):
+            option = tvmaze_still_option(tvmaze, "Show", 1, 2)
+        self.assertEqual(option, {"file_path": "http://example/still.png", "width": 640, "height": 360, "iso_639_1": None,
+                                  "label": "TVMaze episode still", "source": "tvmaze"})
+
+
+class TVMazeArtworkFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.item = Item(path=Path("/tmp/none/Show - S01E02.mp4"), kind="tv", query="Show", season=1, episode=2, filename="Show - S01E02.mp4")
+        self.candidate = Candidate({"id": 5, "name": "Show"}, "exact", source="tmdb")
+        self.client = TMDB("key")
+        self.tvmaze = TVMaze()
+
+    def run_fetch(self, primary, still=None, tvmaze_error=None):
+        with patch.object(self.client, "details", return_value=({"series": "Show"}, "/still.jpg")), \
+             patch.object(self.client, "best_artwork", return_value=(primary, "png")), \
+             patch.object(self.tvmaze, "search", side_effect=tvmaze_error, return_value=[{"id": 9, "name": "Show"}]), \
+             patch.object(self.tvmaze, "artwork_options", return_value=[{"file_path": "http://example/still.png", "label": "Episode still"}]), \
+             patch.object(self.tvmaze, "artwork", return_value=(still, "png")):
+            return fetch_candidate(self.client, self.item, self.candidate, self.tvmaze)
+
+    def test_larger_tvmaze_still_is_the_default(self):
+        small, large = png_header(320, 180), png_header(1280, 720)
+        _, artwork, image_type, warning, _ = self.run_fetch(small, still=large)
+        self.assertEqual(artwork, large)
+        self.assertEqual((image_type, warning), ("png", ""))
+
+    def test_primary_artwork_is_kept_when_it_is_at_least_as_large(self):
+        large, small = png_header(1280, 720), png_header(320, 180)
+        _, artwork, _, _, _ = self.run_fetch(large, still=small)
+        self.assertEqual(artwork, large)
+
+    def test_tvmaze_failure_keeps_the_primary_artwork(self):
+        primary = png_header(320, 180)
+        _, artwork, _, _, _ = self.run_fetch(primary, tvmaze_error=ConnectionError("offline"))
+        self.assertEqual(artwork, primary)
+
+
+class SubtitleConcernTests(unittest.TestCase):
+    def test_concern_levels_follow_the_most_serious_problem(self):
+        clean = SubtitleEntry(Path("a.en.srt"), Path("Show.en.srt"), reason="Same name as the video")
+        episode_only = SubtitleEntry(Path("b.srt"), Path("Show.fr.srt"), reason="Same episode", episode_only=True)
+        skipped = SubtitleEntry(Path("c.srt"), None, "Skipped by subtitle settings")
+        blocked = SubtitleEntry(Path("d.srt"), None, "Unrecognized language", blocking=True)
+        self.assertEqual(subtitle_concern([clean]), "")
+        self.assertEqual(subtitle_concern([clean, episode_only]), "orange")
+        self.assertEqual(subtitle_concern([clean, skipped]), "yellow")
+        self.assertEqual(subtitle_concern([episode_only, skipped, blocked]), "red")
+        self.assertEqual(subtitle_concern([]), "")
 
 
 class FakeKeyring:

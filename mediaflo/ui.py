@@ -15,7 +15,7 @@ from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
-                   guess, proposed_filename, read_existing, subtitle_entries)
+                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, tvmaze_still_option)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
 from .properties import probe_media, read_track_languages
@@ -30,6 +30,12 @@ from .workers import Worker
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
 STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 LOW_CONFIDENCE = {"close", "weak"}
+SUBTITLE_CONCERN_COLORS = {"yellow": QColor(242, 194, 48, 120), "orange": QColor(232, 135, 30, 120), "red": QColor(214, 69, 65, 120)}
+SUBTITLE_CONCERN_TEXT = {
+    "red": "Subtitles need attention before renaming. Open the Subtitles tab for details.",
+    "orange": "Subtitle linked by episode number only. Check it in the Subtitles tab.",
+    "yellow": "Subtitle left unchanged by subtitle settings and will not match the renamed video.",
+}
 LOW_CONFIDENCE_BACKGROUND = QColor(201, 138, 27, 90)
 
 
@@ -254,6 +260,7 @@ class MainWindow(QMainWindow):
         self.table.dropped.connect(self.add_paths)
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
+        self.table.cellClicked.connect(self.open_subtitle_details)
         self.table.itemChanged.connect(self.checked_changed)
         self.table.checkToggleRequested.connect(self.toggle_checked)
         self.table.removeRequested.connect(self.remove_selected)
@@ -274,7 +281,8 @@ class MainWindow(QMainWindow):
         self.details.addTab(self.scrolled(self.build_match_page()), tr("Match"))
         self.details.addTab(self.scrolled(self.build_metadata_page()), tr("Metadata"))
         self.details.addTab(self.scrolled(self.build_artwork_page()), tr("Artwork"))
-        self.details.addTab(self.scrolled(self.build_subtitle_page()), tr("Subtitles"))
+        self.subtitle_tab = self.scrolled(self.build_subtitle_page())
+        self.details.addTab(self.subtitle_tab, tr("Subtitles"))
         self.details.setEnabled(False)
         self.mark_inspector_tab(0)
         self.placeholder = QLabel(tr("Select a file in the list to review its match, metadata, artwork, and subtitles."))
@@ -756,9 +764,11 @@ class MainWindow(QMainWindow):
             check.setFlags(check.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             check.setCheckState(Qt.CheckState.Checked if item.selected else Qt.CheckState.Unchecked)
             self.table.setItem(row, 0, check)
+            concern = ""
             try:
                 entries = subtitle_entries(item, item.path.name, peers=self.items, listings=listings)
                 self.subtitle_cache[id(item)] = entries
+                concern = subtitle_concern(entries)
                 subtitle_names = [entry.path.name for entry in entries]
                 if not entries:
                     subtitles = "None"
@@ -785,6 +795,13 @@ class MainWindow(QMainWindow):
                 else:
                     tooltip = text
                 cell.setToolTip(tr(tooltip))
+                if column == 3 and concern:
+                    cell.setBackground(SUBTITLE_CONCERN_COLORS[concern])
+                    cell.setData(Qt.ItemDataRole.UserRole, concern)
+                    font = cell.font()
+                    font.setUnderline(True)
+                    cell.setFont(font)
+                    cell.setToolTip("\n".join([tr(SUBTITLE_CONCERN_TEXT[concern]), tr("Click to open the Subtitles tab."), *subtitle_names]))
                 if column == 4 and STATUS_COLORS.get(cell.text()[:1]):
                     cell.setForeground(QColor(STATUS_COLORS[cell.text()[:1]]))
                 self.table.setItem(row, column, cell)
@@ -794,6 +811,12 @@ class MainWindow(QMainWindow):
         self.batch_rename_action.setEnabled(bool(self.items))
         self.compare_tracks_button.setEnabled(bool(self.items))
         self.update_summary()
+
+    def open_subtitle_details(self, row, column):
+        cell = self.table.item(row, 3)
+        if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
+            self.table.selectRow(row)
+            self.details.setCurrentWidget(self.subtitle_tab)
 
     def update_summary(self):
         checked = sum(item.selected for item in self.items)
@@ -1118,8 +1141,16 @@ class MainWindow(QMainWindow):
             return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
         languages = self.language_settings()
-        self.run_worker(lambda: make_client(source, key, *languages).artwork_options(*signature),
-                        lambda options: self.show_artwork_options(item, signature, source, key, options),
+        series = item.values.get("series") or item.query
+
+        def load_options():
+            options = make_client(source, key, *languages).artwork_options(*signature)
+            if signature[0] == "tv" and source != "tvmaze":
+                still = tvmaze_still_option(make_client("tvmaze", "", *languages), series, signature[2], signature[3])
+                options = [*options, still] if still else options
+            return options
+
+        self.run_worker(load_options, lambda options: self.show_artwork_options(item, signature, source, key, options),
                         key, "Loading artwork options…")
 
     def show_artwork_options(self, item, signature, source, key, options):
@@ -1131,7 +1162,7 @@ class MainWindow(QMainWindow):
         dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
             item.custom_artwork, item.custom_artwork_type = dialog.selection
-            item.custom_artwork_source = SOURCE_NAMES[source]
+            item.custom_artwork_source = SOURCE_NAMES[dialog.selection_source]
             item.artwork_choice = "custom"
             if self.current is item:
                 self.update_artwork_preview()
@@ -1322,6 +1353,7 @@ class MainWindow(QMainWindow):
 
         def fetch_chosen(control):
             clients = make_clients(keys, languages)
+            tvmaze = make_client("tvmaze", "", *languages)
             outcomes = []
             for index, (item, candidate) in enumerate(chosen):
                 if control.cancelled:
@@ -1329,7 +1361,7 @@ class MainWindow(QMainWindow):
                 control.report(index, len(chosen))
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
                 except Exception as error:
                     outcomes.append((item, candidate, client.redact(error)))
             control.report(len(chosen), len(chosen))
@@ -1376,6 +1408,7 @@ class MainWindow(QMainWindow):
 
         def match_everything(control):
             clients = make_clients(keys, languages)
+            tvmaze = make_client("tvmaze", "", *languages)
             outcomes = []
             for index, item in enumerate(items):
                 if control.cancelled:
@@ -1388,7 +1421,7 @@ class MainWindow(QMainWindow):
                 candidate = candidates[0]
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
                 except Exception as error:
                     outcomes.append((item, None, client.redact(error)))
             control.report(len(items), len(items))

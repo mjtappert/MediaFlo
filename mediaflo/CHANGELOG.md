@@ -1,7 +1,13 @@
 # Change notes
 
-## 0.7.0
+## 0.7.2
 
+- The Subtitles column is coloured when a file's subtitles need a look: red when linking needs attention, orange when a subtitle was linked by episode number alone, and yellow when subtitle settings leave it unrenamed. Click the cell to open the Subtitles tab.
+
+## 0.7.1
+
+- For TV episodes matched through TMDB or TheTVDB, the TVMaze episode still is also loaded, and the larger image becomes the default artwork.
+- The Browse TMDB artwork picker lists the TVMaze episode still for TV episodes too, and credits TVMaze when you choose it.
 - Scan folder and drops of folders include subfolders. The scan runs in the background with a progress bar and a Cancel button, and the status bar reports how many files were added.
 - Compare tracks includes subtitle files linked to each video, marked "(file)", so a subtitle you have linked counts alongside the embedded ones.
 - Media properties and Compare tracks buttons have an outlined style so they stand out from the other controls.

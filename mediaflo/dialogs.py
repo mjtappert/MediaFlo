@@ -93,9 +93,12 @@ class ArtworkPicker(QDialog):
         self.setWindowTitle(tr("Choose artwork"))
         self.resize(940, 640)
         self.client = client
+        self.tvmaze = make_client("tvmaze")
         self.key = getattr(client, "key", "")
         self.options = rank_artwork_options(options, preferred_language=client.artwork_language)
+        self.sources = {option["file_path"]: option.get("source", "") for option in self.options}
         self.selection = None
+        self.selection_source = ""
         self.worker = None
         self.current_path = None
         self.alive = True
@@ -194,9 +197,12 @@ class ArtworkPicker(QDialog):
         worker.signals.finished.connect(self.thumbnail_loaded)
         worker.start()
 
+    def client_for(self, path):
+        return self.tvmaze if self.sources.get(path) == "tvmaze" else self.client
+
     def fetch_thumbnail(self, path):
         try:
-            return path, self.client.thumbnail(path, "w342")
+            return path, self.client_for(path).thumbnail(path, "w342")
         except Exception:
             return path, None
 
@@ -227,11 +233,12 @@ class ArtworkPicker(QDialog):
         self.worker.start()
 
     def fetch_full(self, path):
+        client = self.client_for(path)
         try:
-            data, image_type = self.client.artwork(path)
+            data, image_type = client.artwork(path)
             return path, data, image_type, ""
         except Exception as error:
-            return path, None, "", self.client.redact(error)
+            return path, None, "", client.redact(error)
 
     @Slot(object)
     def preview_loaded(self, result):
@@ -250,6 +257,7 @@ class ArtworkPicker(QDialog):
             self.preview.setText(tr("Could not decode image"))
             return
         self.selection = (data, image_type)
+        self.selection_source = self.sources.get(path) or self.client.source
         self.preview.setPixmap(pixmap.scaled(340, 340, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         language = tr(LANGUAGE_NAMES.get(self.list.currentItem().data(Qt.ItemDataRole.UserRole + 1), "no language"))
         self.info.setText(tr("{v0} × {v1} pixels · {v2}. Images are embedded at this size.").format(v0=pixmap.width(), v1=pixmap.height(), v2=language))
