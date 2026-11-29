@@ -768,7 +768,7 @@ class BatchWorkflowTests(unittest.TestCase):
         french.write_text("french")
         with patch.object(QMessageBox, "information") as information:
             self.window.add_paths([video, english, french])
-        self.assertIn("Matching the video with TMDB may identify more subtitles", information.call_args.args[2])
+        self.assertIn("Matching the video may identify more subtitles", information.call_args.args[2])
         series = {"id": 12, "name": "3 Body Problem", "first_air_date": "2024-01-01"}
         data = {
             "tv/12": {"name": "3 Body Problem", "seasons": [{"season_number": 1}]},
@@ -944,7 +944,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.findChild(QLabel, "appLogo").pixmap().isNull())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertTrue(any("TheTVDB" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
+        self.assertTrue(any(editor.toPlainText().strip() and "Release notes unavailable" not in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
         attribution = dialog.findChild(QLabel, "attribution")
         self.assertIsNotNone(attribution)

@@ -1,5 +1,9 @@
 # Change notes
 
+## 0.5.2
+
+- The welcome guide and other messages describe matching with the metadata sources instead of naming only TMDB.
+
 ## 0.5.1
 
 - Search every available source at once: TMDB and TheTVDB when their keys are saved, and TVMaze, which needs no key. Each result shows its source, and each poster comes from the service that returned it.

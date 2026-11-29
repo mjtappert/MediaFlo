@@ -10,7 +10,7 @@ class QueueHeader(QHeaderView):
 WELCOME_HTML = (
     "<div style='font-size:16px; font-weight:600; margin-bottom:8px'>Start a review</div>"
     "<div>1 &nbsp; Add files, or drop videos, subtitles, or folders here</div>"
-    "<div>2 &nbsp; Match each file with TMDB</div>"
+    "<div>2 &nbsp; Match each file with its metadata sources</div>"
     "<div>3 &nbsp; Review its metadata, artwork, and subtitles</div>"
     "<div>4 &nbsp; Apply to write the changes</div>"
     "<div style='margin-top:10px'>Ctrl+O add files &nbsp;·&nbsp; Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply</div>"

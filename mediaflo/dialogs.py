@@ -519,7 +519,7 @@ class SettingsDialog(QDialog):
         self.keep_release_tags = QCheckBox("Keep release tags such as 1080p, 4K, or pt1 in new filenames")
         self.keep_release_tags.setChecked(settings.value("filenames/keep_release_tags", True, type=bool))
         filenames_group_layout.addWidget(self.keep_release_tags)
-        filenames_hint = QLabel("Tags are left out of the TMDB search either way. When kept, they follow the title, for example Dune (2021).1080p.mp4.")
+        filenames_hint = QLabel("Tags are left out of the title search either way. When kept, they follow the title, for example Dune (2021).1080p.mp4.")
         filenames_hint.setObjectName("hint")
         filenames_hint.setWordWrap(True)
         filenames_group_layout.addWidget(filenames_hint)

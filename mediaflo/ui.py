@@ -612,7 +612,7 @@ class MainWindow(QMainWindow):
         unmatched_subtitles = [Path(path).name for path in paths if Path(path).suffix.lower() == ".srt"
                                and os.path.normcase(os.path.abspath(path)) not in associated]
         if unmatched_subtitles:
-            QMessageBox.information(self, "Subtitles not linked yet", "These subtitles could not be linked unambiguously to a video in the list. Matching the video with TMDB may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
+            QMessageBox.information(self, "Subtitles not linked yet", "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
         if errors:
             QMessageBox.warning(self, "Could not read some files", "\n".join(errors))
 
