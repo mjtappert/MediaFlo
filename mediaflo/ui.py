@@ -15,7 +15,7 @@ from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
-                   guess, proposed_filename, read_existing, subtitle_entries)
+                   guess, proposed_filename, read_existing, subtitle_entries, tvmaze_still_option)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
 from .properties import probe_media, read_track_languages
@@ -1118,8 +1118,16 @@ class MainWindow(QMainWindow):
             return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
         languages = self.language_settings()
-        self.run_worker(lambda: make_client(source, key, *languages).artwork_options(*signature),
-                        lambda options: self.show_artwork_options(item, signature, source, key, options),
+        series = item.values.get("series") or item.query
+
+        def load_options():
+            options = make_client(source, key, *languages).artwork_options(*signature)
+            if signature[0] == "tv" and source != "tvmaze":
+                still = tvmaze_still_option(make_client("tvmaze", "", *languages), series, signature[2], signature[3])
+                options = [*options, still] if still else options
+            return options
+
+        self.run_worker(load_options, lambda options: self.show_artwork_options(item, signature, source, key, options),
                         key, "Loading artwork options…")
 
     def show_artwork_options(self, item, signature, source, key, options):
@@ -1131,7 +1139,7 @@ class MainWindow(QMainWindow):
         dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
             item.custom_artwork, item.custom_artwork_type = dialog.selection
-            item.custom_artwork_source = SOURCE_NAMES[source]
+            item.custom_artwork_source = SOURCE_NAMES[dialog.selection_source]
             item.artwork_choice = "custom"
             if self.current is item:
                 self.update_artwork_preview()
@@ -1322,6 +1330,7 @@ class MainWindow(QMainWindow):
 
         def fetch_chosen(control):
             clients = make_clients(keys, languages)
+            tvmaze = make_client("tvmaze", "", *languages)
             outcomes = []
             for index, (item, candidate) in enumerate(chosen):
                 if control.cancelled:
@@ -1329,7 +1338,7 @@ class MainWindow(QMainWindow):
                 control.report(index, len(chosen))
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
                 except Exception as error:
                     outcomes.append((item, candidate, client.redact(error)))
             control.report(len(chosen), len(chosen))
@@ -1376,6 +1385,7 @@ class MainWindow(QMainWindow):
 
         def match_everything(control):
             clients = make_clients(keys, languages)
+            tvmaze = make_client("tvmaze", "", *languages)
             outcomes = []
             for index, item in enumerate(items):
                 if control.cancelled:
@@ -1388,7 +1398,7 @@ class MainWindow(QMainWindow):
                 candidate = candidates[0]
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
                 except Exception as error:
                     outcomes.append((item, None, client.redact(error)))
             control.report(len(items), len(items))

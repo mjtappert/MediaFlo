@@ -416,6 +416,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual(item.artwork, b"prior")
             picker.return_value.exec.return_value = QDialog.DialogCode.Accepted
             picker.return_value.selection = (data, "png")
+            picker.return_value.selection_source = "tmdb"
             self.window.show_artwork_options(item, signature, "tmdb", "secret", options)
         self.assertEqual(item.artwork, data)
         self.assertIn("TMDB", self.window.artwork_info.text())
@@ -1320,6 +1321,20 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
             SubtitleEntry(Path("/shows/Show - S01E01.de.srt"), Path("/shows/Show - S01E01.de.srt"), "", True, True),
         ]
         self.assertEqual(linked_subtitle_labels(entries), ["en (file)", "en SDH (file)", "unidentified (file)"])
+
+
+class ArtworkPickerSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_tvmaze_options_are_downloaded_from_tvmaze(self):
+        options = [{"file_path": "https://tmdb.example/still.jpg", "width": 1280, "height": 720, "iso_639_1": None},
+                   {"file_path": "https://tvmaze.example/still.png", "width": 640, "height": 360, "iso_639_1": None, "source": "tvmaze"}]
+        picker = ArtworkPicker(options, TMDB("key"))
+        self.assertIs(picker.client_for("https://tmdb.example/still.jpg"), picker.client)
+        self.assertIs(picker.client_for("https://tvmaze.example/still.png"), picker.tvmaze)
+        self.assertEqual(picker.sources["https://tvmaze.example/still.png"], "tvmaze")
 
 
 class TrackComparisonDialogTests(unittest.TestCase):

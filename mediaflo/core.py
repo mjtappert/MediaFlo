@@ -4,6 +4,7 @@ import difflib
 import os
 import re
 import shutil
+import struct
 import tempfile
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -520,8 +521,73 @@ def inferred_item(item, inferred):
     return replace(item, kind="tv", query=series, season=season, episode=episode)
 
 
-def fetch_candidate(client, item, candidate):
-    """Return (values, artwork, image_type, warning, tmdb_id) for a chosen candidate."""
+SOF_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+
+
+def image_size(data):
+    """(width, height) from a JPEG or PNG header, or None if it cannot be read."""
+    try:
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return struct.unpack(">II", data[16:24])
+        if data.startswith(b"\xff\xd8"):
+            index = 2
+            while index + 9 <= len(data) and data[index] == 0xFF:
+                if data[index + 1] == 0xFF:
+                    index += 1
+                elif data[index + 1] in SOF_MARKERS:
+                    height, width = struct.unpack(">HH", data[index + 5:index + 9])
+                    return width, height
+                else:
+                    index += 2 + struct.unpack(">H", data[index + 2:index + 4])[0]
+    except struct.error:
+        return None
+    return None
+
+
+def image_area(data):
+    size = image_size(data) if data else None
+    return size[0] * size[1] if size else 0
+
+
+def tvmaze_still_url(tvmaze, series, season, episode):
+    """URL of the TVMaze episode still for an episode, or None if TVMaze has none or cannot be reached."""
+    try:
+        shows = [show for show in tvmaze.search("tv", series) if normalized_name(show["name"]) == normalized_name(series)]
+        if not shows:
+            return None
+        stills = [option for option in tvmaze.artwork_options("tv", shows[0]["id"], season, episode) if option.get("label") == "Episode still"]
+        return stills[0]["file_path"] if stills else None
+    except Exception:
+        return None
+
+
+def tvmaze_still(tvmaze, series, season, episode):
+    """The TVMaze episode still as (bytes, type); (None, "") if there is none or it cannot be downloaded."""
+    url = tvmaze_still_url(tvmaze, series, season, episode)
+    try:
+        return tvmaze.artwork(url) if url else (None, "")
+    except Exception:
+        return None, ""
+
+
+def tvmaze_still_option(tvmaze, series, season, episode):
+    """The TVMaze episode still as an artwork option, sized from its header, or None."""
+    url = tvmaze_still_url(tvmaze, series, season, episode)
+    if not url:
+        return None
+    try:
+        data, _ = tvmaze.artwork(url)
+    except Exception:
+        return None
+    width, height = image_size(data) or (None, None)
+    return {"file_path": url, "width": width, "height": height, "iso_639_1": None, "label": "TVMaze episode still", "source": "tvmaze"}
+
+
+def fetch_candidate(client, item, candidate, tvmaze=None):
+    """Return (values, artwork, image_type, warning, tmdb_id) for a chosen candidate.
+
+    For a TV episode from another source, `tvmaze` supplies the episode still as well, and the larger image is used.
+    """
     target = inferred_item(item, candidate.inferred)
     values, image = client.details(target, candidate.result)
     try:
@@ -529,6 +595,10 @@ def fetch_candidate(client, item, candidate):
         warning = ""
     except Exception as error:
         artwork, image_type, warning = None, "", client.redact(error)
+    if tvmaze is not None and target.kind == "tv" and client.source != tvmaze.source:
+        still, still_type = tvmaze_still(tvmaze, values.get("series") or target.query, target.season, target.episode)
+        if still and image_area(still) > image_area(artwork):
+            artwork, image_type, warning = still, still_type, ""
     return values, artwork, image_type, warning, candidate.result["id"]
 
 
