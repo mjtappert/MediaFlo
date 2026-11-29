@@ -1,5 +1,9 @@
 # Change notes
 
+## 0.5.5
+
+- Fix the Languages group in Settings → Metadata, whose rows overlapped. The Metadata page now scrolls like the About page.
+
 ## 0.5.4
 
 - Pick artwork in English first, then images without a language, then other languages; within each group the highest resolution wins.
