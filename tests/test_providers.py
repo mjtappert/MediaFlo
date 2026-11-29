@@ -1,0 +1,140 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import requests
+from PySide6.QtCore import QSettings
+
+from mediaflo import keystore
+from mediaflo.core import TMDB, Item
+from mediaflo.providers import TVDB, TVMaze, make_client
+
+
+def response(payload, status=200):
+    fake = MagicMock()
+    fake.json.return_value = payload
+    fake.status_code = status
+    if status >= 400:
+        fake.raise_for_status.side_effect = requests.HTTPError(f"{status} error", response=fake)
+    else:
+        fake.raise_for_status.return_value = None
+    fake.__enter__.return_value = fake
+    return fake
+
+
+class MakeClientTests(unittest.TestCase):
+    def test_each_source_gets_its_own_client(self):
+        self.assertIsInstance(make_client("tmdb", "key"), TMDB)
+        self.assertIsInstance(make_client("tvmaze"), TVMaze)
+        self.assertIsInstance(make_client("tvdb", "key"), TVDB)
+
+
+class TVMazeTests(unittest.TestCase):
+    def test_search_returns_tmdb_shaped_results(self):
+        client = TVMaze()
+        payload = [{"show": {"id": 7, "name": "Show", "premiered": "2020-01-02", "summary": "<p>Hello <b>there</b></p>",
+                             "image": {"medium": "https://img/m.jpg"}}}]
+        with patch.object(client.session, "get", return_value=response(payload)) as get:
+            results = client.search("tv", "Show")
+        get.assert_called_once()
+        self.assertEqual(results, [{"id": 7, "name": "Show", "first_air_date": "2020-01-02",
+                                    "overview": "Hello there", "poster_path": "https://img/m.jpg"}])
+
+    def test_movies_are_refused_with_a_clear_message(self):
+        with self.assertRaisesRegex(ValueError, "TV shows only"):
+            TVMaze().search("movie", "Dune")
+
+    def test_details_map_the_episode(self):
+        client = TVMaze()
+        show = {"id": 7, "name": "Show", "premiered": "2020-01-02", "genres": ["Drama"], "network": {"name": "HBO"}}
+        episode = {"name": "Pilot", "airdate": "2020-01-02", "summary": "<p>Start.</p>",
+                   "image": {"original": "https://img/e.jpg"}}
+        item = Item(path=Path("/tmp/Show.mp4"), kind="tv", season=1, episode=1)
+        with patch.object(client.session, "get", side_effect=[response(show), response(episode)]):
+            values, image = client.details(item, {"id": 7})
+        self.assertEqual(values["title"], "Pilot")
+        self.assertEqual(values["series"], "Show")
+        self.assertEqual(values["episode_id"], "S01E01")
+        self.assertEqual(values["network"], "HBO")
+        self.assertEqual(values["description"], "Start.")
+        self.assertEqual(image, "https://img/e.jpg")
+
+    def test_missing_episode_is_reported(self):
+        client = TVMaze()
+        item = Item(path=Path("/tmp/Show.mp4"), kind="tv", season=9, episode=9)
+        with patch.object(client.session, "get", side_effect=[response({"name": "Show"}), response({}, status=404)]):
+            with self.assertRaisesRegex(ValueError, "no episode S09E09"):
+                client.details(item, {"id": 7})
+
+
+class TVDBTests(unittest.TestCase):
+    def test_a_key_is_required(self):
+        with self.assertRaisesRegex(ValueError, "TheTVDB API key"):
+            TVDB("  ")
+
+    def test_login_sends_the_key_and_then_uses_the_token(self):
+        client = TVDB("secret")
+        with patch.object(client.session, "post", return_value=response({"data": {"token": "tok"}})) as post, \
+             patch.object(client.session, "get", return_value=response({"data": []})) as get:
+            client.search("tv", "Show")
+            client.search("tv", "Show")
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs["json"], {"apikey": "secret"})
+        self.assertEqual(client.session.headers["Authorization"], "Bearer tok")
+        self.assertEqual(get.call_args.kwargs["params"]["type"], "series")
+
+    def test_search_maps_results(self):
+        client = TVDB("secret")
+        payload = {"data": [{"tvdb_id": "123", "name": "Show", "year": "2021", "overview": "Text", "image_url": "https://img/p.jpg"}]}
+        with patch.object(client.session, "post", return_value=response({"data": {"token": "t"}})), \
+             patch.object(client.session, "get", return_value=response(payload)):
+            results = client.search("tv", "Show")
+        self.assertEqual(results, [{"id": 123, "name": "Show", "release_date": "2021", "first_air_date": "2021",
+                                    "overview": "Text", "poster_path": "https://img/p.jpg"}])
+
+    def test_episode_details_match_season_and_number(self):
+        client = TVDB("secret")
+        series = {"name": "Show", "firstAired": "2019-05-01", "genres": [{"name": "Drama"}],
+                  "originalNetwork": {"name": "BBC"}}
+        episodes = {"episodes": [{"seasonNumber": 1, "number": 2, "name": "Other"},
+                                 {"seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2019-05-01",
+                                  "overview": "Start.", "image": "https://img/e.jpg"}]}
+        item = Item(path=Path("/tmp/Show.mp4"), kind="tv", season=1, episode=1)
+        with patch.object(client.session, "post", return_value=response({"data": {"token": "t"}})), \
+             patch.object(client.session, "get", side_effect=[response({"data": series}), response({"data": episodes})]):
+            values, image = client.details(item, {"id": 123})
+        self.assertEqual(values["title"], "Pilot")
+        self.assertEqual(values["series_year"], "2019")
+        self.assertEqual(values["network"], "BBC")
+        self.assertEqual(image, "https://img/e.jpg")
+
+
+class MetadataSourceSettingTests(unittest.TestCase):
+    def test_each_source_keeps_its_own_key(self):
+        keyring = FakeKeyring()
+        settings = QSettings(str(Path(tempfile.mkdtemp()) / "s.ini"), QSettings.Format.IniFormat)
+        with patch.object(keystore, "_keyring", return_value=keyring):
+            keystore.save_key(settings, "tmdb-key")
+            keystore.save_key(settings, "tvdb-key", "tvdb")
+            self.assertEqual(keystore.load_key(settings), "tmdb-key")
+            self.assertEqual(keystore.load_key(settings, "tvdb"), "tvdb-key")
+        self.assertEqual(keyring.passwords[(keystore.SERVICE, "tvdb-api-key")], "tvdb-key")
+
+
+class FakeKeyring:
+    def __init__(self):
+        self.passwords = {}
+
+    def get_password(self, service, account):
+        return self.passwords.get((service, account))
+
+    def set_password(self, service, account, value):
+        self.passwords[(service, account)] = value
+
+    def delete_password(self, service, account):
+        self.passwords.pop((service, account), None)
+
+
+if __name__ == "__main__":
+    unittest.main()

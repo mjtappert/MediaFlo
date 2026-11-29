@@ -1,5 +1,18 @@
 # Change notes
 
+## 0.5.1
+
+- Search every available source at once: TMDB and TheTVDB when their keys are saved, and TVMaze, which needs no key. Each result shows its source, and each poster comes from the service that returned it.
+- Add TVMaze and TheTVDB as metadata sources, with a preferred source in Settings → Metadata. The TMDB key moved to that page too.
+- Match all offers a menu: all sources, or TMDB, TheTVDB, or TVMaze only. When every file is already matched, it offers to re-match them.
+- Each matched file keeps the source it came from, so artwork and the Browse button name that source. TVMaze matches offer the show poster as well as the episode still.
+- Put the title box on its own row in the Match tab, with Season and Episode beneath it.
+- Fix the description field overlapping the embedded-value note in Metadata.
+- Keep the file list and inspector side by side when settings were saved by an older layout.
+- Sort menu items no longer repeat the word Sort.
+- The Linux installer can install Python 3.12 for your user when the system has none, using uv.
+- The Windows launcher can install Python 3.12 for your user, using winget or uv.
+
 ## 0.5.0
 
 - Reorganize the window into a file list and an inspector with Match, Metadata, Artwork, and Subtitles tabs, so the fields you edit stay in view.

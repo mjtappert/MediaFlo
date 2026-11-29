@@ -54,7 +54,7 @@ class QueueLayoutTests(unittest.TestCase):
             header.resizeSection(1, 237)
             header.resizeSection(2, 185)
             self.app.processEvents()
-            self.assertIsNotNone(settings.value("queue/splitter_state"))
+            self.assertIsNotNone(settings.value("layout/split_state"))
             self.assertIsNotNone(settings.value("queue/header_state"))
             window.close()
             window.deleteLater()
@@ -141,7 +141,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.folder = Path(self.directory.name)
         settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
         settings.setValue("tmdb_key", "test-key")
-        for dialog_patch in (patch.object(ResultsDialog, "exec", return_value=0),):
+        for dialog_patch in (patch.object(ResultsDialog, "exec", return_value=0),
+                             patch("mediaflo.providers.TVMaze.search", return_value=[])):
             dialog_patch.start()
             self.addCleanup(dialog_patch.stop)
         with patch("mediaflo.ui.QSettings", return_value=settings):
@@ -327,8 +328,8 @@ class BatchWorkflowTests(unittest.TestCase):
         image.save(str(path))
         data = path.read_bytes()
         options = [{"file_path": f"/{number}.png", "width": number, "height": 200} for number in range(1, 103)]
-        with patch("mediaflo.ui.TMDB.artwork", return_value=(data, "png")) as download:
-            dialog = ArtworkPicker(options, "secret", self.window)
+        with patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download:
+            dialog = ArtworkPicker(options, TMDB("secret"), self.window)
             deadline = time.monotonic() + 5
             while dialog.worker is not None and time.monotonic() < deadline:
                 self.app.processEvents()
@@ -353,11 +354,11 @@ class BatchWorkflowTests(unittest.TestCase):
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
         with patch("mediaflo.ui.ArtworkPicker") as picker:
             picker.return_value.exec.return_value = QDialog.DialogCode.Rejected
-            self.window.show_artwork_options(item, signature, "secret", options)
+            self.window.show_artwork_options(item, signature, "tmdb", "secret", options)
             self.assertEqual(item.artwork, b"prior")
             picker.return_value.exec.return_value = QDialog.DialogCode.Accepted
             picker.return_value.selection = (data, "png")
-            self.window.show_artwork_options(item, signature, "secret", options)
+            self.window.show_artwork_options(item, signature, "tmdb", "secret", options)
         self.assertEqual(item.artwork, data)
         self.assertIn("TMDB", self.window.artwork_info.text())
         self.assertIn("40 × 20", self.window.artwork_info.text())
@@ -375,10 +376,10 @@ class BatchWorkflowTests(unittest.TestCase):
         options = [{"file_path": "/small.png", "width": 500, "height": 375},
                    {"file_path": "/large.png", "width": 800, "height": 600}]
         result = {"id": 1, "title": "Movie", "release_date": "2020"}
-        with patch("mediaflo.ui.TMDB.search", return_value=[result]), \
-             patch("mediaflo.ui.TMDB.details", return_value=({"title": "Movie", "date": "2020"}, "/small.png")), \
-             patch("mediaflo.ui.TMDB.artwork_options", return_value=options), \
-             patch("mediaflo.ui.TMDB.artwork", return_value=(data, "png")) as download, \
+        with patch("mediaflo.core.TMDB.search", return_value=[result]), \
+             patch("mediaflo.core.TMDB.details", return_value=({"title": "Movie", "date": "2020"}, "/small.png")), \
+             patch("mediaflo.core.TMDB.artwork_options", return_value=options), \
+             patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download, \
              patch.object(QMessageBox, "information"), \
              patch.object(MatchReviewDialog, "exec", accept_top_suggestions):
             self.window.match_all()
@@ -429,7 +430,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "TMDB", "About"])
+                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "About"])
         self.assertEqual(dialog.appearance.currentData(), "system")
         self.assertEqual(dialog.tmdb_key.echoMode(), QLineEdit.EchoMode.Password)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
@@ -712,10 +713,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectRow(0)
         self.app.processEvents()
         results = [{"id": 1, "title": "Result", "release_date": "2020-01-01"}]
-        with patch("mediaflo.ui.TMDB.search", side_effect=lambda kind, query: [] if query == "Missing" else results) as search, \
-             patch("mediaflo.ui.TMDB.details", side_effect=lambda item, result: ({"title": item.query, "date": "2020-01-01"}, None)), \
-             patch("mediaflo.ui.TMDB.artwork_options", return_value=[]), \
-             patch("mediaflo.ui.TMDB.artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.search", side_effect=lambda kind, query: [] if query == "Missing" else results) as search, \
+             patch("mediaflo.core.TMDB.details", side_effect=lambda item, result: ({"title": item.query, "date": "2020-01-01"}, None)), \
+             patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
+             patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
              patch.object(ResultsDialog, "exec", return_value=0) as results_dialog:
             self.window.match_all()
             self.wait_for_worker()
@@ -774,9 +775,9 @@ class BatchWorkflowTests(unittest.TestCase):
             "tv/12/season/1": {"episodes": [{"name": "Red Coast", "episode_number": 1}]},
             "tv/12/season/1/episode/1": {"name": "Red Coast", "air_date": "2024-01-01"},
         }
-        with patch("mediaflo.ui.TMDB.search", return_value=[series]) as search, \
-             patch("mediaflo.ui.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
-             patch("mediaflo.ui.TMDB.best_artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.search", return_value=[series]) as search, \
+             patch("mediaflo.core.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
+             patch("mediaflo.core.TMDB.best_artwork", return_value=(None, "")), \
              patch.object(QMessageBox, "information"), \
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.window.match_all()
@@ -810,9 +811,9 @@ class BatchWorkflowTests(unittest.TestCase):
             if kind == "movie":
                 return [{"id": 99, "title": "3 Body Problem Countdown"}]
             return [series] if query == "3 Body Problem" else []
-        with patch("mediaflo.ui.TMDB.search", side_effect=find) as search, \
-             patch("mediaflo.ui.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
-             patch("mediaflo.ui.TMDB.best_artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.search", side_effect=find) as search, \
+             patch("mediaflo.core.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
+             patch("mediaflo.core.TMDB.best_artwork", return_value=(None, "")), \
              patch.object(QMessageBox, "information"):
             self.window.match_all()
             self.wait_for_worker()
@@ -834,9 +835,9 @@ class BatchWorkflowTests(unittest.TestCase):
             if kind == "movie":
                 return [{"id": 99, "title": "3 Body Problem Countdown"}]
             return [series] if query == "3 Body Problem" else []
-        with patch("mediaflo.ui.TMDB.search", side_effect=find) as search, \
-             patch("mediaflo.ui.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
-             patch("mediaflo.ui.TMDB.best_artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.search", side_effect=find) as search, \
+             patch("mediaflo.core.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
+             patch("mediaflo.core.TMDB.best_artwork", return_value=(None, "")), \
              patch.object(QMessageBox, "information"):
             self.window.match_all()
             self.wait_for_worker()
@@ -856,7 +857,7 @@ class BatchWorkflowTests(unittest.TestCase):
             seen.append(dialog)
             return QDialog.DialogCode.Rejected
 
-        with patch("mediaflo.ui.TMDB.episode_by_title", return_value=suggestion), \
+        with patch("mediaflo.core.TMDB.episode_by_title", return_value=suggestion), \
              patch.object(MatchReviewDialog, "exec", reject):
             self.window.find_matches()
             self.wait_for_worker()
@@ -870,9 +871,9 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             self.window.add_paths([video])
         suggestion = ("3 Body Problem", {"id": 12, "name": "3 Body Problem"}, 1, 1)
-        with patch("mediaflo.ui.TMDB.episode_by_title", return_value=suggestion), \
-             patch("mediaflo.ui.TMDB.details", return_value=({"series": "3 Body Problem", "title": "Red Coast"}, None)) as details, \
-             patch("mediaflo.ui.TMDB.best_artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.episode_by_title", return_value=suggestion), \
+             patch("mediaflo.core.TMDB.details", return_value=({"series": "3 Body Problem", "title": "Red Coast"}, None)) as details, \
+             patch("mediaflo.core.TMDB.best_artwork", return_value=(None, "")), \
              patch.object(MatchReviewDialog, "exec", accept_top_suggestions):
             self.window.find_matches()
             deadline = time.monotonic() + 5
@@ -890,8 +891,8 @@ class BatchWorkflowTests(unittest.TestCase):
         video.touch()
         with patch("mediaflo.ui.read_existing"):
             self.window.add_paths([video])
-        with patch("mediaflo.ui.TMDB.episode_by_title", side_effect=ValueError("More than one episode has this title")), \
-             patch("mediaflo.ui.TMDB.search") as search, patch.object(ResultsDialog, "exec", return_value=0) as results:
+        with patch("mediaflo.core.TMDB.episode_by_title", side_effect=ValueError("More than one episode has this title")), \
+             patch("mediaflo.core.TMDB.search") as search, patch.object(ResultsDialog, "exec", return_value=0) as results:
             self.window.match_all()
             self.wait_for_worker()
         search.assert_not_called()
@@ -943,7 +944,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.findChild(QLabel, "appLogo").pixmap().isNull())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertTrue(any("Reorganize the window" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
+        self.assertTrue(any("TheTVDB" in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
         attribution = dialog.findChild(QLabel, "attribution")
         self.assertIsNotNone(attribution)
@@ -1133,10 +1134,10 @@ class BatchWorkflowTests(unittest.TestCase):
         for subtitle in subtitles:
             subtitle.write_text(f"contents of {subtitle.name}")
         self.window.table.dropped.emit([str(video), *map(str, subtitles)])
-        with patch("mediaflo.ui.TMDB.search", return_value=[{"id": 1}]), \
-             patch("mediaflo.ui.TMDB.details", return_value=({"title": "New Movie", "date": "2020-01-01"}, None)), \
-             patch("mediaflo.ui.TMDB.artwork_options", return_value=[]), \
-             patch("mediaflo.ui.TMDB.artwork", return_value=(None, "")), \
+        with patch("mediaflo.core.TMDB.search", return_value=[{"id": 1}]), \
+             patch("mediaflo.core.TMDB.details", return_value=({"title": "New Movie", "date": "2020-01-01"}, None)), \
+             patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
+             patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
              patch.object(QMessageBox, "information"), \
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.window.match_all()
@@ -1167,7 +1168,7 @@ class MatchReviewDialogTests(unittest.TestCase):
         second = Item(path=Path("/tmp/library/Arrival.mp4"))
         dune = [Candidate({"id": 1, "title": "Dune"}, "exact"), Candidate({"id": 2, "title": "Dune: Part Two"}, "weak")]
         arrival = [Candidate({"id": 3, "title": "Arrival"}, "exact")]
-        dialog = MatchReviewDialog([(first, dune), (second, arrival)], "key")
+        dialog = MatchReviewDialog([(first, dune), (second, arrival)], {"tmdb": "key"})
         self.addCleanup(dialog.close)
         self.assertEqual(dialog.choices[0].result["id"], 1)
         dialog.files.setCurrentRow(0)
@@ -1190,7 +1191,7 @@ class MatchReviewDialogTests(unittest.TestCase):
         show = Item(path=Path("/tmp/library/Show - S01E01.mp4"))
         candidates = [Candidate({"id": 5, "name": "Show", "poster_path": "/poster.jpg"}, "exact")]
         with patch.object(TMDB, "thumbnail", return_value=png) as thumbnail:
-            dialog = MatchReviewDialog([(show, candidates)], "key")
+            dialog = MatchReviewDialog([(show, candidates)], {"tmdb": "key"})
             self.addCleanup(dialog.close)
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and dialog.candidates.item(1).icon().isNull():
@@ -1221,10 +1222,10 @@ class WindowTests(unittest.TestCase):
             self.app.processEvents()
             self.assertIsNotNone(window.current)
             results = [{"id": 123, "title": "A Movie", "release_date": "2020-01-01"}]
-            with patch("mediaflo.ui.TMDB.search", return_value=results), \
-                 patch("mediaflo.ui.TMDB.details", return_value=({"title": "A Movie", "date": "2020-01-01"}, None)), \
-                 patch("mediaflo.ui.TMDB.artwork_options", return_value=[]), \
-                 patch("mediaflo.ui.TMDB.artwork", return_value=(None, "")), \
+            with patch("mediaflo.core.TMDB.search", return_value=results), \
+                 patch("mediaflo.core.TMDB.details", return_value=({"title": "A Movie", "date": "2020-01-01"}, None)), \
+                 patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
+                 patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
                  patch.object(MatchReviewDialog, "exec", accept_top_suggestions):
                 window.find_matches()
                 deadline = time.monotonic() + 5

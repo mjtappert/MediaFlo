@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (
 
 from . import __version__, keystore
 from .batch_rename import rename_entry
-from .core import (FIELDS, TMDB, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
+from .core import (CONFIDENCE_ORDER, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
                    guess, proposed_filename, read_existing, subtitle_entries)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, natural_filename_key)
 from .properties import probe_media
+from .providers import make_client
 from .queue_table import DropTable
 from .theme import ThemeController
 from .workers import Worker
@@ -43,6 +44,23 @@ def use_candidate_identity(item, candidate):
     if candidate.inferred:
         item.query, _, item.season, item.episode = candidate.inferred
         item.kind = "tv"
+
+
+def make_clients(keys):
+    return {source: make_client(source, key) for source, key in keys.items()}
+
+
+def gather_candidates(clients, item):
+    """Search every source for one file. Returns (item, candidates best first, error text if nothing was found)."""
+    candidates, errors = [], []
+    for index, (source, client) in enumerate(clients.items()):
+        try:
+            candidates += [(index, candidate) for candidate in find_candidates(client, item)]
+        except Exception as error:
+            errors.append(f"{SOURCE_NAMES[source]}: {client.redact(error)}")
+    candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
+    ordered = [candidate for _, candidate in candidates]
+    return item, ordered, "" if ordered else "; ".join(errors)
 
 
 class MainWindow(QMainWindow):
@@ -106,9 +124,9 @@ class MainWindow(QMainWindow):
         self.key_banner = QWidget()
         banner = QHBoxLayout(self.key_banner)
         banner.setContentsMargins(0, 0, 0, 0)
-        banner_text = QLabel("Add your TMDB API key in Settings to search for titles and artwork.")
-        banner_text.setWordWrap(True)
-        banner.addWidget(banner_text, 1)
+        self.banner_text = QLabel()
+        self.banner_text.setWordWrap(True)
+        banner.addWidget(self.banner_text, 1)
         banner_button = QPushButton("Open Settings")
         banner_button.clicked.connect(self.configure)
         banner.addWidget(banner_button)
@@ -122,7 +140,7 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(0, 5)
         self.splitter.setStretchFactor(1, 6)
         self.splitter.setSizes([660, 540])
-        splitter_state = self.settings.value("queue/splitter_state")
+        splitter_state = self.settings.value("layout/split_state")
         if isinstance(splitter_state, QByteArray):
             self.splitter.restoreState(splitter_state)
         self.splitter.splitterMoved.connect(self.save_queue_splitter)
@@ -168,11 +186,10 @@ class MainWindow(QMainWindow):
         add_menu = QMenu(self)
         add_menu.addAction("Add files…", self.add_files).setShortcut(QKeySequence("Ctrl+O"))
         add_menu.addAction("Scan folder…", self.add_folder).setShortcut(QKeySequence("Ctrl+Shift+O"))
-        self.add_button = QToolButton()
+        self.add_button = QPushButton()
         self.add_button.setObjectName("primary")
         self.add_button.setText("Add ▾")
         self.add_button.setToolTip("Add videos and subtitles (Ctrl+O), or scan a folder (Ctrl+Shift+O)")
-        self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.add_button.setMenu(add_menu)
         toolbar.addWidget(self.add_button)
         self.remove_button = QPushButton("Remove")
@@ -186,20 +203,20 @@ class MainWindow(QMainWindow):
         self.batch_rename_action = more_menu.addAction("Batch rename…", self.batch_rename)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
         self.batch_rename_action.setEnabled(False)
-        more = QToolButton()
+        more = QPushButton()
         more.setText("More ▾")
         more.setToolTip("Clear the queue or batch rename the checked files")
-        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more.setMenu(more_menu)
         toolbar.addWidget(more)
         toolbar.addStretch()
         self.sort_combo = QComboBox()
         self.sort_combo.setToolTip("Sort the list. Drag a row or use the row menu to move it.")
-        for label, value in (("Sort: original name A–Z", "original_asc"), ("Sort: original name Z–A", "original_desc"),
-                             ("Sort: proposed name A–Z", "new_asc"), ("Sort: proposed name Z–A", "new_desc"),
-                             ("Sort: queue order", "queue")):
+        for label, value in (("Original name A–Z", "original_asc"), ("Original name Z–A", "original_desc"),
+                             ("Proposed name A–Z", "new_asc"), ("Proposed name Z–A", "new_desc"),
+                             ("Queue order", "queue")):
             self.sort_combo.addItem(label, value)
         self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
+        toolbar.addWidget(QLabel("Sort"))
         toolbar.addWidget(self.sort_combo)
         layout.addLayout(toolbar)
         self.table = DropTable()
@@ -266,7 +283,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        hint = QLabel("Choose TMDB matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.")
+        hint = QLabel("Choose matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -291,18 +308,23 @@ class MainWindow(QMainWindow):
         episode_layout.addWidget(self.episode)
         search.addWidget(self.kind)
         search.addWidget(self.query, 1)
-        search.addWidget(self.episode_fields)
         layout.addLayout(search)
+        layout.addWidget(self.episode_fields, 0, Qt.AlignmentFlag.AlignLeft)
         actions = QHBoxLayout()
         actions.setSpacing(8)
         self.search_button = QPushButton("Match selected…")
         self.search_button.setObjectName("primary")
-        self.search_button.setToolTip("Find TMDB matches for the selected files and review them together (Ctrl+M).")
+        self.search_button.setToolTip("Find matches for the selected files from every available source and review them together (Ctrl+M).")
         self.search_button.clicked.connect(self.find_matches)
-        self.match_all_button = QPushButton("Match all")
-        self.match_all_button.setToolTip("Take the top TMDB result for every unmatched file (Ctrl+Shift+M). "
+        match_all_menu = QMenu(self)
+        match_all_menu.addAction("All sources", lambda: self.match_all(None))
+        for source in ("tmdb", "tvdb", "tvmaze"):
+            match_all_menu.addAction(f"{SOURCE_NAMES[source]} only", lambda _checked=False, name=source: self.match_all(name))
+        self.match_all_button = QPushButton()
+        self.match_all_button.setText("Match all ▾")
+        self.match_all_button.setToolTip("Take the top result for every unmatched file (Ctrl+Shift+M). Choose a source to use only that one. "
                                          "Matches with a different title are flagged for checking.")
-        self.match_all_button.clicked.connect(self.match_all)
+        self.match_all_button.setMenu(match_all_menu)
         self.unmatch_button = QPushButton("Unmatch")
         self.unmatch_button.setToolTip("Clear the selected match and restore its original filename and embedded metadata.")
         self.unmatch_button.clicked.connect(self.unmatch)
@@ -344,7 +366,7 @@ class MainWindow(QMainWindow):
             row = QHBoxLayout()
             editor = QTextEdit() if name == "description" else QLineEdit()
             if name == "description":
-                editor.setFixedHeight(64)
+                editor.setFixedHeight(84)
             editor.textChanged.connect(self.update_field_states)
             reset = QToolButton()
             reset.setText("↺")
@@ -359,7 +381,7 @@ class MainWindow(QMainWindow):
             row.addWidget(lock)
             note = QLabel()
             note.setObjectName("fieldNote")
-            note.setWordWrap(True)
+            note.setWordWrap(False)
             column.addLayout(row)
             column.addWidget(note)
             self.editors[name] = editor
@@ -391,13 +413,13 @@ class MainWindow(QMainWindow):
         for label, value in (("Use matched image", "auto"), ("Keep embedded", "keep"),
                              ("Remove artwork", "remove"), ("Chosen image", "custom")):
             self.artwork_mode.addItem(label, value)
-        self.artwork_mode.setToolTip("Matched image uses the TMDB poster or still from the match. Remove deletes embedded artwork "
+        self.artwork_mode.setToolTip("Matched image uses the poster or still from the matched source. Remove deletes embedded artwork "
                                      "when changes are applied. Existing sidecar files are not deleted.")
         self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
         controls.addWidget(self.artwork_mode)
         buttons = QHBoxLayout()
-        self.artwork_tmdb = QPushButton("Browse TMDB…")
-        self.artwork_tmdb.setToolTip("Choose a poster or episode thumbnail from TMDB.")
+        self.artwork_tmdb = QPushButton("Browse artwork…")
+        self.artwork_tmdb.setToolTip("Choose a poster or episode image from the source this file was matched with.")
         self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
         self.artwork_local = QPushButton("Choose file…")
         self.artwork_local.setToolTip("Choose a JPEG or PNG image from your computer.")
@@ -452,7 +474,7 @@ class MainWindow(QMainWindow):
             shortcut.activated.connect(slot)
 
     def save_queue_splitter(self, *args):
-        self.settings.setValue("queue/splitter_state", self.splitter.saveState())
+        self.settings.setValue("layout/split_state", self.splitter.saveState())
 
     def save_queue_header(self, *args):
         self.settings.setValue("queue/header_state", self.table.horizontalHeader().saveState())
@@ -470,6 +492,8 @@ class MainWindow(QMainWindow):
             options = dialog.options()
             previous_keep = self.keep_release_tags()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
+            keystore.save_key(self.settings, dialog.tvdb_key.text().strip(), "tvdb")
+            self.settings.setValue("metadata/source", dialog.metadata_source.currentData())
             self.settings.setValue("filenames/keep_release_tags", dialog.keep_release_tags.isChecked())
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
@@ -515,17 +539,27 @@ class MainWindow(QMainWindow):
         self.refresh_subtitles()
         self.refresh()
 
-    def api_key(self):
-        key = keystore.load_key(self.settings)
-        if not key:
-            QMessageBox.information(self, "TMDB key needed", "Add your TMDB API key in Settings → TMDB first.")
-        return key
+    def metadata_source(self):
+        return self.settings.value("metadata/source", "tmdb", type=str)
+
+
+
+    def source_keys(self):
+        """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
+        keys = {}
+        for source in [self.metadata_source(), "tmdb", "tvdb", "tvmaze"]:
+            if source in keys:
+                continue
+            key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+            if key or source == "tvmaze":
+                keys[source] = key
+        return keys
 
     def refresh_key_banner(self):
-        missing = not keystore.load_key(self.settings)
+        missing = not (keystore.load_key(self.settings, "tmdb") or keystore.load_key(self.settings, "tvdb"))
+        self.banner_text.setText("Add a TMDB or TheTVDB key in Settings → Metadata to search movies and more sources. "
+                                 "TVMaze searches TV without a key.")
         self.key_banner.setVisible(missing)
-        self.search_button.setEnabled(not missing)
-        self.match_all_button.setEnabled(not missing)
 
     def input_directory(self):
         previous = self.settings.value("input/last_directory", "", type=str)
@@ -817,9 +851,10 @@ class MainWindow(QMainWindow):
         self.artwork_lock.setToolTip("Existing embedded artwork: " + ("yes" if item.existing_artwork else "no"))
         if item.matched:
             confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
-            self.match_detail.setText(f"Matched to TMDB {item.tmdb_id} · {confidence}.")
+            source = SOURCE_NAMES.get(item.match_source, "")
+            self.match_detail.setText(f"Matched to {(source + ' ') if source else ''}{item.tmdb_id} · {confidence}.")
         else:
-            self.match_detail.setText("Not matched yet. Choose Match selected to find TMDB results.")
+            self.match_detail.setText("Not matched yet. Choose Match selected to find results.")
         self.refresh_subtitles()
         self.update_field_states()
         self.update_artwork_preview()
@@ -840,7 +875,10 @@ class MainWindow(QMainWindow):
             editor.style().polish(editor)
             proposed = item.proposed.get(name, "")
             self.reset_buttons[name].setEnabled(item.matched and value != proposed)
-            self.field_notes[name].setText("Embedded: " + (existing or "(empty)") + ("  ·  kept" if locked else ""))
+            note = self.field_notes[name]
+            text = "Embedded: " + (existing or "(empty)") + ("  ·  kept" if locked else "")
+            note.setText(note.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(editor.width(), 200)))
+            note.setToolTip(existing or "No embedded value")
 
     def reset_field(self, name):
         item = self.current
@@ -893,9 +931,12 @@ class MainWindow(QMainWindow):
         self.artwork_mode.model().item(self.artwork_mode.findData("custom")).setEnabled(item.custom_artwork is not None)
         can_browse = item.matched and item.tmdb_id is not None
         self.artwork_tmdb.setEnabled(not locked and can_browse)
-        self.artwork_tmdb.setToolTip("Choose a poster or episode thumbnail from TMDB." if can_browse else "Match the file with TMDB first.")
+        source = SOURCE_NAMES.get(item.match_source, "")
+        self.artwork_tmdb.setText(f"Browse {source} artwork…" if source else "Browse artwork…")
+        self.artwork_tmdb.setToolTip("Choose a poster or episode image from the source this file was matched with." if can_browse
+                                     else "Match the file first.")
         self.artwork_hint.setText("Unlock artwork to choose a different option." if locked else
-                                  "Match this file to browse TMDB artwork." if not can_browse else
+                                  "Match this file to browse its artwork." if not can_browse else
                                   "Changes are written when you apply the file.")
         self.artwork_mode.setEnabled(not locked)
         self.artwork_local.setEnabled(not locked)
@@ -928,22 +969,26 @@ class MainWindow(QMainWindow):
         item = self.current
         if item is None or item.lock_artwork or not item.matched or item.tmdb_id is None:
             return
-        key = keystore.load_key(self.settings)
+        source = item.match_source or self.metadata_source()
+        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        if source != "tvmaze" and not key:
+            QMessageBox.information(self, "API key needed", f"Add your {SOURCE_NAMES[source]} API key in Settings first.")
+            return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
-        self.run_worker(lambda: TMDB(key).artwork_options(*signature),
-                        lambda options: self.show_artwork_options(item, signature, key, options),
-                        key, "Loading TMDB artwork options…")
+        self.run_worker(lambda: make_client(source, key).artwork_options(*signature),
+                        lambda options: self.show_artwork_options(item, signature, source, key, options),
+                        key, "Loading artwork options…")
 
-    def show_artwork_options(self, item, signature, key, options):
+    def show_artwork_options(self, item, signature, source, key, options):
         if not any(candidate is item for candidate in self.items) or not item.matched or signature != (item.kind, item.tmdb_id, item.season, item.episode):
             return
         if not any(option.get("file_path") for option in options):
-            QMessageBox.information(self, "TMDB artwork", "No alternative artwork is available for this title.")
+            QMessageBox.information(self, "Artwork", "No alternative artwork is available for this title.")
             return
-        dialog = ArtworkPicker(options, key, self)
+        dialog = ArtworkPicker(options, make_client(source, key), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
             item.custom_artwork, item.custom_artwork_type = dialog.selection
-            item.custom_artwork_source = "TMDB"
+            item.custom_artwork_source = SOURCE_NAMES[source]
             item.artwork_choice = "custom"
             if self.current is item:
                 self.update_artwork_preview()
@@ -1101,27 +1146,22 @@ class MainWindow(QMainWindow):
         if not items:
             self.statusBar().showMessage("Select one or more files to find matches for.", 8000)
             return
-        key = self.api_key()
-        if not key:
-            return
+        keys = self.source_keys()
 
         def search_all(control):
-            client = TMDB(key)
+            clients = make_clients(keys)
             rows = []
             for index, item in enumerate(items):
                 if control.cancelled:
                     break
                 control.report(index, len(items))
-                try:
-                    rows.append((item, find_candidates(client, item), ""))
-                except Exception as error:
-                    rows.append((item, [], client.redact(error)))
+                rows.append(gather_candidates(clients, item))
             control.report(len(items), len(items))
             return rows
 
-        self.run_worker(search_all, lambda rows: self.review_matches(rows, key), key, "Searching TMDB…", progress=True)
+        self.run_worker(search_all, lambda rows: self.review_matches(rows, keys), message="Searching…", progress=True)
 
-    def review_matches(self, rows, key):
+    def review_matches(self, rows, keys):
         for item, candidates, error in rows:
             if error:
                 item.status = "Match failed: " + error
@@ -1129,7 +1169,7 @@ class MainWindow(QMainWindow):
                 item.status = "No matches found"
         self.refresh()
         self.load_current()
-        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], key, self)
+        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], keys, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         chosen = dialog.selected()
@@ -1137,12 +1177,13 @@ class MainWindow(QMainWindow):
             return
 
         def fetch_chosen(control):
-            client = TMDB(key)
+            clients = make_clients(keys)
             outcomes = []
             for index, (item, candidate) in enumerate(chosen):
                 if control.cancelled:
                     break
                 control.report(index, len(chosen))
+                client = clients[candidate.source]
                 try:
                     outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
                 except Exception as error:
@@ -1150,7 +1191,7 @@ class MainWindow(QMainWindow):
             control.report(len(chosen), len(chosen))
             return outcomes
 
-        self.run_worker(fetch_chosen, self.batch_matched, key, "Fetching metadata and artwork…", progress=True)
+        self.run_worker(fetch_chosen, self.batch_matched, message="Fetching metadata and artwork…", progress=True)
 
     def show_media_properties(self):
         if self.busy or self.current is None:
@@ -1159,37 +1200,49 @@ class MainWindow(QMainWindow):
         self.run_worker(lambda: probe_media(path), lambda data: MediaPropertiesDialog(path, data, self).exec(),
                         message="Reading media properties…")
 
-    def match_all(self):
+    def match_all(self, only=None):
+        """Match every unmatched file with the top result from all sources, or from one source when `only` is given."""
         if self.busy:
             return
         self.save_current()
         items = [item for item in self.items if not item.matched]
         if not items:
-            QMessageBox.information(self, "Match all", "All files are already matched. Unmatch a file to match it again.")
-            return
-        key = self.api_key()
-        if not key:
-            return
+            if not self.items:
+                return
+            if QMessageBox.question(self, "Re-match all", f"Every file is already matched. Re-match all {len(self.items)} files? "
+                                    "Their current matches and unapplied metadata edits will be replaced.",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            items = list(self.items)
+        keys = self.source_keys()
+        if only is not None:
+            if only not in keys:
+                QMessageBox.information(self, "API key needed", f"Add your {SOURCE_NAMES[only]} API key in Settings → Metadata first.")
+                return
+            keys = {only: keys[only]}
 
         def match_everything(control):
-            client = TMDB(key)
+            clients = make_clients(keys)
             outcomes = []
             for index, item in enumerate(items):
                 if control.cancelled:
                     break
                 control.report(index, len(items))
+                _, candidates, error = gather_candidates(clients, item)
+                if not candidates:
+                    outcomes.append((item, None, error or "No matches found"))
+                    continue
+                candidate = candidates[0]
+                client = clients[candidate.source]
                 try:
-                    candidates = find_candidates(client, item)
-                    if not candidates:
-                        outcomes.append((item, None, "No matches found"))
-                        continue
-                    outcomes.append((item, candidates[0], fetch_candidate(client, item, candidates[0])))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate)))
                 except Exception as error:
                     outcomes.append((item, None, client.redact(error)))
             control.report(len(items), len(items))
             return outcomes
 
-        self.run_worker(match_everything, self.batch_matched, key, "Matching all files with TMDB…", progress=True)
+        self.run_worker(match_everything, self.batch_matched, message="Matching all files…", progress=True)
 
     def batch_matched(self, outcomes):
         rows = []
@@ -1200,6 +1253,7 @@ class MainWindow(QMainWindow):
                 rows.append((item.path.name, "Not matched", outcome))
                 continue
             use_candidate_identity(item, candidate)
+            item.match_source = candidate.source
             warning = self.set_match(item, outcome)
             item.match_confidence = candidate.confidence
             if candidate.confidence == "exact":
@@ -1229,6 +1283,7 @@ class MainWindow(QMainWindow):
         item.matched = False
         item.match_signature = None
         item.match_confidence = ""
+        item.match_source = ""
         item.values = item.existing.copy()
         item.proposed = {}
         item.filename = item.path.name

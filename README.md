@@ -4,15 +4,17 @@ MediaFlo is a desktop app for reviewing, renaming, and tagging MP4/M4V movies an
 
 ## Install and run
 
-Install Python 3.10 or later.
+MediaFlo needs Python 3.10 or later. If your computer doesn't have it, the installers add Python 3.12 for your user only, without administrator rights, and need an internet connection.
 
 **Linux**
 
 Extract or copy the complete MediaFlo folder to a permanent, writable location. Open a terminal in that folder and run:
 
 ```sh
-python3 install_linux.py
+./install_linux.sh
 ```
+
+This uses your system Python if it is 3.10 or newer. Otherwise it installs Python 3.12 for your user with [uv](https://docs.astral.sh/uv/) into `~/.local`. If you already have Python 3.10 or newer, `python3 install_linux.py` does the same setup directly.
 
 The installer creates a `.venv` Python environment, installs the dependencies, and adds **MediaFlo** to your applications menu for your user. The first setup needs internet access; no `sudo` is needed. If Python reports that `venv` or `pip` is unavailable, install your distribution's Python venv/pip packages and try again. Run the installer again after updating MediaFlo to refresh dependencies and the launcher.
 
@@ -33,9 +35,11 @@ On later launches, run `.venv/bin/python -m mediaflo` from the MediaFlo folder w
 
 Extract or copy the complete MediaFlo folder to a writable location, then double-click `MediaFlo.bat`. You can right-click it and choose **Send to → Desktop (create shortcut)** for easier access. Keep the launcher in the MediaFlo folder; a desktop shortcut can point to it there.
 
-The first launch creates a separate `.venv-windows` environment and downloads the required Python packages, so it needs internet access and may take a few minutes. Later launches reuse that environment and open the app without a terminal window. If Python cannot be found, install Python 3.10 or newer from python.org with the Python launcher or PATH option enabled. If setup fails, the launcher keeps its window open with an error message. Internet access is also needed whenever package requirements change.
+The first launch creates a separate `.venv-windows` environment and downloads the required Python packages, so it needs internet access and may take a few minutes. Later launches reuse that environment and open the app without a terminal window. If Python 3.10 or newer cannot be found, the launcher installs Python 3.12 for your user with winget, or with uv if winget is unavailable. If setup fails, the launcher keeps its window open with an error message. Internet access is also needed whenever package requirements change.
 
-You need a TMDB account and API key for searches. Enter the **API key**, not the API Read Access Token, under **Settings → TMDB**. It is stored in your operating system's keyring when one is available, such as Secret Service on Linux or Windows Credential Manager. Otherwise it is kept unencrypted in your local user settings. Don't share it. The app needs internet access to search and fetch artwork. This product uses the TMDB API but is not endorsed or certified by TMDB. Changes in the settings window take effect when you choose **Save**; **Cancel** discards them.
+Use **Settings → Metadata** to choose where titles and artwork come from: TMDB (the default, movies and TV), TVMaze (TV only, no key needed), or TheTVDB (movies and TV, with its own project key from thetvdb.com). TMDB can also find an episode from its title; the other sources match by season and episode number.
+
+You need a TMDB account and API key for searches with TMDB. Enter the **API key**, not the API Read Access Token, under **Settings → Metadata**. It is stored in your operating system's keyring when one is available, such as Secret Service on Linux or Windows Credential Manager. Otherwise it is kept unencrypted in your local user settings. Don't share it. The app needs internet access to search and fetch artwork. This product uses the TMDB API but is not endorsed or certified by TMDB. Changes in the settings window take effect when you choose **Save**; **Cancel** discards them.
 
 Use **Settings → Filenames** to keep release tags such as 1080p, 4K, or pt1 in new filenames; they are on by default and always left out of the TMDB search. Use **Settings → Appearance** to follow the system or choose Light or Dark. The choice is saved locally. On Omarchy, System uses the active Omarchy palette and follows theme changes; on other desktops, it uses the color scheme or palette reported by Qt's system integration.
 

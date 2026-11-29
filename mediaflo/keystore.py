@@ -1,8 +1,9 @@
-"""Keep the TMDB API key in the operating system keyring when one is available."""
+"""Keep the metadata API keys in the operating system keyring when one is available."""
 
 SERVICE = "MediaFlo"
 ACCOUNT = "tmdb-api-key"
 LEGACY_SETTING = "tmdb_key"
+ACCOUNTS = {"tmdb": (ACCOUNT, LEGACY_SETTING), "tvdb": ("tvdb-api-key", "tvdb_key")}
 
 
 def _keyring():
@@ -19,35 +20,37 @@ def storage_name():
     return "system keyring" if _keyring() else "local settings (no keyring available)"
 
 
-def load_key(settings):
+def load_key(settings, source="tmdb"):
     """Return the saved key, moving a key from the older plain-text setting into the keyring when possible."""
-    legacy = settings.value(LEGACY_SETTING, "", type=str)
+    account, legacy_setting = ACCOUNTS[source]
+    legacy = settings.value(legacy_setting, "", type=str)
     keyring = _keyring()
     if keyring is None:
         return legacy
     try:
-        key = keyring.get_password(SERVICE, ACCOUNT) or ""
+        key = keyring.get_password(SERVICE, account) or ""
         if legacy:
             if not key:
-                keyring.set_password(SERVICE, ACCOUNT, legacy)
+                keyring.set_password(SERVICE, account, legacy)
                 key = legacy
-            settings.remove(LEGACY_SETTING)
+            settings.remove(legacy_setting)
         return key
     except Exception:
         return legacy
 
 
-def save_key(settings, key):
+def save_key(settings, key, source="tmdb"):
     """Store the key in the keyring when available, otherwise in local settings."""
+    account, legacy_setting = ACCOUNTS[source]
     keyring = _keyring()
     if keyring is not None:
         try:
             if key:
-                keyring.set_password(SERVICE, ACCOUNT, key)
-            elif keyring.get_password(SERVICE, ACCOUNT):
-                keyring.delete_password(SERVICE, ACCOUNT)
-            settings.remove(LEGACY_SETTING)
+                keyring.set_password(SERVICE, account, key)
+            elif keyring.get_password(SERVICE, account):
+                keyring.delete_password(SERVICE, account)
+            settings.remove(legacy_setting)
             return
         except Exception:
             pass
-    settings.setValue(LEGACY_SETTING, key)
+    settings.setValue(legacy_setting, key)

@@ -188,6 +188,7 @@ class ThemeController(QObject):
             QToolButton:hover {{ border-color: {accent}; }}
             QToolButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
             QToolButton::menu-indicator {{ image: none; width: 0px; }}
+            QPushButton::menu-indicator {{ image: none; width: 0px; }}
             QTabWidget#inspector::pane {{ border: 0; border-top: 1px solid {border}; top: -1px; }}
             QTabBar#inspectorTabs::tab {{ padding: 9px 16px; border: 0; background: transparent; }}
             QTabBar#inspectorTabs::tab:selected {{ font-weight: 600; border-bottom: 2px solid {accent}; }}

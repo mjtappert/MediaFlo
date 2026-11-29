@@ -12,6 +12,7 @@ from pathlib import Path
 import requests
 
 
+SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
 SUPPORTED = {".mp4", ".m4v"}
 FIELDS = {
     "title": ("Title", "\xa9nam"),
@@ -62,6 +63,7 @@ class Item:
     matched: bool = False
     match_signature: tuple | None = None
     match_confidence: str = ""
+    match_source: str = ""
     proposed: dict = field(default_factory=dict)
     status: str = "Needs a match"
 
@@ -79,7 +81,7 @@ class Item:
     def artwork_source(self):
         if self.artwork_choice == "custom":
             return self.custom_artwork_source
-        return "TMDB" if self.artwork_choice == "auto" and self.tmdb_artwork else ""
+        return SOURCE_NAMES.get(self.match_source, "") if self.artwork_choice == "auto" and self.tmdb_artwork else ""
 
 
 @dataclass(frozen=True)
@@ -250,6 +252,8 @@ def rank_artwork_options(options, preferred_path=None):
 
 
 class TMDB:
+    source = "tmdb"
+
     def __init__(self, key):
         self.key = key.strip()
         if not self.key:
@@ -405,6 +409,7 @@ class Candidate:
     result: dict
     confidence: str
     inferred: tuple | None = None
+    source: str = "tmdb"
 
     @property
     def title(self):
@@ -421,8 +426,8 @@ CONFIDENCE_ORDER = {"exact": 0, "close": 1, "weak": 2}
 def find_candidates(client, item):
     inferred = client.episode_by_title(item, include_folder=True) or client.episode_by_title(item)
     if inferred:
-        return [Candidate(inferred[1], "exact", inferred)]
-    candidates = [Candidate(result, match_confidence(item.query, result.get("title") or result.get("name") or ""))
+        return [Candidate(inferred[1], "exact", inferred, source=client.source)]
+    candidates = [Candidate(result, match_confidence(item.query, result.get("title") or result.get("name") or ""), source=client.source)
                   for result in client.search(item.kind, item.query)]
     return sorted(candidates, key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
 

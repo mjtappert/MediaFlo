@@ -11,7 +11,9 @@ from PySide6.QtWidgets import (
 
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
-from .core import CONFIDENCE_ORDER, TMDB, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language
+from .core import CONFIDENCE_ORDER, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language
+from .core import SOURCE_NAMES
+from .providers import make_client
 from .properties import media_property_sections
 from .queue_table import ReorderableTable
 from .workers import Worker
@@ -79,11 +81,12 @@ LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanis
 class ArtworkPicker(QDialog):
     """Browse TMDB images as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
 
-    def __init__(self, options, key, parent=None):
+    def __init__(self, options, client, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Choose TMDB artwork")
+        self.setWindowTitle("Choose artwork")
         self.resize(940, 640)
-        self.key = key
+        self.client = client
+        self.key = getattr(client, "key", "")
         self.options = rank_artwork_options(options)
         self.selection = None
         self.worker = None
@@ -128,7 +131,8 @@ class ArtworkPicker(QDialog):
         for index, option in enumerate(self.options, 1):
             code = option.get("iso_639_1") or ""
             language = LANGUAGE_NAMES.get(code, code or "No language")
-            entry = QListWidgetItem(f"{option.get('width', '?')} × {option.get('height', '?')}\n{language}")
+            size = f"{option['width']} × {option['height']}" if option.get("width") and option.get("height") else option.get("label", "Unknown size")
+            entry = QListWidgetItem(f"{size}\n{language}")
             entry.setToolTip(option["file_path"])
             entry.setData(Qt.ItemDataRole.UserRole, option["file_path"])
             entry.setData(Qt.ItemDataRole.UserRole + 1, code)
@@ -176,7 +180,7 @@ class ArtworkPicker(QDialog):
             self.list.setCurrentRow(first)
 
     def request_thumbnail(self, path):
-        if path in self.thumbnail_requests or not self.key:
+        if path in self.thumbnail_requests:
             return
         self.thumbnail_requests.add(path)
         worker = Worker(lambda: self.fetch_thumbnail(path), self.key)
@@ -185,7 +189,7 @@ class ArtworkPicker(QDialog):
 
     def fetch_thumbnail(self, path):
         try:
-            return path, TMDB(self.key).thumbnail(path, "w342")
+            return path, self.client.thumbnail(path, "w342")
         except Exception:
             return path, None
 
@@ -217,10 +221,10 @@ class ArtworkPicker(QDialog):
 
     def fetch_full(self, path):
         try:
-            data, image_type = TMDB(self.key).artwork(path)
+            data, image_type = self.client.artwork(path)
             return path, data, image_type, ""
         except Exception as error:
-            return path, None, "", TMDB(self.key).redact(error)
+            return path, None, "", self.client.redact(error)
 
     @Slot(object)
     def preview_loaded(self, result):
@@ -564,9 +568,23 @@ class SettingsDialog(QDialog):
         artwork_layout.addStretch()
         self.tabs.addTab(artwork_page, "Artwork")
 
-        tmdb_page = QWidget()
-        tmdb_layout = QVBoxLayout(tmdb_page)
-        tmdb_group = QGroupBox("TMDB connection")
+        metadata_page = QWidget()
+        metadata_layout = QVBoxLayout(metadata_page)
+        source_group = QGroupBox("Metadata sources")
+        source_form = QFormLayout(source_group)
+        self.metadata_source = QComboBox()
+        for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVMaze (TV only, no key needed)", "tvmaze"),
+                             ("TheTVDB (movies and TV, needs a key)", "tvdb")):
+            self.metadata_source.addItem(label, value)
+        self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
+        source_form.addRow("Preferred source", self.metadata_source)
+        source_hint = QLabel("Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and "
+                             "wins ties. TMDB can also find an episode from its title; the others match by season and episode number.")
+        source_hint.setObjectName("hint")
+        source_hint.setWordWrap(True)
+        source_form.addRow(source_hint)
+        metadata_layout.addWidget(source_group)
+        tmdb_group = QGroupBox("TMDB")
         tmdb_form = QFormLayout(tmdb_group)
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -576,9 +594,21 @@ class SettingsDialog(QDialog):
         key_hint.setObjectName("hint")
         key_hint.setWordWrap(True)
         tmdb_form.addRow(key_hint)
-        tmdb_layout.addWidget(tmdb_group)
-        tmdb_layout.addStretch()
-        self.tabs.addTab(tmdb_page, "TMDB")
+        metadata_layout.addWidget(tmdb_group)
+        tvdb_group = QGroupBox("TheTVDB")
+        tvdb_form = QFormLayout(tvdb_group)
+        self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
+        self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tvdb_key.setPlaceholderText("Enter your TheTVDB API key")
+        tvdb_form.addRow("API key", self.tvdb_key)
+        tvdb_hint = QLabel(f"Create a project key at thetvdb.com. It is stored in the {keystore.storage_name()}.")
+        tvdb_hint.setObjectName("hint")
+        tvdb_hint.setWordWrap(True)
+        tvdb_form.addRow(tvdb_hint)
+        metadata_layout.addWidget(tvdb_group)
+        metadata_layout.addStretch()
+        self.tabs.addTab(metadata_page, "Metadata")
+
 
         about_page = QWidget()
         about_layout = QVBoxLayout(about_page)
@@ -593,7 +623,7 @@ class SettingsDialog(QDialog):
         notes.setMaximumHeight(160)
         notes.setPlainText(release_notes())
         about_group_layout.addWidget(notes)
-        attribution = QLabel("Metadata and artwork provided by TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.")
+        attribution = QLabel("Metadata and artwork provided by TMDB, TheTVDB, and TVMaze, depending on the sources you enable. This product uses the TMDB API but is not endorsed or certified by TMDB. TheTVDB and TVMaze are not endorsed by this product.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.")
         attribution.setObjectName("attribution")
         attribution.setWordWrap(True)
         attribution.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
@@ -644,21 +674,21 @@ class SettingsDialog(QDialog):
 
 CONFIDENCE_LABELS = {"exact": "Exact title", "close": "Similar title", "weak": "Different title"}
 CONFIDENCE_REASONS = {
-    "exact": "The TMDB title matches the filename.",
-    "close": "The TMDB title is similar to the filename. Check it before applying.",
-    "weak": "The TMDB title differs from the filename. Check it before applying.",
+    "exact": "The title matches the filename.",
+    "close": "The title is similar to the filename. Check it before applying.",
+    "weak": "The title differs from the filename. Check it before applying.",
 }
 
 
 class MatchReviewDialog(QDialog):
-    """Pick a TMDB match for each of any number of files; nothing is downloaded until the choices are accepted."""
+    """Pick a match for each file from every available source; nothing is downloaded until the choices are accepted."""
 
-    def __init__(self, rows, key, parent=None):
+    def __init__(self, rows, keys, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Choose matches")
         self.resize(1040, 660)
         self.rows = [(item, list(candidates)) for item, candidates in rows]
-        self.key = key
+        self.keys = dict(keys)
         self.choices = [candidates[0] if candidates else None for _, candidates in self.rows]
         self.pixmaps = {}
         self.requested = set()
@@ -667,7 +697,8 @@ class MatchReviewDialog(QDialog):
         heading = QLabel(f"Choose matches for {len(self.rows)} file(s)")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        hint = QLabel("Pick a result for each file. Leave a file unchanged to skip it. Nothing is written until you apply the files.")
+        sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
+        hint = QLabel(f"Results from {sources}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -745,11 +776,14 @@ class MatchReviewDialog(QDialog):
         if self.rows:
             self.files.setCurrentRow(0)
 
+    def client(self, source):
+        return make_client(source, self.keys.get(source, ""))
+
     def file_label(self, row):
         item, candidates = self.rows[row]
         choice = self.choices[row]
         if choice is not None:
-            outcome = f"{choice.title} ({choice.year or 'year unknown'})"
+            outcome = f"{choice.title} ({choice.year or 'year unknown'}) · {SOURCE_NAMES[choice.source]}"
         else:
             outcome = "Leave unchanged" if candidates else "No match found"
         return f"{item.path.name}\n→ {outcome}"
@@ -767,15 +801,17 @@ class MatchReviewDialog(QDialog):
             leave.setSizeHint(QSize(0, 34))
             self.candidates.addItem(leave)
             for candidate in candidates:
-                entry = QListWidgetItem(f"{candidate.title} ({candidate.year or 'year unknown'})\n{CONFIDENCE_LABELS[candidate.confidence]}")
+                entry = QListWidgetItem(f"{candidate.title} ({candidate.year or 'year unknown'})\n"
+                                        f"{SOURCE_NAMES[candidate.source]} · {CONFIDENCE_LABELS[candidate.confidence]}")
                 entry.setToolTip(candidate.result.get("overview") or "No overview available.")
                 poster = candidate.result.get("poster_path")
-                entry.setData(Qt.ItemDataRole.UserRole, poster)
+                key = (candidate.source, poster) if poster else None
+                entry.setData(Qt.ItemDataRole.UserRole, key)
                 entry.setSizeHint(QSize(0, 100))
-                if poster in self.pixmaps:
-                    entry.setIcon(QIcon(self.pixmaps[poster]))
-                elif poster:
-                    self.request_thumbnail(poster)
+                if key in self.pixmaps:
+                    entry.setIcon(QIcon(self.pixmaps[key]))
+                elif key:
+                    self.request_thumbnail(*key)
                 self.candidates.addItem(entry)
             choice = self.choices[row]
             self.candidates.setCurrentRow(0 if choice is None else candidates.index(choice) + 1)
@@ -811,17 +847,18 @@ class MatchReviewDialog(QDialog):
             self.overview.setText("")
             return
         self.detail_title.setText(choice.title)
-        self.detail_meta.setText(f"{choice.year or 'Year unknown'} · TMDB {choice.result.get('id')}")
+        self.detail_meta.setText(f"{choice.year or 'Year unknown'} · {SOURCE_NAMES[choice.source]} {choice.result.get('id')}")
         self.detail_reason.setText(self.episode_note(choice))
         self.overview.setText(choice.result.get("overview") or "No overview available.")
         poster = choice.result.get("poster_path")
-        if poster in self.pixmaps:
-            self.poster.setPixmap(self.pixmaps[poster].scaled(150, 225, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        key = (choice.source, poster) if poster else None
+        if key in self.pixmaps:
+            self.poster.setPixmap(self.pixmaps[key].scaled(150, 225, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         else:
             self.poster.setPixmap(QPixmap())
-            self.poster.setText("Loading poster…" if poster else "No poster")
-            if poster:
-                self.request_thumbnail(poster)
+            self.poster.setText("Loading poster…" if key else "No poster")
+            if key:
+                self.request_thumbnail(*key)
 
     def update_summary(self):
         count = sum(choice is not None for choice in self.choices)
@@ -844,68 +881,73 @@ class MatchReviewDialog(QDialog):
     def search_title(self):
         row = self.files.currentRow()
         query = self.search_edit.text().strip()
-        if not 0 <= row < len(self.rows) or not query or not self.key:
+        if not 0 <= row < len(self.rows) or not query:
             return
         self.search_button.setEnabled(False)
-        self.detail_reason.setText(f"Searching TMDB for “{query}”…")
-        worker = Worker(lambda: self.run_search(row, query), self.key)
+        self.detail_reason.setText(f"Searching {', '.join(SOURCE_NAMES[source] for source in self.keys)} for “{query}”…")
+        kind = self.rows[row][0].kind
+        worker = Worker(lambda: self.run_search(row, query, kind))
         worker.signals.finished.connect(self.search_finished)
         worker.start()
 
-    def run_search(self, row, query):
-        item = self.rows[row][0]
-        try:
-            return row, query, TMDB(self.key).search(item.kind, query), ""
-        except Exception as error:
-            return row, query, [], TMDB(self.key).redact(error)
+    def run_search(self, row, query, kind):
+        found, errors = [], []
+        for index, source in enumerate(self.keys):
+            client = self.client(source)
+            try:
+                for result in client.search(kind, query):
+                    confidence = match_confidence(query, result.get("title") or result.get("name") or "")
+                    found.append((index, Candidate(result, confidence, source=source)))
+            except Exception as error:
+                errors.append(f"{SOURCE_NAMES[source]}: {client.redact(error)}")
+        found.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
+        return row, [candidate for _, candidate in found], "; ".join(errors)
 
     @Slot(object)
     def search_finished(self, result):
-        row, query, results, error = result
+        row, candidates, error = result
         self.search_button.setEnabled(True)
         if not self.alive or not 0 <= row < len(self.rows):
             return
-        if error:
+        if error and not candidates:
             self.detail_reason.setText(f"Search failed: {error}")
             return
-        candidates = [Candidate(found, match_confidence(query, found.get("title") or found.get("name") or ""))
-                      for found in results]
-        candidates.sort(key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
         self.rows[row] = (self.rows[row][0], candidates)
         self.choices[row] = candidates[0] if candidates else None
         self.update_file_row(row)
         self.show_candidates(row)
         self.update_summary()
 
-    def request_thumbnail(self, path):
-        if path in self.requested or not self.key:
+    def request_thumbnail(self, source, path):
+        if (source, path) in self.requested:
             return
-        self.requested.add(path)
-        worker = Worker(lambda: self.fetch_thumbnail(path), self.key)
+        self.requested.add((source, path))
+        worker = Worker(lambda: self.fetch_thumbnail(source, path))
         worker.signals.finished.connect(self.thumbnail_loaded)
         worker.start()
 
-    def fetch_thumbnail(self, path):
+    def fetch_thumbnail(self, source, path):
         try:
-            return path, TMDB(self.key).thumbnail(path, "w185")
+            return source, path, self.client(source).thumbnail(path, "w185")
         except Exception:
-            return path, None
+            return source, path, None
 
     @Slot(object)
     def thumbnail_loaded(self, result):
-        path, data = result
-        self.requested.discard(path)
+        source, path, data = result
+        key = (source, path)
+        self.requested.discard(key)
         pixmap = QPixmap()
         if not self.alive or not data or not pixmap.loadFromData(data):
             return
-        self.pixmaps[path] = pixmap
+        self.pixmaps[key] = pixmap
         for index in range(self.candidates.count()):
             entry = self.candidates.item(index)
-            if entry.data(Qt.ItemDataRole.UserRole) == path:
+            if entry.data(Qt.ItemDataRole.UserRole) == key:
                 entry.setIcon(QIcon(pixmap))
         row = self.files.currentRow()
         choice = self.choices[row] if 0 <= row < len(self.rows) else None
-        if choice is not None and choice.result.get("poster_path") == path:
+        if choice is not None and (choice.source, choice.result.get("poster_path")) == key:
             self.show_detail(row)
 
     def selected(self):
