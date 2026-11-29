@@ -11,6 +11,7 @@ from pathlib import Path
 
 import requests
 from .i18n import tr
+from .nfo import write_nfo
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
@@ -75,6 +76,7 @@ class Item:
     match_signature: tuple | None = None
     match_confidence: str = ""
     match_source: str = ""
+    undo_log: dict = field(default_factory=dict)
     proposed: dict = field(default_factory=dict)
     status: str = "Needs a match"
 
@@ -235,19 +237,45 @@ def safe_component(value):
     return value
 
 
-def proposed_filename(item, keep_tags=True):
+DEFAULT_TEMPLATES = {"movie": "{title} ({year})", "tv": "{series} - S{season:02d}E{episode:02d} - {title}"}
+TEMPLATE_FIELDS = ("title", "year", "series", "season", "episode")
+
+
+def template_error(template, kind):
+    """Why a name template cannot be used, or "" when it can."""
+    sample = {"title": "Title", "year": "2000", "series": "Series", "season": 1, "episode": 2}
+    try:
+        name = template.format(**sample)
+    except (KeyError, IndexError):
+        return tr("Use only these fields: {v0}").format(v0=", ".join("{" + field + "}" for field in TEMPLATE_FIELDS))
+    except (ValueError, TypeError):
+        return tr("The template has an unmatched brace or an invalid format.")
+    if not name.strip() or name != safe_component(name):
+        return tr("The template produces an invalid filename.")
+    return ""
+
+
+def proposed_filename(item, keep_tags=True, templates=None):
+    templates = templates or DEFAULT_TEMPLATES
     title = item.values.get("title", "").strip()
     if item.kind == "tv":
         series = item.values.get("series", "").strip()
         if not title or not series:
             raise ValueError(tr("A series and episode title are required."))
-        name = f"{series} - S{item.season:02d}E{item.episode:02d} - {title}"
+        fields = {"title": title, "year": item.values.get("series_year", ""), "series": series,
+                  "season": item.season, "episode": item.episode}
+        template = templates["tv"]
     else:
         date = item.values.get("date", "")
         year = re.match(r"^\d{4}", date)
         if not title or not year:
             raise ValueError(tr("A movie title and release year are required."))
-        name = f"{title} ({year.group()})"
+        fields = {"title": title, "year": year.group(), "series": "", "season": 0, "episode": 0}
+        template = templates["movie"]
+    try:
+        name = template.format(**fields)
+    except (KeyError, IndexError, ValueError) as error:
+        raise ValueError(tr("The filename template could not be used: {v0}").format(v0=error)) from error
     if keep_tags and item.release_tags:
         name += "".join(f".{tag.replace(' ', '')}" for tag in item.release_tags)
     return safe_component(name) + item.path.suffix
@@ -829,7 +857,7 @@ def remove_original_subtitles(plan, staged):
     return warnings
 
 
-def finish_apply(item, plan, staged):
+def finish_apply(item, plan, staged, nfo=False):
     """Update the item after the video is committed. Problems from here on are warnings, not failures."""
     warnings = []
     item.path = plan.target
@@ -851,17 +879,33 @@ def finish_apply(item, plan, staged):
             warnings.append(f"The video was saved, but artwork could not be written: {plan.sidecar_path.name}: {error}")
     warnings.extend(remove_temps(staged))
     warnings.extend(remove_original_subtitles(plan, staged))
+    if nfo:
+        warnings.extend(write_nfo(item, plan.target))
     if warnings:
         item.status = "Done with warning"
     return warnings
 
 
-def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
+def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False):
+    original = {"path": str(item.path), "tags": dict(item.existing), "had_artwork": item.existing_artwork,
+                "artwork": item.existing_artwork_data}
     plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
+    created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
+    replaced = []
+    if plan.sidecar_path and plan.sidecar_path.is_file():
+        replaced = [{"path": str(plan.sidecar_path), "data": plan.sidecar_path.read_bytes()}]
     staged = stage_apply(item, plan)
     try:
         commit_apply(item, plan, staged)
     except Exception:
         discard_staged(staged)
         raise
-    return finish_apply(item, plan, staged)
+    warnings = finish_apply(item, plan, staged, nfo)
+    renames = [(str(original["path"]), str(plan.target))] if plan.same is False else []
+    renames += [(str(old), str(new)) for old, new in plan.subtitle_moves]
+    created = [str(path) for path in (plan.sidecar_path, plan.target.with_suffix(".nfo"))
+               if path and not created_before[str(path)] and path.exists()]
+    item.undo_log = {"original": original["path"], "current": str(item.path), "renames": renames, "created": created,
+                     "replaced": replaced, "tags": original["tags"], "had_artwork": original["had_artwork"],
+                     "artwork": original["artwork"]}
+    return warnings

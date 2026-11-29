@@ -189,7 +189,7 @@ class InterfaceLanguageTests(unittest.TestCase):
         from mediaflo import i18n
         root = Path(__file__).resolve().parents[1] / "mediaflo"
         missing = []
-        for path in ["ui.py", "dialogs.py", "queue_table.py", "core.py", "providers.py", "batch_rename.py", "keystore.py"]:
+        for path in ["ui.py", "dialogs.py", "queue_table.py", "core.py", "providers.py", "batch_rename.py", "keystore.py", "nfo.py", "history.py"]:
             tree = ast.parse((root / path).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr" and node.args \

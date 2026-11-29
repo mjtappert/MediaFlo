@@ -1,5 +1,13 @@
 # Change notes
 
+## 0.6.0
+
+- Undo last change in the More menu. It puts back names, subtitles, tags, and cover art, removes files the apply created, and restores any artwork file it overwrote. The last 20 changes are kept, and batch renames can be undone too.
+- Optional .nfo files for Kodi, Plex, and Jellyfin, written beside each applied video with its title, plot, and metadata ID. Off by default; turn it on in Settings → Save location. An existing .nfo is never overwritten.
+- Name templates for movies and TV episodes in Settings → Filenames, for example {title} ({year}) or {series} - S{season:02d}E{episode:02d} - {title}.
+- Batch rename's example uses the show name from your queue.
+- The About page states that MediaFlo is provided on a best-effort basis and that the authors accept zero liability.
+
 ## 0.5.5
 
 - Fix the Languages group in Settings → Metadata, whose rows overlapped. The Metadata page now scrolls like the About page.

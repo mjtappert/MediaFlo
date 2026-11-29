@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mediaflo.core import (TMDB, SubtitleOptions, apply_item, collect, guess, proposed_filename, rank_artwork_options, read_existing,
-                           safe_component, subtitle_entries, subtitle_plan)
+from mediaflo.core import (TMDB, Item, SubtitleOptions, apply_item, collect, guess, proposed_filename, rank_artwork_options, read_existing,
+                           safe_component, subtitle_entries, subtitle_plan, template_error)
 
 
 class NamingTests(unittest.TestCase):
@@ -724,3 +724,26 @@ class ReleaseTagSearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NameTemplateTests(unittest.TestCase):
+    def test_default_templates_keep_the_existing_names(self):
+        movie = Item(path=Path("/tmp/Dune.mp4"), kind="movie", values={"title": "Dune", "date": "2021-10-22"})
+        episode = Item(path=Path("/tmp/x.mp4"), kind="tv", season=1, episode=2,
+                       values={"title": "Safe", "series": "Firefly", "series_year": "2002"})
+        self.assertEqual(proposed_filename(movie), "Dune (2021).mp4")
+        self.assertEqual(proposed_filename(episode), "Firefly - S01E02 - Safe.mp4")
+
+    def test_custom_templates_are_used(self):
+        templates = {"movie": "{title} [{year}]", "tv": "{series} {season}x{episode:02d} {title}"}
+        movie = Item(path=Path("/tmp/Dune.mp4"), kind="movie", values={"title": "Dune", "date": "2021-10-22"})
+        episode = Item(path=Path("/tmp/x.mp4"), kind="tv", season=1, episode=2,
+                       values={"title": "Safe", "series": "Firefly"})
+        self.assertEqual(proposed_filename(movie, templates=templates), "Dune [2021].mp4")
+        self.assertEqual(proposed_filename(episode, templates=templates), "Firefly 1x02 Safe.mp4")
+
+    def test_bad_templates_are_reported(self):
+        self.assertEqual(template_error("{title} ({year})", "movie"), "")
+        self.assertIn("{title}", template_error("{title} {nope}", "movie"))
+        self.assertTrue(template_error("{title", "movie"))
+        self.assertTrue(template_error("{title}/{year}", "movie"))

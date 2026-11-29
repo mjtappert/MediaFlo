@@ -14,12 +14,13 @@ from PySide6.QtWidgets import (
 from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
-from .core import (CONFIDENCE_ORDER, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
+from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
                    guess, proposed_filename, read_existing, subtitle_entries)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, natural_filename_key)
 from .properties import probe_media
 from .providers import make_client
+from .history import History
 from .updates import download, fetch_latest, is_newer
 from .queue_table import DropTable
 from .theme import ThemeController
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         self.reset_buttons = {}
         self.update_worker = None
         self.update_manual = False
+        self.history = History(self.history_root())
         self.build_ui()
         self.build_shortcuts()
         if check_updates and self.settings.value("updates/check_on_start", True, type=bool):
@@ -207,6 +209,7 @@ class MainWindow(QMainWindow):
         self.clear_queue_action.setToolTip(tr("Remove all files from the list without deleting or modifying them."))
         self.clear_queue_action.setEnabled(False)
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
+        more_menu.addAction(tr("Undo last change…"), self.undo_last)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
         self.batch_rename_action.setEnabled(False)
         more = QPushButton()
@@ -545,6 +548,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             options = dialog.options()
             previous_keep = self.keep_release_tags()
+            previous_templates = self.name_templates()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
             keystore.save_key(self.settings, dialog.tvdb_key.text().strip(), "tvdb")
             self.settings.setValue("metadata/source", dialog.metadata_source.currentData())
@@ -552,6 +556,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("output/organize_tv", dialog.organize_tv.isChecked())
+            self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
@@ -566,7 +571,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
             self.settings.sync()
             self.save_current()
-            self.update_proposed_filenames(previous_keep)
+            self.settings.setValue("naming/movie_template", dialog.movie_template.text().strip() or DEFAULT_TEMPLATES["movie"])
+            self.settings.setValue("naming/tv_template", dialog.tv_template.text().strip() or DEFAULT_TEMPLATES["tv"])
+            self.update_proposed_filenames(previous_keep, previous_templates)
             self.refresh()
             self.load_current()
             self.refresh_subtitles()
@@ -575,14 +582,18 @@ class MainWindow(QMainWindow):
     def keep_release_tags(self):
         return self.settings.value("filenames/keep_release_tags", True, type=bool)
 
-    def update_proposed_filenames(self, previous_keep):
+    def name_templates(self):
+        return {"movie": self.settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
+                "tv": self.settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str)}
+
+    def update_proposed_filenames(self, previous_keep, previous_templates):
         """Apply a changed release-tag setting to matched files whose filename was not edited by hand."""
         for item in self.items:
             if not item.matched:
                 continue
             try:
-                old = proposed_filename(item, previous_keep)
-                new = proposed_filename(item, self.keep_release_tags())
+                old = proposed_filename(item, previous_keep, previous_templates)
+                new = proposed_filename(item, self.keep_release_tags(), self.name_templates())
             except ValueError:
                 continue
             if item.filename == old:
@@ -830,6 +841,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         rows = []
+        rename_logs = []
         completed = 0
         for index, entry in enumerate(dialog.plan):
             item = entry.item
@@ -842,6 +854,9 @@ class MainWindow(QMainWindow):
                 rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in dialog.plan[index + 1:])
                 break
             completed += 1
+            moves = [(str(old_path), str(entry.target))] + [(str(old), str(new)) for old, new in entry.subtitles]
+            rename_logs.append({"original": str(old_path), "current": str(entry.target), "renames": moves, "created": [],
+                                "tags": None, "had_artwork": False, "artwork": None})
             rows.append((old_path.name, tr("Renamed with warning") if warnings else tr("Renamed"), "\n".join(warnings) or entry.target.name))
             baseline = list(self.item_baselines[id(item)])
             if baseline[4] == old_path.name:
@@ -858,6 +873,8 @@ class MainWindow(QMainWindow):
             self.item_baselines[id(item)] = tuple(baseline)
         self.refresh()
         self.load_current()
+        if rename_logs:
+            self.history.record(tr("Renamed {v0} file(s)").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(dialog.plan))
         if any(outcome != "Renamed" for _, outcome, _ in rows):
             ResultsDialog("Batch rename results", summary, rows, self).exec()
@@ -1372,7 +1389,7 @@ class MainWindow(QMainWindow):
         item.values = {**item.existing, **values}
         item.proposed = dict(item.values)
         try:
-            item.filename = proposed_filename(item, self.keep_release_tags())
+            item.filename = proposed_filename(item, self.keep_release_tags(), self.name_templates())
         except ValueError:
             item.filename = item.path.name
         item.matched = True
@@ -1418,6 +1435,7 @@ class MainWindow(QMainWindow):
                 return
         subtitles = self.subtitles.isChecked()
         subtitle_options = self.subtitle_options()
+        write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
         def apply_all(control):
@@ -1427,7 +1445,7 @@ class MainWindow(QMainWindow):
                     break
                 control.report(index, len(selected))
                 try:
-                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
+                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
                     item.status = "Failed: " + str(error)
@@ -1437,7 +1455,35 @@ class MainWindow(QMainWindow):
 
         self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
 
+    @staticmethod
+    def history_root():
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+        return Path(base or Path.home() / ".mediaflo") / "history"
+
+    def undo_last(self):
+        if self.busy:
+            return
+        batches = self.history.batches()
+        if not batches:
+            QMessageBox.information(self, tr("Undo"), tr("There is nothing to undo."))
+            return
+        latest = batches[-1]
+        if QMessageBox.question(self, tr("Undo last change"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
+                v0=latest["description"], v1=latest["time"].replace("T", " ")),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        originals = [entry["original"] for entry in latest["entries"]]
+        description, problems = self.history.undo_last()
+        self.add_paths(originals)
+        if problems:
+            QMessageBox.warning(self, tr("Undo finished with problems"), "\n".join(problems))
+        else:
+            self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
+
     def applied(self, selected, outcomes):
+        logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
+        if logs:
+            self.history.record(tr("Applied {v0} file(s)").format(v0=len(logs)), logs)
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)

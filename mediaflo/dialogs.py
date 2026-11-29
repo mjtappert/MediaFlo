@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from .i18n import tr
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
-from .core import CONFIDENCE_ORDER, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language
+from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .providers import make_client
 from .properties import media_property_sections
@@ -315,7 +315,8 @@ class BatchRenameDialog(QDialog):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         self.pattern = QLineEdit()
-        self.pattern.setPlaceholderText(tr("Example: The Flintstones - S02E<Inc Nr:01>"))
+        series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
+        self.pattern.setPlaceholderText(tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series))
         layout.addWidget(self.pattern)
         counters = QHBoxLayout()
         self.start = QSpinBox()
@@ -514,6 +515,10 @@ class SettingsDialog(QDialog):
         self.organize_tv = QCheckBox(tr("Organize TV into show and season folders"))
         self.organize_tv.setChecked(settings.value("output/organize_tv", False, type=bool))
         output_group_layout.addWidget(self.organize_tv)
+        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
+        self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
+        self.write_nfo.setToolTip(tr("Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default."))
+        output_group_layout.addWidget(self.write_nfo)
         output_hint = QLabel(tr("Matched TV: Show Name (Year) / Season 01. If the year is unknown, the show folder has no year. Movies go directly in the save location. Leave the location blank to save beside the original; organizing TV requires a save location. Batch rename stays in the original folder."))
         output_hint.setWordWrap(True)
         output_hint.setObjectName("hint")
@@ -523,6 +528,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.output_page, tr("Save location"))
 
         filenames_page = QWidget()
+        self.filenames_page = filenames_page
         filenames_layout = QVBoxLayout(filenames_page)
         filenames_group = QGroupBox(tr("Release tags"))
         filenames_group_layout = QVBoxLayout(filenames_group)
@@ -533,6 +539,19 @@ class SettingsDialog(QDialog):
         filenames_hint.setObjectName("hint")
         filenames_hint.setWordWrap(True)
         filenames_group_layout.addWidget(filenames_hint)
+        template_group = QGroupBox(tr("Name templates"))
+        template_form = QFormLayout(template_group)
+        self.movie_template = QLineEdit(settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str))
+        self.tv_template = QLineEdit(settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str))
+        self.movie_template.setPlaceholderText(DEFAULT_TEMPLATES["movie"])
+        self.tv_template.setPlaceholderText(DEFAULT_TEMPLATES["tv"])
+        template_form.addRow(tr("Movies"), self.movie_template)
+        template_form.addRow(tr("TV episodes"), self.tv_template)
+        template_hint = QLabel(tr("Fields: {title}, {year}, {series}, {season}, {episode}. Use {season:02d} for two digits. Leave a box empty for the default."))
+        template_hint.setObjectName("hint")
+        template_hint.setWordWrap(True)
+        template_form.addRow(template_hint)
+        filenames_layout.addWidget(template_group)
         filenames_layout.addWidget(filenames_group)
         filenames_layout.addStretch()
         self.tabs.addTab(filenames_page, tr("Filenames"))
@@ -679,6 +698,11 @@ class SettingsDialog(QDialog):
         attribution.setWordWrap(True)
         attribution.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         about_group_layout.addWidget(attribution)
+        disclaimer = QLabel(tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app."))
+        disclaimer.setObjectName("attribution")
+        disclaimer.setWordWrap(True)
+        disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        about_group_layout.addWidget(disclaimer)
         about_layout.addWidget(about_group)
         about_layout.addStretch()
         about_scroll = QScrollArea()
@@ -711,6 +735,14 @@ class SettingsDialog(QDialog):
             self.default_language.setFocus()
             QMessageBox.warning(self, tr("Invalid language"), tr("Enter a two- or three-letter language code, such as en or fr, or leave it blank."))
             return
+        for box, kind, page in ((self.movie_template, "movie", self.filenames_page), (self.tv_template, "tv", self.filenames_page)):
+            template = box.text().strip() or DEFAULT_TEMPLATES[kind]
+            problem = template_error(template, kind)
+            if problem:
+                self.tabs.setCurrentWidget(page)
+                box.setFocus()
+                QMessageBox.warning(self, tr("Invalid name template"), problem)
+                return
         super().accept()
 
     def browse_output_directory(self):
