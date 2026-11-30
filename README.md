@@ -1,6 +1,6 @@
 # MediaFlo
 
-MediaFlo is a desktop app for reviewing, renaming, and tagging MP4/M4V movies and TV episodes on Linux and Windows. It uses TMDB to look up titles and artwork. Music, MKV, TheTVDB, and fields beyond those shown in the editor are not supported yet.
+MediaFlo is a desktop app for reviewing, renaming, and tagging MP4/M4V movies and TV episodes on Linux and Windows. It looks up titles and artwork with TMDB, TheTVDB, or TVMaze. Music and MKV are not supported yet.
 
 ## Install and run
 
