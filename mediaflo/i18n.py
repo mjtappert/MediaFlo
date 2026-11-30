@@ -515,9 +515,6 @@ FRENCH.update({
 })
 
 FRENCH.update({
-    "Add an API key": "Ajouter une clé d'API",
-    "MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key.": "MediaFlo a besoin d'une clé d'API TMDB ou TheTVDB pour rechercher des films. Ajoutez l'une des deux, ou les deux, dans Paramètres → Métadonnées. TVMaze recherche les séries sans clé.",
-    "Later": "Plus tard",
 })
 
 FRENCH.update({
@@ -555,4 +552,13 @@ FRENCH.update({
 FRENCH.update({
     "Will be renamed from {v0}": "Sera renommé depuis {v0}",
     "Name unchanged": "Nom inchangé",
+})
+
+FRENCH.update({
+    "Welcome to MediaFlo": "Bienvenue dans MediaFlo",
+    "Metadata keys": "Clés des métadonnées",
+    "TMDB API key": "Clé d'API TMDB",
+    "TheTVDB API key": "Clé d'API TheTVDB",
+    "A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata.": "Une clé TMDB ou TheTVDB est nécessaire pour rechercher des films ; ajoutez l'une des deux, ou les deux. TVMaze recherche les séries sans clé. Vous pourrez les modifier plus tard dans Paramètres → Métadonnées.",
+    "Get started": "Commencer",
 })

@@ -285,28 +285,67 @@ def disclaimer_text():
     return tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app.")
 
 
-def show_disclaimer_once(parent, settings):
-    """Show the disclaimer on the first run only. The answer is remembered in settings."""
+class WelcomeDialog(QDialog):
+    """First-run welcome: the disclaimer and optional TMDB and TheTVDB keys in one window."""
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        close_only(self)
+        self.settings = settings
+        self.setWindowTitle(tr("Welcome to MediaFlo"))
+        self.setMinimumWidth(580)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        heading = QLabel(tr("Welcome to MediaFlo"))
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        disclaimer = QLabel(disclaimer_text())
+        disclaimer.setWordWrap(True)
+        layout.addWidget(disclaimer)
+        keys = QGroupBox(tr("Metadata keys"))
+        keys_layout = QVBoxLayout(keys)
+        keys_layout.setSpacing(10)
+        form = QFormLayout()
+        form.setVerticalSpacing(10)
+        keys_layout.addLayout(form)
+        self.tmdb_key = QLineEdit(keystore.load_key(settings))
+        self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
+        self.tmdb_key.setMinimumHeight(32)
+        form.addRow(tr("TMDB API key"), self.tmdb_key)
+        self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
+        self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
+        self.tvdb_key.setMinimumHeight(32)
+        form.addRow(tr("TheTVDB API key"), self.tvdb_key)
+        hint = QLabel(tr("A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata."))
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        keys_layout.addWidget(hint)
+        layout.addWidget(keys)
+        buttons = QDialogButtonBox()
+        start = buttons.addButton(tr("Get started"), QDialogButtonBox.ButtonRole.AcceptRole)
+        start.setObjectName("primary")
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+        self.adjustSize()
+
+    def accept(self):
+        """Save any keys that were entered. Empty fields leave a saved key alone."""
+        for field, source in ((self.tmdb_key, "tmdb"), (self.tvdb_key, "tvdb")):
+            if field.text().strip():
+                keystore.save_key(self.settings, field.text().strip(), source)
+        super().accept()
+
+
+def show_welcome_once(parent, settings):
+    """Show the welcome window on the first run only. Returns True if it was shown."""
     if settings.value("legal/disclaimer_accepted", False, type=bool):
-        return
-    QMessageBox.information(parent, tr("Before you start"), disclaimer_text())
+        return False
+    WelcomeDialog(settings, parent).exec()
     settings.setValue("legal/disclaimer_accepted", True)
-
-
-def show_key_notice_once(parent, settings, open_settings):
-    """On the first run, explain that TMDB or TheTVDB needs an API key, unless one is already saved."""
-    if settings.value("setup/key_notice_shown", False, type=bool):
-        return
     settings.setValue("setup/key_notice_shown", True)
-    if keystore.load_key(settings, "tmdb") or keystore.load_key(settings, "tvdb"):
-        return
-    box = QMessageBox(QMessageBox.Icon.Information, tr("Add an API key"),
-                      tr("MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key."), parent=parent)
-    open_button = box.addButton(tr("Open Settings"), QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
-    box.exec()
-    if box.clickedButton() is open_button:
-        open_settings()
+    return True
 
 
 def natural_filename_key(name):
