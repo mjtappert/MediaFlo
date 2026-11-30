@@ -2,6 +2,14 @@
 
 MediaFlo is a desktop app for reviewing, renaming, and tagging MP4/M4V movies and TV episodes on Linux and Windows. It looks up titles and artwork with TMDB, TheTVDB, or TVMaze. Music and MKV are not supported yet.
 
+## Screenshots
+
+![The queue with matched files, a low-confidence match highlighted, and the inspector](docs/screenshots/main-window.png)
+
+![The Subtitles tab showing a linked subtitle file and its rename status](docs/screenshots/subtitles-tab.png)
+
+![The Compare tracks summary, with differing files listed first](docs/screenshots/compare-tracks.png)
+
 ## Install and run
 
 MediaFlo needs Python 3.10 or later. If your computer doesn't have it, the installers add Python 3.12 for your user only, without administrator rights, and need an internet connection.
