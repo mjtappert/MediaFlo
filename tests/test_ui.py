@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDial
 
 from mediaflo import __version__
 from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
-from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
@@ -432,6 +432,34 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("original folders", preview.call_args.args[1])
         destination, organize_tv = apply.call_args.args[5:7]
         self.assertEqual((destination, organize_tv), ("", False))
+
+    def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
+        videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        self.window.table.selectRow(0)
+
+        def choose_same_time(dialog):
+            dialog.scope_choice.setCurrentIndex(dialog.scope_choice.findData("all"))
+            dialog.slider.setValue(80)
+            dialog.seconds = 80.0
+            return QDialog.DialogCode.Accepted
+
+        info = {"duration": 60.0, "stream": {}}
+        with patch("mediaflo.ui.video_info", return_value=info), \
+             patch("mediaflo.ui.grab_frame", return_value=(b"\x89PNG frame", "png")) as grab, \
+             patch.object(FrameGrabDialog, "exec", choose_same_time):
+            self.window.grab_frame_artwork()
+            self.wait_for_worker()
+            self.wait_for_worker()
+        self.assertEqual(grab.call_count, 2)
+        self.assertEqual({call.args[1] for call in grab.call_args_list}, {59.0})
+        for item in self.window.items:
+            self.assertEqual((item.custom_artwork, item.artwork_choice), (b"\x89PNG frame", "custom"))
+            self.assertEqual(item.custom_artwork_source, "Frame at 00:59")
+        self.assertIn("Took frames from 2 files", self.window.statusBar().currentMessage())
 
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)

@@ -18,9 +18,10 @@ from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, Su
                    guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, subtitle_link_concern, tvmaze_still_option, describe_apply, plan_apply)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key, ApplyPreviewDialog,
-                      BatchEditDialog)
+                      BatchEditDialog, FrameGrabDialog)
 from .properties import probe_media, read_track_languages
 from .providers import make_client
+from .frames import grab_frame, timestamp, video_info
 from .history import History
 from .posters import best_poster, existing_posters, poster_jobs, poster_options, write_poster
 from .inplace import recover_interrupted
@@ -501,16 +502,19 @@ class MainWindow(QMainWindow):
         self.artwork_mode.setToolTip(tr("Matched image uses the poster or still from the matched source. Remove deletes embedded artwork when changes are applied. Existing sidecar files are not deleted."))
         self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
         controls.addWidget(self.artwork_mode)
-        buttons = QHBoxLayout()
+        buttons = QVBoxLayout()
+        buttons.setSpacing(6)
         self.artwork_tmdb = QPushButton(tr("Browse artwork…"))
         self.artwork_tmdb.setToolTip(tr("Choose a poster or episode image from the source this file was matched with."))
         self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
         self.artwork_local = QPushButton(tr("Choose file…"))
         self.artwork_local.setToolTip(tr("Choose a JPEG or PNG image from your computer."))
         self.artwork_local.clicked.connect(self.choose_local_artwork)
-        buttons.addWidget(self.artwork_tmdb)
-        buttons.addWidget(self.artwork_local)
-        buttons.addStretch()
+        self.artwork_frame = QPushButton(tr("Grab frame…"))
+        self.artwork_frame.setToolTip(tr("Take a frame from the video at full quality and use it as artwork."))
+        self.artwork_frame.clicked.connect(self.grab_frame_artwork)
+        for button in (self.artwork_tmdb, self.artwork_local, self.artwork_frame):
+            buttons.addWidget(button)
         controls.addLayout(buttons)
         self.artwork_lock = QCheckBox(tr("Keep existing artwork"))
         self.artwork_lock.setToolTip(tr("Preserve the artwork already embedded in the video, whatever is selected here."))
@@ -1336,6 +1340,7 @@ class MainWindow(QMainWindow):
                                   "Changes are written when you apply the file.")
         self.artwork_mode.setEnabled(not locked)
         self.artwork_local.setEnabled(not locked)
+        self.artwork_frame.setEnabled(not locked)
 
     def choose_local_artwork(self):
         item = self.current
@@ -1353,6 +1358,66 @@ class MainWindow(QMainWindow):
         item.custom_artwork_source = tr("Local image: {v0}").format(v0=Path(filename).name)
         item.artwork_choice = "custom"
         self.update_artwork_preview()
+
+    def grab_frame_artwork(self):
+        """Take a frame from the current video, or from every selected video at the same time, as artwork."""
+        self.save_current()
+        item = self.current
+        if item is None or self.busy or item.lock_artwork:
+            return
+        path = item.path
+        self.run_worker(lambda: video_info(path), lambda info: self.show_frame_grab(item, info), message="Reading the video…")
+
+    def show_frame_grab(self, item, info):
+        selected = [target for target in self.target_items() if not target.lock_artwork]
+        everything = [target for target in self.items if not target.lock_artwork]
+        dialog = FrameGrabDialog(item.path, info, len(selected), len(everything), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if dialog.selection:
+            self.use_frame(item, dialog.selection, dialog.seconds)
+            return
+        targets = everything if dialog.scope() == "all" else selected
+        seconds = dialog.seconds
+
+        def grab_all(control):
+            frames = []
+            for index, target in enumerate(targets):
+                if control.cancelled:
+                    break
+                control.report(index, len(targets))
+                try:
+                    target_info = video_info(target.path)
+                    moment = min(seconds, max(target_info["duration"] - 1, 0))
+                    frames.append((target, grab_frame(target.path, moment, target_info["stream"]), moment, ""))
+                except RuntimeError as error:
+                    frames.append((target, None, seconds, str(error)))
+            control.report(len(targets), len(targets))
+            return frames
+
+        self.run_worker(grab_all, self.frames_grabbed, message="Taking frames…", progress=True)
+
+    def use_frame(self, item, frame, seconds):
+        item.custom_artwork, item.custom_artwork_type = frame
+        item.custom_artwork_source = tr("Frame at {v0}").format(v0=timestamp(seconds))
+        item.artwork_choice = "custom"
+        if self.current is item:
+            self.load_current()
+
+    def frames_grabbed(self, frames):
+        problems = []
+        for item, frame, seconds, error in frames:
+            if frame is None:
+                problems.append((item.path.name, tr("Not taken"), error))
+            else:
+                self.use_frame(item, frame, seconds)
+        self.refresh()
+        taken = sum(frame is not None for _, frame, _, _ in frames)
+        summary = plural(taken, "Took a frame from {v0} file.", "Took frames from {v0} files.").format(v0=taken)
+        if problems:
+            ResultsDialog("Grab frames", summary, problems, self).exec()
+        else:
+            self.statusBar().showMessage(summary, 8000)
 
     def choose_tmdb_artwork(self):
         self.save_current()

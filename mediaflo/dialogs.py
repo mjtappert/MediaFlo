@@ -3,12 +3,12 @@ import io
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal, Slot
+from PySide6.QtCore import QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-    QScrollArea, QSizePolicy, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .i18n import plural, tr
@@ -16,6 +16,7 @@ from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
 from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
+from .frames import grab_frame, timestamp
 from .providers import make_client
 from .properties import compare_tracks, media_property_sections, track_labels
 from .queue_table import ReorderableTable
@@ -85,6 +86,134 @@ def loading_icon(size=150):
 
 
 LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian", "ja": "Japanese"}
+
+
+class FrameGrabDialog(QDialog):
+    """Pick a moment in a video and take that frame at full quality as artwork. The same moment can also be used for
+    the selected files or for every file in the list; the window then returns the time and the caller takes the frames."""
+
+    PREVIEW_WIDTH = 480
+
+    def __init__(self, path, info, selected=1, total=1, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Grab a frame"))
+        self.path, self.stream, self.duration = path, info["stream"], info["duration"]
+        self.selection = None
+        self.seconds = self.duration * 0.2
+        self.requested = None
+        self.alive = True
+        self.workers = set()
+        layout = QVBoxLayout(self)
+        heading = QLabel(tr("Choose a moment in {v0}. The frame is taken at the video's full resolution.").format(v0=Path(path).name))
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.preview = QLabel(tr("Loading preview…"))
+        self.preview.setObjectName("artworkPreview")
+        self.preview.setFixedSize(self.PREVIEW_WIDTH, self.PREVIEW_WIDTH * 9 // 16)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
+        position = QHBoxLayout()
+        back, forward = QPushButton(tr("−5 s")), QPushButton(tr("+5 s"))
+        back.clicked.connect(lambda: self.slider.setValue(self.slider.value() - 5))
+        forward.clicked.connect(lambda: self.slider.setValue(self.slider.value() + 5))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, max(int(self.duration) - 1, 0))
+        self.slider.setValue(int(self.seconds))
+        self.slider.valueChanged.connect(self.position_changed)
+        self.time = QLabel()
+        position.addWidget(back)
+        position.addWidget(self.slider, 1)
+        position.addWidget(forward)
+        position.addWidget(self.time)
+        layout.addLayout(position)
+        scope_row = QHBoxLayout()
+        scope_label = QLabel(tr("Take this frame from"))
+        self.scope_choice = QComboBox()
+        self.scope_choice.addItem(tr("This file"), "current")
+        if selected > 1:
+            self.scope_choice.addItem(tr("Selected files ({v0})").format(v0=selected), "selected")
+        if total > 1:
+            self.scope_choice.addItem(tr("All files in the list ({v0})").format(v0=total), "all")
+        self.scope_choice.setToolTip(tr("Take the frame at the same time from each file, for example the same moment in every episode. Files shorter than that time use their last second."))
+        scope_row.addWidget(scope_label)
+        scope_row.addWidget(self.scope_choice)
+        scope_row.addStretch()
+        layout.addLayout(scope_row)
+        for widget in (scope_label, self.scope_choice):
+            widget.setVisible(self.scope_choice.count() > 1)
+        self.info = QLabel()
+        self.info.setObjectName("hint")
+        self.info.setWordWrap(True)
+        layout.addWidget(self.info)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.use_button = self.buttons.addButton(tr("Use this frame"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.use_button.setObjectName("primary")
+        self.buttons.accepted.connect(self.use_frame)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.debounce = QTimer(self)
+        self.debounce.setSingleShot(True)
+        self.debounce.setInterval(200)
+        self.debounce.timeout.connect(self.request_preview)
+        self.position_changed(self.slider.value())
+
+    def position_changed(self, value):
+        self.seconds = float(value)
+        self.time.setText(f"{timestamp(value)} / {timestamp(self.duration)}")
+        self.debounce.start()
+
+    def start(self, function, finished):
+        worker = Worker(function)
+        self.workers.add(worker)
+        worker.signals.finished.connect(finished)
+        worker.signals.failed.connect(self.failed)
+        worker.signals.done.connect(lambda done: self.workers.discard(done))
+        worker.start()
+
+    def request_preview(self):
+        seconds = self.seconds
+        self.requested = seconds
+        self.start(lambda: (seconds, grab_frame(self.path, seconds, self.stream, self.PREVIEW_WIDTH)), self.preview_loaded)
+
+    @Slot(object)
+    def preview_loaded(self, result):
+        seconds, (data, _) = result
+        if not self.alive or seconds != self.requested:
+            return
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            self.preview.setPixmap(pixmap.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.info.setText("")
+
+    @Slot(str)
+    def failed(self, error):
+        if self.alive:
+            self.info.setText(tr(error))
+            self.use_button.setEnabled(True)
+
+    def scope(self):
+        return self.scope_choice.currentData()
+
+    def use_frame(self):
+        if self.scope() != "current":
+            self.accept()
+            return
+        seconds = self.seconds
+        self.use_button.setEnabled(False)
+        self.info.setText(tr("Taking the full-quality frame…"))
+        self.start(lambda: grab_frame(self.path, seconds, self.stream), self.frame_taken)
+
+    @Slot(object)
+    def frame_taken(self, result):
+        if not self.alive:
+            return
+        self.selection = result
+        self.accept()
+
+    def done(self, result):
+        self.alive = False
+        self.debounce.stop()
+        super().done(result)
 
 
 class ArtworkPicker(QDialog):

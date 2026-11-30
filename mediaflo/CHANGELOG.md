@@ -1,5 +1,11 @@
 # Change notes
 
+## Unreleased
+
+- Grab frame… in the Artwork tab takes a frame from the video at full resolution, as lossless PNG (or high-quality JPEG over 20 MB), with non-square pixels corrected and HDR tone-mapped. Take this frame from can use the same moment for the selected files or every file in the list.
+- The artwork buttons are stacked so they fit when the window is narrow.
+- MediaFlo now includes FFmpeg beside FFprobe, from the same verified FFmpeg-Builds archives.
+
 ## 0.8.2
 
 - Retag files in their current folders even when a save location is set: uncheck Move to … beside Apply. The choice is remembered.

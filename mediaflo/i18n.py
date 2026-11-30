@@ -696,3 +696,33 @@ FRENCH.update({
     "Remove files from the list once they are applied without problems": "Retirer les fichiers de la liste une fois appliqués sans problème",
     "Files with warnings or failures stay in the list. Undo adds files back.": "Les fichiers avec des avertissements ou des échecs restent dans la liste. Annuler les rajoute.",
 })
+
+FRENCH.update({
+    "Grab a frame": "Prendre une image de la vidéo",
+    "Grab frame…": "Prendre une image…",
+    "Take a frame from the video at full quality and use it as artwork.": "Prendre une image de la vidéo en pleine qualité et l'utiliser comme illustration.",
+    "Choose a moment in {v0}. The frame is taken at the video's full resolution.": "Choisissez un moment dans {v0}. L'image est prise à la pleine résolution de la vidéo.",
+    "Loading preview…": "Chargement de l'aperçu…",
+    "−5 s": "−5 s",
+    "+5 s": "+5 s",
+    "Use this frame": "Utiliser cette image",
+    "Taking the full-quality frame…": "Prise de l'image en pleine qualité…",
+    "Reading the video…": "Lecture de la vidéo…",
+    "Taking frames…": "Prise des images…",
+    "Frame at {v0}": "Image à {v0}",
+    "Not taken": "Non prise",
+    "Took a frame from {v0} file.": "Image prise dans {v0} fichier.",
+    "Took frames from {v0} files.": "Images prises dans {v0} fichiers.",
+    "This file has no video to take a frame from.": "Ce fichier ne contient pas de vidéo dont prendre une image.",
+    "FFmpeg is unavailable for this system. Install FFmpeg to grab frames from videos.": "FFmpeg n'est pas disponible sur ce système. Installez FFmpeg pour prendre des images des vidéos.",
+    "FFmpeg could not take a frame: {v0}": "FFmpeg n'a pas pu prendre d'image : {v0}",
+    "no frame at that time": "aucune image à ce moment",
+})
+
+FRENCH.update({
+    "Take this frame from": "Prendre cette image dans",
+    "This file": "Ce fichier",
+    "Selected files ({v0})": "Fichiers sélectionnés ({v0})",
+    "All files in the list ({v0})": "Tous les fichiers de la liste ({v0})",
+    "Take the frame at the same time from each file, for example the same moment in every episode. Files shorter than that time use their last second.": "Prendre l'image au même moment dans chaque fichier, par exemple le même moment dans chaque épisode. Les fichiers plus courts utilisent leur dernière seconde.",
+})
