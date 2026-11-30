@@ -285,6 +285,20 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
         self.assertEqual(self.window.table.currentRow(), 0)
 
+    def test_proposed_column_marks_changed_names_and_dims_unchanged_ones(self):
+        same, renamed = self.folder / "Same.mp4", self.folder / "Old.mp4"
+        same.touch()
+        renamed.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [same, renamed])
+        rows = {item.path.name: row for row, item in enumerate(self.window.items)}
+        self.window.items[rows["Old.mp4"]].filename = "New.mp4"
+        self.window.refresh()
+        self.assertTrue(self.window.table.item(rows["Old.mp4"], 2).font().bold())
+        self.assertIn("Old.mp4", self.window.table.item(rows["Old.mp4"], 2).toolTip())
+        self.assertFalse(self.window.table.item(rows["Same.mp4"], 2).font().bold())
+        self.assertEqual(self.window.table.item(rows["Same.mp4"], 2).toolTip(), "Name unchanged")
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)
@@ -1254,7 +1268,7 @@ class MatchReviewDialogTests(unittest.TestCase):
         dialog.candidates.setCurrentRow(0)
         self.assertIsNone(dialog.choices[1])
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
-        self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file(s)")
+        self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file")
 
 
     def test_poster_thumbnails_load_for_each_match_candidate(self):

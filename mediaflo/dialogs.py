@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
-from .i18n import tr
+from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
 from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
@@ -86,7 +86,7 @@ LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanis
 
 
 class ArtworkPicker(QDialog):
-    """Browse TMDB images as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
+    """Browse artwork from the matched source (and TVMaze for TV) as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
 
     def __init__(self, options, client, parent=None):
         super().__init__(parent)
@@ -465,7 +465,7 @@ class BatchRenameDialog(QDialog):
             self.message.setText(str(error))
         else:
             subtitle_names = [", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in entry.subtitles) or "None" for entry in self.plan]
-            self.message.setText(tr("Previewing {v0} checked file(s). No files have been changed yet.").format(v0=len(self.plan)))
+            self.message.setText(plural(len(self.plan), "Previewing {v0} checked file. No files have been changed yet.", "Previewing {v0} checked files. No files have been changed yet.").format(v0=len(self.plan)))
         self.preview.setRowCount(0)
         self.preview.setRowCount(len(self.items))
         for row, item in enumerate(self.items):
@@ -482,7 +482,7 @@ class BatchRenameDialog(QDialog):
         self.update_preview()
         if not self.plan:
             return
-        if QMessageBox.question(self, tr("Rename files"), tr("Rename {v0} checked file(s) and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
+        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.", "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             super().accept()
@@ -833,7 +833,7 @@ class MatchReviewDialog(QDialog):
         self.requested = set()
         self.alive = True
         layout = QVBoxLayout(self)
-        heading = QLabel(tr("Choose matches for {v0} file(s)").format(v0=len(self.rows)))
+        heading = QLabel(plural(len(self.rows), "Choose matches for {v0} file", "Choose matches for {v0} files").format(v0=len(self.rows)))
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
@@ -1000,7 +1000,7 @@ class MatchReviewDialog(QDialog):
 
     def update_summary(self):
         count = sum(choice is not None for choice in self.choices)
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Match {v0} file(s)").format(v0=count) if count else "Match files")
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(plural(count, "Match {v0} file", "Match {v0} files").format(v0=count) if count else "Match files")
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(count > 0)
 
     def set_all(self, choices):

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .i18n import tr
+from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
@@ -261,6 +261,8 @@ class MainWindow(QMainWindow):
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
         self.table.cellClicked.connect(self.open_subtitle_details)
+        self.table.setMouseTracking(True)
+        self.table.cellEntered.connect(self.update_cell_cursor)
         self.table.itemChanged.connect(self.checked_changed)
         self.table.checkToggleRequested.connect(self.toggle_checked)
         self.table.removeRequested.connect(self.remove_selected)
@@ -299,7 +301,8 @@ class MainWindow(QMainWindow):
         """Show the active inspector tab in the full text colour and the others muted."""
         active = self.details.currentIndex() if index is None else index
         bright = self.palette().color(QPalette.ColorRole.WindowText)
-        muted = self.palette().color(QPalette.ColorRole.PlaceholderText)
+        muted = QColor(bright)
+        muted.setAlphaF(0.7)
         for tab in range(self.details.count()):
             self.details.tabBar().setTabTextColor(tab, bright if tab == active else muted)
 
@@ -750,9 +753,9 @@ class MainWindow(QMainWindow):
         if not found and folders:
             QMessageBox.information(self, tr("No videos found"), tr("No MP4 or M4V files were found in {v0} or its subfolders.").format(v0=folders[0]))
         if self.last_cancelled:
-            self.statusBar().showMessage(tr("Scan cancelled. Added {v0} file(s).").format(v0=len(added)), 8000)
+            self.statusBar().showMessage(plural(len(added), "Scan cancelled. Added {v0} file.", "Scan cancelled. Added {v0} files.").format(v0=len(added)), 8000)
         else:
-            self.statusBar().showMessage(tr("Added {v0} file(s).").format(v0=len(added)), 8000)
+            self.statusBar().showMessage(plural(len(added), "Added {v0} file.", "Added {v0} files.").format(v0=len(added)), 8000)
 
     def refresh(self):
         self.table.blockSignals(True)
@@ -790,11 +793,19 @@ class MainWindow(QMainWindow):
                     tooltip = str(item.path)
                 elif column == 3 and subtitle_names:
                     tooltip = "\n".join(subtitle_names)
+                elif column == 2:
+                    tooltip = tr("Will be renamed from {v0}").format(v0=item.path.name) if text != item.path.name else tr("Name unchanged")
                 elif column == 4:
                     tooltip = item.status
                 else:
                     tooltip = text
                 cell.setToolTip(tr(tooltip))
+                if column == 2 and text == item.path.name:
+                    cell.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
+                elif column == 2:
+                    font = cell.font()
+                    font.setBold(True)
+                    cell.setFont(font)
                 if column == 3 and concern:
                     cell.setBackground(SUBTITLE_CONCERN_COLORS[concern])
                     cell.setData(Qt.ItemDataRole.UserRole, concern)
@@ -812,6 +823,14 @@ class MainWindow(QMainWindow):
         self.compare_tracks_button.setEnabled(bool(self.items))
         self.update_summary()
 
+    def update_cell_cursor(self, row, column):
+        """Show a pointing hand over Subtitles cells that open the Subtitles tab."""
+        cell = self.table.item(row, column)
+        if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
+            self.table.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.table.viewport().unsetCursor()
+
     def open_subtitle_details(self, row, column):
         cell = self.table.item(row, 3)
         if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
@@ -821,16 +840,16 @@ class MainWindow(QMainWindow):
     def update_summary(self):
         checked = sum(item.selected for item in self.items)
         self.apply_count.setText(tr("{v0} checked").format(v0=checked) if self.items else "")
-        self.apply_button.setText(tr("Apply {v0} file{v1}").format(v0=checked, v1='' if checked == 1 else 's') if checked else tr("Apply checked files"))
+        self.apply_button.setText(plural(checked, "Apply {v0} file", "Apply {v0} files").format(v0=checked) if checked else tr("Apply checked files"))
         if not self.items:
             self.summary_label.setText(tr("No files in the list"))
             return
         matched = sum(item.matched for item in self.items)
         needs_check = sum(item.status.startswith("Check match") for item in self.items)
-        text = tr("{v0} file{v1} · {v2} matched").format(v0=len(self.items), v1='' if len(self.items) == 1 else 's', v2=matched)
+        text = plural(len(self.items), "{v0} file · {v1} matched", "{v0} files · {v1} matched").format(v0=len(self.items), v1=matched)
         if needs_check:
             text += tr(" · {v0} to check").format(v0=needs_check)
-        self.summary_label.setText(tr(text))
+        self.summary_label.setText(text)
 
     def show_queue_menu(self, position):
         rows = self.selected_rows()
@@ -955,7 +974,7 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.load_current()
         if rename_logs:
-            self.history.record(tr("Renamed {v0} file(s)").format(v0=len(rename_logs)), rename_logs)
+            self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(dialog.plan))
         if any(outcome != "Renamed" for _, outcome, _ in rows):
             ResultsDialog("Batch rename results", summary, rows, self).exec()
@@ -1097,7 +1116,7 @@ class MainWindow(QMainWindow):
         can_browse = item.matched and item.tmdb_id is not None
         self.artwork_tmdb.setEnabled(not locked and can_browse)
         source = SOURCE_NAMES.get(item.match_source, "")
-        self.artwork_tmdb.setText(tr("Browse {v0} artwork…").format(v0=source) if source else "Browse artwork…")
+        self.artwork_tmdb.setText(tr("Browse artwork…"))
         self.artwork_tmdb.setToolTip("Choose a poster or episode image from the source this file was matched with." if can_browse
                                      else "Match the file first.")
         self.artwork_hint.setText("Unlock artwork to choose a different option." if locked else
@@ -1187,7 +1206,7 @@ class MainWindow(QMainWindow):
             return
         renamed = sum(entry.destination is not None and entry.destination != entry.path for entry in entries)
         blocked = sum(entry.blocking for entry in entries)
-        summary = tr("{v0} subtitle(s) linked to this file: {v1} will be renamed").format(v0=len(entries), v1=renamed)
+        summary = plural(len(entries), "{v0} subtitle linked to this file: {v1} will be renamed", "{v0} subtitles linked to this file: {v1} will be renamed").format(v0=len(entries), v1=renamed)
         if blocked:
             summary += tr(" · {v0} need attention before this file can be renamed").format(v0=blocked)
         self.subtitle_summary.setText(tr(summary))
@@ -1591,7 +1610,7 @@ class MainWindow(QMainWindow):
     def applied(self, selected, outcomes):
         logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
         if logs:
-            self.history.record(tr("Applied {v0} file(s)").format(v0=len(logs)), logs)
+            self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)

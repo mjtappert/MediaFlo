@@ -28,6 +28,12 @@ def tr(text):
     return FRENCH.get(text, text)
 
 
+def plural(count, one, many):
+    """The translated singular or plural message for `count`. French uses the singular for 0 and 1."""
+    singular = count in (0, 1) if _language == "fr" else count == 1
+    return tr(one if singular else many)
+
+
 FRENCH = {}
 
 
@@ -121,7 +127,6 @@ FRENCH.update({
     "Subtitles not linked yet": "Sous-titres pas encore associés",
     "Could not read some files": "Impossible de lire certains fichiers",
     "No files in the list": "Aucun fichier dans la liste",
-    "{v0} file{v1} · {v2} matched": "{v0} fichier{v1} · {v2} associé{v1}",
     "Nothing selected": "Aucune sélection",
     "Check the files you want to rename.": "Cochez les fichiers à renommer.",
     "Renamed {v0} of {v1} files.": "{v0} fichier(s) sur {v1} renommé(s).",
@@ -133,7 +138,6 @@ FRENCH.update({
         "Le renommage des sous-titres est désactivé pour ce lot. Activez-le ci-dessus pour renommer les sous-titres correspondants.",
     "No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode.":
         "Aucun sous-titre n'est associé à ce fichier. Les sous-titres doivent être dans le même dossier et correspondre au nom ou à l'épisode de cette vidéo.",
-    "{v0} subtitle(s) linked to this file: {v1} will be renamed": "{v0} sous-titre(s) associé(s) à ce fichier : {v1} seront renommé(s)",
     "Cancelling…": "Annulation…",
     "{v0}Matched {v1} of {v2} files. Review each match and its subtitles before applying.":
         "{v0}{v1} fichier(s) sur {v2} associé(s). Vérifiez chaque correspondance et ses sous-titres avant d'appliquer.",
@@ -174,7 +178,6 @@ FRENCH.update({
     "Reset {v0}": "Réinitialiser {v0}",
     "MediaFlo could not check for updates: {v0}": "MediaFlo n'a pas pu vérifier les mises à jour : {v0}",
     "{v0} checked": "{v0} coché(s)",
-    "Apply {v0} file{v1}": "Appliquer {v0} fichier{v1}",
     "Matched to {v0}{v1} · {v2}.": "Associé à {v0}{v1} · {v2}.",
     "Browse {v0} artwork…": "Parcourir les images {v0}…",
     "Add your {v0} API key in Settings first.": "Ajoutez d'abord votre clé API {v0} dans les paramètres.",
@@ -289,7 +292,6 @@ FRENCH.update({
     "Use your API key, not the API Read Access Token. The key is stored in the {v0}.":
         "Utilisez votre clé API, pas le jeton d'accès en lecture de l'API. La clé est enregistrée dans le {v0}.",
     "Create a project key at thetvdb.com. It is stored in the {v0}.": "Créez une clé de projet sur thetvdb.com. Elle est enregistrée dans le {v0}.",
-    "Choose matches for {v0} file(s)": "Choisir les correspondances pour {v0} fichier(s)",
     "Results from {v0}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.":
         "Résultats de {v0}. Choisissez-en un pour chaque fichier, ou laissez-le inchangé. Rien n'est écrit avant que vous n'appliquiez les fichiers.",
     "{v0} ({v1}) · {v2}": "{v0} ({v1}) · {v2}",
@@ -300,10 +302,6 @@ FRENCH.update({
     "{v0}\n{v1}": "{v0}\n{v1}",
     "{v0}: A–Z": "{v0} : A–Z",
     "{v0}: Z–A": "{v0} : Z–A",
-    "Previewing {v0} checked file(s). No files have been changed yet.": "Aperçu de {v0} fichier(s) coché(s). Aucun fichier n'a encore été modifié.",
-    "Rename {v0} checked file(s) and the subtitles shown in the preview? Metadata will not be changed.":
-        "Renommer {v0} fichier(s) coché(s) et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
-    "Match {v0} file(s)": "Associer {v0} fichier(s)",
     "Search failed: {v0}": "Échec de la recherche : {v0}",
     "Enter a valid pattern before sorting by new name.": "Saisissez un motif valide avant de trier par nouveau nom.",
     "≡  {v0}": "≡  {v0}",
@@ -371,10 +369,8 @@ FRENCH.update({
     "Files": "Fichiers",
     "“{v0}” from {v1} changed some of the same files. Undo the newer changes first.": "« {v0} » du {v1} a modifié certains des mêmes fichiers. Annulez d'abord les modifications plus récentes.",
     "Undo finished with problems": "Annulation terminée avec des problèmes",
-    "Renamed {v0} file(s)": "{v0} fichier(s) renommé(s)",
     "Undo “{v0}” from {v1}? Names and tags are put back as they were.": "Annuler « {v0} » du {v1} ? Les noms et étiquettes seront rétablis.",
     "Undid “{v0}”.": "« {v0} » annulé.",
-    "Applied {v0} file(s)": "{v0} fichier(s) appliqué(s)",
     "Write .nfo files for Kodi, Plex, and Jellyfin": "Écrire des fichiers .nfo pour Kodi, Plex et Jellyfin",
     "Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default.": "Écrit un petit fichier XML à côté de chaque vidéo appliquée, avec son titre, son résumé et son identifiant TMDB ou TheTVDB. Désactivé par défaut.",
     "Name templates": "Modèles de noms",
@@ -510,8 +506,6 @@ FRENCH.update({
     "Scanning {v0}…": "Analyse de {v0}…",
     "Scanning…": "Analyse…",
     "No MP4 or M4V files were found in {v0} or its subfolders.": "Aucun fichier MP4 ou M4V trouvé dans {v0} ni dans ses sous-dossiers.",
-    "Added {v0} file(s).": "{v0} fichier(s) ajouté(s).",
-    "Scan cancelled. Added {v0} file(s).": "Analyse annulée. {v0} fichier(s) ajouté(s).",
 })
 
 FRENCH.update({
@@ -531,4 +525,34 @@ FRENCH.update({
     "Subtitle linked by episode number only. Check it in the Subtitles tab.": "Sous-titre associé seulement par son numéro d'épisode. Vérifiez-le dans l'onglet Sous-titres.",
     "Subtitle left unchanged by subtitle settings and will not match the renamed video.": "Sous-titre laissé inchangé par les paramètres des sous-titres ; il ne correspondra plus à la vidéo renommée.",
     "Click to open the Subtitles tab.": "Cliquez pour ouvrir l'onglet Sous-titres.",
+})
+
+FRENCH.update({
+    "Apply {v0} file": "Appliquer {v0} fichier",
+    "Apply {v0} files": "Appliquer {v0} fichiers",
+    "{v0} file · {v1} matched": "{v0} fichier · {v1} associé(s)",
+    "{v0} files · {v1} matched": "{v0} fichiers · {v1} associé(s)",
+    "{v0} subtitle linked to this file: {v1} will be renamed": "{v0} sous-titre associé à ce fichier : {v1} sera renommé",
+    "{v0} subtitles linked to this file: {v1} will be renamed": "{v0} sous-titres associés à ce fichier : {v1} seront renommés",
+    "Choose matches for {v0} file": "Choisir les correspondances pour {v0} fichier",
+    "Choose matches for {v0} files": "Choisir les correspondances pour {v0} fichiers",
+    "Previewing {v0} checked file. No files have been changed yet.": "Aperçu de {v0} fichier coché. Aucun fichier n'a encore été modifié.",
+    "Previewing {v0} checked files. No files have been changed yet.": "Aperçu de {v0} fichiers cochés. Aucun fichier n'a encore été modifié.",
+    "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichier coché et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
+    "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichiers cochés et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
+    "Match {v0} file": "Associer {v0} fichier",
+    "Match {v0} files": "Associer {v0} fichiers",
+    "Renamed {v0} file": "{v0} fichier renommé",
+    "Renamed {v0} files": "{v0} fichiers renommés",
+    "Applied {v0} file": "{v0} fichier appliqué",
+    "Applied {v0} files": "{v0} fichiers appliqués",
+    "Added {v0} file.": "{v0} fichier ajouté.",
+    "Added {v0} files.": "{v0} fichiers ajoutés.",
+    "Scan cancelled. Added {v0} file.": "Analyse annulée. {v0} fichier ajouté.",
+    "Scan cancelled. Added {v0} files.": "Analyse annulée. {v0} fichiers ajoutés.",
+})
+
+FRENCH.update({
+    "Will be renamed from {v0}": "Sera renommé depuis {v0}",
+    "Name unchanged": "Nom inchangé",
 })
