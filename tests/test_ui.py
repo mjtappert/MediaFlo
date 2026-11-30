@@ -26,6 +26,15 @@ def accept_top_suggestions(dialog):
 
 
 
+def dispose_window(window):
+    """Close and delete a window so Qt does not destroy it during interpreter shutdown."""
+    window.pool.waitForDone()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def wait_for_scan(window):
     """Wait for the window's background scan to finish, so its results are visible before the test continues."""
     deadline = time.monotonic() + 10
@@ -1320,6 +1329,7 @@ class UndoDialogTests(unittest.TestCase):
             with patch("mediaflo.ui.QSettings", return_value=settings), \
                  patch.object(MainWindow, "history_root", return_value=folder / "history"):
                 window = MainWindow()
+            self.addCleanup(dispose_window, window)
             original = folder / "old name.mp4"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1", "-c:v", "mpeg4", "-y", str(original)], check=True)
             renamed = folder / "new name.mp4"

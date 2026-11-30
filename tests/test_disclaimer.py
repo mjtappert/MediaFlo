@@ -6,7 +6,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings
 from PySide6.QtWidgets import QApplication, QLabel
 
 from mediaflo import dialogs
@@ -22,6 +22,16 @@ class FirstRunWelcomeTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.settings = QSettings(str(Path(directory.name) / "test.ini"), QSettings.Format.IniFormat)
 
+    def make_dialog(self):
+        dialog = dialogs.WelcomeDialog(self.settings)
+        self.addCleanup(self.dispose, dialog)
+        return dialog
+
+    @staticmethod
+    def dispose(dialog):
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
     def test_shown_on_the_first_run_only_and_remembered(self):
         with mock.patch.object(dialogs.WelcomeDialog, "exec") as welcome:
             self.assertTrue(dialogs.show_welcome_once(None, self.settings))
@@ -31,13 +41,13 @@ class FirstRunWelcomeTests(unittest.TestCase):
 
     def test_welcome_shows_the_disclaimer(self):
         with mock.patch.object(dialogs.keystore, "load_key", return_value=""):
-            dialog = dialogs.WelcomeDialog(self.settings)
+            dialog = self.make_dialog()
         self.assertTrue(any(label.text() == dialogs.disclaimer_text() for label in dialog.findChildren(QLabel)))
 
     def test_entered_keys_are_saved_and_empty_fields_leave_saved_keys_alone(self):
         with mock.patch.object(dialogs.keystore, "load_key", return_value=""), \
              mock.patch.object(dialogs.keystore, "save_key") as save_key:
-            dialog = dialogs.WelcomeDialog(self.settings)
+            dialog = self.make_dialog()
             dialog.tvdb_key.setText("  tvdb-key  ")
             dialog.accept()
         save_key.assert_called_once_with(self.settings, "tvdb-key", "tvdb")

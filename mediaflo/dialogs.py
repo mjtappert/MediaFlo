@@ -342,7 +342,9 @@ def show_welcome_once(parent, settings):
     """Show the welcome window on the first run only. Returns True if it was shown."""
     if settings.value("legal/disclaimer_accepted", False, type=bool):
         return False
-    WelcomeDialog(settings, parent).exec()
+    dialog = WelcomeDialog(settings, parent)
+    dialog.exec()
+    dialog.deleteLater()
     settings.setValue("legal/disclaimer_accepted", True)
     settings.setValue("setup/key_notice_shown", True)
     return True
