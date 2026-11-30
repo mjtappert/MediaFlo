@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 
 from .core import safe_component, subtitle_plan
+from .fileops import exists_error, same_drive, taken
 from .i18n import tr
 
 
@@ -68,6 +69,23 @@ def rename_plan(items, pattern, step, include_subtitles, options, peers):
     return entries
 
 
+def rename_without_links(moves):
+    """Rename files on a filesystem without hard links, such as FAT or exFAT. If one rename fails, the ones already
+    done are put back before the error is raised."""
+    done = []
+    try:
+        for old, new in moves:
+            if taken(new):
+                raise exists_error(new)
+            os.rename(old, new)
+            done.append((old, new))
+    except Exception:
+        for old, new in reversed(done):
+            if not taken(old):
+                os.rename(new, old)
+        raise
+
+
 def rename_entry(entry):
     source = entry.item.path
     moves = list(entry.subtitles)
@@ -76,12 +94,22 @@ def rename_entry(entry):
     linked = []
     try:
         for old, new in moves:
+            if taken(new):
+                raise exists_error(new)
             os.link(old, new, follow_symlinks=False)
             linked.append(new)
-    except Exception:
+    except FileExistsError:
         for path in reversed(linked):
             path.unlink(missing_ok=True)
         raise
+    except OSError:
+        for path in reversed(linked):
+            path.unlink(missing_ok=True)
+        if not all(same_drive(old, new.parent) for old, new in moves):
+            raise
+        rename_without_links(moves)
+        entry.item.path = entry.target
+        return []
     warnings = []
     for old, new in moves:
         try:

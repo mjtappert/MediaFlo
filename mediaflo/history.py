@@ -10,6 +10,7 @@ from mutagen.mp4 import MP4Cover
 
 from .core import FIELDS
 from .i18n import tr
+from .fileops import move_file
 from .inplace import write_tags_safely
 
 
@@ -120,7 +121,7 @@ def undo_entry(entry, backup_folder=None):
         new_path, old_path = Path(new), Path(old)
         if new_path.exists() and not old_path.exists():
             try:
-                os.replace(new_path, old_path)
+                move_file(new_path, old_path)
             except OSError as error:
                 problems.append(tr("Could not rename {v0} back: {v1}").format(v0=new_path.name, v1=error))
         else:

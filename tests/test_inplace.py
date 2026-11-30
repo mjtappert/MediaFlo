@@ -60,20 +60,39 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(media_digest(video), before)
         self.assertEqual(list(self.recovery.iterdir()), [])
 
-    def test_faststart_files_only_change_in_place_when_the_tags_fit(self):
+    def test_faststart_tags_that_do_not_fit_move_moov_to_the_end_without_copying(self):
         video = self.make_video("movie.mp4", faststart=True)
-        size = video.stat().st_size
-        with self.assertRaises(DoesNotFit):
-            write_in_place(video, self.set_title("Needs more room than there is"), self.recovery)
-        self.assertEqual(video.stat().st_size, size)
+        original, before = video.read_bytes(), media_digest(video)
+        with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
+            backup = write_in_place(video, self.set_title("Needs more room than there is " * 20), self.recovery)
+        self.assertFalse(moov_first(video))
+        self.assertEqual(MP4(video).tags["\xa9nam"], ["Needs more room than there is " * 20])
+        self.assertEqual(media_digest(video), before)
+        backup.restore()
+        backup.discard()
+        self.assertEqual(video.read_bytes(), original)
         self.assertEqual(list(self.recovery.iterdir()), [])
-        write_tags_safely(video, self.set_title("Copied once"), self.recovery)
+
+    def test_faststart_tags_that_fit_stay_at_the_front(self):
+        video = self.make_video("movie.mp4", faststart=True)
+        write_tags_safely(video, self.set_title("Copied once"))
         self.assertTrue(moov_first(video))
         before, size = media_digest(video), video.stat().st_size
         with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
             write_tags_safely(video, self.set_title("Then written in place"), self.recovery)
+        self.assertTrue(moov_first(video))
         self.assertEqual(MP4(video).tags["\xa9nam"], ["Then written in place"])
         self.assertEqual((media_digest(video), video.stat().st_size), (before, size))
+
+    def test_fragmented_files_are_left_untouched_for_the_copy_fallback(self):
+        video = self.folder / "fragmented.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.5", "-c:v", "mpeg4",
+                        "-movflags", "frag_keyframe+empty_moov", "-y", str(video)], check=True)
+        original = video.read_bytes()
+        with self.assertRaises(DoesNotFit):
+            write_in_place(video, self.set_title("A title that will not fit " * 20), self.recovery)
+        self.assertEqual(video.read_bytes(), original)
+        self.assertEqual(list(self.recovery.iterdir()), [])
 
     def test_a_failed_write_leaves_the_file_unchanged(self):
         video = self.make_video("movie.mp4")
@@ -146,7 +165,8 @@ class InPlaceTests(unittest.TestCase):
         item.values = {"title": "Movie"}
         item.matched = True
         item.match_signature = (item.kind, item.query, item.season, item.episode)
-        with patch("mediaflo.core.os.link", side_effect=OSError("no hard links here")), self.assertRaises(OSError):
+        with patch("mediaflo.fileops.os.link", side_effect=OSError("no hard links here")), \
+             patch("mediaflo.fileops.os.rename", side_effect=OSError("rename failed")), self.assertRaises(OSError):
             apply_item(item, backup_folder=self.recovery)
         self.assertEqual(video.read_bytes(), original)
         self.assertEqual(list(self.recovery.iterdir()), [])

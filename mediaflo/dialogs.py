@@ -616,7 +616,7 @@ class SettingsDialog(QDialog):
         output_group_layout.addWidget(self.write_nfo)
         self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
-        self.write_in_place.setToolTip(tr("Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing, and copies the video instead when the new tags would not fit. Moving to another drive always copies."))
+        self.write_in_place.setToolTip(tr("Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing. Files that are renamed are moved afterwards; moving to another drive copies the tagged file."))
         output_group_layout.addWidget(self.write_in_place)
         self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
         self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))

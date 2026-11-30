@@ -13,6 +13,7 @@ from pathlib import Path
 import requests
 from .i18n import tr
 from .nfo import write_nfo
+from .fileops import add_name, claim, move_file
 from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
 from .subtitle_check import check_subtitle_cached
 
@@ -955,19 +956,12 @@ def write_mkv_item(item, path):
               remove_artwork=item.artwork_choice == "remove", lock_artwork=item.lock_artwork)
 
 
-def same_drive(first, second):
-    try:
-        return os.stat(first).st_dev == os.stat(second).st_dev
-    except OSError:
-        return False
-
-
 def stage_apply(item, plan, backup_folder=None):
     """Write the new tags and every new file without removing any original yet.
 
-    With a `backup_folder`, tags are written into the video itself when that needs no media data to move and the target
-    is on the same drive; the changed region is backed up so it can be restored if a later step fails. Otherwise the
-    video is copied beside the target and the copy is tagged.
+    With a `backup_folder`, tags are written into the video itself, wherever it will end up, and the changed region is
+    backed up so it can be restored if a later step fails; the video is then moved if it is renamed. Without one, or for
+    the rare layouts that cannot be changed in place, the video is copied beside the target and the copy is tagged.
     """
     from mutagen.mp4 import MP4
 
@@ -976,7 +970,7 @@ def stage_apply(item, plan, backup_folder=None):
     if item.path.suffix.lower() in MKV_SUFFIXES:
         return stage_mkv(item, plan, staged, backup_folder)
     try:
-        if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES and same_drive(item.path, plan.target.parent):
+        if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES:
             try:
                 staged.backup = write_in_place(item.path, tag_changer(item), backup_folder)
             except DoesNotFit:
@@ -1006,29 +1000,23 @@ def stage_extras(item, plan, staged):
         with os.fdopen(sidecar_descriptor, "wb") as output:
             output.write(item.artwork)
     for old, new in plan.subtitle_moves:
-        if old.parent == new.parent:
-            os.link(old, new)
-        else:
-            staged.subtitle_stats[old] = old.stat()
-            subtitle_descriptor, subtitle_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=".srt", dir=plan.target.parent)
-            os.close(subtitle_descriptor)
-            subtitle_temp = Path(subtitle_name)
-            staged.subtitle_temps.append(subtitle_temp)
-            shutil.copy2(old, subtitle_temp)
-            os.link(subtitle_temp, new)
+        before = old.stat()
+        if not add_name(old, new):
+            # A copy rather than a hard link: remember the original so a later change to it can be noticed.
+            staged.subtitle_stats[old] = before
         staged.subtitle_links.append(new)
 
 
 def stage_mkv(item, plan, staged, backup_folder):
-    """Stage an MKV. mkvpropedit edits in place, so on the same drive the original is tagged directly; its earlier tags
-    are written back if a later step fails. Without MKVToolNix the file is only renamed or moved."""
+    """Stage an MKV. mkvpropedit edits in place, so the original is tagged directly and its earlier tags are written
+    back if a later step fails. Without MKVToolNix the file is only renamed or moved."""
     from .mkv import MkvTagBackup
 
     writable = mkv_tags_writable()
     if not writable:
         staged.warnings.append(tr("MKVToolNix is not installed, so the tags and artwork of {v0} were not written.").format(v0=item.path.name))
     try:
-        if backup_folder is not None and same_drive(item.path, plan.target.parent):
+        if backup_folder is not None:
             if writable:
                 staged.backup = MkvTagBackup(item.path, item.existing, item.existing_artwork, item.existing_artwork_data)
                 write_mkv_item(item, item.path)
@@ -1050,19 +1038,14 @@ def commit_apply(item, plan, staged):
     """Make the staged video the destination. Raises before any original is removed if this fails."""
     if staged.temp is None:
         if not plan.same:
-            os.link(item.path, plan.target)
-            try:
-                item.path.unlink()
-            except OSError:
-                plan.target.unlink()
-                raise
+            move_file(item.path, plan.target)
             if staged.backup is not None:
                 staged.backup.moved_to(plan.target)
         return
     if plan.same:
         os.replace(staged.temp, item.path)
         return
-    os.link(staged.temp, plan.target)
+    claim(staged.temp, plan.target)
     try:
         item.path.unlink()
     except OSError:
