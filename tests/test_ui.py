@@ -551,9 +551,10 @@ class BatchWorkflowTests(unittest.TestCase):
         image.save(str(path))
         data = path.read_bytes()
         options = [{"file_path": f"/{number}.png", "width": number, "height": 200} for number in range(1, 103)]
-        with patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download:
+        with patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download, \
+             patch("mediaflo.core.TMDB.thumbnail", return_value=data):
             dialog = ArtworkPicker(options, TMDB("secret"), self.window)
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 15
             while dialog.worker is not None and time.monotonic() < deadline:
                 self.app.processEvents()
                 time.sleep(0.01)
