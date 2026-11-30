@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
@@ -18,6 +18,24 @@ from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
 from mediaflo.dialogs import ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
+
+
+def setUpModule():
+    """Keep undo history and the saved file list of every test window out of the real app-data folder."""
+    directory = tempfile.TemporaryDirectory()
+    patcher = patch.object(MainWindow, "state_root", return_value=Path(directory.name))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(directory.cleanup)
+    unittest.addModuleCleanup(delete_leftover_widgets)
+
+
+def delete_leftover_widgets():
+    """Delete windows and dialogs tests left open, so Qt does not destroy them during interpreter shutdown."""
+    QThreadPool.globalInstance().waitForDone()
+    for widget in QApplication.topLevelWidgets():
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def accept_top_suggestions(dialog):
@@ -1349,6 +1367,68 @@ class UndoDialogTests(unittest.TestCase):
             self.assertTrue(original.exists())
             self.assertFalse(renamed.exists())
             self.assertEqual(window.history.batches(), [])
+
+
+class SessionRestoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
+        state = patch.object(MainWindow, "state_root", return_value=self.folder / "state")
+        state.start()
+        self.addCleanup(state.stop)
+
+    def open_window(self):
+        with patch("mediaflo.ui.QSettings", return_value=self.settings):
+            window = MainWindow(restore_queue=True)
+        with patch("mediaflo.queue_store.read_existing"):
+            QApplication.processEvents()
+            wait_for_scan(window)
+        return window
+
+    def close_window(self, window):
+        with patch.object(QMessageBox, "question") as question:
+            window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return question
+
+    def test_the_file_list_is_kept_between_sessions(self):
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        window = self.open_window()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(window, [video])
+        window.items[0].values["title"] = "Pilot"
+        window.items[0].filename = "Show - S01E01 - Pilot.mp4"
+        window.load_current()
+        question = self.close_window(window)
+        question.assert_not_called()
+
+        reopened = self.open_window()
+        self.addCleanup(dispose_window, reopened)
+        self.assertEqual([item.path for item in reopened.items], [video])
+        self.assertEqual(reopened.items[0].values.get("title"), "Pilot")
+        self.assertEqual(reopened.items[0].filename, "Show - S01E01 - Pilot.mp4")
+        self.assertIn("Restored 1 file", reopened.statusBar().currentMessage())
+
+    def test_turning_restore_off_clears_the_saved_list(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        window = self.open_window()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(window, [video])
+        self.close_window(window)
+        self.settings.setValue("session/restore_queue", False)
+        window = self.open_window()
+        self.assertEqual(window.items, [])
+        self.close_window(window)
+        self.assertFalse((self.folder / "state" / "queue" / "queue.json").exists())
 
 
 class LinkedSubtitleLabelTests(unittest.TestCase):

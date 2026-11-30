@@ -562,3 +562,15 @@ FRENCH.update({
     "A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata.": "Une clé TMDB ou TheTVDB est nécessaire pour rechercher des films ; ajoutez l'une des deux, ou les deux. TVMaze recherche les séries sans clé. Vous pourrez les modifier plus tard dans Paramètres → Métadonnées.",
     "Get started": "Commencer",
 })
+
+FRENCH.update({
+    "Restoring the file list…": "Restauration de la liste des fichiers…",
+    "Restored {v0} file from your last session.": "{v0} fichier restauré depuis votre dernière session.",
+    "Restored {v0} files from your last session.": "{v0} fichiers restaurés depuis votre dernière session.",
+    "{v0} file was moved or deleted and was left out.": "{v0} fichier déplacé ou supprimé a été ignoré.",
+    "{v0} files were moved or deleted and were left out.": "{v0} fichiers déplacés ou supprimés ont été ignorés.",
+    "The file list could not be saved: {v0}": "La liste des fichiers n'a pas pu être enregistrée : {v0}",
+    "Startup": "Démarrage",
+    "Restore the file list when MediaFlo starts": "Restaurer la liste des fichiers au démarrage de MediaFlo",
+    "Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out.": "Les fichiers, correspondances et modifications sont conservés à la fermeture de MediaFlo. Les fichiers déplacés ou supprimés sont ignorés.",
+})

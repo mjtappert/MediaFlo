@@ -21,6 +21,7 @@ from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, Media
 from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
+from .queue_store import QueueStore
 from .updates import download, fetch_latest, is_newer
 from .queue_table import DropTable
 from .theme import ThemeController
@@ -89,7 +90,7 @@ def linked_subtitle_labels(entries):
     return labels
 
 class MainWindow(QMainWindow):
-    def __init__(self, check_updates=False):
+    def __init__(self, check_updates=False, restore_queue=False):
         super().__init__()
         self.setWindowTitle(tr("MediaFlo {v0}").format(v0=__version__))
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
@@ -113,8 +114,12 @@ class MainWindow(QMainWindow):
         self.update_worker = None
         self.update_manual = False
         self.history = History(self.history_root())
+        self.keeps_queue = restore_queue
+        self.queue_store = QueueStore(self.state_root() / "queue")
         self.build_ui()
         self.build_shortcuts()
+        if restore_queue:
+            QTimer.singleShot(0, self.restore_saved_queue)
         if check_updates and self.settings.value("updates/check_on_start", True, type=bool):
             QTimer.singleShot(3000, lambda: self.start_update_check(manual=False))
         geometry = self.settings.value("window/geometry")
@@ -599,6 +604,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
+            self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
@@ -1575,9 +1581,38 @@ class MainWindow(QMainWindow):
         self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
 
     @staticmethod
-    def history_root():
+    def state_root():
         base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-        return Path(base or Path.home() / ".mediaflo") / "history"
+        return Path(base or Path.home() / ".mediaflo")
+
+    @classmethod
+    def history_root(cls):
+        return cls.state_root() / "history"
+
+    def restores_queue(self):
+        return self.keeps_queue and self.settings.value("session/restore_queue", True, type=bool)
+
+    def restore_saved_queue(self):
+        if self.busy or not self.restores_queue():
+            return
+        self.run_worker(self.queue_store.load, self.queue_restored, message="Restoring the file list…")
+
+    def queue_restored(self, result):
+        items, missing = result
+        known = {str(item.path.absolute()) for item in self.items}
+        restored = [item for item in items if str(item.path.absolute()) not in known]
+        self.items.extend(restored)
+        self.queue_order.extend(restored)
+        for item in restored:
+            self.item_baselines[id(item)] = self.item_state(item)
+        self.refresh()
+        if self.current is None and self.items:
+            self.table.selectRow(0)
+        message = plural(len(restored), "Restored {v0} file from your last session.", "Restored {v0} files from your last session.").format(v0=len(restored))
+        if missing:
+            message += " " + plural(len(missing), "{v0} file was moved or deleted and was left out.", "{v0} files were moved or deleted and were left out.").format(v0=len(missing))
+        if restored or missing:
+            self.statusBar().showMessage(message, 10000)
 
     def undo_changes(self):
         if self.busy:
@@ -1640,7 +1675,14 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.save_current()
-        if self.has_unwritten_changes():
+        if self.restores_queue():
+            try:
+                self.queue_store.save(self.items)
+            except OSError as error:
+                QMessageBox.warning(self, tr("MediaFlo"), tr("The file list could not be saved: {v0}").format(v0=error))
+        elif self.keeps_queue:
+            self.queue_store.clear()
+        if not self.restores_queue() and self.has_unwritten_changes():
             answer = QMessageBox.question(
                 self, tr("Unwritten changes"), tr("You have changes that have not been applied to your files. Close MediaFlo and discard them?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)

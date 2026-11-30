@@ -18,7 +18,7 @@ def main():
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
-    window = MainWindow(check_updates=True)
+    window = MainWindow(check_updates=True, restore_queue=True)
     app.setWindowIcon(window.windowIcon())
     window.show()
     if show_welcome_once(window, QSettings()):
