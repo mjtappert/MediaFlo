@@ -682,3 +682,17 @@ FRENCH.update({
     "Updated fields in {v0} files.": "Champs mis à jour dans {v0} fichiers.",
     "Set the same series, season, genre, or other field in every selected file.": "Définir la même série, saison, le même genre ou un autre champ dans chaque fichier sélectionné.",
 })
+
+FRENCH.update({
+    "Move to {v0}": "Déplacer vers {v0}",
+    " and organize TV into show and season folders": " et ranger les séries dans des dossiers de série et de saison",
+    "Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.": "Déplacer les fichiers appliqués vers {v0}{v1}. Décochez pour étiqueter et renommer les fichiers dans leurs dossiers actuels.",
+})
+
+FRENCH.update({
+    "{v0} finished file was removed from the list.": "{v0} fichier terminé a été retiré de la liste.",
+    "{v0} finished files were removed from the list.": "{v0} fichiers terminés ont été retirés de la liste.",
+    "File list": "Liste des fichiers",
+    "Remove files from the list once they are applied without problems": "Retirer les fichiers de la liste une fois appliqués sans problème",
+    "Files with warnings or failures stay in the list. Undo adds files back.": "Les fichiers avec des avertissements ou des échecs restent dans la liste. Annuler les rajoute.",
+})
