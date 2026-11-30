@@ -366,10 +366,10 @@ class TaggingTests(unittest.TestCase):
         self.item.tmdb_artwork = b"\xff\xd8\xffimage"
         self.item.tmdb_artwork_type = "jpeg"
         actual_link = os.link
-        def link_on_one_filesystem(source, target):
+        def link_on_one_filesystem(source, target, **kwargs):
             if Path(source).parent != Path(target).parent:
                 raise OSError("cross-device link")
-            return actual_link(source, target)
+            return actual_link(source, target, **kwargs)
         with patch("mediaflo.core.os.link", side_effect=link_on_one_filesystem):
             warnings = apply_item(self.item, sidecar=True, destination=destination, organize_tv=True)
         target_dir = destination / "A Show (2001)" / "Season 02"
@@ -406,11 +406,11 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"existing")
         target.unlink()
         real_link = os.link
-        def fail_video(source, target):
+        def fail_video(source, target, **kwargs):
             if Path(target).suffix == ".mp4":
                 raise OSError("video commit failed")
-            return real_link(source, target)
-        with patch("mediaflo.core.os.link", side_effect=fail_video):
+            return real_link(source, target, **kwargs)
+        with patch("mediaflo.core.os.link", side_effect=fail_video), patch("mediaflo.fileops.os.rename", side_effect=OSError("video commit failed")):
             with self.assertRaisesRegex(OSError, "video commit failed"):
                 apply_item(self.item, destination=destination)
         self.assertTrue(self.source.exists())
@@ -441,7 +441,14 @@ class TaggingTests(unittest.TestCase):
             if Path(source) == subtitle:
                 subtitle.write_text("changed during processing")
             return result
-        with patch("mediaflo.core.shutil.copy2", side_effect=copy_then_change):
+        real_link = os.link
+
+        def link_in_one_folder(source, target, **kwargs):
+            if Path(source).parent != Path(target).parent:
+                raise OSError("another drive")
+            return real_link(source, target, **kwargs)
+
+        with patch("mediaflo.core.shutil.copy2", side_effect=copy_then_change), patch("mediaflo.fileops.os.link", side_effect=link_in_one_folder):
             warnings = apply_item(self.item, destination=destination)
         self.assertIn("changed during processing", warnings[0])
         self.assertEqual(subtitle.read_text(), "changed during processing")
@@ -460,7 +467,7 @@ class TaggingTests(unittest.TestCase):
         self.item.tmdb_artwork = b"\xff\xd8\xfffake image"
         self.item.tmdb_artwork_type = "jpeg"
         original = self.source.read_bytes()
-        with patch("mediaflo.core.os.link", side_effect=OSError("link failed")):
+        with patch("mediaflo.core.os.link", side_effect=OSError("link failed")), patch("mediaflo.fileops.os.rename", side_effect=OSError("rename failed")):
             with self.assertRaises(OSError):
                 apply_item(self.item, sidecar=True)
         self.assertEqual(self.source.read_bytes(), original)
@@ -525,7 +532,7 @@ class TaggingTests(unittest.TestCase):
         self.item.tmdb_artwork_type = "jpeg"
         sidecar = self.source.with_name(self.item.filename).with_suffix(".jpg")
         sidecar.write_bytes(b"old artwork")
-        with patch("mediaflo.core.os.link", side_effect=OSError("link failed")):
+        with patch("mediaflo.core.os.link", side_effect=OSError("link failed")), patch("mediaflo.fileops.os.rename", side_effect=OSError("rename failed")):
             with self.assertRaises(OSError):
                 apply_item(self.item, sidecar=True)
         self.assertEqual(sidecar.read_bytes(), b"old artwork")
@@ -625,11 +632,11 @@ class TaggingTests(unittest.TestCase):
         subtitle = self.source.with_name("original.en.srt")
         subtitle.write_text("original subtitle")
         real_link = os.link
-        def link_or_fail(source, target):
+        def link_or_fail(source, target, **kwargs):
             if Path(target).suffix == ".mp4":
                 raise OSError("video commit failed")
-            return real_link(source, target)
-        with patch("mediaflo.core.os.link", side_effect=link_or_fail):
+            return real_link(source, target, **kwargs)
+        with patch("mediaflo.core.os.link", side_effect=link_or_fail), patch("mediaflo.fileops.os.rename", side_effect=OSError("video commit failed")):
             with self.assertRaisesRegex(OSError, "video commit failed"):
                 apply_item(self.item)
         self.assertTrue(self.source.exists())

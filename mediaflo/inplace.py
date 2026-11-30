@@ -2,7 +2,10 @@
 
 An MP4 keeps its tags in the small moov box and its audio and video in mdat. When the new tags fit in the space the old
 tags and their padding take up, or when moov comes after the media data, only the moov box (or the end of the file) is
-rewritten. Before writing, that region is saved to a recovery folder so an interrupted write can be undone.
+rewritten. When moov comes first and the tags no longer fit, an updated moov is written at the end of the file and the
+old one becomes free space, so the media data still never moves; the file then no longer starts with its moov ("fast
+start"), which only matters for streaming over plain HTTP. Before writing, the changed region is saved to a recovery
+folder so an interrupted write can be undone.
 """
 
 import json
@@ -44,6 +47,45 @@ def top_level_atoms(path):
             atoms.append((name, offset, size))
             offset += size
     return atoms
+
+
+CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl"}
+
+
+def boxes(data, start, end):
+    """(name, offset, header length, size) for each box in data[start:end]."""
+    offset = start
+    while offset + 8 <= end:
+        size, name = struct.unpack(">I4s", data[offset:offset + 8])
+        header = 8
+        if size == 1:
+            size, header = struct.unpack(">Q", data[offset + 8:offset + 16])[0], 16
+        elif size == 0:
+            size = end - offset
+        if size < header or offset + size > end:
+            raise ValueError("The MP4 structure could not be read.")
+        yield name, offset, header, size
+        offset += size
+
+
+def shift_chunk_offsets(moov, delta):
+    """Add `delta` to every chunk offset (stco and co64) in a moov box."""
+    data = bytearray(moov)
+
+    def walk(start, end):
+        for name, offset, header, size in boxes(data, start, end):
+            if name in CONTAINERS:
+                walk(offset + header, offset + size)
+            elif name in (b"stco", b"co64"):
+                body = offset + header
+                count = struct.unpack(">I", data[body + 4:body + 8])[0]
+                width, fmt = (4, ">I") if name == b"stco" else (8, ">Q")
+                for index in range(count):
+                    position = body + 8 + index * width
+                    struct.pack_into(fmt, data, position, struct.unpack(fmt, data[position:position + width])[0] + delta)
+
+    walk(0, len(data))
+    return bytes(data)
 
 
 class RegionBackup:
@@ -135,8 +177,58 @@ def write_in_place(path, change_tags, backup_folder):
         audio.save(padding=padding)
     except DoesNotFit:
         backup.discard()
-        raise
+        return relocate_moov(path, change_tags, backup_folder, atoms)
     except Exception:
+        backup.restore()
+        backup.discard()
+        raise
+    return backup
+
+
+def relocate_moov(path, change_tags, backup_folder, atoms):
+    """Write an updated moov, with room for later edits, at the end of the file and turn the old moov into free space.
+
+    The media data does not move, so the chunk offsets stay as they were. Only the old moov's header is overwritten and
+    the file grows; restoring that header and trimming the file undoes it. Raises DoesNotFit, with the file untouched,
+    for layouts this cannot handle: fragmented files, media data before moov, or a last box without a set size.
+    """
+    from mutagen.mp4 import MP4
+
+    _, moov_offset, moov_size = next(atom for atom in atoms if atom[0] == b"moov")
+    if any(name == b"moof" for name, _, _ in atoms) or any(offset < moov_offset for name, offset, _ in atoms if name == b"mdat"):
+        raise DoesNotFit
+    with open(path, "rb") as source:
+        source.seek(atoms[-1][1])
+        if struct.unpack(">I", source.read(4))[0] == 0:
+            raise DoesNotFit
+        source.seek(moov_offset)
+        old = source.read(moov_size)
+    header = 16 if struct.unpack(">I", old[:4])[0] == 1 else 8
+    with tempfile.TemporaryDirectory() as folder:
+        temp = Path(folder) / "moov.mp4"
+        temp.write_bytes(old)
+        audio = MP4(temp)
+        if audio.tags is None:
+            audio.add_tags()
+        change_tags(audio)
+        audio.save(padding=reserve_padding)
+        new = temp.read_bytes()
+    # Mutagen moved every chunk offset by the change in size, expecting the media data to move after the tags. It
+    # stays where it is, so take that shift back out.
+    new = shift_chunk_offsets(new, len(old) - len(new))
+    free = struct.pack(">I4s", moov_size, b"free") if header == 8 else struct.pack(">I4sQ", 1, b"free", moov_size)
+    backup = RegionBackup.create(backup_folder, path, moov_offset, moov_offset + header)
+    try:
+        with open(path, "r+b") as target:
+            target.seek(0, os.SEEK_END)
+            target.write(new)
+            target.flush()
+            os.fsync(target.fileno())
+            target.seek(moov_offset)
+            target.write(free)
+            target.flush()
+            os.fsync(target.fileno())
+    except BaseException:
         backup.restore()
         backup.discard()
         raise

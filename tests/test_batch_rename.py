@@ -80,11 +80,30 @@ class BatchRenameTests(unittest.TestCase):
                 raise OSError("video link failed")
             return real_link(old, new, **kwargs)
 
-        with patch("mediaflo.batch_rename.os.link", side_effect=link), self.assertRaises(OSError):
+        real_rename = os.rename
+
+        def rename(old, new):
+            if old == entry.item.path:
+                raise OSError("video rename failed")
+            return real_rename(old, new)
+
+        with patch("mediaflo.batch_rename.os.link", side_effect=link), patch("mediaflo.batch_rename.os.rename", side_effect=rename), \
+             self.assertRaises(OSError):
             rename_entry(entry)
         self.assertTrue(subtitle.exists())
         self.assertTrue(entry.item.path.exists())
         self.assertFalse((self.folder / "episode 01.en.srt").exists())
+
+    def test_renames_work_where_hard_links_are_not_supported(self):
+        subtitle = self.folder / "FLINTSTONES812.en.srt"
+        subtitle.write_text("captions")
+        entry = self.plan("episode <Inc Nr:01>")[0]
+        old = entry.item.path
+        with patch("mediaflo.batch_rename.os.link", side_effect=OSError("hard links are not supported")):
+            self.assertEqual(rename_entry(entry), [])
+        self.assertFalse(old.exists())
+        self.assertEqual(entry.item.path.read_bytes(), b"video")
+        self.assertEqual((self.folder / "episode 01.en.srt").read_text(), "captions")
 
     def test_original_cleanup_failure_keeps_both_files_and_warns(self):
         entry = self.plan("episode <Inc Nr:01>")[0]
