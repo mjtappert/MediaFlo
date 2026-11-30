@@ -95,7 +95,7 @@ Movie filenames default to `Title (Year).mp4`; TV filenames default to `Series -
 
 ## Development
 
-For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`.
+For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app; the Tests workflow runs the suite on every pull request.
 
 ```sh
 python -m unittest discover -s tests -v
