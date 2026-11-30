@@ -1,6 +1,6 @@
 # Change notes
 
-## Unreleased
+## 0.8.1
 
 - Retag every MP4 in place, whichever drive it ends up on. A file that is not renamed is just retagged where it is. When a fast-start file's new tags do not fit, they are written at the end of the file instead of copying it; the audio and video data never move.
 - Move and rename files on filesystems without hard links, such as FAT and exFAT, and move files to another drive, including when undoing. Nothing at the destination is ever replaced.
