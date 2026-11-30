@@ -130,6 +130,13 @@ def undo_entry(entry, backup_folder=None):
 
 def restore_tags(path, entry, backup_folder=None):
     """Put back the tags and artwork the file had before. Written in place when that is safe."""
+    if Path(path).suffix.lower() == ".mkv":
+        from .mkv import restore_mkv
+
+        artwork = Path(entry["artwork_file"]).read_bytes() if entry.get("artwork_file") and Path(entry["artwork_file"]).exists() else None
+        restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork)
+        return
+
     def change(tags):
         for name, (_, atom) in FIELDS.items():
             if name in entry["tags"]:

@@ -456,7 +456,7 @@ FRENCH.update({
     "Unknown or incomplete token. Use <Original> or <Inc Nr:01>.":
         "Jeton inconnu ou incomplet. Utilisez <Original> ou <Inc Nr:01>.",
     "Unrecognized language": "Langue non reconnue",
-    "Video and subtitles (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)": "Vidéos et sous-titres (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)",
+    "Video and subtitles (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)": "Vidéos et sous-titres (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)",
     "Will be renamed to": "Sera renommé en",
     "local settings (no keyring available)": "paramètres locaux (aucun trousseau disponible)",
     "system keyring": "trousseau du système",
@@ -626,4 +626,12 @@ FRENCH.update({
     "Files restored": "Fichiers restaurés",
     "MediaFlo closed while writing tags to this file, so it was put back the way it was:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ce fichier ; il a été remis dans son état d'origine :",
     "MediaFlo closed while writing tags to these files, so they were put back the way they were:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ces fichiers ; ils ont été remis dans leur état d'origine :",
+})
+
+FRENCH.update({
+    "Tags and artwork will not be written: install MKVToolNix to tag MKV files": "Les étiquettes et l'image ne seront pas écrites : installez MKVToolNix pour étiqueter les fichiers MKV",
+    "MKVToolNix is not installed, so the tags and artwork of {v0} were not written.": "MKVToolNix n'est pas installé ; les étiquettes et l'image de {v0} n'ont pas été écrites.",
+    "MKVToolNix is not installed, so MKV tags cannot be written.": "MKVToolNix n'est pas installé ; les étiquettes MKV ne peuvent pas être écrites.",
+    "MKVToolNix could not run: {v0}": "MKVToolNix n'a pas pu s'exécuter : {v0}",
+    "MKVToolNix could not change the file: {v0}": "MKVToolNix n'a pas pu modifier le fichier : {v0}",
 })

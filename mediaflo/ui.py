@@ -706,7 +706,7 @@ class MainWindow(QMainWindow):
         return str(Path.home())
 
     def add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Video and subtitles (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)"))
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Video and subtitles (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)"))
         if paths:
             self.settings.setValue("input/last_directory", str(Path(paths[0]).absolute().parent))
             self.settings.sync()
