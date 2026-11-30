@@ -518,10 +518,6 @@ FRENCH.update({
 })
 
 FRENCH.update({
-    "Subtitles need attention before renaming. Open the Subtitles tab for details.": "Les sous-titres demandent une vérification avant le renommage. Ouvrez l'onglet Sous-titres pour les détails.",
-    "Subtitle linked by episode number only. Check it in the Subtitles tab.": "Sous-titre associé seulement par son numéro d'épisode. Vérifiez-le dans l'onglet Sous-titres.",
-    "Subtitle left unchanged by subtitle settings and will not match the renamed video.": "Sous-titre laissé inchangé par les paramètres des sous-titres ; il ne correspondra plus à la vidéo renommée.",
-    "Click to open the Subtitles tab.": "Cliquez pour ouvrir l'onglet Sous-titres.",
 })
 
 FRENCH.update({
@@ -573,4 +569,30 @@ FRENCH.update({
     "Startup": "Démarrage",
     "Restore the file list when MediaFlo starts": "Restaurer la liste des fichiers au démarrage de MediaFlo",
     "Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out.": "Les fichiers, correspondances et modifications sont conservés à la fermeture de MediaFlo. Les fichiers déplacés ou supprimés sont ignorés.",
+})
+
+FRENCH.update({
+    "Quality": "Qualité",
+    "No problems found": "Aucun problème détecté",
+    "Click to open the Subtitles tab for details.": "Cliquez pour ouvrir l'onglet Sous-titres et voir les détails.",
+    "{v0}: linked by episode number only": "{v0} : associé seulement par le numéro d'épisode",
+    "Could not read the subtitle: {v0}": "Impossible de lire le sous-titre : {v0}",
+    "The subtitle file is empty.": "Le fichier de sous-titres est vide.",
+    "The text is not UTF-8; some players may show wrong characters.": "Le texte n'est pas en UTF-8 ; certains lecteurs peuvent afficher de mauvais caractères.",
+    "No subtitle cues were found; this may not be an SRT file.": "Aucune réplique trouvée ; ce n'est peut-être pas un fichier SRT.",
+    "{v0} cue has a malformed timestamp.": "{v0} réplique a un horodatage mal formé.",
+    "{v0} cues have malformed timestamps.": "{v0} répliques ont des horodatages mal formés.",
+    "{v0} cue ends before it starts.": "{v0} réplique se termine avant de commencer.",
+    "{v0} cues end before they start.": "{v0} répliques se terminent avant de commencer.",
+    "{v0} cue is out of order.": "{v0} réplique est dans le désordre.",
+    "{v0} cues are out of order.": "{v0} répliques sont dans le désordre.",
+    "{v0} cue overlaps the one before it.": "{v0} réplique chevauche la précédente.",
+    "{v0} cues overlap the one before them.": "{v0} répliques chevauchent la précédente.",
+    "{v0} cue has no text.": "{v0} réplique n'a pas de texte.",
+    "{v0} cues have no text.": "{v0} répliques n'ont pas de texte.",
+    "The text looks like {v0}, but the file is labelled {v1}.": "Le texte semble être en {v0}, mais le fichier est étiqueté {v1}.",
+})
+
+FRENCH.update({
+    "Dutch": "Néerlandais",
 })

@@ -15,7 +15,7 @@ from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
-                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, tvmaze_still_option)
+                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, subtitle_link_concern, tvmaze_still_option)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
                       ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
 from .properties import probe_media, read_track_languages
@@ -32,11 +32,6 @@ CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "di
 STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 LOW_CONFIDENCE = {"close", "weak"}
 SUBTITLE_CONCERN_COLORS = {"yellow": QColor(242, 194, 48, 120), "orange": QColor(232, 135, 30, 120), "red": QColor(214, 69, 65, 120)}
-SUBTITLE_CONCERN_TEXT = {
-    "red": "Subtitles need attention before renaming. Open the Subtitles tab for details.",
-    "orange": "Subtitle linked by episode number only. Check it in the Subtitles tab.",
-    "yellow": "Subtitle left unchanged by subtitle settings and will not match the renamed video.",
-}
 LOW_CONFIDENCE_BACKGROUND = QColor(201, 138, 27, 90)
 
 
@@ -73,6 +68,19 @@ def gather_candidates(clients, item, match_by_title=False):
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
     ordered = [candidate for _, candidate in candidates]
     return item, ordered, "" if ordered else "; ".join(errors)
+
+
+def subtitle_problem_lines(entries):
+    """One line per problem with linked subtitles, for tooltips: how each was linked and what its contents show."""
+    lines = []
+    for entry in entries:
+        link = subtitle_link_concern(entry)
+        if link == "orange":
+            lines.append(tr("{v0}: linked by episode number only").format(v0=entry.path.name))
+        elif link:
+            lines.append(tr("{v0}: {v1}").format(v0=entry.path.name, v1=tr(entry.message)))
+        lines.extend(tr("{v0}: {v1}").format(v0=entry.path.name, v1=message) for _, message in entry.issues)
+    return lines
 
 
 def linked_subtitle_labels(entries):
@@ -502,9 +510,9 @@ class MainWindow(QMainWindow):
         self.subtitle_summary.setObjectName("subtitleSummary")
         self.subtitle_summary.setWordWrap(True)
         layout.addWidget(self.subtitle_summary)
-        self.subtitle_preview = QTableWidget(0, 4)
+        self.subtitle_preview = QTableWidget(0, 5)
         self.subtitle_preview.setObjectName("subtitlePreview")
-        self.subtitle_preview.setHorizontalHeaderLabels([tr("Status"), tr("Subtitle file"), tr("Will be renamed to"), tr("Details")])
+        self.subtitle_preview.setHorizontalHeaderLabels([tr("Status"), tr("Subtitle file"), tr("Will be renamed to"), tr("Details"), tr("Quality")])
         self.subtitle_preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.subtitle_preview.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.subtitle_preview.verticalHeader().hide()
@@ -818,7 +826,7 @@ class MainWindow(QMainWindow):
                     font = cell.font()
                     font.setUnderline(True)
                     cell.setFont(font)
-                    cell.setToolTip("\n".join([tr(SUBTITLE_CONCERN_TEXT[concern]), tr("Click to open the Subtitles tab."), *subtitle_names]))
+                    cell.setToolTip("\n".join([tr("Click to open the Subtitles tab for details."), *subtitle_problem_lines(entries)]))
                 if column == 4 and STATUS_COLORS.get(cell.text()[:1]):
                     cell.setForeground(QColor(STATUS_COLORS[cell.text()[:1]]))
                 self.table.setItem(row, column, cell)
@@ -1227,9 +1235,14 @@ class MainWindow(QMainWindow):
             else:
                 status, target, details = tr("✓ Will rename"), entry.destination.name, entry.reason or entry.message
             will_rename = entry.destination is not None and entry.destination != entry.path and not entry.blocking
-            for column, text in enumerate((status, entry.path.name, target, details)):
-                cell = QTableWidgetItem(text)
+            quality = "\n".join(message for _, message in entry.issues) or tr("No problems found")
+            for column, text in enumerate((status, entry.path.name, target, details, quality)):
+                cell = QTableWidgetItem(text.replace("\n", "; ") if column == 4 else text)
                 cell.setToolTip(tr(text))
+                if column == 4 and entry.issues:
+                    cell.setBackground(SUBTITLE_CONCERN_COLORS[entry.issues[0][0]])
+                elif column == 0 and subtitle_link_concern(entry):
+                    cell.setBackground(SUBTITLE_CONCERN_COLORS[subtitle_link_concern(entry)])
                 if column == 2 and will_rename:
                     font = cell.font()
                     font.setBold(True)

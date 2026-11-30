@@ -326,6 +326,20 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.table.item(rows["Same.mp4"], 2).font().bold())
         self.assertEqual(self.window.table.item(rows["Same.mp4"], 2).toolTip(), "Name unchanged")
 
+    def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        (self.folder / "Movie.en.srt").write_text("   ", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        quality = self.window.subtitle_preview.item(0, 4)
+        self.assertIn("empty", quality.text())
+        self.assertNotEqual(quality.background().style(), Qt.BrushStyle.NoBrush)
+        self.assertEqual(self.window.table.item(0, 3).data(Qt.ItemDataRole.UserRole), "red")
+        self.assertIn("Movie.en.srt: The subtitle file is empty.", self.window.table.item(0, 3).toolTip())
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)

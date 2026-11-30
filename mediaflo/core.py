@@ -13,6 +13,7 @@ from pathlib import Path
 import requests
 from .i18n import tr
 from .nfo import write_nfo
+from .subtitle_check import check_subtitle_cached
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
@@ -114,6 +115,7 @@ class SubtitleEntry:
     ambiguous: bool = False
     reason: str = ""
     episode_only: bool = False
+    issues: tuple = ()
 
 
 def subtitle_language(value):
@@ -769,18 +771,34 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
                                      "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90))
-    return entries
+    return [replace(entry, issues=tuple(check_subtitle_cached(entry.path, labelled_language(entry)))) for entry in entries]
+
+
+CONCERN_ORDER = {"": 0, "yellow": 1, "orange": 2, "red": 3}
+
+
+def subtitle_link_concern(entry):
+    """"red" blocks renaming, "orange" is a link by episode number alone, "yellow" is left unrenamed by the settings."""
+    if entry.blocking:
+        return "red"
+    if entry.episode_only and entry.destination is not None:
+        return "orange"
+    return "yellow" if entry.destination is None else ""
 
 
 def subtitle_concern(entries):
-    """How much attention linked subtitles need: "red" blocks renaming, "orange" is a link by episode number alone,
-    "yellow" is left unrenamed by the subtitle settings, and "" needs nothing."""
-    if any(entry.blocking for entry in entries):
-        return "red"
-    if any(entry.episode_only and entry.destination is not None for entry in entries):
-        return "orange"
-    if any(entry.destination is None for entry in entries):
-        return "yellow"
+    """The most serious concern among linked subtitles, from how they were linked and what they contain."""
+    levels = [subtitle_link_concern(entry) for entry in entries] + [level for entry in entries for level, _ in entry.issues]
+    return max(levels, key=CONCERN_ORDER.get, default="")
+
+
+def labelled_language(entry):
+    """The language code in a subtitle's name, preferring the name it will be renamed to."""
+    name = (entry.destination or entry.path).name
+    for token in reversed(re.split(r"[.\s_-]+", name[:-4] if name.lower().endswith(".srt") else name)):
+        if token.lower() in {"cc", "sdh"}:
+            continue
+        return subtitle_language(token)
     return ""
 
 
