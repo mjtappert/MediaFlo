@@ -642,3 +642,30 @@ FRENCH.update({
     "Compare codecs and channels": "Comparer les codecs et les canaux",
     "Compare audio by codec and channel count as well as language, for example en AAC 2ch.": "Comparer l'audio par codec et nombre de canaux en plus de la langue, par exemple en AAC 2ch.",
 })
+
+FRENCH.update({
+    "Show and season posters": "Affiches de la série et des saisons",
+    "Choose a poster from the source this show was matched with.": "Choisir une affiche dans la source associée à cette série.",
+    "Choose a JPEG or PNG image from your computer, such as one downloaded from ThePosterDB.": "Choisir une image JPEG ou PNG sur votre ordinateur, par exemple téléchargée depuis ThePosterDB.",
+    "Use best": "Utiliser la meilleure",
+    "Go back to the best poster available from the matched source.": "Revenir à la meilleure affiche disponible dans la source associée.",
+    "Open ThePosterDB": "Ouvrir ThePosterDB",
+    "Open ThePosterDB in your browser. Download a poster there, then use Choose file.": "Ouvrir ThePosterDB dans votre navigateur. Téléchargez-y une affiche, puis utilisez Choisir un fichier.",
+    "Show poster": "Affiche de la série",
+    "Season {v0} poster": "Affiche de la saison {v0}",
+    "Chosen: {v0}": "Choisie : {v0}",
+    "Best available from the matched source": "Meilleure affiche disponible dans la source associée",
+    "Saved in the show folder as Poster and Season 01, Season 02, and so on, when the show folder is known. Existing posters are kept unless you choose one here.": "Enregistrées dans le dossier de la série sous Poster, Season 01, Season 02, etc., quand ce dossier est connu. Les affiches existantes sont conservées sauf si vous en choisissez une ici.",
+    "Turn on Save show and season posters in Settings → Save location to write these.": "Activez Enregistrer les affiches de la série et des saisons dans Paramètres → Dossier d'enregistrement pour les écrire.",
+    "Choose a poster": "Choisir une affiche",
+    "Loading posters…": "Chargement des affiches…",
+    "Posters": "Affiches",
+    "No posters are available for this show from {v0}.": "Aucune affiche n'est disponible pour cette série dans {v0}.",
+    "The {v0} poster could not be saved: {v1}": "L'affiche {v0} n'a pas pu être enregistrée : {v1}",
+    "Save show and season posters (Poster, Season 01, …)": "Enregistrer les affiches de la série et des saisons (Poster, Season 01, …)",
+    "Saves posters in the show folder when it is known: when TV is organized, or when the episode is in a Season folder. Existing posters are kept unless you choose one in the Artwork tab.": "Enregistre les affiches dans le dossier de la série quand il est connu : si les séries sont rangées, ou si l'épisode est dans un dossier de saison. Les affiches existantes sont conservées sauf si vous en choisissez une dans l'onglet Image.",
+})
+
+FRENCH.update({
+    "Choose a valid JPEG or PNG image.": "Choisissez une image JPEG ou PNG valide.",
+})

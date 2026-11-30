@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QMenu,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QMenu,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QScrollArea, QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QToolButton,
     QVBoxLayout, QWidget,
@@ -21,6 +21,7 @@ from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, Media
 from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
+from .posters import best_poster, existing_posters, poster_jobs, poster_options, write_poster
 from .inplace import recover_interrupted
 from .queue_store import QueueStore
 from .updates import download, fetch_latest, is_newer
@@ -69,6 +70,18 @@ def gather_candidates(clients, item, match_by_title=False):
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
     ordered = [candidate for _, candidate in candidates]
     return item, ordered, "" if ordered else "; ".join(errors)
+
+
+def read_image_file(filename):
+    """(bytes, "jpeg" or "png") for a local image. Raises ValueError for anything else or anything over 20 MB."""
+    with open(filename, "rb") as image:
+        data = image.read(20 * 1024 * 1024 + 1)
+    if len(data) > 20 * 1024 * 1024:
+        raise ValueError(tr("Artwork exceeds the 20 MB limit."))
+    image_type = "jpeg" if data.startswith(b"\xff\xd8\xff") else "png" if data.startswith(b"\x89PNG\r\n\x1a\n") else ""
+    if not image_type or not QPixmap().loadFromData(data):
+        raise ValueError(tr("Choose a valid JPEG or PNG image."))
+    return data, image_type
 
 
 def subtitle_problem_lines(entries):
@@ -124,6 +137,7 @@ class MainWindow(QMainWindow):
         self.update_manual = False
         self.history = History(self.history_root())
         self.keeps_queue = restore_queue
+        self.poster_choices = {}
         self.queue_store = QueueStore(self.state_root() / "queue")
         self.build_ui()
         self.build_shortcuts()
@@ -454,9 +468,12 @@ class MainWindow(QMainWindow):
 
     def build_artwork_page(self):
         page = QWidget()
-        layout = QHBoxLayout(page)
-        layout.setContentsMargins(14, 14, 14, 14)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(14, 14, 14, 14)
+        outer.setSpacing(14)
+        layout = QHBoxLayout()
         layout.setSpacing(18)
+        outer.addLayout(layout)
         self.artwork_label = QLabel(tr("No artwork"))
         self.artwork_label.setObjectName("artworkPreview")
         self.artwork_label.setFixedSize(170, 170)
@@ -496,7 +513,135 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.artwork_hint)
         controls.addStretch()
         layout.addLayout(controls, 1)
+        outer.addWidget(self.build_poster_group())
+        outer.addStretch()
         return page
+
+    def build_poster_group(self):
+        self.poster_group = QGroupBox(tr("Show and season posters"))
+        group = QVBoxLayout(self.poster_group)
+        group.setSpacing(6)
+        self.poster_rows = {}
+        for which in ("show", "season"):
+            name, status = QLabel(), QLabel()
+            name.setObjectName("sectionTitle")
+            status.setObjectName("hint")
+            status.setWordWrap(True)
+            browse, local, best = QPushButton(tr("Browse…")), QPushButton(tr("Choose file…")), QPushButton(tr("Use best"))
+            browse.setToolTip(tr("Choose a poster from the source this show was matched with."))
+            local.setToolTip(tr("Choose a JPEG or PNG image from your computer, such as one downloaded from ThePosterDB."))
+            best.setToolTip(tr("Go back to the best poster available from the matched source."))
+            browse.clicked.connect(lambda _=False, which=which: self.browse_poster(which))
+            local.clicked.connect(lambda _=False, which=which: self.choose_poster_file(which))
+            best.clicked.connect(lambda _=False, which=which: self.reset_poster(which))
+            buttons = QHBoxLayout()
+            for button in (browse, local, best):
+                buttons.addWidget(button)
+            buttons.addStretch()
+            if which == "season":
+                group.addSpacing(10)
+            group.addWidget(name)
+            group.addWidget(status)
+            group.addLayout(buttons)
+            self.poster_rows[which] = (name, status)
+        posterdb = QPushButton(tr("Open ThePosterDB"))
+        posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then use Choose file."))
+        posterdb.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://theposterdb.com/")))
+        posterdb_row = QHBoxLayout()
+        posterdb_row.addWidget(posterdb)
+        posterdb_row.addStretch()
+        group.addSpacing(6)
+        group.addLayout(posterdb_row)
+        self.poster_hint = QLabel()
+        self.poster_hint.setObjectName("hint")
+        self.poster_hint.setWordWrap(True)
+        group.addWidget(self.poster_hint)
+        self.poster_group.setVisible(False)
+        return self.poster_group
+
+    def poster_key(self, item, which):
+        return (item.match_source or self.metadata_source(), item.tmdb_id, None if which == "show" else item.season)
+
+    def update_poster_controls(self):
+        item = self.current
+        visible = item is not None and item.matched and item.kind == "tv" and item.tmdb_id is not None
+        self.poster_group.setVisible(visible)
+        if not visible:
+            return
+        for which, (name, status) in self.poster_rows.items():
+            name.setText(tr("Show poster") if which == "show" else tr("Season {v0} poster").format(v0=item.season))
+            choice = self.poster_choices.get(self.poster_key(item, which))
+            status.setText(tr("Chosen: {v0}").format(v0=choice[2]) if choice else tr("Best available from the matched source"))
+        if self.settings.value("output/write_posters", False, type=bool):
+            self.poster_hint.setText(tr("Saved in the show folder as Poster and Season 01, Season 02, and so on, when the show folder is known. Existing posters are kept unless you choose one here."))
+        else:
+            self.poster_hint.setText(tr("Turn on Save show and season posters in Settings → Save location to write these."))
+
+    def choose_poster_file(self, which):
+        item = self.current
+        if item is None:
+            return
+        filename, _ = QFileDialog.getOpenFileName(self, tr("Choose a poster"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
+        if not filename:
+            return
+        try:
+            data, image_type = read_image_file(filename)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, tr("Invalid artwork"), str(error))
+            return
+        self.poster_choices[self.poster_key(item, which)] = (data, image_type, Path(filename).name)
+        self.update_poster_controls()
+
+    def reset_poster(self, which):
+        if self.current is not None:
+            self.poster_choices.pop(self.poster_key(self.current, which), None)
+            self.update_poster_controls()
+
+    def browse_poster(self, which):
+        item = self.current
+        if item is None or self.busy or not item.matched or item.tmdb_id is None:
+            return
+        source, series_id, season = self.poster_key(item, which)
+        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        if source != "tvmaze" and not key:
+            QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings first.").format(v0=SOURCE_NAMES[source]))
+            return
+        languages = self.language_settings()
+        self.run_worker(lambda: poster_options(make_client(source, key, *languages), series_id, season),
+                        lambda options: self.show_poster_options(item, which, source, key, options), key, "Loading posters…")
+
+    def show_poster_options(self, item, which, source, key, options):
+        if not options:
+            QMessageBox.information(self, tr("Posters"), tr("No posters are available for this show from {v0}.").format(v0=SOURCE_NAMES[source]))
+            return
+        dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
+            data, image_type = dialog.selection
+            self.poster_choices[self.poster_key(item, which)] = (data, image_type, SOURCE_NAMES[dialog.selection_source])
+            self.update_poster_controls()
+
+    def write_show_posters(self, applied, organize_tv, keys, languages, choices):
+        """Write show and season posters for applied episodes. Runs in the apply worker. Returns {id(item): warnings}."""
+        warnings, clients = {}, {}
+        for folder, stem, (source, series_id), season, item in poster_jobs(applied, organize_tv):
+            choice = choices.get((source, series_id, season))
+            try:
+                if choice:
+                    data, image_type = choice[0], choice[1]
+                elif existing_posters(folder, stem) or source not in keys:
+                    continue
+                else:
+                    if source not in clients:
+                        clients[source] = make_client(source, keys[source], *languages)
+                    data, image_type = best_poster(clients[source], series_id, season)
+                    if not data:
+                        continue
+                created, replaced = write_poster(folder, stem, data, image_type, bool(choice))
+                item.undo_log.setdefault("created", []).extend(created)
+                item.undo_log.setdefault("replaced", []).extend(replaced)
+            except Exception as error:
+                warnings.setdefault(id(item), []).append(tr("The {v0} poster could not be saved: {v1}").format(v0=stem, v1=error))
+        return warnings
 
     def build_subtitle_page(self):
         page = QWidget()
@@ -610,6 +755,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("output/organize_tv", dialog.organize_tv.isChecked())
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
+            self.settings.setValue("output/write_posters", dialog.write_posters.isChecked())
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
@@ -1100,6 +1246,7 @@ class MainWindow(QMainWindow):
 
     def update_artwork_preview(self):
         item = self.current
+        self.update_poster_controls()
         if item is None:
             return
         locked = self.artwork_lock.isChecked()
@@ -1149,13 +1296,7 @@ class MainWindow(QMainWindow):
         if not filename:
             return
         try:
-            with open(filename, "rb") as image:
-                data = image.read(20 * 1024 * 1024 + 1)
-            if len(data) > 20 * 1024 * 1024:
-                raise ValueError("Artwork exceeds the 20 MB limit.")
-            image_type = "jpeg" if data.startswith(b"\xff\xd8\xff") else "png" if data.startswith(b"\x89PNG\r\n\x1a\n") else ""
-            if not image_type or not QPixmap().loadFromData(data):
-                raise ValueError("Choose a valid JPEG or PNG image.")
+            data, image_type = read_image_file(filename)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, tr("Invalid artwork"), str(error))
             return
@@ -1573,6 +1714,8 @@ class MainWindow(QMainWindow):
         subtitle_options = self.subtitle_options()
         write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
         backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
+        write_posters = self.settings.value("output/write_posters", False, type=bool)
+        keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
         def apply_all(control):
@@ -1588,6 +1731,10 @@ class MainWindow(QMainWindow):
                 except Exception as error:
                     item.status = "Failed: " + str(error)
                     outcomes.append((item, str(error), []))
+            if write_posters and not control.cancelled:
+                applied = [item for item, error, _ in outcomes if error is None]
+                poster_warnings = self.write_show_posters(applied, organize_tv, keys, languages, choices)
+                outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             control.report(len(selected), len(selected))
             return outcomes
 

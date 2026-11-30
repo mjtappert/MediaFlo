@@ -343,6 +343,30 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.table.item(0, 3).data(Qt.ItemDataRole.UserRole), "red")
         self.assertIn("Movie.en.srt: The subtitle file is empty.", self.window.table.item(0, 3).toolTip())
 
+    def test_poster_controls_show_for_matched_tv_and_remember_a_chosen_file(self):
+        video = self.folder / "Show - S01E02.mp4"
+        video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        self.assertTrue(self.window.poster_group.isHidden())
+        item = self.window.current
+        item.matched, item.kind, item.season, item.tmdb_id, item.match_source = True, "tv", 1, 5, "tmdb"
+        self.window.update_poster_controls()
+        self.assertFalse(self.window.poster_group.isHidden())
+        self.assertEqual(self.window.poster_rows["season"][0].text(), "Season 1 poster")
+        image = QImage(4, 6, QImage.Format.Format_RGB32)
+        image.fill(0)
+        poster = self.folder / "poster.png"
+        image.save(str(poster))
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(poster), "")):
+            self.window.choose_poster_file("show")
+        self.assertIn("poster.png", self.window.poster_rows["show"][1].text())
+        self.assertEqual(self.window.poster_choices[("tmdb", 5, None)][1], "png")
+        self.window.reset_poster("show")
+        self.assertNotIn(("tmdb", 5, None), self.window.poster_choices)
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)
