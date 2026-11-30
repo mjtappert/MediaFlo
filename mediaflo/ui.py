@@ -17,7 +17,8 @@ from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
                    guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, subtitle_link_concern, tvmaze_still_option, describe_apply, plan_apply)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
-                      ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key, ApplyPreviewDialog)
+                      ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key, ApplyPreviewDialog,
+                      BatchEditDialog)
 from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
@@ -259,6 +260,9 @@ class MainWindow(QMainWindow):
         self.clear_queue_action.setToolTip(tr("Remove all files from the list without deleting or modifying them."))
         self.clear_queue_action.setEnabled(False)
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
+        self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
+        self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
+        self.batch_edit_action.setToolTip(tr("Set the same series, season, genre, or other field in every selected file."))
         more_menu.addAction(tr("Undo changes…"), self.undo_changes)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
         self.batch_rename_action.setEnabled(False)
@@ -722,7 +726,7 @@ class MainWindow(QMainWindow):
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
-                          ("Ctrl+,", self.configure)):
+                          ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(slot)
 
@@ -983,6 +987,7 @@ class MainWindow(QMainWindow):
         self.clear_queue_action.setEnabled(bool(self.items))
         self.batch_rename_action.setEnabled(bool(self.items))
         self.compare_tracks_button.setEnabled(bool(self.items))
+        self.batch_edit_action.setEnabled(bool(self.items))
         self.update_summary()
 
     def update_cell_cursor(self, row, column):
@@ -1020,6 +1025,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction(tr("Match selected…"), self.find_matches)
         menu.addAction(tr("Unmatch"), self.unmatch)
+        menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addSeparator()
         menu.addAction(tr("Check or uncheck"), self.toggle_checked)
         menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
@@ -1041,6 +1047,25 @@ class MainWindow(QMainWindow):
         if not rows and self.table.currentRow() >= 0:
             rows = [self.table.currentRow()]
         return [row for row in rows if row < len(self.items)]
+
+    def batch_edit(self):
+        """Set the same field values in every selected file."""
+        if self.busy:
+            return
+        self.save_current()
+        items = self.target_items()
+        if not items:
+            return
+        dialog = BatchEditDialog(len(items), {name: label for name, (label, _) in FIELDS.items()}, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.values():
+            return
+        for item in items:
+            for name, value in dialog.values().items():
+                item.values[name] = value
+                item.locks.discard(name)
+        self.refresh()
+        self.load_current()
+        self.statusBar().showMessage(plural(len(items), "Updated fields in {v0} file.", "Updated fields in {v0} files.").format(v0=len(items)), 8000)
 
     def target_items(self):
         return [self.items[row] for row in self.selected_rows()]

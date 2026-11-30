@@ -71,7 +71,9 @@ Add files and Scan folder remember their last selected folder across launches. O
 
 Drag the divider below the file list to change its height. Column headers show drag handles for reordering and edge grips for resizing; these layout preferences are saved locally. Long filenames are shortened to fit their columns; drag a column's edge to widen it, and the width is kept. Status shows ✓ for done, ⚠ for files to check, and ✗ for failures.
 
-Shortcuts: Ctrl+O add files, Ctrl+Shift+O scan folder, Ctrl+M match selected files, Ctrl+Shift+M match all, Ctrl+B batch rename, Ctrl+Return apply checked files, Ctrl+, settings. In the file list, Space checks the selected rows and Delete removes them without changing the files on disk.
+To set the same series, season, genres, network, album, artist, or comment in several files, select them and choose **More ▾ → Edit fields…** (Ctrl+E) or right-click them. Fields left blank are not changed.
+
+Shortcuts: Ctrl+O add files, Ctrl+Shift+O scan folder, Ctrl+M match selected files, Ctrl+Shift+M match all, Ctrl+B batch rename, Ctrl+E edit fields, Ctrl+Return apply checked files, Ctrl+, settings. In the file list, Space checks the selected rows and Delete removes them without changing the files on disk.
 
 Use **More ▾ → Clear queue** to remove all files from the list without modifying or deleting them. MediaFlo asks for confirmation if the queue contains unwritten changes.
 

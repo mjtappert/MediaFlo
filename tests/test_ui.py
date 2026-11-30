@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDial
 
 from mediaflo import __version__
 from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
-from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
@@ -366,6 +366,45 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.poster_choices[("tmdb", 5, None)][1], "png")
         self.window.reset_poster("show")
         self.assertNotIn(("tmdb", 5, None), self.window.poster_choices)
+
+    def test_batch_edit_sets_shared_fields_in_every_selected_file(self):
+        videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4", self.folder / "Other.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        rows = {item.path.name: row for row, item in enumerate(self.window.items)}
+        self.window.items[rows["Show - S01E02.mp4"]].locks.add("genre")
+        self.window.table.clearSelection()
+        for name in ("Show - S01E01.mp4", "Show - S01E02.mp4"):
+            self.window.table.selectionModel().select(self.window.table.model().index(rows[name], 1),
+                                                       self.window.table.selectionModel().SelectionFlag.Select | self.window.table.selectionModel().SelectionFlag.Rows)
+
+        def fill(dialog):
+            dialog.editors["series"].setText("Show")
+            dialog.editors["genre"].setText("Drama")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BatchEditDialog, "exec", fill):
+            self.window.batch_edit()
+        for name in ("Show - S01E01.mp4", "Show - S01E02.mp4"):
+            item = self.window.items[rows[name]]
+            self.assertEqual((item.values.get("series"), item.values.get("genre")), ("Show", "Drama"))
+            self.assertNotIn("genre", item.locks)
+        self.assertNotIn("series", self.window.items[rows["Other.mp4"]].values)
+        self.assertIn("Updated fields in 2 files", self.window.statusBar().currentMessage())
+
+    def test_batch_edit_rejects_a_season_that_is_not_a_number(self):
+        dialog = BatchEditDialog(2, {"series": "Series", "season": "Season", "genre": "Genres", "network": "Network",
+                                     "album": "Album", "artist": "Artist", "comment": "Comment"}, self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.editors["season"].setText("two")
+        with patch.object(QMessageBox, "warning") as warning:
+            dialog.accept()
+        warning.assert_called_once()
+        self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        dialog.editors["season"].setText("2")
+        self.assertEqual(dialog.values(), {"season": "2"})
 
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)

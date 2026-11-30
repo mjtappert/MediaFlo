@@ -669,3 +669,16 @@ FRENCH.update({
 FRENCH.update({
     "Choose a valid JPEG or PNG image.": "Choisissez une image JPEG ou PNG valide.",
 })
+
+FRENCH.update({
+    "Edit fields": "Modifier les champs",
+    "Edit fields…": "Modifier les champs…",
+    "Set fields for {v0} selected file. Blank fields are left as they are.": "Définir les champs du fichier sélectionné. Les champs vides restent inchangés.",
+    "Set fields for {v0} selected files. Blank fields are left as they are.": "Définir les champs des {v0} fichiers sélectionnés. Les champs vides restent inchangés.",
+    "Leave unchanged": "Laisser inchangé",
+    "Set fields": "Définir les champs",
+    "Season must be a whole number.": "La saison doit être un nombre entier.",
+    "Updated fields in {v0} file.": "Champs mis à jour dans {v0} fichier.",
+    "Updated fields in {v0} files.": "Champs mis à jour dans {v0} fichiers.",
+    "Set the same series, season, genre, or other field in every selected file.": "Définir la même série, saison, le même genre ou un autre champ dans chaque fichier sélectionné.",
+})

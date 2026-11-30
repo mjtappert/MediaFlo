@@ -1157,6 +1157,47 @@ class MatchReviewDialog(QDialog):
         super().done(result)
 
 
+class BatchEditDialog(QDialog):
+    """Set the same value in several files at once. Fields left blank are not changed."""
+
+    FIELDS = ("series", "season", "genre", "network", "album", "artist", "comment")
+
+    def __init__(self, count, labels, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Edit fields"))
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        heading = QLabel(plural(count, "Set fields for {v0} selected file. Blank fields are left as they are.",
+                                "Set fields for {v0} selected files. Blank fields are left as they are.").format(v0=count))
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        form = QFormLayout()
+        self.editors = {}
+        for name in self.FIELDS:
+            editor = QLineEdit()
+            editor.setPlaceholderText(tr("Leave unchanged"))
+            form.addRow(tr(labels[name]), editor)
+            self.editors[name] = editor
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.apply_button = buttons.addButton(tr("Set fields"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.apply_button.setObjectName("primary")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self):
+        return {name: editor.text().strip() for name, editor in self.editors.items() if editor.text().strip()}
+
+    def accept(self):
+        season = self.values().get("season")
+        if season is not None and not season.isdecimal():
+            QMessageBox.warning(self, tr("Edit fields"), tr("Season must be a whole number."))
+            self.editors["season"].setFocus()
+            return
+        super().accept()
+
+
 class ApplyPreviewDialog(QDialog):
     """What applying will do to each checked file, shown before anything is written. `rows` holds
     (file name, change lines, error); a file with an error will not be applied."""
