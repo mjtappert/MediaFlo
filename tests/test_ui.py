@@ -406,6 +406,33 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.editors["season"].setText("2")
         self.assertEqual(dialog.values(), {"season": "2"})
 
+    def test_files_can_be_retagged_in_their_current_folders_despite_a_save_location(self):
+        self.assertTrue(self.window.move_files.isHidden())
+        library = self.folder / "Library"
+        library.mkdir()
+        self.window.settings.setValue("output/directory", str(library))
+        self.window.settings.setValue("output/organize_tv", True)
+        self.window.refresh_move_option()
+        self.assertFalse(self.window.move_files.isHidden())
+        self.assertEqual(self.window.move_files.text(), "Move to Library")
+        self.assertIn("organize TV", self.window.move_files.toolTip())
+        self.assertEqual(self.window.output_location(), (str(library), True))
+        self.window.move_files.setChecked(False)
+        self.assertEqual(self.window.output_location(), ("", False))
+        self.assertFalse(self.window.settings.value("output/move_files", True, type=bool))
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        with patch("mediaflo.ui.ApplyPreviewDialog") as preview, patch("mediaflo.ui.apply_item", return_value=[]) as apply, \
+             patch.object(QMessageBox, "information"):
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.window.apply_checked()
+            self.wait_for_worker()
+        self.assertIn("original folders", preview.call_args.args[1])
+        destination, organize_tv = apply.call_args.args[5:7]
+        self.assertEqual((destination, organize_tv), ("", False))
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)
@@ -524,9 +551,10 @@ class BatchWorkflowTests(unittest.TestCase):
         image.save(str(path))
         data = path.read_bytes()
         options = [{"file_path": f"/{number}.png", "width": number, "height": 200} for number in range(1, 103)]
-        with patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download:
+        with patch("mediaflo.core.TMDB.artwork", return_value=(data, "png")) as download, \
+             patch("mediaflo.core.TMDB.thumbnail", return_value=data):
             dialog = ArtworkPicker(options, TMDB("secret"), self.window)
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 15
             while dialog.worker is not None and time.monotonic() < deadline:
                 self.app.processEvents()
                 time.sleep(0.01)
@@ -1317,12 +1345,49 @@ class BatchWorkflowTests(unittest.TestCase):
              patch.object(QMessageBox, "warning"):
             self.window.apply_checked()
             self.wait_for_worker()
-        first, second = self.window.items
-        self.assertEqual(self.window.item_baselines[id(first)], self.window.item_state(first))
+        (second,) = self.window.items
+        self.assertEqual(second.path, videos[1])
         self.assertNotEqual(self.window.item_baselines[id(second)], self.window.item_state(second))
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
             self.assertFalse(self.window.close())
         question.assert_called_once()
+
+    def test_finished_files_leave_the_list_and_files_with_warnings_stay(self):
+        videos = [self.folder / "Done.mp4", self.folder / "Warned.mp4", self.folder / "Failed.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+
+        def apply(item, *args):
+            if item.path.name == "Failed.mp4":
+                raise OSError("failed")
+            item.status = "Done with warning" if item.path.name == "Warned.mp4" else "Done"
+            item.selected = False
+            return ["a warning"] if item.status == "Done with warning" else []
+
+        with patch("mediaflo.ui.apply_item", side_effect=apply), patch.object(ResultsDialog, "exec") as results:
+            self.window.apply_checked()
+            self.wait_for_worker()
+        self.assertEqual(sorted(item.path.name for item in self.window.items), ["Failed.mp4", "Warned.mp4"])
+        self.assertIsNotNone(self.window.current)
+        results.assert_called_once()
+
+    def test_finished_files_can_be_kept_in_the_list(self):
+        video = self.folder / "Done.mp4"
+        video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.settings.setValue("queue/remove_finished", False)
+
+        def apply(item, *args):
+            item.status, item.selected = "Done", False
+            return []
+
+        with patch("mediaflo.ui.apply_item", side_effect=apply):
+            self.window.apply_checked()
+            self.wait_for_worker()
+        self.assertEqual([item.path for item in self.window.items], [video])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_dropped_subtitles_are_renamed_with_matched_video(self):

@@ -209,6 +209,11 @@ class MainWindow(QMainWindow):
         self.sidecar = QCheckBox(tr("Save artwork sidecar"))
         self.sidecar.setToolTip(tr("Also save the selected replacement image beside the renamed file, replacing an existing sidecar with the same name."))
         footer.addWidget(self.sidecar)
+        self.move_files = QCheckBox()
+        self.move_files.setChecked(self.settings.value("output/move_files", True, type=bool))
+        self.move_files.toggled.connect(lambda checked: self.settings.setValue("output/move_files", checked))
+        footer.addWidget(self.move_files)
+        self.refresh_move_option()
         footer.addStretch()
         self.apply_count = QLabel()
         self.apply_count.setObjectName("hint")
@@ -743,6 +748,23 @@ class MainWindow(QMainWindow):
             cell.setText(tr(text))
             cell.setToolTip(tr(text))
 
+    def refresh_move_option(self):
+        """Show the option to move files to the save location only when one is set."""
+        destination = self.settings.value("output/directory", "", type=str)
+        self.move_files.setVisible(bool(destination))
+        if destination:
+            self.move_files.setText(tr("Move to {v0}").format(v0=Path(destination).name or destination))
+            organize = tr(" and organize TV into show and season folders") if self.settings.value("output/organize_tv", False, type=bool) else ""
+            self.move_files.setToolTip(tr("Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.").format(
+                v0=destination, v1=organize))
+
+    def output_location(self):
+        """(save location, organize TV) for Apply. Both are off when files are to stay in their current folders."""
+        destination = self.settings.value("output/directory", "", type=str)
+        if not destination or not self.move_files.isChecked():
+            return "", False
+        return destination, self.settings.value("output/organize_tv", False, type=bool)
+
     def configure(self):
         dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -760,11 +782,13 @@ class MainWindow(QMainWindow):
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/write_posters", dialog.write_posters.isChecked())
+            self.refresh_move_option()
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
+            self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
@@ -1711,8 +1735,7 @@ class MainWindow(QMainWindow):
         if not selected:
             QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to apply."))
             return
-        destination = self.settings.value("output/directory", "", type=str)
-        organize_tv = self.settings.value("output/organize_tv", False, type=bool)
+        destination, organize_tv = self.output_location()
         sidecar = self.sidecar.isChecked()
         if not self.confirm_apply(selected, sidecar, destination, organize_tv):
             return
@@ -1865,7 +1888,11 @@ class MainWindow(QMainWindow):
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)
+        removed = self.remove_finished(selected) if self.settings.value("queue/remove_finished", True, type=bool) else 0
         self.refresh()
+        if removed and self.current is None and self.items:
+            self.table.selectRow(0)
+            self.current = self.items[0]
         self.load_current()
         done = sum(1 for _, error, _ in outcomes if error is None)
         rows = []
@@ -1880,10 +1907,25 @@ class MainWindow(QMainWindow):
         summary = tr("Completed {v0} of {v1} files.").format(v0=done, v1=len(selected))
         if self.last_cancelled:
             summary = "Cancelled. " + summary
+        if removed:
+            summary += " " + plural(removed, "{v0} finished file was removed from the list.", "{v0} finished files were removed from the list.").format(v0=removed)
         if rows:
             ResultsDialog("Apply results", summary, rows, self).exec()
         else:
             self.statusBar().showMessage(summary, 8000)
+
+    def remove_finished(self, items):
+        """Take files that were applied without problems out of the list. Returns how many were removed."""
+        finished = {id(item) for item in items if item.status == "Done"}
+        if not finished:
+            return 0
+        if self.current is not None and id(self.current) in finished:
+            self.current = None
+        self.items = [item for item in self.items if id(item) not in finished]
+        self.queue_order = [item for item in self.queue_order if id(item) not in finished]
+        for key in finished:
+            self.item_baselines.pop(key, None)
+        return len(finished)
 
     def closeEvent(self, event):
         if self.busy:

@@ -1,5 +1,10 @@
 # Change notes
 
+## 0.8.2
+
+- Retag files in their current folders even when a save location is set: uncheck Move to … beside Apply. The choice is remembered.
+- Files applied without problems leave the list after Apply; files with warnings or failures stay. Turn this off in Settings → Appearance → File list.
+
 ## 0.8.1
 
 - Retag every MP4 in place, whichever drive it ends up on. A file that is not renamed is just retagged where it is. When a fast-start file's new tags do not fit, they are written at the end of the file instead of copying it; the audio and video data never move.
