@@ -21,6 +21,7 @@ from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, Media
 from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
+from .inplace import recover_interrupted
 from .queue_store import QueueStore
 from .updates import download, fetch_latest, is_newer
 from .queue_table import DropTable
@@ -608,6 +609,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("output/organize_tv", dialog.organize_tv.isChecked())
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
+            self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
@@ -1570,6 +1572,7 @@ class MainWindow(QMainWindow):
         subtitles = self.subtitles.isChecked()
         subtitle_options = self.subtitle_options()
         write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
+        backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
         def apply_all(control):
@@ -1579,7 +1582,8 @@ class MainWindow(QMainWindow):
                     break
                 control.report(index, len(selected))
                 try:
-                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files)
+                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files,
+                                          backup_folder)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
                     item.status = "Failed: " + str(error)
@@ -1615,6 +1619,19 @@ class MainWindow(QMainWindow):
     @classmethod
     def history_root(cls):
         return cls.state_root() / "history"
+
+    @classmethod
+    def recovery_root(cls):
+        return cls.state_root() / "recovery"
+
+    def recover_interrupted_writes(self):
+        """Restore files whose tags were being written when MediaFlo last closed unexpectedly."""
+        restored = recover_interrupted(self.recovery_root())
+        if restored:
+            QMessageBox.information(self, tr("Files restored"), plural(
+                len(restored), "MediaFlo closed while writing tags to this file, so it was put back the way it was:",
+                "MediaFlo closed while writing tags to these files, so they were put back the way they were:") + "\n\n" + "\n".join(restored))
+        return restored
 
     def restores_queue(self):
         return self.keeps_queue and self.settings.value("session/restore_queue", True, type=bool)

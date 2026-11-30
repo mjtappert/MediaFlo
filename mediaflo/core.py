@@ -13,6 +13,7 @@ from pathlib import Path
 import requests
 from .i18n import tr
 from .nfo import write_nfo
+from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
 from .subtitle_check import check_subtitle_cached
 
 
@@ -838,8 +839,9 @@ class ApplyPlan:
 
 @dataclass
 class StagedApply:
-    temp: Path
+    temp: Path | None
     sidecar_temp: Path | None = None
+    backup: object | None = None
     subtitle_links: list = field(default_factory=list)
     subtitle_temps: list = field(default_factory=list)
     subtitle_stats: dict = field(default_factory=dict)
@@ -909,19 +911,11 @@ def describe_apply(item, plan, nfo=False):
     return changes or [tr("No changes")]
 
 
-def stage_apply(item, plan):
-    """Write every new file beside the target without touching the originals yet."""
-    from mutagen.mp4 import MP4, MP4Cover
+def tag_changer(item):
+    """A function that writes the item's reviewed tags and artwork into a mutagen MP4 object."""
+    from mutagen.mp4 import MP4Cover
 
-    plan.target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
-    os.close(descriptor)
-    staged = StagedApply(Path(temp_name))
-    try:
-        shutil.copy2(item.path, staged.temp)
-        audio = MP4(staged.temp)
-        if audio.tags is None:
-            audio.add_tags()
+    def change(audio):
         for name, (_, atom) in FIELDS.items():
             value = item.values.get(name, "").strip()
             if name in item.locks or not value:
@@ -933,7 +927,43 @@ def stage_apply(item, plan):
             elif item.artwork:
                 image_type = MP4Cover.FORMAT_JPEG if item.artwork_type == "jpeg" else MP4Cover.FORMAT_PNG
                 audio.tags["covr"] = [MP4Cover(item.artwork, imageformat=image_type)]
-        audio.save()
+    return change
+
+
+def same_drive(first, second):
+    try:
+        return os.stat(first).st_dev == os.stat(second).st_dev
+    except OSError:
+        return False
+
+
+def stage_apply(item, plan, backup_folder=None):
+    """Write the new tags and every new file without removing any original yet.
+
+    With a `backup_folder`, tags are written into the video itself when that needs no media data to move and the target
+    is on the same drive; the changed region is backed up so it can be restored if a later step fails. Otherwise the
+    video is copied beside the target and the copy is tagged.
+    """
+    from mutagen.mp4 import MP4
+
+    plan.target.parent.mkdir(parents=True, exist_ok=True)
+    staged = StagedApply(None)
+    try:
+        if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES and same_drive(item.path, plan.target.parent):
+            try:
+                staged.backup = write_in_place(item.path, tag_changer(item), backup_folder)
+            except DoesNotFit:
+                pass
+        if staged.backup is None:
+            descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
+            os.close(descriptor)
+            staged.temp = Path(temp_name)
+            shutil.copy2(item.path, staged.temp)
+            audio = MP4(staged.temp)
+            if audio.tags is None:
+                audio.add_tags()
+            tag_changer(item)(audio)
+            audio.save(padding=reserve_padding)
         if plan.sidecar_path:
             sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
             staged.sidecar_temp = Path(sidecar_name)
@@ -959,6 +989,16 @@ def stage_apply(item, plan):
 
 def commit_apply(item, plan, staged):
     """Make the staged video the destination. Raises before any original is removed if this fails."""
+    if staged.temp is None:
+        if not plan.same:
+            os.link(item.path, plan.target)
+            try:
+                item.path.unlink()
+            except OSError:
+                plan.target.unlink()
+                raise
+            staged.backup.moved_to(plan.target)
+        return
     if plan.same:
         os.replace(staged.temp, item.path)
         return
@@ -971,10 +1011,13 @@ def commit_apply(item, plan, staged):
 
 
 def discard_staged(staged):
-    """Remove everything staged so far after a failure before the commit."""
+    """Remove everything staged so far after a failure before the commit, and put back tags written in place."""
     for link in staged.subtitle_links:
         link.unlink(missing_ok=True)
     remove_temps(staged, ignore_errors=True)
+    if staged.backup is not None:
+        staged.backup.restore()
+        staged.backup.discard()
 
 
 def remove_temps(staged, ignore_errors=False):
@@ -1030,6 +1073,8 @@ def finish_apply(item, plan, staged, nfo=False):
         except (OSError, ValueError) as error:
             warnings.append(f"The video was saved, but artwork could not be written: {plan.sidecar_path.name}: {error}")
     warnings.extend(remove_temps(staged))
+    if staged.backup is not None:
+        staged.backup.discard()
     warnings.extend(remove_original_subtitles(plan, staged))
     if nfo:
         warnings.extend(write_nfo(item, plan.target))
@@ -1038,7 +1083,8 @@ def finish_apply(item, plan, staged, nfo=False):
     return warnings
 
 
-def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False):
+def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False,
+               backup_folder=None):
     original = {"path": str(item.path), "tags": dict(item.existing), "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
     plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
@@ -1046,7 +1092,7 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():
         replaced = [{"path": str(plan.sidecar_path), "data": plan.sidecar_path.read_bytes()}]
-    staged = stage_apply(item, plan)
+    staged = stage_apply(item, plan, backup_folder)
     try:
         commit_apply(item, plan, staged)
     except Exception:

@@ -6,10 +6,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.mp4 import MP4Cover
 
 from .core import FIELDS
 from .i18n import tr
+from .inplace import write_tags_safely
 
 
 KEEP = 10
@@ -81,7 +82,7 @@ class History:
         batch = batches.pop([batch["id"] for batch in batches].index(batch_id))
         problems = []
         for entry in reversed(batch["entries"]):
-            problems.extend(undo_entry(entry))
+            problems.extend(undo_entry(entry, self.root.parent / "recovery"))
         for entry in batch["entries"]:
             self._discard_files(entry)
         self._save(batches)
@@ -97,7 +98,7 @@ def batch_paths(batch):
     return paths
 
 
-def undo_entry(entry):
+def undo_entry(entry, backup_folder=None):
     problems = []
     for path in entry["created"]:
         try:
@@ -112,7 +113,7 @@ def undo_entry(entry):
     current = Path(entry["current"])
     if current.exists() and entry["tags"] is not None:
         try:
-            restore_tags(current, entry)
+            restore_tags(current, entry, backup_folder)
         except Exception as error:
             problems.append(tr("Could not restore the tags of {v0}: {v1}").format(v0=current.name, v1=error))
     for old, new in reversed(entry["renames"]):
@@ -127,20 +128,20 @@ def undo_entry(entry):
     return problems
 
 
-def restore_tags(path, entry):
-    tags = MP4(path)
-    if tags.tags is None:
-        tags.add_tags()
-    for name, (_, atom) in FIELDS.items():
-        if name in entry["tags"]:
-            value = entry["tags"][name]
-            tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
+def restore_tags(path, entry, backup_folder=None):
+    """Put back the tags and artwork the file had before. Written in place when that is safe."""
+    def change(tags):
+        for name, (_, atom) in FIELDS.items():
+            if name in entry["tags"]:
+                value = entry["tags"][name]
+                tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
+            else:
+                tags.tags.pop(atom, None)
+        if entry.get("had_artwork") and entry.get("artwork_file") and Path(entry["artwork_file"]).exists():
+            data = Path(entry["artwork_file"]).read_bytes()
+            image_type = MP4Cover.FORMAT_PNG if data.startswith(b"\x89PNG") else MP4Cover.FORMAT_JPEG
+            tags.tags["covr"] = [MP4Cover(data, imageformat=image_type)]
         else:
-            tags.tags.pop(atom, None)
-    if entry.get("had_artwork") and entry.get("artwork_file") and Path(entry["artwork_file"]).exists():
-        data = Path(entry["artwork_file"]).read_bytes()
-        image_type = MP4Cover.FORMAT_PNG if data.startswith(b"\x89PNG") else MP4Cover.FORMAT_JPEG
-        tags.tags["covr"] = [MP4Cover(data, imageformat=image_type)]
-    else:
-        tags.tags.pop("covr", None)
-    tags.save()
+            tags.tags.pop("covr", None)
+
+    write_tags_safely(path, change, backup_folder)

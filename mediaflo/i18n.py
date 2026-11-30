@@ -619,3 +619,11 @@ FRENCH.update({
     "Write {v0}": "Écrire {v0}",
     "No changes": "Aucune modification",
 })
+
+FRENCH.update({
+    "Write tags without copying the video when possible": "Écrire les étiquettes sans copier la vidéo si possible",
+    "Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing, and copies the video instead when the new tags would not fit. Moving to another drive always copies.": "Plus rapide, et sans espace disque supplémentaire. MediaFlo sauvegarde la partie du fichier qu'il modifie pendant l'écriture, et copie la vidéo si les nouvelles étiquettes ne tiennent pas. Un déplacement vers un autre disque copie toujours.",
+    "Files restored": "Fichiers restaurés",
+    "MediaFlo closed while writing tags to this file, so it was put back the way it was:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ce fichier ; il a été remis dans son état d'origine :",
+    "MediaFlo closed while writing tags to these files, so they were put back the way they were:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ces fichiers ; ils ont été remis dans leur état d'origine :",
+})

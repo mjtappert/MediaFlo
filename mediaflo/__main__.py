@@ -21,6 +21,7 @@ def main():
     window = MainWindow(check_updates=True, restore_queue=True)
     app.setWindowIcon(window.windowIcon())
     window.show()
+    window.recover_interrupted_writes()
     if show_welcome_once(window, QSettings()):
         window.refresh_key_banner()
     return app.exec()
