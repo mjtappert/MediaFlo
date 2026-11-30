@@ -46,6 +46,14 @@ class FetchTests(unittest.TestCase):
                                   "notes": "Notes", "zip_url": "https://example/zip"})
         self.assertIn("api.github.com", session.get.call_args.args[0])
 
+    def test_the_app_package_is_preferred_over_the_source_archive(self):
+        payload = {"tag_name": "v9.9.9", "zipball_url": "https://example/source.zip",
+                   "assets": [{"name": "other.zip", "browser_download_url": "https://example/other.zip"},
+                              {"name": "MediaFlo-9.9.9.zip", "browser_download_url": "https://example/MediaFlo-9.9.9.zip"}]}
+        session = MagicMock()
+        session.get.return_value = response(payload)
+        self.assertEqual(fetch_latest(session)["zip_url"], "https://example/MediaFlo-9.9.9.zip")
+
     def test_download_saves_the_archive_and_removes_partial_files(self):
         folder = Path(tempfile.mkdtemp())
         session = MagicMock()
