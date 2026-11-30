@@ -17,7 +17,7 @@ from .batch_rename import pattern_names, rename_plan
 from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .providers import make_client
-from .properties import compare_tracks, media_property_sections
+from .properties import compare_tracks, media_property_sections, track_labels
 from .queue_table import ReorderableTable
 from .workers import Worker
 
@@ -1295,59 +1295,77 @@ class UndoDialog(QDialog):
 
 
 class TrackComparisonDialog(QDialog):
-    """Audio and subtitle languages for each file. Files that differ from the most common set are listed first."""
+    """Audio and subtitle tracks for each file. Files that differ from the most common set are listed first."""
 
     def __init__(self, results, parent=None):
         super().__init__(parent)
         close_only(self)
         self.setWindowTitle(tr("Compare tracks"))
-        self.resize(860, 480)
-        profiles = {str(path): languages for path, languages, _ in results if languages is not None}
-        common, differences = compare_tracks(profiles)
+        self.resize(900, 500)
+        self.results = results
         layout = QVBoxLayout(self)
+        self.heading = QLabel()
+        self.heading.setObjectName("sectionTitle")
+        self.heading.setWordWrap(True)
+        layout.addWidget(self.heading)
+        options = QHBoxLayout()
+        self.merge_files = QCheckBox(tr("Treat subtitle files like embedded tracks"))
+        self.merge_files.setToolTip(tr("Count a linked subtitle file the same as an embedded subtitle track in that language."))
+        self.details = QCheckBox(tr("Compare codecs and channels"))
+        self.details.setToolTip(tr("Compare audio by codec and channel count as well as language, for example en AAC 2ch."))
+        for box in (self.merge_files, self.details):
+            box.toggled.connect(self.rebuild)
+            options.addWidget(box)
+        options.addStretch()
+        layout.addLayout(options)
+        self.table = QTableWidget(0, 4)
+        self.table.setObjectName("trackTable")
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.accept)
+        layout.addWidget(buttons)
+        self.rebuild()
+
+    def rebuild(self):
+        merge, details = self.merge_files.isChecked(), self.details.isChecked()
+        labels = {str(path): track_labels(info, merge, details) for path, info, _ in self.results if info is not None}
+        common, differences = compare_tracks(labels)
         differing = {name for name in differences if any(any(pair) for pair in differences[name].values())}
-        heading = QLabel(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
-            v0=len(differing), v1=len(profiles), v2=", ".join(sorted(common["audio"])) or tr("None"),
+        self.heading.setText(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
+            v0=len(differing), v1=len(labels), v2=", ".join(sorted(common["audio"])) or tr("None"),
             v3=", ".join(sorted(common["subtitle"])) or tr("None")))
-        heading.setObjectName("sectionTitle")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
         highlight = QColor("#c98a1b")
         highlight.setAlpha(90)
-        rows = sorted(results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
-        table = QTableWidget(len(rows), 4)
-        table.setObjectName("trackTable")
-        table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.verticalHeader().hide()
-        table.horizontalHeader().setStretchLastSection(True)
-        for row, (path, languages, error) in enumerate(rows):
+        rows = sorted(self.results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
+        self.table.setRowCount(len(rows))
+        for row, (path, info, error) in enumerate(rows):
             name = str(path)
-            if languages is None:
+            if info is None:
                 values = [path.name, "—", "—", tr("Could not read: {v0}").format(v0=error)]
                 flagged = set()
             else:
                 parts = []
                 for kind, label in (("audio", tr("audio")), ("subtitle", tr("subtitles"))):
-                    missing, extra = differences[str(path)][kind]
+                    missing, extra = differences[name][kind]
                     if missing:
                         parts.append(tr("Missing {v0}: {v1}").format(v0=label, v1=", ".join(missing)))
                     if extra:
                         parts.append(tr("Extra {v0}: {v1}").format(v0=label, v1=", ".join(extra)))
-                values = [path.name, ", ".join(languages["audio"]) or tr("None"), ", ".join(languages["subtitle"]) or tr("None"),
+                values = [path.name, ", ".join(labels[name]["audio"]) or tr("None"), ", ".join(labels[name]["subtitle"]) or tr("None"),
                           "; ".join(parts) or tr("Matches")]
                 flagged = {column for column, kind in ((1, "audio"), (2, "subtitle")) if any(differences[name][kind])}
                 if flagged:
                     flagged.add(3)
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(text)
-                cell.setToolTip(str(path) if column == 0 else text)
+                cell.setToolTip(name if column == 0 else text)
                 if column in flagged:
                     cell.setBackground(highlight)
-                table.setItem(row, column, cell)
-        table.resizeColumnsToContents()
-        layout.addWidget(table, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.accept)
-        layout.addWidget(buttons)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnsToContents()
+
 

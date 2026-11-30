@@ -85,7 +85,7 @@ def subtitle_problem_lines(entries):
 
 
 def linked_subtitle_labels(entries):
-    """Language labels for the subtitle files linked to a video, such as "en (file)" or "en SDH (file)"."""
+    """Language labels for the subtitle files linked to a video, such as "en" or "en SDH"."""
     labels = []
     for entry in entries:
         if entry.ambiguous:
@@ -95,7 +95,7 @@ def linked_subtitle_labels(entries):
         else:
             tokens = Path(entry.destination.name).stem.split(".")
             code = f"{tokens[-2]} SDH" if tokens[-1] == "cc" else tokens[-1]
-        labels.append(f"{code} ({tr('file')})")
+        labels.append(code)
     return labels
 
 class MainWindow(QMainWindow):

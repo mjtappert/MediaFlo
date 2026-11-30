@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .core import subtitle_language
+from .i18n import tr
 
 
 def ffprobe_executable():
@@ -122,38 +123,56 @@ def media_property_sections(data):
     return sections
 
 
-def track_languages(data):
-    """Audio and subtitle languages in probe data. Subtitles keep their forced and hearing-impaired flags."""
-    languages = {"audio": [], "subtitle": []}
+def track_info(data):
+    """Track details in probe data: audio languages, with and without codec and channel count, and embedded subtitle
+    languages. Subtitles keep their forced and hearing-impaired flags."""
+    info = {"audio": [], "audio_detail": [], "subtitle": [], "subtitle_files": []}
     for stream in data.get("streams", []):
-        if not isinstance(stream, dict) or stream.get("codec_type") not in languages:
+        if not isinstance(stream, dict) or stream.get("codec_type") not in ("audio", "subtitle"):
             continue
-        kind = stream["codec_type"]
         label = subtitle_language((stream.get("tags") or {}).get("language") or "") or "Unknown"
+        if stream["codec_type"] == "audio":
+            codec = (stream.get("codec_name") or "unknown").upper()
+            channels = stream.get("channels")
+            info["audio"].append(label)
+            info["audio_detail"].append(f"{label} {codec} {channels}ch" if channels else f"{label} {codec}")
+            continue
         disposition = stream.get("disposition") or {}
-        if kind == "subtitle":
-            if disposition.get("forced"):
-                label += " forced"
-            if disposition.get("hearing_impaired"):
-                label += " SDH"
-        languages[kind].append(label)
-    return languages
+        if disposition.get("forced"):
+            label += " forced"
+        if disposition.get("hearing_impaired"):
+            label += " SDH"
+        info["subtitle"].append(label)
+    return info
+
+
+def track_languages(data):
+    """Audio and subtitle languages in probe data."""
+    info = track_info(data)
+    return {"audio": info["audio"], "subtitle": info["subtitle"]}
 
 
 def read_track_languages(files):
-    """Read each file's track languages and add the labels of its linked subtitle files.
+    """Read each file's tracks and add the languages of its linked subtitle files.
 
-    `files` holds (path, linked) pairs. Returns (path, languages, error); languages is None when the file cannot be read.
+    `files` holds (path, linked) pairs. Returns (path, info, error); info is None when the file cannot be read.
     """
     results = []
     for path, linked in files:
         try:
-            languages = track_languages(probe_media(path))
-            languages["subtitle"].extend(linked)
-            results.append((path, languages, ""))
+            info = track_info(probe_media(path))
+            info["subtitle_files"] = list(linked)
+            results.append((path, info, ""))
         except RuntimeError as error:
             results.append((path, None, str(error)))
     return results
+
+
+def track_labels(info, merge_files=False, details=False):
+    """The labels to compare for one file. With `merge_files`, a linked subtitle file counts the same as an embedded
+    track in that language; with `details`, audio is compared by codec and channel count as well as language."""
+    files = list(info["subtitle_files"]) if merge_files else [f"{label} ({tr('file')})" for label in info["subtitle_files"]]
+    return {"audio": list(info["audio_detail"] if details else info["audio"]), "subtitle": info["subtitle"] + files}
 
 
 def compare_tracks(profiles):

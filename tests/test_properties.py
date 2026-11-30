@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from mediaflo.properties import bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_property_sections, probe_media, read_track_languages, track_languages
+from mediaflo.properties import bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_property_sections, probe_media, read_track_languages, track_labels, track_languages
 
 
 class MediaPropertiesTests(unittest.TestCase):
@@ -94,11 +94,16 @@ class TrackComparisonTests(unittest.TestCase):
         self.assertEqual(track_languages(data), {"audio": ["en", "Unknown"], "subtitle": ["spa forced", "en SDH"]})
 
     def test_read_track_languages_adds_linked_subtitles_and_reports_unreadable_files(self):
-        data = {"streams": [{"codec_type": "audio", "tags": {"language": "fre"}}]}
+        data = {"streams": [{"codec_type": "audio", "codec_name": "aac", "channels": 6, "tags": {"language": "fre"}}]}
         with patch("mediaflo.properties.probe_media", side_effect=[data, RuntimeError("broken file")]):
-            results = read_track_languages([(Path("a.mp4"), ["en (file)"]), (Path("b.mp4"), [])])
-        self.assertEqual(results[0], (Path("a.mp4"), {"audio": ["fr"], "subtitle": ["en (file)"]}, ""))
+            results = read_track_languages([(Path("a.mp4"), ["en"]), (Path("b.mp4"), [])])
+        self.assertEqual(results[0], (Path("a.mp4"), {"audio": ["fr"], "audio_detail": ["fr AAC 6ch"], "subtitle": [], "subtitle_files": ["en"]}, ""))
         self.assertEqual(results[1], (Path("b.mp4"), None, "broken file"))
+
+    def test_track_labels_can_merge_subtitle_files_and_add_audio_details(self):
+        info = {"audio": ["en"], "audio_detail": ["en AAC 2ch"], "subtitle": ["en"], "subtitle_files": ["en", "fr"]}
+        self.assertEqual(track_labels(info), {"audio": ["en"], "subtitle": ["en", "en (file)", "fr (file)"]})
+        self.assertEqual(track_labels(info, merge_files=True, details=True), {"audio": ["en AAC 2ch"], "subtitle": ["en", "en", "fr"]})
 
     def test_compare_tracks_reports_what_differs_from_the_most_common_set(self):
         profiles = {

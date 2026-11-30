@@ -1481,7 +1481,7 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
             SubtitleEntry(Path("/shows/Show - S01E01.fr.srt"), None, "Skipped by subtitle settings"),
             SubtitleEntry(Path("/shows/Show - S01E01.de.srt"), Path("/shows/Show - S01E01.de.srt"), "", True, True),
         ]
-        self.assertEqual(linked_subtitle_labels(entries), ["en (file)", "en SDH (file)", "unidentified (file)"])
+        self.assertEqual(linked_subtitle_labels(entries), ["en", "en SDH", "unidentified"])
 
 
 class ArtworkPickerSourceTests(unittest.TestCase):
@@ -1503,14 +1503,19 @@ class TrackComparisonDialogTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    @staticmethod
+    def info(audio, subtitle, files=(), detail=None):
+        return {"audio": audio, "audio_detail": detail or audio, "subtitle": subtitle, "subtitle_files": list(files)}
+
     def test_differing_files_come_first_and_mismatched_cells_are_highlighted(self):
         results = [
-            (Path("/shows/e01.mp4"), {"audio": ["eng", "fre"], "subtitle": ["eng"]}, ""),
-            (Path("/shows/e02.mp4"), {"audio": ["eng"], "subtitle": ["eng"]}, ""),
+            (Path("/shows/e01.mp4"), self.info(["eng", "fre"], ["eng"]), ""),
+            (Path("/shows/e02.mp4"), self.info(["eng"], ["eng"]), ""),
             (Path("/shows/e03.mp4"), None, "ffprobe failed"),
-            (Path("/shows/e04.mp4"), {"audio": ["eng", "fre"], "subtitle": ["eng", "spa forced"]}, ""),
+            (Path("/shows/e04.mp4"), self.info(["eng", "fre"], ["eng", "spa forced"]), ""),
         ]
         dialog = TrackComparisonDialog(results)
+        self.addCleanup(dialog.deleteLater)
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMinimizeButtonHint)
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
         self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
@@ -1528,6 +1533,22 @@ class TrackComparisonDialogTests(unittest.TestCase):
         self.assertEqual(table.item(2, 3).background().style(), Qt.BrushStyle.NoBrush)
         self.assertEqual(table.item(3, 3).background().style(), Qt.BrushStyle.NoBrush)
         self.assertIn("2 of 3 readable files differ", dialog.findChild(QLabel, "sectionTitle").text())
+
+    def test_options_merge_subtitle_files_and_compare_audio_details(self):
+        results = [
+            (Path("/shows/e01.mp4"), self.info(["en"], ["en"], detail=["en AAC 2ch"]), ""),
+            (Path("/shows/e02.mp4"), self.info(["en"], [], files=["en"], detail=["en AAC 2ch"]), ""),
+            (Path("/shows/e03.mp4"), self.info(["en"], ["en"], detail=["en AC3 6ch"]), ""),
+        ]
+        dialog = TrackComparisonDialog(results)
+        self.addCleanup(dialog.deleteLater)
+        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
+        dialog.merge_files.setChecked(True)
+        self.assertIn("0 of 3 readable files differ", dialog.heading.text())
+        dialog.details.setChecked(True)
+        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
+        self.assertEqual(dialog.table.item(0, 0).text(), "e03.mp4")
+        self.assertIn("Missing audio: en AAC 2ch", dialog.table.item(0, 3).text())
 
 
 class WindowTests(unittest.TestCase):

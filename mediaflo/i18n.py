@@ -635,3 +635,10 @@ FRENCH.update({
     "MKVToolNix could not run: {v0}": "MKVToolNix n'a pas pu s'exécuter : {v0}",
     "MKVToolNix could not change the file: {v0}": "MKVToolNix n'a pas pu modifier le fichier : {v0}",
 })
+
+FRENCH.update({
+    "Treat subtitle files like embedded tracks": "Traiter les fichiers de sous-titres comme des pistes intégrées",
+    "Count a linked subtitle file the same as an embedded subtitle track in that language.": "Compter un fichier de sous-titres associé comme une piste intégrée dans la même langue.",
+    "Compare codecs and channels": "Comparer les codecs et les canaux",
+    "Compare audio by codec and channel count as well as language, for example en AAC 2ch.": "Comparer l'audio par codec et nombre de canaux en plus de la langue, par exemple en AAC 2ch.",
+})
