@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from mediaflo.core import (TMDB, Item, SubtitleOptions, apply_item, collect, guess, proposed_filename, rank_artwork_options, read_existing,
-                           safe_component, subtitle_entries, subtitle_plan, template_error)
+                           safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply)
 
 
 class NamingTests(unittest.TestCase):
@@ -684,6 +684,29 @@ class TaggingTests(unittest.TestCase):
         self.item.query = "original"
         apply_item(self.item)
         self.assertEqual(MP4(self.source)["\xa9nam"], ["New title"])
+
+
+class DescribeApplyTests(unittest.TestCase):
+    def test_lists_rename_move_tags_artwork_subtitles_and_nfo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            item = Item(path=folder / "old.mp4", filename="New.mp4")
+            item.existing = {"title": "Same", "date": "2020"}
+            item.values = {"title": "Same", "date": "2021", "genre": "Drama"}
+            item.locks = {"genre"}
+            item.tmdb_artwork = b"new image"
+            sidecar = folder / "New.jpg"
+            sidecar.write_bytes(b"old")
+            plan = ApplyPlan(folder / "New.mp4", False, sidecar, [(folder / "old.en.srt", folder / "New.en.srt")])
+            self.assertEqual(describe_apply(item, plan, nfo=True), [
+                "Rename to New.mp4", "Update tags: Release date", "Embed new artwork", "Replace the artwork file New.jpg",
+                "Rename subtitle old.en.srt to New.en.srt", "Write New.nfo"])
+            moved = ApplyPlan(folder / "Show" / "New.mp4", False, None, [])
+            self.assertEqual(describe_apply(item, moved)[0], f"Move to {folder / 'Show' / 'New.mp4'}")
+
+    def test_reports_when_nothing_changes(self):
+        item = Item(path=Path("/tmp/none/Same.mp4"), filename="Same.mp4")
+        self.assertEqual(describe_apply(item, ApplyPlan(item.path, True, None, [])), ["No changes"])
 
 
 class ReleaseTagSearchTests(unittest.TestCase):

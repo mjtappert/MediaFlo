@@ -28,6 +28,12 @@ def tr(text):
     return FRENCH.get(text, text)
 
 
+def plural(count, one, many):
+    """The translated singular or plural message for `count`. French uses the singular for 0 and 1."""
+    singular = count in (0, 1) if _language == "fr" else count == 1
+    return tr(one if singular else many)
+
+
 FRENCH = {}
 
 
@@ -121,7 +127,6 @@ FRENCH.update({
     "Subtitles not linked yet": "Sous-titres pas encore associés",
     "Could not read some files": "Impossible de lire certains fichiers",
     "No files in the list": "Aucun fichier dans la liste",
-    "{v0} file{v1} · {v2} matched": "{v0} fichier{v1} · {v2} associé{v1}",
     "Nothing selected": "Aucune sélection",
     "Check the files you want to rename.": "Cochez les fichiers à renommer.",
     "Renamed {v0} of {v1} files.": "{v0} fichier(s) sur {v1} renommé(s).",
@@ -133,7 +138,6 @@ FRENCH.update({
         "Le renommage des sous-titres est désactivé pour ce lot. Activez-le ci-dessus pour renommer les sous-titres correspondants.",
     "No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode.":
         "Aucun sous-titre n'est associé à ce fichier. Les sous-titres doivent être dans le même dossier et correspondre au nom ou à l'épisode de cette vidéo.",
-    "{v0} subtitle(s) linked to this file: {v1} will be renamed": "{v0} sous-titre(s) associé(s) à ce fichier : {v1} seront renommé(s)",
     "Cancelling…": "Annulation…",
     "{v0}Matched {v1} of {v2} files. Review each match and its subtitles before applying.":
         "{v0}{v1} fichier(s) sur {v2} associé(s). Vérifiez chaque correspondance et ses sous-titres avant d'appliquer.",
@@ -174,12 +178,9 @@ FRENCH.update({
     "Reset {v0}": "Réinitialiser {v0}",
     "MediaFlo could not check for updates: {v0}": "MediaFlo n'a pas pu vérifier les mises à jour : {v0}",
     "{v0} checked": "{v0} coché(s)",
-    "Apply {v0} file{v1}": "Appliquer {v0} fichier{v1}",
     "Matched to {v0}{v1} · {v2}.": "Associé à {v0}{v1} · {v2}.",
     "Browse {v0} artwork…": "Parcourir les images {v0}…",
     "Add your {v0} API key in Settings first.": "Ajoutez d'abord votre clé API {v0} dans les paramètres.",
-    "Tag and rename {v0} checked file(s)?\n{v1}\n{v2}\n\nFiles are copied before changes are committed. This requires free disk space equal to the largest file.":
-        "Marquer et renommer {v0} fichier(s) coché(s) ?\n{v1}\n{v2}\n\nLes fichiers sont copiés avant que les modifications soient écrites. Cela nécessite un espace libre égal au plus grand fichier.",
     "Overwrite artwork?": "Remplacer les images ?",
     "{v0}: {v1}": "{v0} : {v1}",
     "You have the latest version ({v0}).": "Vous avez la dernière version ({v0}).",
@@ -289,7 +290,6 @@ FRENCH.update({
     "Use your API key, not the API Read Access Token. The key is stored in the {v0}.":
         "Utilisez votre clé API, pas le jeton d'accès en lecture de l'API. La clé est enregistrée dans le {v0}.",
     "Create a project key at thetvdb.com. It is stored in the {v0}.": "Créez une clé de projet sur thetvdb.com. Elle est enregistrée dans le {v0}.",
-    "Choose matches for {v0} file(s)": "Choisir les correspondances pour {v0} fichier(s)",
     "Results from {v0}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.":
         "Résultats de {v0}. Choisissez-en un pour chaque fichier, ou laissez-le inchangé. Rien n'est écrit avant que vous n'appliquiez les fichiers.",
     "{v0} ({v1}) · {v2}": "{v0} ({v1}) · {v2}",
@@ -300,10 +300,6 @@ FRENCH.update({
     "{v0}\n{v1}": "{v0}\n{v1}",
     "{v0}: A–Z": "{v0} : A–Z",
     "{v0}: Z–A": "{v0} : Z–A",
-    "Previewing {v0} checked file(s). No files have been changed yet.": "Aperçu de {v0} fichier(s) coché(s). Aucun fichier n'a encore été modifié.",
-    "Rename {v0} checked file(s) and the subtitles shown in the preview? Metadata will not be changed.":
-        "Renommer {v0} fichier(s) coché(s) et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
-    "Match {v0} file(s)": "Associer {v0} fichier(s)",
     "Search failed: {v0}": "Échec de la recherche : {v0}",
     "Enter a valid pattern before sorting by new name.": "Saisissez un motif valide avant de trier par nouveau nom.",
     "≡  {v0}": "≡  {v0}",
@@ -371,10 +367,8 @@ FRENCH.update({
     "Files": "Fichiers",
     "“{v0}” from {v1} changed some of the same files. Undo the newer changes first.": "« {v0} » du {v1} a modifié certains des mêmes fichiers. Annulez d'abord les modifications plus récentes.",
     "Undo finished with problems": "Annulation terminée avec des problèmes",
-    "Renamed {v0} file(s)": "{v0} fichier(s) renommé(s)",
     "Undo “{v0}” from {v1}? Names and tags are put back as they were.": "Annuler « {v0} » du {v1} ? Les noms et étiquettes seront rétablis.",
     "Undid “{v0}”.": "« {v0} » annulé.",
-    "Applied {v0} file(s)": "{v0} fichier(s) appliqué(s)",
     "Write .nfo files for Kodi, Plex, and Jellyfin": "Écrire des fichiers .nfo pour Kodi, Plex et Jellyfin",
     "Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default.": "Écrit un petit fichier XML à côté de chaque vidéo appliquée, avec son titre, son résumé et son identifiant TMDB ou TheTVDB. Désactivé par défaut.",
     "Name templates": "Modèles de noms",
@@ -462,7 +456,7 @@ FRENCH.update({
     "Unknown or incomplete token. Use <Original> or <Inc Nr:01>.":
         "Jeton inconnu ou incomplet. Utilisez <Original> ou <Inc Nr:01>.",
     "Unrecognized language": "Langue non reconnue",
-    "Video and subtitles (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)": "Vidéos et sous-titres (*.mp4 *.m4v *.srt *.MP4 *.M4V *.SRT)",
+    "Video and subtitles (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)": "Vidéos et sous-titres (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)",
     "Will be renamed to": "Sera renommé en",
     "local settings (no keyring available)": "paramètres locaux (aucun trousseau disponible)",
     "system keyring": "trousseau du système",
@@ -510,8 +504,6 @@ FRENCH.update({
     "Scanning {v0}…": "Analyse de {v0}…",
     "Scanning…": "Analyse…",
     "No MP4 or M4V files were found in {v0} or its subfolders.": "Aucun fichier MP4 ou M4V trouvé dans {v0} ni dans ses sous-dossiers.",
-    "Added {v0} file(s).": "{v0} fichier(s) ajouté(s).",
-    "Scan cancelled. Added {v0} file(s).": "Analyse annulée. {v0} fichier(s) ajouté(s).",
 })
 
 FRENCH.update({
@@ -521,14 +513,172 @@ FRENCH.update({
 })
 
 FRENCH.update({
-    "Add an API key": "Ajouter une clé d'API",
-    "MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key.": "MediaFlo a besoin d'une clé d'API TMDB ou TheTVDB pour rechercher des films. Ajoutez l'une des deux, ou les deux, dans Paramètres → Métadonnées. TVMaze recherche les séries sans clé.",
-    "Later": "Plus tard",
 })
 
 FRENCH.update({
-    "Subtitles need attention before renaming. Open the Subtitles tab for details.": "Les sous-titres demandent une vérification avant le renommage. Ouvrez l'onglet Sous-titres pour les détails.",
-    "Subtitle linked by episode number only. Check it in the Subtitles tab.": "Sous-titre associé seulement par son numéro d'épisode. Vérifiez-le dans l'onglet Sous-titres.",
-    "Subtitle left unchanged by subtitle settings and will not match the renamed video.": "Sous-titre laissé inchangé par les paramètres des sous-titres ; il ne correspondra plus à la vidéo renommée.",
-    "Click to open the Subtitles tab.": "Cliquez pour ouvrir l'onglet Sous-titres.",
+})
+
+FRENCH.update({
+    "Apply {v0} file": "Appliquer {v0} fichier",
+    "Apply {v0} files": "Appliquer {v0} fichiers",
+    "{v0} file · {v1} matched": "{v0} fichier · {v1} associé(s)",
+    "{v0} files · {v1} matched": "{v0} fichiers · {v1} associé(s)",
+    "{v0} subtitle linked to this file: {v1} will be renamed": "{v0} sous-titre associé à ce fichier : {v1} sera renommé",
+    "{v0} subtitles linked to this file: {v1} will be renamed": "{v0} sous-titres associés à ce fichier : {v1} seront renommés",
+    "Choose matches for {v0} file": "Choisir les correspondances pour {v0} fichier",
+    "Choose matches for {v0} files": "Choisir les correspondances pour {v0} fichiers",
+    "Previewing {v0} checked file. No files have been changed yet.": "Aperçu de {v0} fichier coché. Aucun fichier n'a encore été modifié.",
+    "Previewing {v0} checked files. No files have been changed yet.": "Aperçu de {v0} fichiers cochés. Aucun fichier n'a encore été modifié.",
+    "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichier coché et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
+    "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichiers cochés et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
+    "Match {v0} file": "Associer {v0} fichier",
+    "Match {v0} files": "Associer {v0} fichiers",
+    "Renamed {v0} file": "{v0} fichier renommé",
+    "Renamed {v0} files": "{v0} fichiers renommés",
+    "Applied {v0} file": "{v0} fichier appliqué",
+    "Applied {v0} files": "{v0} fichiers appliqués",
+    "Added {v0} file.": "{v0} fichier ajouté.",
+    "Added {v0} files.": "{v0} fichiers ajoutés.",
+    "Scan cancelled. Added {v0} file.": "Analyse annulée. {v0} fichier ajouté.",
+    "Scan cancelled. Added {v0} files.": "Analyse annulée. {v0} fichiers ajoutés.",
+})
+
+FRENCH.update({
+    "Will be renamed from {v0}": "Sera renommé depuis {v0}",
+    "Name unchanged": "Nom inchangé",
+})
+
+FRENCH.update({
+    "Welcome to MediaFlo": "Bienvenue dans MediaFlo",
+    "Metadata keys": "Clés des métadonnées",
+    "TMDB API key": "Clé d'API TMDB",
+    "TheTVDB API key": "Clé d'API TheTVDB",
+    "A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata.": "Une clé TMDB ou TheTVDB est nécessaire pour rechercher des films ; ajoutez l'une des deux, ou les deux. TVMaze recherche les séries sans clé. Vous pourrez les modifier plus tard dans Paramètres → Métadonnées.",
+    "Get started": "Commencer",
+})
+
+FRENCH.update({
+    "Restoring the file list…": "Restauration de la liste des fichiers…",
+    "Restored {v0} file from your last session.": "{v0} fichier restauré depuis votre dernière session.",
+    "Restored {v0} files from your last session.": "{v0} fichiers restaurés depuis votre dernière session.",
+    "{v0} file was moved or deleted and was left out.": "{v0} fichier déplacé ou supprimé a été ignoré.",
+    "{v0} files were moved or deleted and were left out.": "{v0} fichiers déplacés ou supprimés ont été ignorés.",
+    "The file list could not be saved: {v0}": "La liste des fichiers n'a pas pu être enregistrée : {v0}",
+    "Startup": "Démarrage",
+    "Restore the file list when MediaFlo starts": "Restaurer la liste des fichiers au démarrage de MediaFlo",
+    "Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out.": "Les fichiers, correspondances et modifications sont conservés à la fermeture de MediaFlo. Les fichiers déplacés ou supprimés sont ignorés.",
+})
+
+FRENCH.update({
+    "Quality": "Qualité",
+    "No problems found": "Aucun problème détecté",
+    "Click to open the Subtitles tab for details.": "Cliquez pour ouvrir l'onglet Sous-titres et voir les détails.",
+    "{v0}: linked by episode number only": "{v0} : associé seulement par le numéro d'épisode",
+    "Could not read the subtitle: {v0}": "Impossible de lire le sous-titre : {v0}",
+    "The subtitle file is empty.": "Le fichier de sous-titres est vide.",
+    "The text is not UTF-8; some players may show wrong characters.": "Le texte n'est pas en UTF-8 ; certains lecteurs peuvent afficher de mauvais caractères.",
+    "No subtitle cues were found; this may not be an SRT file.": "Aucune réplique trouvée ; ce n'est peut-être pas un fichier SRT.",
+    "{v0} cue has a malformed timestamp.": "{v0} réplique a un horodatage mal formé.",
+    "{v0} cues have malformed timestamps.": "{v0} répliques ont des horodatages mal formés.",
+    "{v0} cue ends before it starts.": "{v0} réplique se termine avant de commencer.",
+    "{v0} cues end before they start.": "{v0} répliques se terminent avant de commencer.",
+    "{v0} cue is out of order.": "{v0} réplique est dans le désordre.",
+    "{v0} cues are out of order.": "{v0} répliques sont dans le désordre.",
+    "{v0} cue overlaps the one before it.": "{v0} réplique chevauche la précédente.",
+    "{v0} cues overlap the one before them.": "{v0} répliques chevauchent la précédente.",
+    "{v0} cue has no text.": "{v0} réplique n'a pas de texte.",
+    "{v0} cues have no text.": "{v0} répliques n'ont pas de texte.",
+    "The text looks like {v0}, but the file is labelled {v1}.": "Le texte semble être en {v0}, mais le fichier est étiqueté {v1}.",
+})
+
+FRENCH.update({
+    "Dutch": "Néerlandais",
+})
+
+FRENCH.update({
+    "Review changes": "Vérifier les modifications",
+    "What will happen": "Ce qui va se passer",
+    "Will not be applied: {v0}": "Ne sera pas appliqué : {v0}",
+    "Export…": "Exporter…",
+    "Export the planned changes": "Exporter les modifications prévues",
+    "CSV files (*.csv)": "Fichiers CSV (*.csv)",
+    "Export": "Exporter",
+    "The changes could not be exported: {v0}": "Les modifications n'ont pas pu être exportées : {v0}",
+    "Review the changes to {v0} checked file before applying.": "Vérifiez les modifications du fichier coché avant d'appliquer.",
+    "Review the changes to {v0} checked files before applying.": "Vérifiez les modifications des {v0} fichiers cochés avant d'appliquer.",
+    "Save location: original folders": "Dossier d'enregistrement : dossiers d'origine",
+    "TV files will be organized into show and season folders.": "Les séries seront rangées dans des dossiers de série et de saison.",
+    "Move to {v0}": "Déplacer vers {v0}",
+    "Rename to {v0}": "Renommer en {v0}",
+    "Update tags: {v0}": "Mettre à jour les étiquettes : {v0}",
+    "Remove the embedded artwork": "Supprimer l'image intégrée",
+    "Embed new artwork": "Intégrer une nouvelle image",
+    "Replace the artwork file {v0}": "Remplacer le fichier d'image {v0}",
+    "Write the artwork file {v0}": "Écrire le fichier d'image {v0}",
+    "Rename subtitle {v0} to {v1}": "Renommer le sous-titre {v0} en {v1}",
+    "Write {v0}": "Écrire {v0}",
+    "No changes": "Aucune modification",
+})
+
+FRENCH.update({
+    "Write tags without copying the video when possible": "Écrire les étiquettes sans copier la vidéo si possible",
+    "Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing, and copies the video instead when the new tags would not fit. Moving to another drive always copies.": "Plus rapide, et sans espace disque supplémentaire. MediaFlo sauvegarde la partie du fichier qu'il modifie pendant l'écriture, et copie la vidéo si les nouvelles étiquettes ne tiennent pas. Un déplacement vers un autre disque copie toujours.",
+    "Files restored": "Fichiers restaurés",
+    "MediaFlo closed while writing tags to this file, so it was put back the way it was:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ce fichier ; il a été remis dans son état d'origine :",
+    "MediaFlo closed while writing tags to these files, so they were put back the way they were:": "MediaFlo s'est fermé pendant l'écriture des étiquettes de ces fichiers ; ils ont été remis dans leur état d'origine :",
+})
+
+FRENCH.update({
+    "Tags and artwork will not be written: install MKVToolNix to tag MKV files": "Les étiquettes et l'image ne seront pas écrites : installez MKVToolNix pour étiqueter les fichiers MKV",
+    "MKVToolNix is not installed, so the tags and artwork of {v0} were not written.": "MKVToolNix n'est pas installé ; les étiquettes et l'image de {v0} n'ont pas été écrites.",
+    "MKVToolNix is not installed, so MKV tags cannot be written.": "MKVToolNix n'est pas installé ; les étiquettes MKV ne peuvent pas être écrites.",
+    "MKVToolNix could not run: {v0}": "MKVToolNix n'a pas pu s'exécuter : {v0}",
+    "MKVToolNix could not change the file: {v0}": "MKVToolNix n'a pas pu modifier le fichier : {v0}",
+})
+
+FRENCH.update({
+    "Treat subtitle files like embedded tracks": "Traiter les fichiers de sous-titres comme des pistes intégrées",
+    "Count a linked subtitle file the same as an embedded subtitle track in that language.": "Compter un fichier de sous-titres associé comme une piste intégrée dans la même langue.",
+    "Compare codecs and channels": "Comparer les codecs et les canaux",
+    "Compare audio by codec and channel count as well as language, for example en AAC 2ch.": "Comparer l'audio par codec et nombre de canaux en plus de la langue, par exemple en AAC 2ch.",
+})
+
+FRENCH.update({
+    "Show and season posters": "Affiches de la série et des saisons",
+    "Choose a poster from the source this show was matched with.": "Choisir une affiche dans la source associée à cette série.",
+    "Choose a JPEG or PNG image from your computer, such as one downloaded from ThePosterDB.": "Choisir une image JPEG ou PNG sur votre ordinateur, par exemple téléchargée depuis ThePosterDB.",
+    "Use best": "Utiliser la meilleure",
+    "Go back to the best poster available from the matched source.": "Revenir à la meilleure affiche disponible dans la source associée.",
+    "Open ThePosterDB": "Ouvrir ThePosterDB",
+    "Open ThePosterDB in your browser. Download a poster there, then use Choose file.": "Ouvrir ThePosterDB dans votre navigateur. Téléchargez-y une affiche, puis utilisez Choisir un fichier.",
+    "Show poster": "Affiche de la série",
+    "Season {v0} poster": "Affiche de la saison {v0}",
+    "Chosen: {v0}": "Choisie : {v0}",
+    "Best available from the matched source": "Meilleure affiche disponible dans la source associée",
+    "Saved in the show folder as Poster and Season 01, Season 02, and so on, when the show folder is known. Existing posters are kept unless you choose one here.": "Enregistrées dans le dossier de la série sous Poster, Season 01, Season 02, etc., quand ce dossier est connu. Les affiches existantes sont conservées sauf si vous en choisissez une ici.",
+    "Turn on Save show and season posters in Settings → Save location to write these.": "Activez Enregistrer les affiches de la série et des saisons dans Paramètres → Dossier d'enregistrement pour les écrire.",
+    "Choose a poster": "Choisir une affiche",
+    "Loading posters…": "Chargement des affiches…",
+    "Posters": "Affiches",
+    "No posters are available for this show from {v0}.": "Aucune affiche n'est disponible pour cette série dans {v0}.",
+    "The {v0} poster could not be saved: {v1}": "L'affiche {v0} n'a pas pu être enregistrée : {v1}",
+    "Save show and season posters (Poster, Season 01, …)": "Enregistrer les affiches de la série et des saisons (Poster, Season 01, …)",
+    "Saves posters in the show folder when it is known: when TV is organized, or when the episode is in a Season folder. Existing posters are kept unless you choose one in the Artwork tab.": "Enregistre les affiches dans le dossier de la série quand il est connu : si les séries sont rangées, ou si l'épisode est dans un dossier de saison. Les affiches existantes sont conservées sauf si vous en choisissez une dans l'onglet Image.",
+})
+
+FRENCH.update({
+    "Choose a valid JPEG or PNG image.": "Choisissez une image JPEG ou PNG valide.",
+})
+
+FRENCH.update({
+    "Edit fields": "Modifier les champs",
+    "Edit fields…": "Modifier les champs…",
+    "Set fields for {v0} selected file. Blank fields are left as they are.": "Définir les champs du fichier sélectionné. Les champs vides restent inchangés.",
+    "Set fields for {v0} selected files. Blank fields are left as they are.": "Définir les champs des {v0} fichiers sélectionnés. Les champs vides restent inchangés.",
+    "Leave unchanged": "Laisser inchangé",
+    "Set fields": "Définir les champs",
+    "Season must be a whole number.": "La saison doit être un nombre entier.",
+    "Updated fields in {v0} file.": "Champs mis à jour dans {v0} fichier.",
+    "Updated fields in {v0} files.": "Champs mis à jour dans {v0} fichiers.",
+    "Set the same series, season, genre, or other field in every selected file.": "Définir la même série, saison, le même genre ou un autre champ dans chaque fichier sélectionné.",
 })

@@ -13,6 +13,8 @@ from pathlib import Path
 import requests
 from .i18n import tr
 from .nfo import write_nfo
+from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
+from .subtitle_check import check_subtitle_cached
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
@@ -26,7 +28,8 @@ COUNTRIES = [("US", "United States"), ("GB", "United Kingdom"), ("CA", "Canada")
 
 def tmdb_language(code, country="US"):
     return f"{code}-{country}"
-SUPPORTED = {".mp4", ".m4v"}
+SUPPORTED = {".mp4", ".m4v", ".mkv"}
+MKV_SUFFIXES = {".mkv"}
 FIELDS = {
     "title": ("Title", "\xa9nam"),
     "date": ("Release date", "\xa9day"),
@@ -114,6 +117,7 @@ class SubtitleEntry:
     ambiguous: bool = False
     reason: str = ""
     episode_only: bool = False
+    issues: tuple = ()
 
 
 def subtitle_language(value):
@@ -228,6 +232,14 @@ def collect(paths):
 
 
 def read_existing(item):
+    if item.path.suffix.lower() in MKV_SUFFIXES:
+        from .mkv import read_mkv
+
+        values, _, has_cover, cover = read_mkv(item.path)
+        item.existing.update(values)
+        item.existing_artwork = has_cover
+        item.existing_artwork_data = cover
+        return
     from mutagen.mp4 import MP4
 
     tags = MP4(item.path).tags or {}
@@ -769,18 +781,34 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
                                      "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90))
-    return entries
+    return [replace(entry, issues=tuple(check_subtitle_cached(entry.path, labelled_language(entry)))) for entry in entries]
+
+
+CONCERN_ORDER = {"": 0, "yellow": 1, "orange": 2, "red": 3}
+
+
+def subtitle_link_concern(entry):
+    """"red" blocks renaming, "orange" is a link by episode number alone, "yellow" is left unrenamed by the settings."""
+    if entry.blocking:
+        return "red"
+    if entry.episode_only and entry.destination is not None:
+        return "orange"
+    return "yellow" if entry.destination is None else ""
 
 
 def subtitle_concern(entries):
-    """How much attention linked subtitles need: "red" blocks renaming, "orange" is a link by episode number alone,
-    "yellow" is left unrenamed by the subtitle settings, and "" needs nothing."""
-    if any(entry.blocking for entry in entries):
-        return "red"
-    if any(entry.episode_only and entry.destination is not None for entry in entries):
-        return "orange"
-    if any(entry.destination is None for entry in entries):
-        return "yellow"
+    """The most serious concern among linked subtitles, from how they were linked and what they contain."""
+    levels = [subtitle_link_concern(entry) for entry in entries] + [level for entry in entries for level, _ in entry.issues]
+    return max(levels, key=CONCERN_ORDER.get, default="")
+
+
+def labelled_language(entry):
+    """The language code in a subtitle's name, preferring the name it will be renamed to."""
+    name = (entry.destination or entry.path).name
+    for token in reversed(re.split(r"[.\s_-]+", name[:-4] if name.lower().endswith(".srt") else name)):
+        if token.lower() in {"cc", "sdh"}:
+            continue
+        return subtitle_language(token)
     return ""
 
 
@@ -820,8 +848,10 @@ class ApplyPlan:
 
 @dataclass
 class StagedApply:
-    temp: Path
+    temp: Path | None
     sidecar_temp: Path | None = None
+    backup: object | None = None
+    warnings: list = field(default_factory=list)
     subtitle_links: list = field(default_factory=list)
     subtitle_temps: list = field(default_factory=list)
     subtitle_stats: dict = field(default_factory=dict)
@@ -865,19 +895,39 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return ApplyPlan(target, same, sidecar_path, subtitle_moves)
 
 
-def stage_apply(item, plan):
-    """Write every new file beside the target without touching the originals yet."""
-    from mutagen.mp4 import MP4, MP4Cover
+def describe_apply(item, plan, nfo=False):
+    """Plain lines describing what applying will change for one file, for the preview before anything is written."""
+    changes = []
+    if not plan.same:
+        if plan.target.parent != item.path.parent:
+            changes.append(tr("Move to {v0}").format(v0=plan.target))
+        else:
+            changes.append(tr("Rename to {v0}").format(v0=plan.target.name))
+    fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
+              and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
+    if fields:
+        changes.append(tr("Update tags: {v0}").format(v0=", ".join(fields)))
+    if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
+        changes.append(tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"))
+    if not item.lock_artwork:
+        if item.artwork_choice == "remove" and item.existing_artwork:
+            changes.append(tr("Remove the embedded artwork"))
+        elif item.artwork and item.artwork != item.existing_artwork_data:
+            changes.append(tr("Embed new artwork"))
+    if plan.sidecar_path:
+        message = "Replace the artwork file {v0}" if plan.sidecar_path.exists() else "Write the artwork file {v0}"
+        changes.append(tr(message).format(v0=plan.sidecar_path.name))
+    changes.extend(tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name) for old, new in plan.subtitle_moves)
+    if nfo and not plan.target.with_suffix(".nfo").exists():
+        changes.append(tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name))
+    return changes or [tr("No changes")]
 
-    plan.target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
-    os.close(descriptor)
-    staged = StagedApply(Path(temp_name))
-    try:
-        shutil.copy2(item.path, staged.temp)
-        audio = MP4(staged.temp)
-        if audio.tags is None:
-            audio.add_tags()
+
+def tag_changer(item):
+    """A function that writes the item's reviewed tags and artwork into a mutagen MP4 object."""
+    from mutagen.mp4 import MP4Cover
+
+    def change(audio):
         for name, (_, atom) in FIELDS.items():
             value = item.values.get(name, "").strip()
             if name in item.locks or not value:
@@ -889,24 +939,107 @@ def stage_apply(item, plan):
             elif item.artwork:
                 image_type = MP4Cover.FORMAT_JPEG if item.artwork_type == "jpeg" else MP4Cover.FORMAT_PNG
                 audio.tags["covr"] = [MP4Cover(item.artwork, imageformat=image_type)]
-        audio.save()
-        if plan.sidecar_path:
-            sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
-            staged.sidecar_temp = Path(sidecar_name)
-            with os.fdopen(sidecar_descriptor, "wb") as output:
-                output.write(item.artwork)
-        for old, new in plan.subtitle_moves:
-            if old.parent == new.parent:
-                os.link(old, new)
-            else:
-                staged.subtitle_stats[old] = old.stat()
-                subtitle_descriptor, subtitle_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=".srt", dir=plan.target.parent)
-                os.close(subtitle_descriptor)
-                subtitle_temp = Path(subtitle_name)
-                staged.subtitle_temps.append(subtitle_temp)
-                shutil.copy2(old, subtitle_temp)
-                os.link(subtitle_temp, new)
-            staged.subtitle_links.append(new)
+    return change
+
+
+def mkv_tags_writable():
+    from .mkv import tool
+
+    return tool("mkvpropedit") is not None
+
+
+def write_mkv_item(item, path):
+    from .mkv import write_mkv
+
+    write_mkv(path, item.values, item.locks, artwork=item.artwork, artwork_type=item.artwork_type,
+              remove_artwork=item.artwork_choice == "remove", lock_artwork=item.lock_artwork)
+
+
+def same_drive(first, second):
+    try:
+        return os.stat(first).st_dev == os.stat(second).st_dev
+    except OSError:
+        return False
+
+
+def stage_apply(item, plan, backup_folder=None):
+    """Write the new tags and every new file without removing any original yet.
+
+    With a `backup_folder`, tags are written into the video itself when that needs no media data to move and the target
+    is on the same drive; the changed region is backed up so it can be restored if a later step fails. Otherwise the
+    video is copied beside the target and the copy is tagged.
+    """
+    from mutagen.mp4 import MP4
+
+    plan.target.parent.mkdir(parents=True, exist_ok=True)
+    staged = StagedApply(None)
+    if item.path.suffix.lower() in MKV_SUFFIXES:
+        return stage_mkv(item, plan, staged, backup_folder)
+    try:
+        if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES and same_drive(item.path, plan.target.parent):
+            try:
+                staged.backup = write_in_place(item.path, tag_changer(item), backup_folder)
+            except DoesNotFit:
+                pass
+        if staged.backup is None:
+            descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
+            os.close(descriptor)
+            staged.temp = Path(temp_name)
+            shutil.copy2(item.path, staged.temp)
+            audio = MP4(staged.temp)
+            if audio.tags is None:
+                audio.add_tags()
+            tag_changer(item)(audio)
+            audio.save(padding=reserve_padding)
+        stage_extras(item, plan, staged)
+    except Exception:
+        discard_staged(staged)
+        raise
+    return staged
+
+
+def stage_extras(item, plan, staged):
+    """Stage the artwork sidecar and the renamed subtitles beside the target."""
+    if plan.sidecar_path:
+        sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
+        staged.sidecar_temp = Path(sidecar_name)
+        with os.fdopen(sidecar_descriptor, "wb") as output:
+            output.write(item.artwork)
+    for old, new in plan.subtitle_moves:
+        if old.parent == new.parent:
+            os.link(old, new)
+        else:
+            staged.subtitle_stats[old] = old.stat()
+            subtitle_descriptor, subtitle_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=".srt", dir=plan.target.parent)
+            os.close(subtitle_descriptor)
+            subtitle_temp = Path(subtitle_name)
+            staged.subtitle_temps.append(subtitle_temp)
+            shutil.copy2(old, subtitle_temp)
+            os.link(subtitle_temp, new)
+        staged.subtitle_links.append(new)
+
+
+def stage_mkv(item, plan, staged, backup_folder):
+    """Stage an MKV. mkvpropedit edits in place, so on the same drive the original is tagged directly; its earlier tags
+    are written back if a later step fails. Without MKVToolNix the file is only renamed or moved."""
+    from .mkv import MkvTagBackup
+
+    writable = mkv_tags_writable()
+    if not writable:
+        staged.warnings.append(tr("MKVToolNix is not installed, so the tags and artwork of {v0} were not written.").format(v0=item.path.name))
+    try:
+        if backup_folder is not None and same_drive(item.path, plan.target.parent):
+            if writable:
+                staged.backup = MkvTagBackup(item.path, item.existing, item.existing_artwork, item.existing_artwork_data)
+                write_mkv_item(item, item.path)
+        else:
+            descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
+            os.close(descriptor)
+            staged.temp = Path(temp_name)
+            shutil.copy2(item.path, staged.temp)
+            if writable:
+                write_mkv_item(item, staged.temp)
+        stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
         raise
@@ -915,6 +1048,17 @@ def stage_apply(item, plan):
 
 def commit_apply(item, plan, staged):
     """Make the staged video the destination. Raises before any original is removed if this fails."""
+    if staged.temp is None:
+        if not plan.same:
+            os.link(item.path, plan.target)
+            try:
+                item.path.unlink()
+            except OSError:
+                plan.target.unlink()
+                raise
+            if staged.backup is not None:
+                staged.backup.moved_to(plan.target)
+        return
     if plan.same:
         os.replace(staged.temp, item.path)
         return
@@ -927,10 +1071,15 @@ def commit_apply(item, plan, staged):
 
 
 def discard_staged(staged):
-    """Remove everything staged so far after a failure before the commit."""
+    """Remove everything staged so far after a failure before the commit, and put back tags written in place."""
     for link in staged.subtitle_links:
         link.unlink(missing_ok=True)
     remove_temps(staged, ignore_errors=True)
+    if staged.backup is not None:
+        try:
+            staged.backup.restore()
+        finally:
+            staged.backup.discard()
 
 
 def remove_temps(staged, ignore_errors=False):
@@ -967,7 +1116,7 @@ def remove_original_subtitles(plan, staged):
 
 def finish_apply(item, plan, staged, nfo=False):
     """Update the item after the video is committed. Problems from here on are warnings, not failures."""
-    warnings = []
+    warnings = list(staged.warnings)
     item.path = plan.target
     if not item.lock_artwork:
         if item.artwork_choice == "remove":
@@ -986,6 +1135,8 @@ def finish_apply(item, plan, staged, nfo=False):
         except (OSError, ValueError) as error:
             warnings.append(f"The video was saved, but artwork could not be written: {plan.sidecar_path.name}: {error}")
     warnings.extend(remove_temps(staged))
+    if staged.backup is not None:
+        staged.backup.discard()
     warnings.extend(remove_original_subtitles(plan, staged))
     if nfo:
         warnings.extend(write_nfo(item, plan.target))
@@ -994,15 +1145,17 @@ def finish_apply(item, plan, staged, nfo=False):
     return warnings
 
 
-def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False):
-    original = {"path": str(item.path), "tags": dict(item.existing), "had_artwork": item.existing_artwork,
+def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False,
+               backup_folder=None):
+    tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
+    original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
     plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():
         replaced = [{"path": str(plan.sidecar_path), "data": plan.sidecar_path.read_bytes()}]
-    staged = stage_apply(item, plan)
+    staged = stage_apply(item, plan, backup_folder)
     try:
         commit_apply(item, plan, staged)
     except Exception:

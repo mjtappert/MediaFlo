@@ -1,0 +1,167 @@
+"""Reads and writes Matroska (MKV) tags with MKVToolNix, which edits a file's metadata without remuxing it.
+
+Tags are read with FFprobe. Writing needs mkvpropedit, and reading embedded cover art needs mkvextract; both come with
+MKVToolNix. Tag names follow the ones FFmpeg uses when it converts an MP4 to MKV, so the two formats round-trip.
+"""
+
+import os
+import platform
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from .i18n import tr
+from .properties import probe_media
+
+MKV_SUFFIXES = {".mkv"}
+MKV_TAGS = {"title": "TITLE", "date": "DATE_RELEASED", "description": "DESCRIPTION", "genre": "GENRE", "series": "SHOW",
+            "season": "SEASON_NUMBER", "episode": "EPISODE_SORT", "episode_id": "EPISODE_ID", "network": "NETWORK",
+            "album": "ALBUM", "artist": "ARTIST", "comment": "COMMENT"}
+READ_ALIASES = {"DATE": "date", "SUMMARY": "description", "SYNOPSIS": "description"}
+IMAGE_TYPES = {"jpeg": ("cover.jpg", "image/jpeg"), "png": ("cover.png", "image/png")}
+
+
+def tool(name):
+    """The path to an MKVToolNix program, or None if it is not installed."""
+    found = shutil.which(name)
+    if found:
+        return found
+    if platform.system() == "Windows":
+        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")):
+            candidate = Path(base) / "MKVToolNix" / f"{name}.exe"
+            if base and candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def run(command):
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=flags)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(tr("MKVToolNix could not run: {v0}").format(v0=error)) from error
+    # mkvpropedit exits with 1 for warnings; only 2 and above are errors.
+    if result.returncode >= 2:
+        raise RuntimeError(tr("MKVToolNix could not change the file: {v0}").format(v0=(result.stdout + result.stderr).strip()[-400:]))
+    return result
+
+
+def cover_attachments(data):
+    """(attachment number, file name, MIME type) for each embedded cover image, numbered as mkvextract counts them.
+    FFprobe lists image attachments as video streams marked as attached pictures, and other files as attachments."""
+    covers, number = [], 0
+    for stream in data.get("streams", []):
+        if not isinstance(stream, dict):
+            continue
+        attached_picture = stream.get("codec_type") == "video" and (stream.get("disposition") or {}).get("attached_pic") \
+            and (stream.get("tags") or {}).get("filename")
+        if stream.get("codec_type") != "attachment" and not attached_picture:
+            continue
+        number += 1
+        tags = stream.get("tags") or {}
+        name, mime = tags.get("filename", ""), tags.get("mimetype", "")
+        if name.lower().startswith("cover") and mime.startswith("image/"):
+            covers.append((number, name, mime))
+    return covers
+
+
+def read_mkv(path):
+    """(tags, all global tags, has cover, cover bytes) for an MKV. Cover bytes need mkvextract and are None without it."""
+    data = probe_media(path)
+    raw = {key: str(value) for key, value in ((data.get("format") or {}).get("tags") or {}).items()}
+    names = {tag: field for field, tag in MKV_TAGS.items()}
+    values = {}
+    for key, value in raw.items():
+        field = "title" if key == "title" else names.get(key.upper()) or READ_ALIASES.get(key.upper())
+        if field and value and field not in values:
+            values[field] = value
+    covers = cover_attachments(data)
+    cover = None
+    extract = tool("mkvextract")
+    if covers and extract:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "cover"
+            try:
+                run([extract, str(path), "attachments", f"{covers[0][0]}:{target}"])
+                cover = target.read_bytes() if target.is_file() else None
+            except (RuntimeError, OSError):
+                cover = None
+    return values, raw, bool(covers), cover
+
+
+def tags_xml(tags):
+    """A Matroska global tags file for the given names and values."""
+    simple = "".join(f"<Simple><Name>{escape(name)}</Name><String>{escape(value)}</String></Simple>" for name, value in tags.items())
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE Tags SYSTEM "matroskatags.dtd">\n'
+            f"<Tags><Tag><Targets><TargetTypeValue>50</TargetTypeValue></Targets>{simple}</Tag></Tags>\n")
+
+
+def merged_tags(raw, values, locks, clear_missing=False):
+    """The global tags to write: the file's existing tags, with each reviewed, unlocked, non-empty field replaced.
+    With `clear_missing`, fields without a value are removed, which puts back a file's earlier tags exactly."""
+    tags = {key: value for key, value in raw.items() if key != "title"}
+    for field, name in MKV_TAGS.items():
+        value = (values.get(field) or "").strip()
+        if field in locks or not (value or clear_missing):
+            continue
+        for key in [key for key in tags if key.upper() == name or READ_ALIASES.get(key.upper()) == field]:
+            del tags[key]
+        if value:
+            tags[name] = value
+    return tags
+
+
+def write_mkv(path, values, locks=(), artwork=None, artwork_type="", remove_artwork=False, lock_artwork=False, clear_missing=False):
+    """Write tags, the segment title, and cover art into an MKV in place with mkvpropedit."""
+    executable = tool("mkvpropedit")
+    if executable is None:
+        raise RuntimeError(tr("MKVToolNix is not installed, so MKV tags cannot be written."))
+    data = probe_media(path)
+    raw = {key: str(value) for key, value in ((data.get("format") or {}).get("tags") or {}).items()}
+    with tempfile.TemporaryDirectory() as folder:
+        xml = Path(folder) / "tags.xml"
+        xml.write_text(tags_xml(merged_tags(raw, values, set(locks), clear_missing)), encoding="utf-8")
+        command = [executable, str(path), "--tags", f"global:{xml}"]
+        title = (values.get("title") or "").strip()
+        if title and "title" not in locks:
+            command += ["--edit", "info", "--set", f"title={title}"]
+        elif clear_missing and "title" not in locks and "title" in raw:
+            command += ["--edit", "info", "--delete", "title"]
+        if not lock_artwork and (remove_artwork or artwork):
+            for _, name, _ in cover_attachments(data):
+                command += ["--delete-attachment", f"name:{name}"]
+            if artwork and not remove_artwork:
+                name, mime = IMAGE_TYPES.get(artwork_type, IMAGE_TYPES["jpeg"])
+                image = Path(folder) / name
+                image.write_bytes(artwork)
+                command += ["--attachment-name", name, "--attachment-mime-type", mime, "--add-attachment", str(image)]
+        run(command)
+
+
+def image_type(data):
+    return "png" if data and data.startswith(b"\x89PNG") else "jpeg"
+
+
+def restore_mkv(path, values, had_artwork, artwork):
+    """Put back an MKV's earlier tags and cover. A cover that could not be read before is left as it is."""
+    write_mkv(path, values, artwork=artwork, artwork_type=image_type(artwork), remove_artwork=not had_artwork,
+              lock_artwork=had_artwork and not artwork, clear_missing=True)
+
+
+class MkvTagBackup:
+    """Puts an MKV's earlier tags back if a later step of applying fails. mkvpropedit changes several places in the
+    file, so the old tags are written again rather than restoring saved bytes."""
+
+    def __init__(self, path, values, had_artwork, artwork):
+        self.path, self.values, self.had_artwork, self.artwork = Path(path), dict(values), had_artwork, artwork
+
+    def restore(self):
+        restore_mkv(self.path, self.values, self.had_artwork, self.artwork)
+
+    def discard(self):
+        pass
+
+    def moved_to(self, path):
+        self.path = Path(path)

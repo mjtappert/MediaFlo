@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 from pathlib import Path
 
@@ -9,13 +11,13 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
-from .i18n import tr
+from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
 from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .providers import make_client
-from .properties import compare_tracks, media_property_sections
+from .properties import compare_tracks, media_property_sections, track_labels
 from .queue_table import ReorderableTable
 from .workers import Worker
 
@@ -86,7 +88,7 @@ LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanis
 
 
 class ArtworkPicker(QDialog):
-    """Browse TMDB images as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
+    """Browse artwork from the matched source (and TVMaze for TV) as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
 
     def __init__(self, options, client, parent=None):
         super().__init__(parent)
@@ -285,28 +287,69 @@ def disclaimer_text():
     return tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app.")
 
 
-def show_disclaimer_once(parent, settings):
-    """Show the disclaimer on the first run only. The answer is remembered in settings."""
+class WelcomeDialog(QDialog):
+    """First-run welcome: the disclaimer and optional TMDB and TheTVDB keys in one window."""
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        close_only(self)
+        self.settings = settings
+        self.setWindowTitle(tr("Welcome to MediaFlo"))
+        self.setMinimumWidth(580)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        heading = QLabel(tr("Welcome to MediaFlo"))
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        disclaimer = QLabel(disclaimer_text())
+        disclaimer.setWordWrap(True)
+        layout.addWidget(disclaimer)
+        keys = QGroupBox(tr("Metadata keys"))
+        keys_layout = QVBoxLayout(keys)
+        keys_layout.setSpacing(10)
+        form = QFormLayout()
+        form.setVerticalSpacing(10)
+        keys_layout.addLayout(form)
+        self.tmdb_key = QLineEdit(keystore.load_key(settings))
+        self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
+        self.tmdb_key.setMinimumHeight(32)
+        form.addRow(tr("TMDB API key"), self.tmdb_key)
+        self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
+        self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
+        self.tvdb_key.setMinimumHeight(32)
+        form.addRow(tr("TheTVDB API key"), self.tvdb_key)
+        hint = QLabel(tr("A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata."))
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        keys_layout.addWidget(hint)
+        layout.addWidget(keys)
+        buttons = QDialogButtonBox()
+        start = buttons.addButton(tr("Get started"), QDialogButtonBox.ButtonRole.AcceptRole)
+        start.setObjectName("primary")
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+        self.adjustSize()
+
+    def accept(self):
+        """Save any keys that were entered. Empty fields leave a saved key alone."""
+        for field, source in ((self.tmdb_key, "tmdb"), (self.tvdb_key, "tvdb")):
+            if field.text().strip():
+                keystore.save_key(self.settings, field.text().strip(), source)
+        super().accept()
+
+
+def show_welcome_once(parent, settings):
+    """Show the welcome window on the first run only. Returns True if it was shown."""
     if settings.value("legal/disclaimer_accepted", False, type=bool):
-        return
-    QMessageBox.information(parent, tr("Before you start"), disclaimer_text())
+        return False
+    dialog = WelcomeDialog(settings, parent)
+    dialog.exec()
+    dialog.deleteLater()
     settings.setValue("legal/disclaimer_accepted", True)
-
-
-def show_key_notice_once(parent, settings, open_settings):
-    """On the first run, explain that TMDB or TheTVDB needs an API key, unless one is already saved."""
-    if settings.value("setup/key_notice_shown", False, type=bool):
-        return
     settings.setValue("setup/key_notice_shown", True)
-    if keystore.load_key(settings, "tmdb") or keystore.load_key(settings, "tvdb"):
-        return
-    box = QMessageBox(QMessageBox.Icon.Information, tr("Add an API key"),
-                      tr("MediaFlo needs a TMDB or TheTVDB API key to search movies. Add one, or both, in Settings → Metadata. TVMaze searches TV without a key."), parent=parent)
-    open_button = box.addButton(tr("Open Settings"), QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
-    box.exec()
-    if box.clickedButton() is open_button:
-        open_settings()
+    return True
 
 
 def natural_filename_key(name):
@@ -465,7 +508,7 @@ class BatchRenameDialog(QDialog):
             self.message.setText(str(error))
         else:
             subtitle_names = [", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in entry.subtitles) or "None" for entry in self.plan]
-            self.message.setText(tr("Previewing {v0} checked file(s). No files have been changed yet.").format(v0=len(self.plan)))
+            self.message.setText(plural(len(self.plan), "Previewing {v0} checked file. No files have been changed yet.", "Previewing {v0} checked files. No files have been changed yet.").format(v0=len(self.plan)))
         self.preview.setRowCount(0)
         self.preview.setRowCount(len(self.items))
         for row, item in enumerate(self.items):
@@ -482,7 +525,7 @@ class BatchRenameDialog(QDialog):
         self.update_preview()
         if not self.plan:
             return
-        if QMessageBox.question(self, tr("Rename files"), tr("Rename {v0} checked file(s) and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
+        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.", "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             super().accept()
@@ -538,6 +581,16 @@ class SettingsDialog(QDialog):
         appearance_hint.setWordWrap(True)
         appearance_form.addRow(appearance_hint)
         appearance_layout.addWidget(appearance_group)
+        session_group = QGroupBox(tr("Startup"))
+        session_layout = QVBoxLayout(session_group)
+        self.restore_queue = QCheckBox(tr("Restore the file list when MediaFlo starts"))
+        self.restore_queue.setChecked(settings.value("session/restore_queue", True, type=bool))
+        session_layout.addWidget(self.restore_queue)
+        session_hint = QLabel(tr("Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out."))
+        session_hint.setObjectName("hint")
+        session_hint.setWordWrap(True)
+        session_layout.addWidget(session_hint)
+        appearance_layout.addWidget(session_group)
         appearance_layout.addStretch()
         self.tabs.addTab(appearance_page, tr("Appearance"))
 
@@ -561,6 +614,14 @@ class SettingsDialog(QDialog):
         self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
         self.write_nfo.setToolTip(tr("Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default."))
         output_group_layout.addWidget(self.write_nfo)
+        self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
+        self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
+        self.write_in_place.setToolTip(tr("Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing, and copies the video instead when the new tags would not fit. Moving to another drive always copies."))
+        output_group_layout.addWidget(self.write_in_place)
+        self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
+        self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
+        self.write_posters.setToolTip(tr("Saves posters in the show folder when it is known: when TV is organized, or when the episode is in a Season folder. Existing posters are kept unless you choose one in the Artwork tab."))
+        output_group_layout.addWidget(self.write_posters)
         output_hint = QLabel(tr("Matched TV: Show Name (Year) / Season 01. If the year is unknown, the show folder has no year. Movies go directly in the save location. Leave the location blank to save beside the original; organizing TV requires a save location. Batch rename stays in the original folder."))
         output_hint.setWordWrap(True)
         output_hint.setObjectName("hint")
@@ -833,7 +894,7 @@ class MatchReviewDialog(QDialog):
         self.requested = set()
         self.alive = True
         layout = QVBoxLayout(self)
-        heading = QLabel(tr("Choose matches for {v0} file(s)").format(v0=len(self.rows)))
+        heading = QLabel(plural(len(self.rows), "Choose matches for {v0} file", "Choose matches for {v0} files").format(v0=len(self.rows)))
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
@@ -1000,7 +1061,7 @@ class MatchReviewDialog(QDialog):
 
     def update_summary(self):
         count = sum(choice is not None for choice in self.choices)
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Match {v0} file(s)").format(v0=count) if count else "Match files")
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(plural(count, "Match {v0} file", "Match {v0} files").format(v0=count) if count else "Match files")
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(count > 0)
 
     def set_all(self, choices):
@@ -1096,6 +1157,112 @@ class MatchReviewDialog(QDialog):
         super().done(result)
 
 
+class BatchEditDialog(QDialog):
+    """Set the same value in several files at once. Fields left blank are not changed."""
+
+    FIELDS = ("series", "season", "genre", "network", "album", "artist", "comment")
+
+    def __init__(self, count, labels, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Edit fields"))
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        heading = QLabel(plural(count, "Set fields for {v0} selected file. Blank fields are left as they are.",
+                                "Set fields for {v0} selected files. Blank fields are left as they are.").format(v0=count))
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        form = QFormLayout()
+        self.editors = {}
+        for name in self.FIELDS:
+            editor = QLineEdit()
+            editor.setPlaceholderText(tr("Leave unchanged"))
+            form.addRow(tr(labels[name]), editor)
+            self.editors[name] = editor
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.apply_button = buttons.addButton(tr("Set fields"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.apply_button.setObjectName("primary")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self):
+        return {name: editor.text().strip() for name, editor in self.editors.items() if editor.text().strip()}
+
+    def accept(self):
+        season = self.values().get("season")
+        if season is not None and not season.isdecimal():
+            QMessageBox.warning(self, tr("Edit fields"), tr("Season must be a whole number."))
+            self.editors["season"].setFocus()
+            return
+        super().accept()
+
+
+class ApplyPreviewDialog(QDialog):
+    """What applying will do to each checked file, shown before anything is written. `rows` holds
+    (file name, change lines, error); a file with an error will not be applied."""
+
+    def __init__(self, rows, summary, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Review changes"))
+        self.resize(900, 520)
+        self.rows = rows
+        layout = QVBoxLayout(self)
+        heading = QLabel(summary)
+        heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.table = QTableWidget(len(rows), 2)
+        self.table.setObjectName("applyPreview")
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("What will happen")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        failing = QColor(214, 69, 65, 90)
+        for row, (name, changes, error) in enumerate(rows):
+            text = tr("Will not be applied: {v0}").format(v0=error) if error else "\n".join(changes)
+            for column, value in enumerate((name, text)):
+                cell = QTableWidgetItem(value)
+                cell.setToolTip(value)
+                if error:
+                    cell.setBackground(failing)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnToContents(0)
+        self.table.resizeRowsToContents()
+        layout.addWidget(self.table, 1)
+        ready = sum(1 for _, _, error in rows if not error)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        export = buttons.addButton(tr("Export…"), QDialogButtonBox.ButtonRole.ActionRole)
+        export.clicked.connect(self.export)
+        self.apply_button = buttons.addButton(plural(ready, "Apply {v0} file", "Apply {v0} files").format(v0=ready), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.apply_button.setObjectName("primary")
+        self.apply_button.setEnabled(ready > 0)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def export_text(self):
+        """The preview as CSV, one line per change."""
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([tr("File"), tr("What will happen")])
+        for name, changes, error in self.rows:
+            for change in ([tr("Will not be applied: {v0}").format(v0=error)] if error else changes):
+                writer.writerow([name, change])
+        return output.getvalue()
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Export the planned changes"), "MediaFlo changes.csv", tr("CSV files (*.csv)"))
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.export_text(), encoding="utf-8-sig")
+        except OSError as error:
+            QMessageBox.warning(self, tr("Export"), tr("The changes could not be exported: {v0}").format(v0=error))
+
+
 class ResultsDialog(QDialog):
     """Per-file outcomes after matching, applying, or renaming."""
 
@@ -1173,59 +1340,77 @@ class UndoDialog(QDialog):
 
 
 class TrackComparisonDialog(QDialog):
-    """Audio and subtitle languages for each file. Files that differ from the most common set are listed first."""
+    """Audio and subtitle tracks for each file. Files that differ from the most common set are listed first."""
 
     def __init__(self, results, parent=None):
         super().__init__(parent)
         close_only(self)
         self.setWindowTitle(tr("Compare tracks"))
-        self.resize(860, 480)
-        profiles = {str(path): languages for path, languages, _ in results if languages is not None}
-        common, differences = compare_tracks(profiles)
+        self.resize(900, 500)
+        self.results = results
         layout = QVBoxLayout(self)
+        self.heading = QLabel()
+        self.heading.setObjectName("sectionTitle")
+        self.heading.setWordWrap(True)
+        layout.addWidget(self.heading)
+        options = QHBoxLayout()
+        self.merge_files = QCheckBox(tr("Treat subtitle files like embedded tracks"))
+        self.merge_files.setToolTip(tr("Count a linked subtitle file the same as an embedded subtitle track in that language."))
+        self.details = QCheckBox(tr("Compare codecs and channels"))
+        self.details.setToolTip(tr("Compare audio by codec and channel count as well as language, for example en AAC 2ch."))
+        for box in (self.merge_files, self.details):
+            box.toggled.connect(self.rebuild)
+            options.addWidget(box)
+        options.addStretch()
+        layout.addLayout(options)
+        self.table = QTableWidget(0, 4)
+        self.table.setObjectName("trackTable")
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.accept)
+        layout.addWidget(buttons)
+        self.rebuild()
+
+    def rebuild(self):
+        merge, details = self.merge_files.isChecked(), self.details.isChecked()
+        labels = {str(path): track_labels(info, merge, details) for path, info, _ in self.results if info is not None}
+        common, differences = compare_tracks(labels)
         differing = {name for name in differences if any(any(pair) for pair in differences[name].values())}
-        heading = QLabel(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
-            v0=len(differing), v1=len(profiles), v2=", ".join(sorted(common["audio"])) or tr("None"),
+        self.heading.setText(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
+            v0=len(differing), v1=len(labels), v2=", ".join(sorted(common["audio"])) or tr("None"),
             v3=", ".join(sorted(common["subtitle"])) or tr("None")))
-        heading.setObjectName("sectionTitle")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
         highlight = QColor("#c98a1b")
         highlight.setAlpha(90)
-        rows = sorted(results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
-        table = QTableWidget(len(rows), 4)
-        table.setObjectName("trackTable")
-        table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.verticalHeader().hide()
-        table.horizontalHeader().setStretchLastSection(True)
-        for row, (path, languages, error) in enumerate(rows):
+        rows = sorted(self.results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
+        self.table.setRowCount(len(rows))
+        for row, (path, info, error) in enumerate(rows):
             name = str(path)
-            if languages is None:
+            if info is None:
                 values = [path.name, "—", "—", tr("Could not read: {v0}").format(v0=error)]
                 flagged = set()
             else:
                 parts = []
                 for kind, label in (("audio", tr("audio")), ("subtitle", tr("subtitles"))):
-                    missing, extra = differences[str(path)][kind]
+                    missing, extra = differences[name][kind]
                     if missing:
                         parts.append(tr("Missing {v0}: {v1}").format(v0=label, v1=", ".join(missing)))
                     if extra:
                         parts.append(tr("Extra {v0}: {v1}").format(v0=label, v1=", ".join(extra)))
-                values = [path.name, ", ".join(languages["audio"]) or tr("None"), ", ".join(languages["subtitle"]) or tr("None"),
+                values = [path.name, ", ".join(labels[name]["audio"]) or tr("None"), ", ".join(labels[name]["subtitle"]) or tr("None"),
                           "; ".join(parts) or tr("Matches")]
                 flagged = {column for column, kind in ((1, "audio"), (2, "subtitle")) if any(differences[name][kind])}
                 if flagged:
                     flagged.add(3)
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(text)
-                cell.setToolTip(str(path) if column == 0 else text)
+                cell.setToolTip(name if column == 0 else text)
                 if column in flagged:
                     cell.setBackground(highlight)
-                table.setItem(row, column, cell)
-        table.resizeColumnsToContents()
-        layout.addWidget(table, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.accept)
-        layout.addWidget(buttons)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnsToContents()
+
 

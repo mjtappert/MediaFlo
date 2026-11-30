@@ -1,4 +1,4 @@
-"""Check GitHub for a newer MediaFlo release and download its source."""
+"""Check GitHub for a newer MediaFlo release and download its app package."""
 
 import re
 from pathlib import Path
@@ -29,9 +29,13 @@ def fetch_latest(session=None, timeout=10):
     response.raise_for_status()
     data = response.json()
     tag = data.get("tag_name") or ""
-    return {"version": tag.lstrip("vV"), "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
+    version = tag.lstrip("vV")
+    # Prefer the app package attached to the release; older releases only have GitHub's source archive.
+    package = next((asset.get("browser_download_url") for asset in data.get("assets") or []
+                    if asset.get("name") == f"MediaFlo-{version}.zip" and asset.get("browser_download_url")), None)
+    return {"version": version, "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
             "notes": data.get("body") or "",
-            "zip_url": data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}"}
+            "zip_url": package or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}"}
 
 
 def download(zip_url, folder, version, session=None):

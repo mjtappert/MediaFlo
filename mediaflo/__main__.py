@@ -4,7 +4,7 @@ from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
-from .dialogs import show_disclaimer_once, show_key_notice_once
+from .dialogs import show_welcome_once
 from .i18n import configure as configure_language, current_language
 from .ui import MainWindow
 
@@ -18,11 +18,12 @@ def main():
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
-    window = MainWindow(check_updates=True)
+    window = MainWindow(check_updates=True, restore_queue=True)
     app.setWindowIcon(window.windowIcon())
     window.show()
-    show_disclaimer_once(window, QSettings())
-    show_key_notice_once(window, QSettings(), window.configure)
+    window.recover_interrupted_writes()
+    if show_welcome_once(window, QSettings()):
+        window.refresh_key_banner()
     return app.exec()
 
 

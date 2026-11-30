@@ -1,5 +1,19 @@
 # Change notes
 
+## 0.8.0
+
+- Write MP4 tags in place, without copying the video, when the destination is on the same drive and the tags fit. The changed part of the file is backed up first and put back if a later step fails or MediaFlo closes unexpectedly. Otherwise the video is copied as before. Turn this off in Settings → Save location.
+- Support MKV files. They can be added, matched, renamed, and moved; tags and cover art are written in place with MKVToolNix when it is installed.
+- Review what Apply will do to each file before anything is written, and export the list as CSV.
+- Keep the file list, matches, and edits between sessions. Turn this off in Settings → Appearance → Startup.
+- Check subtitle contents: empty or unreadable files, missing cues, broken timing, text that is not UTF-8, and text in a different language than its label. Problems colour the Subtitles column and are listed in the Subtitles tab's new Quality column.
+- Save show and season posters in the show folder as Poster and Season 01, Season 02, and so on, from TMDB, TheTVDB, or TVMaze, or from an image you choose. Open ThePosterDB from the Artwork tab to download one yourself.
+- Edit the same field in several files at once with Edit fields… (Ctrl+E).
+- Compare tracks can count subtitle files like embedded tracks and compare audio codecs and channels.
+- One welcome window on first launch, with the disclaimer and optional TMDB and TheTVDB keys.
+- The Proposed column bolds renamed files and dims unchanged ones; inactive inspector tabs are easier to read; messages use proper singular and plural forms in English and French; Subtitles cells that open the Subtitles tab show a pointing hand; the artwork button now reads Browse artwork….
+- Releases include a MediaFlo-<version>.zip with only the app, and the updater downloads it. Tests run automatically on GitHub.
+
 ## 0.7.2
 
 - The Subtitles column is coloured when a file's subtitles need a look: red when linking needs attention, orange when a subtitle was linked by episode number alone, and yellow when subtitle settings leave it unrenamed. Click the cell to open the Subtitles tab.

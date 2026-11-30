@@ -9,21 +9,51 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
 from mediaflo import __version__
 from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
-from mediaflo.dialogs import ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
+
+
+def setUpModule():
+    """Keep undo history and the saved file list of every test window out of the real app-data folder."""
+    directory = tempfile.TemporaryDirectory()
+    patcher = patch.object(MainWindow, "state_root", return_value=Path(directory.name))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(directory.cleanup)
+    unittest.addModuleCleanup(delete_leftover_widgets)
+    preview = patch.object(ApplyPreviewDialog, "exec", return_value=QDialog.DialogCode.Accepted)
+    preview.start()
+    unittest.addModuleCleanup(preview.stop)
+
+
+def delete_leftover_widgets():
+    """Delete windows and dialogs tests left open, so Qt does not destroy them during interpreter shutdown."""
+    QThreadPool.globalInstance().waitForDone()
+    for widget in QApplication.topLevelWidgets():
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def accept_top_suggestions(dialog):
     dialog.use_top_suggestions()
     return QDialog.DialogCode.Accepted
 
+
+
+def dispose_window(window):
+    """Close and delete a window so Qt does not destroy it during interpreter shutdown."""
+    window.pool.waitForDone()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def wait_for_scan(window):
@@ -285,6 +315,97 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
         self.assertEqual(self.window.table.currentRow(), 0)
 
+    def test_proposed_column_marks_changed_names_and_dims_unchanged_ones(self):
+        same, renamed = self.folder / "Same.mp4", self.folder / "Old.mp4"
+        same.touch()
+        renamed.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [same, renamed])
+        rows = {item.path.name: row for row, item in enumerate(self.window.items)}
+        self.window.items[rows["Old.mp4"]].filename = "New.mp4"
+        self.window.refresh()
+        self.assertTrue(self.window.table.item(rows["Old.mp4"], 2).font().bold())
+        self.assertIn("Old.mp4", self.window.table.item(rows["Old.mp4"], 2).toolTip())
+        self.assertFalse(self.window.table.item(rows["Same.mp4"], 2).font().bold())
+        self.assertEqual(self.window.table.item(rows["Same.mp4"], 2).toolTip(), "Name unchanged")
+
+    def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        (self.folder / "Movie.en.srt").write_text("   ", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        quality = self.window.subtitle_preview.item(0, 4)
+        self.assertIn("empty", quality.text())
+        self.assertNotEqual(quality.background().style(), Qt.BrushStyle.NoBrush)
+        self.assertEqual(self.window.table.item(0, 3).data(Qt.ItemDataRole.UserRole), "red")
+        self.assertIn("Movie.en.srt: The subtitle file is empty.", self.window.table.item(0, 3).toolTip())
+
+    def test_poster_controls_show_for_matched_tv_and_remember_a_chosen_file(self):
+        video = self.folder / "Show - S01E02.mp4"
+        video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        self.assertTrue(self.window.poster_group.isHidden())
+        item = self.window.current
+        item.matched, item.kind, item.season, item.tmdb_id, item.match_source = True, "tv", 1, 5, "tmdb"
+        self.window.update_poster_controls()
+        self.assertFalse(self.window.poster_group.isHidden())
+        self.assertEqual(self.window.poster_rows["season"][0].text(), "Season 1 poster")
+        image = QImage(4, 6, QImage.Format.Format_RGB32)
+        image.fill(0)
+        poster = self.folder / "poster.png"
+        image.save(str(poster))
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(poster), "")):
+            self.window.choose_poster_file("show")
+        self.assertIn("poster.png", self.window.poster_rows["show"][1].text())
+        self.assertEqual(self.window.poster_choices[("tmdb", 5, None)][1], "png")
+        self.window.reset_poster("show")
+        self.assertNotIn(("tmdb", 5, None), self.window.poster_choices)
+
+    def test_batch_edit_sets_shared_fields_in_every_selected_file(self):
+        videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4", self.folder / "Other.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        rows = {item.path.name: row for row, item in enumerate(self.window.items)}
+        self.window.items[rows["Show - S01E02.mp4"]].locks.add("genre")
+        self.window.table.clearSelection()
+        for name in ("Show - S01E01.mp4", "Show - S01E02.mp4"):
+            self.window.table.selectionModel().select(self.window.table.model().index(rows[name], 1),
+                                                       self.window.table.selectionModel().SelectionFlag.Select | self.window.table.selectionModel().SelectionFlag.Rows)
+
+        def fill(dialog):
+            dialog.editors["series"].setText("Show")
+            dialog.editors["genre"].setText("Drama")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BatchEditDialog, "exec", fill):
+            self.window.batch_edit()
+        for name in ("Show - S01E01.mp4", "Show - S01E02.mp4"):
+            item = self.window.items[rows[name]]
+            self.assertEqual((item.values.get("series"), item.values.get("genre")), ("Show", "Drama"))
+            self.assertNotIn("genre", item.locks)
+        self.assertNotIn("series", self.window.items[rows["Other.mp4"]].values)
+        self.assertIn("Updated fields in 2 files", self.window.statusBar().currentMessage())
+
+    def test_batch_edit_rejects_a_season_that_is_not_a_number(self):
+        dialog = BatchEditDialog(2, {"series": "Series", "season": "Season", "genre": "Genres", "network": "Network",
+                                     "album": "Album", "artist": "Artist", "comment": "Comment"}, self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.editors["season"].setText("two")
+        with patch.object(QMessageBox, "warning") as warning:
+            dialog.accept()
+        warning.assert_called_once()
+        self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        dialog.editors["season"].setText("2")
+        self.assertEqual(dialog.values(), {"season": "2"})
+
     def test_save_location_settings_validate_and_persist(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.organize_tv.setChecked(True)
@@ -313,11 +434,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.sidecar.setChecked(True)
         self.window.settings.setValue("output/directory", str(destination))
         self.window.settings.setValue("output/organize_tv", True)
-        with patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No]) as question, \
+        with patch("mediaflo.ui.ApplyPreviewDialog") as preview, \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
              patch("mediaflo.ui.apply_item") as apply:
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
             self.window.apply_checked()
-        self.assertIn(str(destination), question.call_args_list[0].args[2])
-        self.assertIn(str(sidecar), question.call_args_list[1].args[2])
+        self.assertIn(str(destination), preview.call_args.args[1])
+        self.assertIn(str(sidecar), question.call_args.args[2])
         apply.assert_not_called()
 
     def test_media_properties_for_selected_file(self):
@@ -733,10 +856,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.sidecar.setChecked(True)
         sidecar = self.folder / "Movie.jpg"
         sidecar.write_bytes(b"old")
-        with patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No]) as question, \
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
              patch("mediaflo.ui.apply_item") as apply:
             self.window.apply_checked()
-        self.assertEqual(question.call_count, 2)
+        self.assertEqual(question.call_count, 1)
         self.assertIn(str(sidecar), question.call_args.args[2])
         apply.assert_not_called()
         self.assertEqual(sidecar.read_bytes(), b"old")
@@ -758,7 +881,7 @@ class BatchWorkflowTests(unittest.TestCase):
                      patch("mediaflo.ui.apply_item", return_value=[]), patch.object(QMessageBox, "information"):
                     self.window.apply_checked()
                     self.wait_for_worker()
-                self.assertEqual(question.call_count, 1)
+                question.assert_not_called()
 
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
@@ -1254,7 +1377,7 @@ class MatchReviewDialogTests(unittest.TestCase):
         dialog.candidates.setCurrentRow(0)
         self.assertIsNone(dialog.choices[1])
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
-        self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file(s)")
+        self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file")
 
 
     def test_poster_thumbnails_load_for_each_match_candidate(self):
@@ -1306,6 +1429,7 @@ class UndoDialogTests(unittest.TestCase):
             with patch("mediaflo.ui.QSettings", return_value=settings), \
                  patch.object(MainWindow, "history_root", return_value=folder / "history"):
                 window = MainWindow()
+            self.addCleanup(dispose_window, window)
             original = folder / "old name.mp4"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1", "-c:v", "mpeg4", "-y", str(original)], check=True)
             renamed = folder / "new name.mp4"
@@ -1327,6 +1451,91 @@ class UndoDialogTests(unittest.TestCase):
             self.assertEqual(window.history.batches(), [])
 
 
+class ApplyPreviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_preview_lists_changes_marks_failures_and_exports_csv(self):
+        rows = [("Old.mp4", ["Rename to New.mp4", "Update tags: Title"], ""), ("Broken.mp4", [], "Destination already exists")]
+        dialog = ApplyPreviewDialog(rows, "Review the changes")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.table.item(0, 1).text(), "Rename to New.mp4\nUpdate tags: Title")
+        self.assertIn("Destination already exists", dialog.table.item(1, 1).text())
+        self.assertNotEqual(dialog.table.item(1, 0).background().style(), Qt.BrushStyle.NoBrush)
+        self.assertEqual(dialog.apply_button.text(), "Apply 1 file")
+        self.assertEqual(dialog.export_text().splitlines(), [
+            "File,What will happen", "Old.mp4,Rename to New.mp4", "Old.mp4,Update tags: Title",
+            "Broken.mp4,Will not be applied: Destination already exists"])
+
+    def test_apply_is_disabled_when_nothing_can_be_applied(self):
+        dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match")], "Review")
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.apply_button.isEnabled())
+
+
+class SessionRestoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
+        state = patch.object(MainWindow, "state_root", return_value=self.folder / "state")
+        state.start()
+        self.addCleanup(state.stop)
+
+    def open_window(self):
+        with patch("mediaflo.ui.QSettings", return_value=self.settings):
+            window = MainWindow(restore_queue=True)
+        with patch("mediaflo.queue_store.read_existing"):
+            QApplication.processEvents()
+            wait_for_scan(window)
+        return window
+
+    def close_window(self, window):
+        with patch.object(QMessageBox, "question") as question:
+            window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return question
+
+    def test_the_file_list_is_kept_between_sessions(self):
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        window = self.open_window()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(window, [video])
+        window.items[0].values["title"] = "Pilot"
+        window.items[0].filename = "Show - S01E01 - Pilot.mp4"
+        window.load_current()
+        question = self.close_window(window)
+        question.assert_not_called()
+
+        reopened = self.open_window()
+        self.addCleanup(dispose_window, reopened)
+        self.assertEqual([item.path for item in reopened.items], [video])
+        self.assertEqual(reopened.items[0].values.get("title"), "Pilot")
+        self.assertEqual(reopened.items[0].filename, "Show - S01E01 - Pilot.mp4")
+        self.assertIn("Restored 1 file", reopened.statusBar().currentMessage())
+
+    def test_turning_restore_off_clears_the_saved_list(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        window = self.open_window()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(window, [video])
+        self.close_window(window)
+        self.settings.setValue("session/restore_queue", False)
+        window = self.open_window()
+        self.assertEqual(window.items, [])
+        self.close_window(window)
+        self.assertFalse((self.folder / "state" / "queue" / "queue.json").exists())
+
+
 class LinkedSubtitleLabelTests(unittest.TestCase):
     def test_linked_subtitles_are_labelled_by_language_and_captions(self):
         entries = [
@@ -1335,7 +1544,7 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
             SubtitleEntry(Path("/shows/Show - S01E01.fr.srt"), None, "Skipped by subtitle settings"),
             SubtitleEntry(Path("/shows/Show - S01E01.de.srt"), Path("/shows/Show - S01E01.de.srt"), "", True, True),
         ]
-        self.assertEqual(linked_subtitle_labels(entries), ["en (file)", "en SDH (file)", "unidentified (file)"])
+        self.assertEqual(linked_subtitle_labels(entries), ["en", "en SDH", "unidentified"])
 
 
 class ArtworkPickerSourceTests(unittest.TestCase):
@@ -1357,14 +1566,19 @@ class TrackComparisonDialogTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    @staticmethod
+    def info(audio, subtitle, files=(), detail=None):
+        return {"audio": audio, "audio_detail": detail or audio, "subtitle": subtitle, "subtitle_files": list(files)}
+
     def test_differing_files_come_first_and_mismatched_cells_are_highlighted(self):
         results = [
-            (Path("/shows/e01.mp4"), {"audio": ["eng", "fre"], "subtitle": ["eng"]}, ""),
-            (Path("/shows/e02.mp4"), {"audio": ["eng"], "subtitle": ["eng"]}, ""),
+            (Path("/shows/e01.mp4"), self.info(["eng", "fre"], ["eng"]), ""),
+            (Path("/shows/e02.mp4"), self.info(["eng"], ["eng"]), ""),
             (Path("/shows/e03.mp4"), None, "ffprobe failed"),
-            (Path("/shows/e04.mp4"), {"audio": ["eng", "fre"], "subtitle": ["eng", "spa forced"]}, ""),
+            (Path("/shows/e04.mp4"), self.info(["eng", "fre"], ["eng", "spa forced"]), ""),
         ]
         dialog = TrackComparisonDialog(results)
+        self.addCleanup(dialog.deleteLater)
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMinimizeButtonHint)
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
         self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
@@ -1382,6 +1596,22 @@ class TrackComparisonDialogTests(unittest.TestCase):
         self.assertEqual(table.item(2, 3).background().style(), Qt.BrushStyle.NoBrush)
         self.assertEqual(table.item(3, 3).background().style(), Qt.BrushStyle.NoBrush)
         self.assertIn("2 of 3 readable files differ", dialog.findChild(QLabel, "sectionTitle").text())
+
+    def test_options_merge_subtitle_files_and_compare_audio_details(self):
+        results = [
+            (Path("/shows/e01.mp4"), self.info(["en"], ["en"], detail=["en AAC 2ch"]), ""),
+            (Path("/shows/e02.mp4"), self.info(["en"], [], files=["en"], detail=["en AAC 2ch"]), ""),
+            (Path("/shows/e03.mp4"), self.info(["en"], ["en"], detail=["en AC3 6ch"]), ""),
+        ]
+        dialog = TrackComparisonDialog(results)
+        self.addCleanup(dialog.deleteLater)
+        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
+        dialog.merge_files.setChecked(True)
+        self.assertIn("0 of 3 readable files differ", dialog.heading.text())
+        dialog.details.setChecked(True)
+        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
+        self.assertEqual(dialog.table.item(0, 0).text(), "e03.mp4")
+        self.assertIn("Missing audio: en AAC 2ch", dialog.table.item(0, 3).text())
 
 
 class WindowTests(unittest.TestCase):
