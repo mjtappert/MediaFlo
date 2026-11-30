@@ -1,6 +1,6 @@
 # Change notes
 
-## Unreleased
+## 0.8.2
 
 - Retag files in their current folders even when a save location is set: uncheck Move to … beside Apply. The choice is remembered.
 - Files applied without problems leave the list after Apply; files with warnings or failures stay. Turn this off in Settings → Appearance → File list.
