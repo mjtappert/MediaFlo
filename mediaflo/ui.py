@@ -15,9 +15,9 @@ from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import rename_entry
 from .core import (CONFIDENCE_ORDER, DEFAULT_TEMPLATES, FIELDS, SOURCE_NAMES, SubtitleOptions, apply_item, artwork_sidecar_path, collect, fetch_candidate, find_candidates,
-                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, subtitle_link_concern, tvmaze_still_option)
+                   guess, proposed_filename, read_existing, subtitle_concern, subtitle_entries, subtitle_link_concern, tvmaze_still_option, describe_apply, plan_apply)
 from .dialogs import (ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog,
-                      ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key)
+                      ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog, natural_filename_key, ApplyPreviewDialog)
 from .properties import probe_media, read_track_languages
 from .providers import make_client
 from .history import History
@@ -1543,15 +1543,11 @@ class MainWindow(QMainWindow):
         if not selected:
             QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to apply."))
             return
-        subtitle_message = "Matching subtitles will also be renamed." if self.subtitles.isChecked() else "Subtitles will be left unchanged."
         destination = self.settings.value("output/directory", "", type=str)
         organize_tv = self.settings.value("output/organize_tv", False, type=bool)
-        location_message = tr("Save location: {v0}").format(v0=destination) if destination else "Save location: original folders"
-        if organize_tv:
-            location_message += "\nTV files will be organized into show and season folders."
-        if QMessageBox.question(self, tr("Apply changes"), tr("Tag and rename {v0} checked file(s)?\n{v1}\n{v2}\n\nFiles are copied before changes are committed. This requires free disk space equal to the largest file.").format(v0=len(selected), v1=subtitle_message, v2=location_message)) != QMessageBox.StandardButton.Yes:
-            return
         sidecar = self.sidecar.isChecked()
+        if not self.confirm_apply(selected, sidecar, destination, organize_tv):
+            return
         if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
             seen = set()
             overwritten = []
@@ -1592,6 +1588,24 @@ class MainWindow(QMainWindow):
             return outcomes
 
         self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
+
+    def confirm_apply(self, selected, sidecar, destination, organize_tv):
+        """Show what applying will do to each checked file. Returns True if the user chooses Apply."""
+        peers = [replace(item, values=item.values.copy()) for item in self.items]
+        nfo = self.settings.value("output/write_nfo", False, type=bool)
+        rows = []
+        for item in selected:
+            try:
+                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv)
+                rows.append((item.path.name, describe_apply(item, plan, nfo), ""))
+            except (OSError, ValueError) as error:
+                rows.append((item.path.name, [], str(error)))
+        lines = [plural(len(selected), "Review the changes to {v0} checked file before applying.",
+                        "Review the changes to {v0} checked files before applying.").format(v0=len(selected))]
+        lines.append(tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders"))
+        if organize_tv:
+            lines.append(tr("TV files will be organized into show and season folders."))
+        return ApplyPreviewDialog(rows, "\n".join(lines), self).exec() == QDialog.DialogCode.Accepted
 
     @staticmethod
     def state_root():

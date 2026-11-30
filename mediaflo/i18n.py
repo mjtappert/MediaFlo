@@ -181,8 +181,6 @@ FRENCH.update({
     "Matched to {v0}{v1} · {v2}.": "Associé à {v0}{v1} · {v2}.",
     "Browse {v0} artwork…": "Parcourir les images {v0}…",
     "Add your {v0} API key in Settings first.": "Ajoutez d'abord votre clé API {v0} dans les paramètres.",
-    "Tag and rename {v0} checked file(s)?\n{v1}\n{v2}\n\nFiles are copied before changes are committed. This requires free disk space equal to the largest file.":
-        "Marquer et renommer {v0} fichier(s) coché(s) ?\n{v1}\n{v2}\n\nLes fichiers sont copiés avant que les modifications soient écrites. Cela nécessite un espace libre égal au plus grand fichier.",
     "Overwrite artwork?": "Remplacer les images ?",
     "{v0}: {v1}": "{v0} : {v1}",
     "You have the latest version ({v0}).": "Vous avez la dernière version ({v0}).",
@@ -595,4 +593,29 @@ FRENCH.update({
 
 FRENCH.update({
     "Dutch": "Néerlandais",
+})
+
+FRENCH.update({
+    "Review changes": "Vérifier les modifications",
+    "What will happen": "Ce qui va se passer",
+    "Will not be applied: {v0}": "Ne sera pas appliqué : {v0}",
+    "Export…": "Exporter…",
+    "Export the planned changes": "Exporter les modifications prévues",
+    "CSV files (*.csv)": "Fichiers CSV (*.csv)",
+    "Export": "Exporter",
+    "The changes could not be exported: {v0}": "Les modifications n'ont pas pu être exportées : {v0}",
+    "Review the changes to {v0} checked file before applying.": "Vérifiez les modifications du fichier coché avant d'appliquer.",
+    "Review the changes to {v0} checked files before applying.": "Vérifiez les modifications des {v0} fichiers cochés avant d'appliquer.",
+    "Save location: original folders": "Dossier d'enregistrement : dossiers d'origine",
+    "TV files will be organized into show and season folders.": "Les séries seront rangées dans des dossiers de série et de saison.",
+    "Move to {v0}": "Déplacer vers {v0}",
+    "Rename to {v0}": "Renommer en {v0}",
+    "Update tags: {v0}": "Mettre à jour les étiquettes : {v0}",
+    "Remove the embedded artwork": "Supprimer l'image intégrée",
+    "Embed new artwork": "Intégrer une nouvelle image",
+    "Replace the artwork file {v0}": "Remplacer le fichier d'image {v0}",
+    "Write the artwork file {v0}": "Écrire le fichier d'image {v0}",
+    "Rename subtitle {v0} to {v1}": "Renommer le sous-titre {v0} en {v1}",
+    "Write {v0}": "Écrire {v0}",
+    "No changes": "Aucune modification",
 })

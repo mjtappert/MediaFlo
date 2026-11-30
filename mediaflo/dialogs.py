@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 from pathlib import Path
 
@@ -1145,6 +1147,71 @@ class MatchReviewDialog(QDialog):
     def done(self, result):
         self.alive = False
         super().done(result)
+
+
+class ApplyPreviewDialog(QDialog):
+    """What applying will do to each checked file, shown before anything is written. `rows` holds
+    (file name, change lines, error); a file with an error will not be applied."""
+
+    def __init__(self, rows, summary, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Review changes"))
+        self.resize(900, 520)
+        self.rows = rows
+        layout = QVBoxLayout(self)
+        heading = QLabel(summary)
+        heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.table = QTableWidget(len(rows), 2)
+        self.table.setObjectName("applyPreview")
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("What will happen")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        failing = QColor(214, 69, 65, 90)
+        for row, (name, changes, error) in enumerate(rows):
+            text = tr("Will not be applied: {v0}").format(v0=error) if error else "\n".join(changes)
+            for column, value in enumerate((name, text)):
+                cell = QTableWidgetItem(value)
+                cell.setToolTip(value)
+                if error:
+                    cell.setBackground(failing)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnToContents(0)
+        self.table.resizeRowsToContents()
+        layout.addWidget(self.table, 1)
+        ready = sum(1 for _, _, error in rows if not error)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        export = buttons.addButton(tr("Export…"), QDialogButtonBox.ButtonRole.ActionRole)
+        export.clicked.connect(self.export)
+        self.apply_button = buttons.addButton(plural(ready, "Apply {v0} file", "Apply {v0} files").format(v0=ready), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.apply_button.setObjectName("primary")
+        self.apply_button.setEnabled(ready > 0)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def export_text(self):
+        """The preview as CSV, one line per change."""
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([tr("File"), tr("What will happen")])
+        for name, changes, error in self.rows:
+            for change in ([tr("Will not be applied: {v0}").format(v0=error)] if error else changes):
+                writer.writerow([name, change])
+        return output.getvalue()
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Export the planned changes"), "MediaFlo changes.csv", tr("CSV files (*.csv)"))
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.export_text(), encoding="utf-8-sig")
+        except OSError as error:
+            QMessageBox.warning(self, tr("Export"), tr("The changes could not be exported: {v0}").format(v0=error))
 
 
 class ResultsDialog(QDialog):

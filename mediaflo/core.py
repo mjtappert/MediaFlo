@@ -883,6 +883,32 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return ApplyPlan(target, same, sidecar_path, subtitle_moves)
 
 
+def describe_apply(item, plan, nfo=False):
+    """Plain lines describing what applying will change for one file, for the preview before anything is written."""
+    changes = []
+    if not plan.same:
+        if plan.target.parent != item.path.parent:
+            changes.append(tr("Move to {v0}").format(v0=plan.target))
+        else:
+            changes.append(tr("Rename to {v0}").format(v0=plan.target.name))
+    fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
+              and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
+    if fields:
+        changes.append(tr("Update tags: {v0}").format(v0=", ".join(fields)))
+    if not item.lock_artwork:
+        if item.artwork_choice == "remove" and item.existing_artwork:
+            changes.append(tr("Remove the embedded artwork"))
+        elif item.artwork and item.artwork != item.existing_artwork_data:
+            changes.append(tr("Embed new artwork"))
+    if plan.sidecar_path:
+        message = "Replace the artwork file {v0}" if plan.sidecar_path.exists() else "Write the artwork file {v0}"
+        changes.append(tr(message).format(v0=plan.sidecar_path.name))
+    changes.extend(tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name) for old, new in plan.subtitle_moves)
+    if nfo and not plan.target.with_suffix(".nfo").exists():
+        changes.append(tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name))
+    return changes or [tr("No changes")]
+
+
 def stage_apply(item, plan):
     """Write every new file beside the target without touching the originals yet."""
     from mutagen.mp4 import MP4, MP4Cover

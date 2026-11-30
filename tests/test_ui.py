@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDial
 
 from mediaflo import __version__
 from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
-from mediaflo.dialogs import ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
@@ -28,6 +28,9 @@ def setUpModule():
     unittest.addModuleCleanup(patcher.stop)
     unittest.addModuleCleanup(directory.cleanup)
     unittest.addModuleCleanup(delete_leftover_widgets)
+    preview = patch.object(ApplyPreviewDialog, "exec", return_value=QDialog.DialogCode.Accepted)
+    preview.start()
+    unittest.addModuleCleanup(preview.stop)
 
 
 def delete_leftover_widgets():
@@ -368,11 +371,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.sidecar.setChecked(True)
         self.window.settings.setValue("output/directory", str(destination))
         self.window.settings.setValue("output/organize_tv", True)
-        with patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No]) as question, \
+        with patch("mediaflo.ui.ApplyPreviewDialog") as preview, \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
              patch("mediaflo.ui.apply_item") as apply:
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
             self.window.apply_checked()
-        self.assertIn(str(destination), question.call_args_list[0].args[2])
-        self.assertIn(str(sidecar), question.call_args_list[1].args[2])
+        self.assertIn(str(destination), preview.call_args.args[1])
+        self.assertIn(str(sidecar), question.call_args.args[2])
         apply.assert_not_called()
 
     def test_media_properties_for_selected_file(self):
@@ -788,10 +793,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.sidecar.setChecked(True)
         sidecar = self.folder / "Movie.jpg"
         sidecar.write_bytes(b"old")
-        with patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No]) as question, \
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
              patch("mediaflo.ui.apply_item") as apply:
             self.window.apply_checked()
-        self.assertEqual(question.call_count, 2)
+        self.assertEqual(question.call_count, 1)
         self.assertIn(str(sidecar), question.call_args.args[2])
         apply.assert_not_called()
         self.assertEqual(sidecar.read_bytes(), b"old")
@@ -813,7 +818,7 @@ class BatchWorkflowTests(unittest.TestCase):
                      patch("mediaflo.ui.apply_item", return_value=[]), patch.object(QMessageBox, "information"):
                     self.window.apply_checked()
                     self.wait_for_worker()
-                self.assertEqual(question.call_count, 1)
+                question.assert_not_called()
 
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
@@ -1381,6 +1386,29 @@ class UndoDialogTests(unittest.TestCase):
             self.assertTrue(original.exists())
             self.assertFalse(renamed.exists())
             self.assertEqual(window.history.batches(), [])
+
+
+class ApplyPreviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_preview_lists_changes_marks_failures_and_exports_csv(self):
+        rows = [("Old.mp4", ["Rename to New.mp4", "Update tags: Title"], ""), ("Broken.mp4", [], "Destination already exists")]
+        dialog = ApplyPreviewDialog(rows, "Review the changes")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.table.item(0, 1).text(), "Rename to New.mp4\nUpdate tags: Title")
+        self.assertIn("Destination already exists", dialog.table.item(1, 1).text())
+        self.assertNotEqual(dialog.table.item(1, 0).background().style(), Qt.BrushStyle.NoBrush)
+        self.assertEqual(dialog.apply_button.text(), "Apply 1 file")
+        self.assertEqual(dialog.export_text().splitlines(), [
+            "File,What will happen", "Old.mp4,Rename to New.mp4", "Old.mp4,Update tags: Title",
+            "Broken.mp4,Will not be applied: Destination already exists"])
+
+    def test_apply_is_disabled_when_nothing_can_be_applied(self):
+        dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match")], "Review")
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.apply_button.isEnabled())
 
 
 class SessionRestoreTests(unittest.TestCase):
