@@ -49,10 +49,15 @@ def run(command):
 
 
 def cover_attachments(data):
-    """(attachment number, file name, MIME type) for each embedded cover image, numbered as mkvextract counts them."""
+    """(attachment number, file name, MIME type) for each embedded cover image, numbered as mkvextract counts them.
+    FFprobe lists image attachments as video streams marked as attached pictures, and other files as attachments."""
     covers, number = [], 0
     for stream in data.get("streams", []):
-        if not isinstance(stream, dict) or stream.get("codec_type") != "attachment":
+        if not isinstance(stream, dict):
+            continue
+        attached_picture = stream.get("codec_type") == "video" and (stream.get("disposition") or {}).get("attached_pic") \
+            and (stream.get("tags") or {}).get("filename")
+        if stream.get("codec_type") != "attachment" and not attached_picture:
             continue
         number += 1
         tags = stream.get("tags") or {}

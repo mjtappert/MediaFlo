@@ -91,6 +91,20 @@ class MkvWithoutMkvToolNixTests(unittest.TestCase):
             self.assertIsNone(item.undo_log["tags"])
 
 
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+class MkvCoverDetectionTests(unittest.TestCase):
+    def test_an_attached_cover_image_is_found(self):
+        with tempfile.TemporaryDirectory() as directory, patch("mediaflo.mkv.tool", return_value=None):
+            folder = Path(directory)
+            cover, base, video = folder / "cover.png", make_mkv(folder / "base.mkv"), folder / "with cover.mkv"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=32x48:d=0.1", "-frames:v", "1", "-y", str(cover)], check=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(base), "-attach", str(cover), "-metadata:s:t", "mimetype=image/png",
+                            "-metadata:s:t", "filename=cover.png", "-c", "copy", "-y", str(video)], check=True)
+            _, _, has_cover, _ = mkv.read_mkv(video)
+            self.assertTrue(has_cover)
+            self.assertFalse(mkv.read_mkv(base)[2])
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and mkv.tool("mkvpropedit") and mkv.tool("mkvextract"), "MKVToolNix and ffmpeg are needed")
 class MkvToolNixTests(unittest.TestCase):
     def setUp(self):
@@ -100,11 +114,14 @@ class MkvToolNixTests(unittest.TestCase):
 
     def test_tags_and_cover_round_trip(self):
         video = make_mkv(self.folder / "show.mkv")
-        mkv.write_mkv(video, {"title": "Pilot", "series": "Show", "season": "1", "episode": "2"}, artwork=PNG, artwork_type="png")
+        image = self.folder / "cover.png"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=32x48:d=0.1", "-frames:v", "1", "-y", str(image)], check=True)
+        artwork = image.read_bytes()
+        mkv.write_mkv(video, {"title": "Pilot", "series": "Show", "season": "1", "episode": "2"}, artwork=artwork, artwork_type="png")
         values, _, has_cover, cover = mkv.read_mkv(video)
         self.assertEqual((values["title"], values["series"], values["season"], values["episode"]), ("Pilot", "Show", "1", "2"))
         self.assertTrue(has_cover)
-        self.assertEqual(cover, PNG)
+        self.assertEqual(cover, artwork)
         mkv.restore_mkv(video, {"title": "Old title"}, False, None)
         values, _, has_cover, _ = mkv.read_mkv(video)
         self.assertEqual(values, {"title": "Old title"})
