@@ -10,11 +10,12 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
 from mediaflo import __version__
-from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions
+from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
+                           set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.queue_table import QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
@@ -72,6 +73,8 @@ def add_and_wait(window, paths):
 
 
 def preview_rows(table):
+    if hasattr(table, "cards"):
+        return [card.text() for card in table.cards]
     return [" | ".join(table.item(row, column).text() for column in range(table.columnCount())) for row in range(table.rowCount())]
 
 
@@ -90,17 +93,21 @@ class QueueLayoutTests(unittest.TestCase):
             header = window.table.horizontalHeader()
             self.assertIsInstance(header, QueueHeader)
             self.assertTrue(header.sectionsMovable())
-            self.assertGreaterEqual(header.sectionSize(0), header.fontMetrics().horizontalAdvance("Apply") + 40)
+            self.assertEqual(window.table.horizontalHeaderItem(0).text(), "")
+            self.assertLessEqual(header.sectionSize(0), 32)
             for column in range(header.count()):
                 self.assertEqual(header.sectionResizeMode(column), QHeaderView.ResizeMode.Interactive)
-                self.assertIn("reorder", window.table.horizontalHeaderItem(column).toolTip())
+                self.assertIn("check every file" if column == 0 else "reorder", window.table.horizontalHeaderItem(column).toolTip())
             window.splitter.moveSplitter(480, 0)
             header.moveSection(header.visualIndex(2), 0)
-            header.resizeSection(1, 237)
+            header.resizeSection(4, 237)
             header.resizeSection(2, 185)
+            # A layout saved by an older version kept the check box column at least 90 wide.
+            header.setMinimumSectionSize(90)
+            header.resizeSection(0, 90)
             self.app.processEvents()
             self.assertIsNotNone(settings.value("layout/split_state"))
-            self.assertIsNotNone(settings.value("queue/header_state"))
+            self.assertIsNotNone(settings.value("queue/header_state_v2"))
             window.close()
             window.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -111,8 +118,10 @@ class QueueLayoutTests(unittest.TestCase):
                 reopened.show()
                 self.app.processEvents()
                 restored = reopened.table.horizontalHeader()
+                self.assertLessEqual(restored.sectionSize(0), 32)
                 self.assertEqual(restored.logicalIndex(0), 2)
-                self.assertEqual(restored.sectionSize(1), 237)
+                self.assertEqual(restored.sectionSize(4), 237)
+                self.assertTrue(restored.isSectionHidden(1))
                 self.assertEqual(restored.sectionSize(2), 185)
                 # Compare proportions: the offscreen screen can clamp the restored window height.
                 # The restored size depends on the screen, so only check that the saved split was applied.
@@ -173,6 +182,9 @@ class QueueLayoutTests(unittest.TestCase):
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
+
+
+NO_DETAILS = dict.fromkeys(MEDIA_FIELDS, "")
 
 
 class BatchWorkflowTests(unittest.TestCase):
@@ -337,9 +349,11 @@ class BatchWorkflowTests(unittest.TestCase):
             add_and_wait(self.window, [video])
         self.window.table.selectRow(0)
         self.app.processEvents()
-        quality = self.window.subtitle_preview.item(0, 4)
-        self.assertIn("empty", quality.text())
-        self.assertNotEqual(quality.background().style(), Qt.BrushStyle.NoBrush)
+        card = self.window.subtitle_list.cards[0]
+        self.assertIn("empty", card.text())
+        self.assertEqual(card.level, "red")
+        self.assertIn("File problem", card.text())
+        self.assertIn("1 subtitle should be checked", self.window.subtitle_banner.text())
         self.assertEqual(self.window.table.item(0, 3).data(Qt.ItemDataRole.UserRole), "red")
         self.assertIn("Movie.en.srt: The subtitle file is empty.", self.window.table.item(0, 3).toolTip())
 
@@ -424,7 +438,7 @@ class BatchWorkflowTests(unittest.TestCase):
         video.touch()
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [video])
-        with patch("mediaflo.ui.ApplyPreviewDialog") as preview, patch("mediaflo.ui.apply_item", return_value=[]) as apply, \
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch("mediaflo.ui_apply.apply_item", return_value=[]) as apply, \
              patch.object(QMessageBox, "information"):
             preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
             self.window.apply_checked()
@@ -448,8 +462,8 @@ class BatchWorkflowTests(unittest.TestCase):
             return QDialog.DialogCode.Accepted
 
         info = {"duration": 60.0, "stream": {}}
-        with patch("mediaflo.ui.video_info", return_value=info), \
-             patch("mediaflo.ui.grab_frame", return_value=(b"\x89PNG frame", "png")) as grab, \
+        with patch("mediaflo.ui_review.video_info", return_value=info), \
+             patch("mediaflo.ui_review.grab_frame", return_value=(b"\x89PNG frame", "png")) as grab, \
              patch.object(FrameGrabDialog, "exec", choose_same_time):
             self.window.grab_frame_artwork()
             self.wait_for_worker()
@@ -489,9 +503,9 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.sidecar.setChecked(True)
         self.window.settings.setValue("output/directory", str(destination))
         self.window.settings.setValue("output/organize_tv", True)
-        with patch("mediaflo.ui.ApplyPreviewDialog") as preview, \
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, \
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
-             patch("mediaflo.ui.apply_item") as apply:
+             patch("mediaflo.ui_apply.apply_item") as apply:
             preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
             self.window.apply_checked()
         self.assertIn(str(destination), preview.call_args.args[1])
@@ -507,11 +521,11 @@ class BatchWorkflowTests(unittest.TestCase):
         data = {"streams": [{"codec_type": "video", "width": 1920, "height": 1080},
                             {"codec_type": "audio", "codec_name": "aac", "tags": {"language": "fra"}}]}
         dialog = MediaPropertiesDialog(video, data, self.window)
-        self.assertIn("Audio track 1", [group.title() for group in dialog.findChildren(QGroupBox)])
+        self.assertIn("Audio track 1", [title.text() for title in dialog.findChildren(QLabel, "cardTitle")])
         self.assertTrue(any(label.text() == "1920 × 1080" for label in dialog.findChildren(QLabel)))
         dialog.deleteLater()
-        with patch("mediaflo.ui.probe_media", return_value=data) as probe, \
-             patch("mediaflo.ui.MediaPropertiesDialog.exec", return_value=0) as show:
+        with patch("mediaflo.ui_review.probe_media", return_value=data) as probe, \
+             patch("mediaflo.ui_review.MediaPropertiesDialog.exec", return_value=0) as show:
             self.window.properties_button.click()
             self.wait_for_worker()
             probe.assert_called_once_with(video)
@@ -523,7 +537,7 @@ class BatchWorkflowTests(unittest.TestCase):
         video.touch()
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [video])
-        with patch("mediaflo.ui.probe_media", side_effect=RuntimeError("Unable to read")), \
+        with patch("mediaflo.ui_review.probe_media", side_effect=RuntimeError("Unable to read")), \
              patch.object(QMessageBox, "warning") as warning:
             self.window.properties_button.click()
             self.wait_for_worker()
@@ -604,7 +618,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectRow(0)
         self.app.processEvents()
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
-        with patch("mediaflo.ui.ArtworkPicker") as picker:
+        with patch("mediaflo.ui_review.ArtworkPicker") as picker:
             picker.return_value.exec.return_value = QDialog.DialogCode.Rejected
             self.window.show_artwork_options(item, signature, "tmdb", "secret", options)
             self.assertEqual(item.artwork, b"prior")
@@ -683,7 +697,12 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "About"])
+                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Keyboard shortcuts", "About"])
+        shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
+        self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
+        self.assertEqual(len(shortcuts), 10)
+        toolbar = [self.window.add_button, self.window.search_button, self.window.match_all_button, self.window.labels_button, self.window.remove_button]
+        self.assertEqual(len({button.height() or button.minimumHeight() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")
         self.assertEqual(dialog.tmdb_key.echoMode(), QLineEdit.EchoMode.Password)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
@@ -806,6 +825,45 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([item.path for item in self.window.items], paths)
         self.assertEqual(self.window.filename.text(), "Pending.mp4")
 
+    def test_apply_box_is_centred_and_pills_are_not_cut_short(self):
+        movie, = self.matched_movies("Movie.mp4")
+        movie.status = "Done with warning: something"
+        self.window.refresh()
+        self.window.show()
+        self.app.processEvents()
+        table = self.window.table
+        rect = table.visualItemRect(table.item(0, 0))
+        centre = rect.center()
+        self.assertTrue(movie.selected)
+        for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+            QApplication.sendEvent(table.viewport(), QMouseEvent(kind, QPointF(centre), QPointF(table.viewport().mapToGlobal(centre)),
+                                                                 Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        self.assertFalse(movie.selected)
+        font = QFont(table.font())
+        font.setBold(True)
+        label = table.item(0, 4).data(Qt.ItemDataRole.UserRole + 1)[1]
+        self.assertGreater(table.horizontalHeader().sectionSize(4), QFontMetrics(font).horizontalAdvance(label) + 30)
+
+    def test_the_apply_heading_checks_all_none_then_the_earlier_choice(self):
+        first, second, third = self.matched_movies("First.mp4", "Second.mp4", "Third.mp4")
+        third.selected = False
+        self.window.refresh()
+        header = self.window.table.horizontalHeader()
+        self.assertEqual(header.check_state, Qt.CheckState.PartiallyChecked)
+        header.checkClicked.emit()
+        self.assertEqual([item.selected for item in (first, second, third)], [True, True, True])
+        self.assertEqual(header.check_state, Qt.CheckState.Checked)
+        header.checkClicked.emit()
+        self.assertEqual([item.selected for item in (first, second, third)], [False, False, False])
+        self.assertEqual(header.check_state, Qt.CheckState.Unchecked)
+        header.checkClicked.emit()
+        self.assertEqual([item.selected for item in (first, second, third)], [True, True, False])
+        self.window.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+        header.checkClicked.emit()
+        header.checkClicked.emit()
+        header.checkClicked.emit()
+        self.assertEqual([item.selected for item in (first, second, third)], [True, False, False])
+
     def test_queue_drop_reorders_rows_and_still_accepts_external_files(self):
         paths = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4")]
         for path in paths:
@@ -816,7 +874,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.app.processEvents()
         event = Mock()
         event.source.return_value = self.window.table
-        event.position.return_value = QPointF(self.window.table.visualItemRect(self.window.table.item(2, 1)).bottomLeft())
+        event.position.return_value = QPointF(self.window.table.visualItemRect(self.window.table.item(2, 2)).bottomLeft())
         self.window.table.dropEvent(event)
         self.assertEqual([item.path.name for item in self.window.items], ["Second.mp4", "Third.mp4", "First.mp4"])
         self.assertEqual(self.window.table.currentRow(), 2)
@@ -874,7 +932,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             dialog.accept()
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
-        with patch("mediaflo.ui.BatchRenameDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted), \
+        with patch("mediaflo.ui_apply.BatchRenameDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted), \
              patch.object(QMessageBox, "information"):
             self.window.batch_rename()
         self.assertFalse(self.window.has_unwritten_changes())
@@ -913,7 +971,7 @@ class BatchWorkflowTests(unittest.TestCase):
         sidecar = self.folder / "Movie.jpg"
         sidecar.write_bytes(b"old")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
-             patch("mediaflo.ui.apply_item") as apply:
+             patch("mediaflo.ui_apply.apply_item") as apply:
             self.window.apply_checked()
         self.assertEqual(question.call_count, 1)
         self.assertIn(str(sidecar), question.call_args.args[2])
@@ -934,10 +992,199 @@ class BatchWorkflowTests(unittest.TestCase):
                 item.lock_artwork = locked
                 self.window.settings.setValue("artwork/warn_overwrite", warn)
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question, \
-                     patch("mediaflo.ui.apply_item", return_value=[]), patch.object(QMessageBox, "information"):
+                     patch("mediaflo.ui_apply.apply_item", return_value=[]), patch.object(QMessageBox, "information"):
                     self.window.apply_checked()
                     self.wait_for_worker()
                 question.assert_not_called()
+
+    def matched_movies(self, *names):
+        items = [Item(path=self.folder / name, query=Path(name).stem, filename=name) for name in names]
+        self.window.items = items
+        for item in items:
+            self.window.set_match(item, ({"title": Path(item.path.name).stem, "date": "2020"}, None, "", "", 42))
+        self.window.refresh()
+        return items
+
+    def label_actions(self, presets=""):
+        if presets:
+            self.window.settings.setValue("filenames/labels", presets)
+        self.window.fill_labels_menu(self.window.labels_menu)
+        return {action.text().split("\t")[0]: action for action in self.window.labels_menu.actions() if action.isCheckable()}
+
+    def test_labels_menu_adds_and_removes_a_label_on_the_selected_files(self):
+        first, second, third = self.matched_movies("First.mp4", "Second.mp4", "Third.mp4")
+        self.window.table.selectRow(0)
+        self.window.table.selectionModel().select(self.window.table.model().index(1, 0),
+                                                  self.window.table.selectionModel().SelectionFlag.Select | self.window.table.selectionModel().SelectionFlag.Rows)
+        self.assertEqual(list(self.label_actions()), ["{quality}", "{codec}", "pt1", "pt2"])
+        self.assertEqual(self.window.labels_menu.actions()[1].text(), "{codec}\te.g. H265")
+        self.assertEqual(list(self.label_actions("1080p\n4K\n[H265]\n[HDR10]")), ["1080p", "4K", "[H265]", "[HDR10]"])
+        self.assertFalse(self.label_actions()["1080p"].isChecked())
+        self.label_actions()["[HDR10]"].trigger()
+        self.label_actions()["[H265]"].trigger()
+        self.assertEqual([item.filename for item in (first, second, third)],
+                         ["First (2020)[H265][HDR10].mp4", "Second (2020)[H265][HDR10].mp4", "Third (2020).mp4"])
+        self.assertEqual(self.window.filename.text(), "First (2020)[H265][HDR10].mp4")
+        self.assertEqual(self.window.table.item(1, 2).text(), "Second (2020)[H265][HDR10].mp4")
+        self.assertIn("Added [H265] to 2 files.", self.window.statusBar().currentMessage())
+        self.assertTrue(self.label_actions()["[H265]"].isChecked())
+        self.window.table.selectRow(2)
+        self.assertFalse(self.label_actions()["[H265]"].isChecked())
+        self.window.table.selectRow(1)
+        self.label_actions()["[H265]"].trigger()
+        self.assertEqual([item.filename for item in (first, second)], ["First (2020)[H265][HDR10].mp4", "Second (2020)[HDR10].mp4"])
+        self.assertEqual(second.labels, ("[HDR10]",))
+
+    def test_labels_wait_for_a_match_and_leave_hand_edited_names_alone(self):
+        edited, = self.matched_movies("Edited.mp4")
+        edited.filename = "My own name.mp4"
+        unmatched = Item(path=self.folder / "Later.mp4", query="Later", filename="Later.mp4")
+        self.window.items.append(unmatched)
+        self.window.refresh()
+        self.window.table.selectAll()
+        self.label_actions("1080p")["1080p"].trigger()
+        self.assertEqual((edited.filename, unmatched.filename), ("My own name.mp4", "Later.mp4"))
+        self.assertEqual((edited.labels, unmatched.labels), (("1080p",), ("1080p",)))
+        self.assertIn("2 files with no match or a name edited by hand keep their names", self.window.statusBar().currentMessage())
+        self.window.set_match(unmatched, ({"title": "Later", "date": "2020"}, None, "", "", 43))
+        self.assertEqual(unmatched.filename, "Later (2020).1080p.mp4")
+
+    def test_new_label_is_remembered_and_added_to_the_selected_file(self):
+        movie, = self.matched_movies("Movie.mp4")
+        self.window.table.selectRow(0)
+        with patch("mediaflo.ui_naming.QInputDialog.getText", return_value=(" [Remux]", True)):
+            self.window.new_label()
+        self.assertEqual(movie.filename, "Movie (2020) [Remux].mp4")
+        self.assertEqual(self.window.label_presets(), [*DEFAULT_LABELS, " [Remux]"])
+        self.assertIn("[Remux]", self.label_actions())
+        with patch("mediaflo.ui_naming.QInputDialog.getText", return_value=("16:9", True)), patch.object(QMessageBox, "warning") as warning:
+            self.window.new_label()
+        warning.assert_called_once()
+        self.assertEqual(movie.labels, (" [Remux]",))
+
+    def test_labels_are_edited_in_settings_and_placed_by_the_template(self):
+        movie, = self.matched_movies("Movie.mp4")
+        self.window.table.selectRow(0)
+        self.label_actions("4K")["4K"].trigger()
+        self.window.settings.remove("filenames/labels")
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual(dialog.labels.toPlainText(), "\n".join(DEFAULT_LABELS))
+        dialog.labels.setPlainText("4K\n [Dolby Vision]\n\n")
+        dialog.movie_template.setText("{title} - {labels} ({year})")
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertEqual(self.window.label_presets(), ["4K", " [Dolby Vision]"])
+        self.assertEqual(movie.filename, "Movie - 4K (2020).mp4")
+        self.assertEqual(list(self.label_actions()), ["4K", "[Dolby Vision]"])
+        dialog.labels.setPlainText("4K\nwide|screen")
+        with patch.object(QMessageBox, "warning") as warning:
+            dialog.accept()
+        warning.assert_called_once()
+        self.assertIs(dialog.tabs.currentWidget(), dialog.filenames_page)
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+
+    def test_labels_are_filled_in_from_each_video(self):
+        details = {"Film.mp4": {**NO_DETAILS, "resolution": "2160p", "quality": "4K", "codec": "H265", "hdr": "HDR10", "audio": "EAC3", "channels": "5.1"},
+                   "Older.mp4": {**NO_DETAILS, "resolution": "720p", "quality": "720p", "codec": "H264", "audio": "AAC", "channels": "2.0"}}
+        film, older, unread = self.matched_movies("Film.mp4", "Older.mp4", "Unread.mp4")
+        self.window.table.selectAll()
+        with patch("mediaflo.ui_naming.read_media_details", side_effect=lambda path: details.get(path.name)) as read:
+            self.label_actions("{quality}\n[{codec}][{resolution}][{hdr}]")["[{codec}][{resolution}][{hdr}]"].trigger()
+            self.wait_for_worker()
+            self.assertEqual([item.filename for item in (film, older, unread)],
+                             ["Film (2020)[H265][2160p][HDR10].mp4", "Older (2020)[H264][720p].mp4", "Unread (2020).mp4"])
+            self.assertEqual(self.window.table.item(1, 2).text(), "Older (2020)[H264][720p].mp4")
+            message = self.window.statusBar().currentMessage()
+            self.assertIn("Added [{codec}][{resolution}][{hdr}] to 3 files.", message)
+            self.assertIn("The video details of 1 file could not be read", message)
+            self.label_actions()["{quality}"].trigger()
+            self.assertFalse(self.window.busy)
+            self.assertEqual(read.call_count, 3)
+        self.assertEqual(film.filename, "Film (2020).4K[H265][2160p][HDR10].mp4")
+
+    def test_details_saved_before_a_field_was_added_are_read_again(self):
+        movie, = self.matched_movies("Movie.mp4")
+        movie.media = {"resolution": "2160p", "codec": "H265", "hdr": "", "audio": "AAC", "channels": "2.0"}
+        self.window.table.selectRow(0)
+        with patch("mediaflo.ui_naming.read_media_details", return_value={**NO_DETAILS, "resolution": "2160p", "language": "FRA"}):
+            self.label_actions(" [{language}]")["[{language}]"].trigger()
+            self.wait_for_worker()
+        self.assertEqual(movie.filename, "Movie (2020) [FRA].mp4")
+
+    def test_release_tags_are_dropped_unless_kept_or_added_back_as_labels(self):
+        movie = guess(self.folder / "Movie.2020.1080p.BluRay.x264-GROUP.mp4")
+        self.assertEqual((movie.query, movie.release_tags), ("Movie", ("1080p",)))
+        self.window.items = [movie]
+        self.window.set_match(movie, ({"title": "Movie", "date": "2020"}, None, "", "", 42))
+        self.window.refresh()
+        self.assertEqual(movie.filename, "Movie (2020).mp4")
+        self.window.table.selectRow(0)
+        self.label_actions("1080p\n[{audio}]")["1080p"].trigger()
+        self.assertEqual(movie.filename, "Movie (2020).1080p.mp4")
+        self.label_actions()["1080p"].trigger()
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertFalse(dialog.keep_release_tags.isChecked())
+        dialog.keep_release_tags.setChecked(True)
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertEqual(movie.filename, "Movie (2020).1080p.mp4")
+
+    def test_details_can_be_written_in_upper_case(self):
+        movie, = self.matched_movies("Movie.mp4")
+        movie.media = {**NO_DETAILS, "resolution": "1080p", "codec": "H264", "audio": "TrueHD Atmos", "channels": "7.1"}
+        self.window.table.selectRow(0)
+        self.label_actions("[{resolution} {audio} {channels}]\n[Remux]")["[{resolution} {audio} {channels}]"].trigger()
+        self.label_actions()["[Remux]"].trigger()
+        self.assertEqual(movie.filename, "Movie (2020)[1080p TrueHD Atmos 7.1][Remux].mp4")
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual(dialog.detail_case.currentData(), False)
+        dialog.detail_case.setCurrentIndex(1)
+        dialog.labels.setPlainText("[{audio}]")
+        dialog.labels.moveCursor(QTextCursor.MoveOperation.End)
+        dialog.labels.insertPlainText("\n[")
+        dialog.detail_button.menu().actions()[6].trigger()
+        dialog.labels.insertPlainText("]")
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertEqual(movie.filename, "Movie (2020)[1080p TRUEHD ATMOS 7.1][Remux].mp4")
+        self.assertEqual(self.window.label_presets(), ["[{audio}]", "[{language}]"])
+        self.label_actions()
+        self.assertEqual(self.window.labels_menu.actions()[0].text(), "[{audio}]\te.g. [EAC3]")
+
+    def test_tag_delimiters_are_set_in_settings(self):
+        self.addCleanup(set_tag_delimiters, DEFAULT_TAG_DELIMITERS)
+        episode = guess(self.folder / "Show - S01E02 - Red Coast (WEB-DL).mkv")
+        self.assertEqual(episode_title_query(episode), ("Show", "Red Coast (WEB-DL)"))
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual(dialog.tag_delimiters.text(), "- . [")
+        dialog.tag_delimiters.setText(" -  [   ( ")
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertEqual(self.window.settings.value("filenames/tag_delimiters"), "- [ (")
+        self.assertEqual(episode_title_query(episode), ("Show", "Red Coast"))
+
+    def test_a_template_with_video_details_is_filled_in_after_matching(self):
+        self.window.settings.setValue("naming/movie_template", "{title} ({year}) [{resolution} {audio} {channels}]")
+        movie = Item(path=self.folder / "Movie.mp4", query="Movie", filename="Movie.mp4")
+        self.window.items = [movie]
+        self.window.refresh()
+        self.window.table.selectRow(0)
+        details = {"resolution": "1080p", "codec": "H264", "hdr": "", "audio": "DTS-HD MA", "channels": "7.1"}
+        with patch("mediaflo.core.TMDB.search", return_value=[{"id": 1, "title": "Movie", "release_date": "2020-01-01"}]), \
+             patch("mediaflo.core.TMDB.details", return_value=({"title": "Movie", "date": "2020-01-01"}, None)), \
+             patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
+             patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
+             patch("mediaflo.ui_naming.read_media_details", return_value=details):
+            self.window.match_all()
+            self.wait_for_worker()
+            self.wait_for_worker()
+        self.assertEqual(movie.filename, "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
+        self.assertEqual(self.window.filename.text(), "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
+        self.assertIn("Matched 1 of 1 files", self.window.statusBar().currentMessage())
 
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
@@ -1007,7 +1254,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual(self.window.table.item(0, 3).text(), "✓ 2 linked")
             self.assertIn(english.name, self.window.table.item(0, 3).toolTip())
             self.assertIn(french.name, self.window.table.item(0, 3).toolTip())
-            self.assertEqual(self.window.subtitle_preview.rowCount(), 2)
+            self.assertEqual(self.window.subtitle_list.rowCount(), 2)
             self.assertIn(unrelated.name, information.call_args.args[2])
             self.assertNotIn(english.name, information.call_args.args[2])
 
@@ -1040,7 +1287,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "3 Body Problem", 1, 1))
             search.assert_any_call("tv", "3 Body Problem")
             self.assertEqual(self.window.table.item(0, 3).text(), "✓ 2 linked")
-            preview = preview_rows(self.window.subtitle_preview)
+            preview = preview_rows(self.window.subtitle_list)
             self.assertTrue(any("Same episode" in line for line in preview))
             self.window.apply_checked()
             self.wait_for_worker()
@@ -1154,19 +1401,145 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("More than one episode", self.window.current.status)
         results.assert_called_once()
 
+    def test_subtitle_language_and_captions_can_be_set_by_hand(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        (self.folder / "Movie.srt").write_text("text")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        item = self.window.current
+        self.assertIn("Missing language", preview_rows(self.window.subtitle_list)[0])
+        language = self.window.subtitle_list.cards[0].language
+        language.setCurrentText("FR")
+        language.lineEdit().editingFinished.emit()
+        QCoreApplication.processEvents()
+        self.assertEqual(item.subtitle_overrides, {str(self.folder / "Movie.srt"): {"language": "fr"}})
+        self.assertIn("Movie.fr.srt", preview_rows(self.window.subtitle_list)[0])
+        self.assertIn("Set by hand", preview_rows(self.window.subtitle_list)[0])
+        self.window.subtitle_list.cards[0].captions.setChecked(True)
+        QCoreApplication.processEvents()
+        self.assertIn("Movie.fr.cc.srt", preview_rows(self.window.subtitle_list)[0])
+        self.assertEqual(subtitle_plan(item, "Movie.mp4", peers=[item]), [(self.folder / "Movie.srt", self.folder / "Movie.fr.cc.srt")])
+        self.window.subtitle_list.cards[0].captions.setChecked(False)
+        QCoreApplication.processEvents()
+        language = self.window.subtitle_list.cards[0].language
+        language.setCurrentText("")
+        language.lineEdit().editingFinished.emit()
+        QCoreApplication.processEvents()
+        self.assertEqual(item.subtitle_overrides, {})
+        self.assertIn("Missing language", preview_rows(self.window.subtitle_list)[0])
+
+    def test_subtitle_overrides_apply_to_every_selected_file(self):
+        videos = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4", "Fourth.mp4")]
+        for video in videos:
+            video.touch()
+        for name in ("First.srt", "Second.srt", "Second.en.srt", "Third.srt", "Fourth.srt"):
+            (self.folder / name).write_text("text")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        first, second, third, fourth = self.window.items
+        model, flags = self.window.table.selectionModel(), self.window.table.selectionModel().SelectionFlag
+        self.window.table.selectRow(0)
+        for row in (1, 2):
+            model.select(self.window.table.model().index(row, 0), flags.Select | flags.Rows)
+        self.assertIs(self.window.current, first)
+        language = self.window.subtitle_list.cards[0].language
+        language.setCurrentText("fr")
+        language.lineEdit().editingFinished.emit()
+        QCoreApplication.processEvents()
+        for item in (first, second, third):
+            self.assertEqual(item.subtitle_overrides, {str(item.path.with_suffix(".srt")): {"language": "fr"}})
+        self.assertEqual(fourth.subtitle_overrides, {})
+        self.assertIn("Changed 3 subtitles in the selected files.", self.window.statusBar().currentMessage())
+        self.window.subtitle_list.cards[0].captions.setChecked(True)
+        QCoreApplication.processEvents()
+        self.assertEqual(third.subtitle_overrides, {str(third.path.with_suffix(".srt")): {"language": "fr", "captions": True}})
+
+    def select_rows(self, *rows):
+        model, flags = self.window.table.selectionModel(), self.window.table.selectionModel().SelectionFlag
+        self.window.table.selectRow(rows[0])
+        for row in rows[1:]:
+            model.select(self.window.table.model().index(row, 0), flags.Select | flags.Rows)
+
+    def subtitle_rows(self):
+        return {card.entry.path.name: row for row, card in enumerate(self.window.subtitle_list.cards)}
+
+    def test_a_batch_marks_one_language_as_captions_and_not_the_other(self):
+        videos = [self.folder / f"Show S01E0{number}.mp4" for number in (1, 2)]
+        for video in videos:
+            video.touch()
+            for language in ("en", "fr"):
+                video.with_suffix(f".{language}.srt").write_text("text")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        self.select_rows(0, 1)
+        self.window.subtitle_list.cards[self.subtitle_rows()["Show S01E01.en.srt"]].captions.setChecked(True)
+        QCoreApplication.processEvents()
+        for item in self.window.items:
+            self.assertEqual(item.subtitle_overrides, {str(item.path.with_suffix(".en.srt")): {"captions": True}})
+        rows = preview_rows(self.window.subtitle_list)
+        self.assertTrue(any("Show S01E01.en.cc.srt" in row for row in rows))
+        self.assertTrue(any("Show S01E01.fr.srt" in row for row in rows))
+
+    def test_subtitles_named_alike_are_paired_in_name_order(self):
+        videos = [self.folder / name for name in ("A.mp4", "B.mp4", "C.mp4")]
+        for video in videos:
+            video.touch()
+        for name in ("A.en.srt", "A.eng.srt", "B.en.srt", "B.eng.srt", "C.en.srt", "C.eng.srt", "C.english.srt"):
+            (self.folder / name).write_text("text")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        first, second, third = self.window.items
+        self.select_rows(0, 1, 2)
+        self.assertEqual(self.subtitle_rows(), {"A.en.srt": 0, "A.eng.srt": 1})
+        self.window.subtitle_list.cards[1].captions.setChecked(True)
+        QCoreApplication.processEvents()
+        self.assertEqual(first.subtitle_overrides, {str(self.folder / "A.eng.srt"): {"captions": True}})
+        self.assertEqual(second.subtitle_overrides, {str(self.folder / "B.eng.srt"): {"captions": True}})
+        self.assertEqual(third.subtitle_overrides, {})
+        message = self.window.statusBar().currentMessage()
+        self.assertIn("Changed 2 subtitles in the selected files.", message)
+        self.assertIn("1 selected file has a different number of subtitles named this way", message)
+
+    def test_artwork_changes_can_apply_to_every_selected_file(self):
+        first, second, third = self.matched_movies("First.mp4", "Second.mp4", "Third.mp4")
+        self.select_rows(0, 1)
+        self.window.show()
+        self.app.processEvents()
+        self.assertFalse(self.window.artwork_all.isHidden())
+        self.assertIn("2 selected", self.window.artwork_all.text())
+        self.window.artwork_mode.setCurrentIndex(self.window.artwork_mode.findData("remove"))
+        self.assertEqual([item.artwork_choice for item in (first, second)], ["remove", "auto"])
+        self.window.artwork_all.setChecked(True)
+        self.window.artwork_mode.setCurrentIndex(self.window.artwork_mode.findData("keep"))
+        self.assertEqual([item.artwork_choice for item in (first, second, third)], ["keep", "keep", "auto"])
+        self.window.artwork_lock.click()
+        self.assertEqual([item.lock_artwork for item in (first, second, third)], [True, True, False])
+        self.assertIn("2 files", self.window.statusBar().currentMessage())
+        self.window.artwork_lock.click()
+        image = self.folder / "cover.png"
+        picture = QImage(20, 30, QImage.Format.Format_RGB32)
+        picture.fill(Qt.GlobalColor.red)
+        picture.save(str(image))
+        with patch("mediaflo.ui.QFileDialog.getOpenFileName", return_value=(str(image), "")):
+            self.window.choose_local_artwork()
+        self.assertEqual([item.artwork_choice for item in (first, second, third)], ["custom", "custom", "auto"])
+        self.assertEqual(second.custom_artwork, image.read_bytes())
+        self.assertTrue(self.window.settings.value("artwork/apply_to_selected", type=bool))
+
     def test_subtitle_settings_persist_and_update_preview(self):
         video = self.folder / "Movie.mp4"
         video.touch()
         (self.folder / "Movie.SDH.srt").write_text("caption")
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [video])
-        self.assertIn("Missing language", preview_rows(self.window.subtitle_preview)[0])
+        self.assertIn("Missing language", preview_rows(self.window.subtitle_list)[0])
         options = SubtitleOptions(default_language="fr", rename_standard=False)
         with patch.object(SettingsDialog, "exec", return_value=QDialog.DialogCode.Accepted), \
              patch.object(SettingsDialog, "options", return_value=options):
             self.window.configure()
         self.assertEqual(self.window.subtitle_options(), options)
-        self.assertIn("Movie.fr.cc.srt", preview_rows(self.window.subtitle_preview)[0])
+        self.assertIn("Movie.fr.cc.srt", preview_rows(self.window.subtitle_list)[0])
         self.window.subtitles.setChecked(False)
         self.assertFalse(self.window.settings.value("subtitles/rename", type=bool))
         with patch("mediaflo.ui.QSettings", return_value=self.window.settings):
@@ -1269,7 +1642,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.item_baselines, {})
         self.assertIsNone(self.window.current)
         self.assertEqual(self.window.table.rowCount(), 0)
-        self.assertEqual(self.window.subtitle_preview.rowCount(), 0)
+        self.assertEqual(self.window.subtitle_list.rowCount(), 0)
         self.assertFalse(self.window.details.isEnabled())
         self.assertFalse(self.window.clear_queue_action.isEnabled())
         self.assertFalse(self.window.has_unwritten_changes())
@@ -1368,7 +1741,7 @@ class BatchWorkflowTests(unittest.TestCase):
             item.selected = False
             return []
 
-        with patch("mediaflo.ui.apply_item", side_effect=apply_or_fail), \
+        with patch("mediaflo.ui_apply.apply_item", side_effect=apply_or_fail), \
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
              patch.object(QMessageBox, "warning"):
             self.window.apply_checked()
@@ -1394,7 +1767,7 @@ class BatchWorkflowTests(unittest.TestCase):
             item.selected = False
             return ["a warning"] if item.status == "Done with warning" else []
 
-        with patch("mediaflo.ui.apply_item", side_effect=apply), patch.object(ResultsDialog, "exec") as results:
+        with patch("mediaflo.ui_apply.apply_item", side_effect=apply), patch.object(ResultsDialog, "exec") as results:
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertEqual(sorted(item.path.name for item in self.window.items), ["Failed.mp4", "Warned.mp4"])
@@ -1412,7 +1785,7 @@ class BatchWorkflowTests(unittest.TestCase):
             item.status, item.selected = "Done", False
             return []
 
-        with patch("mediaflo.ui.apply_item", side_effect=apply):
+        with patch("mediaflo.ui_apply.apply_item", side_effect=apply):
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertEqual([item.path for item in self.window.items], [video])
@@ -1434,7 +1807,7 @@ class BatchWorkflowTests(unittest.TestCase):
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.window.match_all()
             self.wait_for_worker()
-            preview = preview_rows(self.window.subtitle_preview)
+            preview = preview_rows(self.window.subtitle_list)
             self.assertTrue(any("New Movie (2020).en.srt" in text for text in preview))
             self.window.apply_checked()
             self.wait_for_worker()
@@ -1638,6 +2011,8 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
             SubtitleEntry(Path("/shows/Show - S01E01.de.srt"), Path("/shows/Show - S01E01.de.srt"), "", True, True),
         ]
         self.assertEqual(linked_subtitle_labels(entries), ["en", "en SDH", "unidentified"])
+        forced = SubtitleEntry(Path("/shows/Show - S01E01.es.srt"), Path("/shows/Show - S01E01.es.forced.srt"))
+        self.assertEqual(linked_subtitle_labels([forced]), ["es forced"])
 
 
 class ArtworkPickerSourceTests(unittest.TestCase):
@@ -1688,7 +2063,7 @@ class TrackComparisonDialogTests(unittest.TestCase):
         self.assertEqual(table.item(1, 1).background().style(), Qt.BrushStyle.NoBrush)
         self.assertEqual(table.item(2, 3).background().style(), Qt.BrushStyle.NoBrush)
         self.assertEqual(table.item(3, 3).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertIn("2 of 3 readable files differ", dialog.findChild(QLabel, "sectionTitle").text())
+        self.assertIn("2 of 3 readable files differ", dialog.heading.text())
 
     def test_options_merge_subtitle_files_and_compare_audio_details(self):
         results = [
@@ -1740,9 +2115,9 @@ class WindowTests(unittest.TestCase):
                     time.sleep(0.01)
                 self.assertTrue(window.current.matched)
                 self.assertEqual(window.filename.text(), "A Movie (2020).mp4")
-                self.assertIn("A Movie (2020).en.srt", preview_rows(window.subtitle_preview)[0])
+                self.assertIn("A Movie (2020).en.srt", preview_rows(window.subtitle_list)[0])
                 window.subtitles.setChecked(False)
-                self.assertIn("off", window.subtitle_summary.text())
+                self.assertIn("off", window.subtitle_banner.text())
                 window.subtitles.setChecked(True)
                 dialog = SettingsDialog(settings, window.theme.mode, window.subtitle_options(), window)
                 dialog.appearance.setCurrentIndex(dialog.appearance.findData("dark"))

@@ -8,7 +8,7 @@ from pathlib import Path
 from .core import guess, read_existing
 
 
-SAVED_FIELDS = ("kind", "query", "season", "episode", "filename", "values", "proposed", "locks", "tmdb_artwork_type",
+SAVED_FIELDS = ("kind", "query", "season", "episode", "filename", "labels", "media", "subtitle_overrides", "values", "proposed", "locks", "tmdb_artwork_type",
                 "custom_artwork_type", "custom_artwork_source", "artwork_choice", "lock_artwork", "tmdb_id", "selected",
                 "matched", "match_signature", "match_confidence", "match_source", "status")
 ARTWORK_FIELDS = ("tmdb_artwork", "custom_artwork")
@@ -70,6 +70,7 @@ class QueueStore:
                 if name in entry:
                     setattr(item, name, entry[name])
             item.locks = set(item.locks)
+            item.labels = tuple(item.labels)
             item.match_signature = tuple(item.match_signature) if item.match_signature else None
             for name in ARTWORK_FIELDS:
                 stored = self.artwork_dir / entry[name] if entry.get(name) else None

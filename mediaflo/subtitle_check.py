@@ -97,6 +97,59 @@ def check_subtitle(path, language=""):
     return sorted(issues, key=lambda issue: -LEVELS[issue[0]])
 
 
+# Sound descriptions such as [door slams] or (laughing), and speaker labels such as JOHN:, which mark CC/SDH text.
+CAPTION_MARKS = re.compile(r"\[[^\]]{2,}\]|\([^)]{2,}\)|^\s*-?\s*[A-Z][A-Z .'-]{1,20}:", re.MULTILINE)
+
+
+def cue_texts(text):
+    """(start, end, text) for each cue with valid timing."""
+    cues = []
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n")):
+        lines = [line for line in block.split("\n") if line.strip()]
+        timing_index = next((index for index, line in enumerate(lines) if "-->" in line), None)
+        match = TIMING.match(lines[timing_index]) if timing_index is not None else None
+        if match:
+            cues.append((milliseconds(*match.groups()[:4]), milliseconds(*match.groups()[4:]), "\n".join(lines[timing_index + 1:])))
+    return cues
+
+
+def subtitle_kind(path):
+    """A best guess from a subtitle's text: (captions, forced).
+
+    CC/SDH text describes sounds or names speakers in at least a tenth of its cues. Forced subtitles, for foreign
+    dialogue and signs, have few cues that are on screen for only a small part of the running time."""
+    try:
+        text, _ = decode(Path(path).read_bytes())
+    except OSError:
+        return False, False
+    cues = cue_texts(text)
+    if len(cues) < 3:
+        return False, False
+    marked = sum(bool(CAPTION_MARKS.search(cue[2])) for cue in cues)
+    captions = marked >= max(5, 0.1 * len(cues))
+    shown = sum(max(0, end - start) for start, end, _ in cues)
+    running = max(end for _, end, _ in cues)
+    forced = not captions and len(cues) <= 120 and running > 0 and shown / running < 0.06
+    return captions, forced
+
+
+_kinds = {}
+
+
+def subtitle_kind_cached(path):
+    """subtitle_kind, reused while the file's size and modification time stay the same."""
+    try:
+        stat = Path(path).stat()
+        key = (str(path), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return False, False
+    if key not in _kinds:
+        if len(_kinds) >= 4096:
+            _kinds.clear()
+        _kinds[key] = subtitle_kind(path)
+    return _kinds[key]
+
+
 def check_subtitle_cached(path, language=""):
     """check_subtitle, reused while the file's size and modification time stay the same."""
     try:

@@ -9,13 +9,14 @@ import tempfile
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from string import Formatter
 
 import requests
 from .i18n import tr
 from .nfo import write_nfo
 from .fileops import add_name, claim, move_file
 from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
-from .subtitle_check import check_subtitle_cached
+from .subtitle_check import check_subtitle_cached, subtitle_kind_cached
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
@@ -49,9 +50,52 @@ NUMERIC_FIELDS = {"season", "episode"}
 EPISODE_PATTERN = re.compile(r"(?i)s(\d{1,3})[\s._-]*e(\d{1,4})(?!\d)")
 SEASON_FOLDER_PATTERN = re.compile(r"(?i)(?:season[ ._-]*|s)(\d{1,3})")
 EPISODE_ONLY_PATTERN = re.compile(r"(?i)^e(?:pisode)?[ ._-]*(\d{1,4})(?!\d)")
-YEAR_PATTERN = re.compile(r"(?:^|\s)[\[(]?(19\d{2}|20\d{2})[\])]?(?:\s|$)")
+YEAR_PATTERN = re.compile(r"(?:^|(?<=\s))[\[(]?(19\d{2}|20\d{2})[\])]?(?=\s|$)")
 # Release tags such as 1080p, 4K, pt1, or Part 2 are kept in filenames but left out of the search.
 RELEASE_TAG_PATTERN = re.compile(r"(?i)\b(?:\d{3,4}p|[248]k|pt\s?\d{1,2}|part\s?\d{1,2}|cd\s?\d{1,2}|disc\s?\d{1,2})\b")
+# Bracketed labels such as [H265] or [HDR10] are treated the same way. A bracketed year is still the year.
+BRACKET_TAG_PATTERN = re.compile(r"\s*\[(?!(?:19|20)\d{2}\])[^\[\]]+\]")
+# Where the tags after an episode name start: a resolution, or one of the delimiters chosen in Settings.
+DEFAULT_TAG_DELIMITERS = "- . ["
+RESOLUTION_TAG = r"(?<![^\W_])(?:\d{3,4}p|[248]k)(?![^\W_])"
+
+
+def tag_start_pattern(delimiters):
+    """Matches the start of the tags after a name. A word counts as a whole word, a hyphen or dash only with a space
+    on each side (Spider-Man), and a dot only between two characters (Mr. Robot); anything else counts as written."""
+    starts = [RESOLUTION_TAG]
+    for delimiter in dict.fromkeys(delimiters.split()):
+        text = re.escape(delimiter)
+        if delimiter[0].isalnum() or delimiter[-1].isalnum():
+            starts.append(rf"(?<![^\W_]){text}(?![^\W_])")
+        elif set(delimiter) <= set("-–—"):
+            starts.append(rf"(?<=\s){text}(?=\s)")
+        elif delimiter == ".":
+            starts.append(r"(?<=\S)\.(?=\S)")
+        else:
+            starts.append(text)
+    return re.compile("(?i)" + "|".join(starts))
+
+
+TAG_START = tag_start_pattern(DEFAULT_TAG_DELIMITERS)
+
+
+def set_tag_delimiters(delimiters):
+    """Use these delimiters, separated by spaces, from now on. Names already read are read again."""
+    global TAG_START
+    TAG_START = tag_start_pattern(delimiters)
+    guess_cached.cache_clear()
+    subtitle_keys.cache_clear()
+    _identity_cache.clear()
+
+
+def before_tags(name, stem):
+    """An episode name without the tags that follow it: Red Coast for Red Coast.1080p, Red Coast [H265], or
+    Red.Coast.720p.WEB-DL. In a filename without spaces, dots and underscores stand for them."""
+    if not re.search(r"\s", stem):
+        name = re.sub(r"[._]+", " ", name)
+    tags = TAG_START.search(name, re.match(r"[\s._-]*", name).end())
+    return name[:tags.start()] if tags else name
 
 
 @dataclass
@@ -63,6 +107,11 @@ class Item:
     episode: int = 0
     filename: str = ""
     release_tags: tuple = ()
+    labels: tuple = ()
+    # Details read from the video for filenames (see properties.media_details); None until they are read.
+    media: dict | None = None
+    # Subtitle language and CC/SDH chosen by hand, by subtitle path: {"language": "fr", "captions": True}.
+    subtitle_overrides: dict = field(default_factory=dict)
     values: dict = field(default_factory=dict)
     existing: dict = field(default_factory=dict)
     locks: set = field(default_factory=set)
@@ -119,13 +168,28 @@ class SubtitleEntry:
     reason: str = ""
     episode_only: bool = False
     issues: tuple = ()
+    # The language and CC/SDH used for the new name, and what the subtitle's name says without an override.
+    language: str = ""
+    captions: bool = False
+    detected_language: str = ""
+    detected_captions: bool = False
+    forced: bool = False
+    detected_forced: bool = False
+    # What was guessed from the subtitle's text rather than read from its name: "captions", "forced", or both.
+    guessed: tuple = ()
+    # The words where the language would be in the subtitle's name, such as ("eng",) or ("1",).
+    qualifiers: tuple = ()
+
+
+# Words in a subtitle's name that say how it is meant to be shown rather than its language.
+SUBTITLE_FLAGS = {"cc", "sdh", "forced"}
 
 
 def subtitle_language(value):
     value = value.strip().lower()
     aliases = {"english": "en", "eng": "en", "french": "fr", "fra": "fr", "fre": "fr"}
     value = aliases.get(value, value)
-    if value in {"cc", "sdh"} or not re.fullmatch(r"[a-z]{2,3}", value):
+    if value in SUBTITLE_FLAGS or not re.fullmatch(r"[a-z]{2,3}", value):
         return ""
     return value
 
@@ -146,6 +210,8 @@ def match_confidence(query, result_title):
 
 def episode_title_parts(stem):
     parts = re.split(r"\s+-\s+", stem, maxsplit=1)
+    if len(parts) == 2:
+        parts[1] = before_tags(parts[1], stem)
     if len(parts) != 2 or not all(part.strip() for part in parts):
         return None
     return tuple(part.strip() for part in parts)
@@ -171,12 +237,13 @@ def episode_after_series(stem, series):
 
 
 def episode_title_query(item):
-    """Series and episode title from a filename, ignoring any SxxEyy code and release tags: ('Show', 'Red Coast')."""
+    """Series and episode title from a filename, ignoring any SxxEyy code and the tags after the episode name:
+    ('Show', 'Red Coast')."""
     stem = item.path.stem
     match = EPISODE_PATTERN.search(stem)
     series = item.query or series_folder(item.path)[0]
-    episode = stem[match.end():] if match else episode_after_series(stem, series)
-    episode = RELEASE_TAG_PATTERN.sub(" ", re.sub(r"[._]+", " ", episode))
+    episode = before_tags(stem[match.end():] if match else episode_after_series(stem, series), stem)
+    episode = RELEASE_TAG_PATTERN.sub(" ", re.sub(r"[._]+", " ", BRACKET_TAG_PATTERN.sub(" ", episode)))
     return series, re.sub(r"\s+", " ", episode).strip(" -")
 
 
@@ -186,8 +253,15 @@ def guess(path: Path) -> Item:
     folder, folder_season = series_folder(path)
     episode_only = EPISODE_ONLY_PATTERN.match(stem) if not match and folder_season is not None else None
     prefix = stem[:match.start()] if match else stem
+    prefix = BRACKET_TAG_PATTERN.sub(lambda tag: " " if tag.start() else tag.group(), prefix)
     prefix = re.sub(r"[._]+", " ", prefix)
-    prefix = YEAR_PATTERN.sub(" ", prefix)
+    # A movie's title ends at its year, so the tags after it stay out of the search: Dune 2021 1080p BluRay is Dune.
+    years = [] if match else list(YEAR_PATTERN.finditer(prefix))
+    if years and prefix[:years[-1].start()].strip(" -"):
+        # Only the last year is the release year; one before it is part of the title, as in Blade Runner 2049 (2017).
+        prefix = prefix[:years[-1].start()]
+    else:
+        prefix = YEAR_PATTERN.sub(" ", prefix)
     prefix = RELEASE_TAG_PATTERN.sub(" ", prefix)
     query = re.sub(r"\s+", " ", prefix).strip(" -")
     tags = release_tags(stem)
@@ -202,11 +276,16 @@ def guess(path: Path) -> Item:
 
 
 def release_tags(stem):
-    """Release tags in a filename, in order, without repeats (for example 1080p, 4K, pt1)."""
+    """Release tags in a filename, in order, without repeats (for example 1080p, 4K, pt1, [H265]).
+
+    A bracketed label keeps the space before it, and one that starts the name is part of the title: [REC] (2007)."""
+    found = [(tag.start(), (" " if tag.group()[0].isspace() else "") + tag.group().strip())
+             for tag in BRACKET_TAG_PATTERN.finditer(stem) if tag.start()]
+    plain = BRACKET_TAG_PATTERN.sub(lambda tag: " " * len(tag.group()) if tag.start() else tag.group(), stem)
+    found += [(tag.start(), " ".join(tag.group().split())) for tag in RELEASE_TAG_PATTERN.finditer(re.sub(r"[._]", " ", plain))]
     tags = []
-    for tag in RELEASE_TAG_PATTERN.findall(re.sub(r"[._]+", " ", stem)):
-        tag = " ".join(tag.split())
-        if tag.casefold() not in {existing.casefold() for existing in tags}:
+    for _, tag in sorted(found):
+        if tag.casefold().strip() not in {existing.casefold().strip() for existing in tags}:
             tags.append(tag)
     return tuple(tags)
 
@@ -264,12 +343,103 @@ def safe_component(value):
 
 
 DEFAULT_TEMPLATES = {"movie": "{title} ({year})", "tv": "{series} - S{season:02d}E{episode:02d} - {title}"}
-TEMPLATE_FIELDS = ("title", "year", "series", "season", "episode")
+# Fields filled in from the video itself, with a sample of each. Labels can use them too.
+MEDIA_SAMPLES = {"resolution": "2160p", "quality": "4K", "codec": "H265", "hdr": "HDR10", "audio": "EAC3", "channels": "5.1",
+                 "language": "ENG", "languages": "JPN+ENG"}
+MEDIA_FIELDS = tuple(MEDIA_SAMPLES)
+# The matched ID, as Plex ({tmdb-438631}) and Jellyfin ([tmdbid-438631]) read it from a filename, or on its own.
+ID_SAMPLES = {"plex_id": " {tmdb-438631}", "jellyfin_id": " [tmdbid-438631]", "match_id": "tmdb-438631", "tmdb_id": "438631",
+              "tvdb_id": "81189", "tvmaze_id": "82"}
+ID_FIELDS = tuple(ID_SAMPLES)
+LABEL_FIELDS = (*MEDIA_FIELDS, *ID_FIELDS)
+TEMPLATE_FIELDS = ("title", "year", "series", "season", "episode", "tags", "labels", *LABEL_FIELDS)
+DEFAULT_LABELS = ("{quality}", "{codec}", "pt1", "pt2")
+EMPTY_BRACKETS = re.compile(r"\[\s*\]|\(\s*\)")
+# Two ways of writing one resolution, so a 4K label replaces a 2160p release tag.
+SAME_RESOLUTION = {"4k": "2160p", "2160p": "4k", "8k": "4320p", "4320p": "8k"}
+
+
+def parse_labels(text):
+    """Labels from text with one on each line, as written apart from trailing spaces, without blanks or repeats."""
+    labels = []
+    for line in text.splitlines():
+        line = line.rstrip()
+        if line.strip() and line not in labels:
+            labels.append(line)
+    return labels
+
+
+def id_values(source, identifier):
+    """The ID fields for a match: the number under its own source, and the Plex and Jellyfin tags for TMDB and
+    TheTVDB, which are the sources they read from filenames. All are empty without a match."""
+    values = dict.fromkeys(ID_FIELDS, "")
+    if identifier in (None, "") or source not in SOURCE_NAMES:
+        return values
+    values[f"{source}_id"] = str(identifier)
+    values["match_id"] = f"{source}-{identifier}"
+    if source in ("tmdb", "tvdb"):
+        values["plex_id"] = f" {{{source}-{identifier}}}"
+        values["jellyfin_id"] = f" [{source}id-{identifier}]"
+    return values
+
+
+def label_error(label):
+    """Why a label cannot be used in a filename, or "" when it can."""
+    if re.search(r'[<>:"/\\|?*\x00-\x1f]', label):
+        return tr('Labels cannot contain any of these characters: < > : " / \\ | ? *')
+    try:
+        label.format(**dict.fromkeys(LABEL_FIELDS, ""))
+    except (KeyError, IndexError):
+        return tr("Labels can use only these fields: {v0}").format(v0=", ".join("{" + field + "}" for field in LABEL_FIELDS))
+    except ValueError:
+        return tr("The label has an unmatched brace or an invalid format.")
+    return ""
+
+
+def media_values(media, upper=False):
+    """A video's details for every field, empty where one is unknown. With `upper`, codec, HDR, and language names are
+    in capitals (TRUEHD); a resolution is 1080p either way."""
+    values = {name: (media or {}).get(name, "") for name in MEDIA_FIELDS}
+    return {name: value.upper() if upper and name not in ("resolution", "quality") else value for name, value in values.items()}
+
+
+def uses_media(text):
+    """Whether a name template or label asks for details read from the video."""
+    try:
+        return bool(template_fields(text) & set(MEDIA_FIELDS))
+    except ValueError:
+        return False
+
+
+def filled_labels(labels, media):
+    """Labels with their fields filled in. Brackets a missing detail leaves empty are dropped, and so is a label left
+    with nothing: [{codec}][{hdr}] is [H264] for a video without HDR."""
+    filled = []
+    for label in labels:
+        try:
+            text = EMPTY_BRACKETS.sub("", label.format(**media)) if "{" in label else label
+        except (KeyError, IndexError, ValueError):
+            text = label
+        if text.strip():
+            filled.append(text)
+    return filled
+
+
+def joined_labels(labels, attach=True):
+    """Release tags and labels as one piece of a filename. One that starts with a letter or digit is joined with a dot
+    (.1080p); any other is added as written ([H265]). Without `attach`, the first one gets no dot, so a template can
+    choose what comes before it."""
+    return "".join("." + label if label[:1].isalnum() and (attach or index) else label for index, label in enumerate(labels))
+
+
+def template_fields(template):
+    return {re.split(r"[.\[]", name)[0] for _, name, _, _ in Formatter().parse(template) if name}
 
 
 def template_error(template, kind):
     """Why a name template cannot be used, or "" when it can."""
-    sample = {"title": "Title", "year": "2000", "series": "Series", "season": 1, "episode": 2}
+    sample = {"title": "Title", "year": "2000", "series": "Series", "season": 1, "episode": 2, "tags": "pt1", "labels": "Label",
+              **MEDIA_SAMPLES, **ID_SAMPLES}
     try:
         name = template.format(**sample)
     except (KeyError, IndexError):
@@ -281,7 +451,7 @@ def template_error(template, kind):
     return ""
 
 
-def proposed_filename(item, keep_tags=True, templates=None):
+def proposed_filename(item, keep_tags=True, templates=None, upper=False):
     templates = templates or DEFAULT_TEMPLATES
     title = item.values.get("title", "").strip()
     if item.kind == "tv":
@@ -298,12 +468,23 @@ def proposed_filename(item, keep_tags=True, templates=None):
             raise ValueError(tr("A movie title and release year are required."))
         fields = {"title": title, "year": year.group(), "series": "", "season": 0, "episode": 0}
         template = templates["movie"]
+    media = {**media_values(item.media, upper), **id_values(item.match_source or "tmdb", item.tmdb_id if item.matched else None)}
+    labels = filled_labels(item.labels, media)
+    # A label replaces a release tag that says the same thing, so 1080p is not added twice.
+    chosen = set(normalized_name(" ".join(labels)).split())
+    chosen |= {SAME_RESOLUTION[word] for word in chosen if word in SAME_RESOLUTION}
+    tags = [tag if tag.lstrip().startswith("[") else tag.replace(" ", "") for tag in item.release_tags] if keep_tags else []
+    tags = [tag for tag in tags if not set(normalized_name(tag).split()) <= chosen]
     try:
-        name = template.format(**fields)
+        placed = template_fields(template)
+        name = template.format(**fields, **media, tags=joined_labels(tags, attach=False), labels=joined_labels(labels, attach=False))
     except (KeyError, IndexError, ValueError) as error:
         raise ValueError(tr("The filename template could not be used: {v0}").format(v0=error)) from error
-    if keep_tags and item.release_tags:
-        name += "".join(f".{tag.replace(' ', '')}" for tag in item.release_tags)
+    if placed & set(LABEL_FIELDS):
+        name = re.sub(r" {2,}", " ", EMPTY_BRACKETS.sub("", name)).rstrip()
+    # Tags and labels the template does not place follow the name, except a tag the template already spells out.
+    tags = [] if "tags" in placed else [tag for tag in tags if tag.strip().casefold() not in name.casefold()]
+    name += joined_labels([*tags, *([] if "labels" in placed else labels)])
     return safe_component(name) + item.path.suffix
 
 
@@ -640,7 +821,7 @@ def _episode_identity(item):
             series = item.query
     if not title and match:
         trailing_title = re.match(r"\s+-\s+(.+)", item.path.stem[match.end():])
-        title = trailing_title.group(1) if trailing_title else ""
+        title = before_tags(trailing_title.group(1), item.path.stem) if trailing_title else ""
     if not title and parts and not match:
         title = parts[1]
     number = (item.season, item.episode) if item.kind == "tv" and item.episode > 0 else None
@@ -661,7 +842,7 @@ def subtitle_parts(candidate, item):
 def split_subtitle_name(name):
     parts = Path(name).stem.split(".")
     qualifiers = []
-    while len(parts) > 1 and (parts[-1].casefold() in {"cc", "sdh"} or subtitle_language(parts[-1])):
+    while len(parts) > 1 and (parts[-1].casefold() in SUBTITLE_FLAGS or subtitle_language(parts[-1])):
         qualifiers.insert(0, parts.pop())
     return ".".join(parts), ".".join(qualifiers)
 
@@ -762,26 +943,44 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
             continue
         _, qualifiers, _ = subtitle_parts(candidate, item)
         tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
-        captions = any(token in {"cc", "sdh"} for token in tokens)
+        language_tokens = [token for token in tokens if token not in SUBTITLE_FLAGS]
+        detected = subtitle_language(language_tokens[0]) if len(language_tokens) == 1 else ""
+        if not language_tokens:
+            detected = subtitle_language(options.default_language)
+        detected_captions = any(token in {"cc", "sdh"} for token in tokens)
+        detected_forced = "forced" in tokens
+        guessed = ()
+        if not detected_captions and not detected_forced:
+            # A name that says neither is checked against the text, as a best guess the user can undo.
+            guess_captions, guess_forced = subtitle_kind_cached(candidate)
+            detected_captions, detected_forced = guess_captions, guess_forced
+            guessed = tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
+        override = item.subtitle_overrides.get(str(candidate), {})
+        chosen = override.get("language", "")
+        language = subtitle_language(chosen) if chosen else detected
+        captions = override.get("captions", detected_captions)
+        forced = override.get("forced", detected_forced)
+        found = {"language": language, "captions": captions, "detected_language": detected, "detected_captions": detected_captions,
+                 "forced": forced, "detected_forced": detected_forced, "guessed": guessed, "qualifiers": tuple(language_tokens)}
         if (captions and not options.rename_captions) or (not captions and not options.rename_standard):
-            entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings")))
+            entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings"), **found))
             continue
         if score in other_scores or (score == 80 and any(subtitle_may_match_episode(candidate, video) for video in other_videos)):
-            entries.append(SubtitleEntry(candidate, None, tr("Ambiguous: may match more than one video; match the other videos or rename or move the subtitle"), True, True))
+            entries.append(SubtitleEntry(candidate, None, tr("Ambiguous: may match more than one video; match the other videos or rename or move the subtitle"), True, True, **found))
             continue
-        language_tokens = [token for token in tokens if token not in {"cc", "sdh"}]
-        if len(language_tokens) > 1:
-            entries.append(SubtitleEntry(candidate, None, tr("Cannot identify a single language"), True))
-            continue
-        language = subtitle_language(language_tokens[0]) if language_tokens else subtitle_language(options.default_language)
         if not language:
-            message = tr("Unrecognized language") if language_tokens else tr("Missing language; set a default in Subtitle settings")
-            entries.append(SubtitleEntry(candidate, None, message, True))
+            if chosen or len(language_tokens) == 1:
+                message = tr("Unrecognized language")
+            elif language_tokens:
+                message = tr("Cannot identify a single language")
+            else:
+                message = tr("Missing language; set a default in Subtitle settings")
+            entries.append(SubtitleEntry(candidate, None, message, True, **found))
             continue
-        new_suffix = f".{language}{'.cc' if captions else ''}.srt"
+        new_suffix = f".{language}{'.cc' if captions else ''}{'.forced' if forced else ''}.srt"
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
-                                     "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90))
+                                     "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90, **found))
     return [replace(entry, issues=tuple(check_subtitle_cached(entry.path, labelled_language(entry)))) for entry in entries]
 
 
@@ -807,7 +1006,7 @@ def labelled_language(entry):
     """The language code in a subtitle's name, preferring the name it will be renamed to."""
     name = (entry.destination or entry.path).name
     for token in reversed(re.split(r"[.\s_-]+", name[:-4] if name.lower().endswith(".srt") else name)):
-        if token.lower() in {"cc", "sdh"}:
+        if token.lower() in SUBTITLE_FLAGS:
             continue
         return subtitle_language(token)
     return ""

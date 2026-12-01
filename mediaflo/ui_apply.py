@@ -1,0 +1,258 @@
+"""Writing the checked files: the review before applying, batch rename, posters, undo, and what happens after. Part of MainWindow."""
+
+import os
+from dataclasses import replace
+from pathlib import Path
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from .i18n import plural, tr
+from .batch_rename import rename_entry
+from .core import apply_item, artwork_sidecar_path, guess, describe_apply, plan_apply
+from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
+from .providers import make_client
+from .posters import best_poster, existing_posters, poster_jobs, write_poster
+
+
+class Applying:
+    def refresh_move_option(self):
+        """Show the option to move files to the save location only when one is set."""
+        destination = self.settings.value("output/directory", "", type=str)
+        self.move_files.setVisible(bool(destination))
+        if destination:
+            self.move_files.setText(tr("Move to {v0}").format(v0=Path(destination).name or destination))
+            organize = tr(" and organize TV into show and season folders") if self.settings.value("output/organize_tv", False, type=bool) else ""
+            self.move_files.setToolTip(tr("Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.").format(
+                v0=destination, v1=organize))
+
+    def output_location(self):
+        """(save location, organize TV) for Apply. Both are off when files are to stay in their current folders."""
+        destination = self.settings.value("output/directory", "", type=str)
+        if not destination or not self.move_files.isChecked():
+            return "", False
+        return destination, self.settings.value("output/organize_tv", False, type=bool)
+
+    def write_show_posters(self, applied, organize_tv, keys, languages, choices):
+        """Write show and season posters for applied episodes. Runs in the apply worker. Returns {id(item): warnings}."""
+        warnings, clients = {}, {}
+        for folder, stem, (source, series_id), season, item in poster_jobs(applied, organize_tv):
+            choice = choices.get((source, series_id, season))
+            try:
+                if choice:
+                    data, image_type = choice[0], choice[1]
+                elif existing_posters(folder, stem) or source not in keys:
+                    continue
+                else:
+                    if source not in clients:
+                        clients[source] = make_client(source, keys[source], *languages)
+                    data, image_type = best_poster(clients[source], series_id, season)
+                    if not data:
+                        continue
+                created, replaced = write_poster(folder, stem, data, image_type, bool(choice))
+                item.undo_log.setdefault("created", []).extend(created)
+                item.undo_log.setdefault("replaced", []).extend(replaced)
+            except Exception as error:
+                warnings.setdefault(id(item), []).append(tr("The {v0} poster could not be saved: {v1}").format(v0=stem, v1=error))
+        return warnings
+
+    def batch_rename(self):
+        self.save_current()
+        selected = [item for item in self.items if item.selected]
+        if not selected:
+            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to rename."))
+            return
+        dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        rows = []
+        rename_logs = []
+        completed = 0
+        for index, entry in enumerate(dialog.plan):
+            item = entry.item
+            old_path = item.path
+            old_guess = guess(old_path)
+            try:
+                warnings = rename_entry(entry)
+            except OSError as error:
+                rows.append((old_path.name, tr("Failed"), str(error)))
+                rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in dialog.plan[index + 1:])
+                break
+            completed += 1
+            moves = [(str(old_path), str(entry.target))] + [(str(old), str(new)) for old, new in entry.subtitles]
+            rename_logs.append({"original": str(old_path), "current": str(entry.target), "renames": moves, "created": [],
+                                "tags": None, "had_artwork": False, "artwork": None})
+            rows.append((old_path.name, tr("Renamed with warning") if warnings else tr("Renamed"), "\n".join(warnings) or entry.target.name))
+            baseline = list(self.item_baselines[id(item)])
+            if baseline[4] == old_path.name:
+                baseline[4] = item.path.name
+            if item.filename == old_path.name:
+                item.filename = item.path.name
+            old_search = (old_guess.query, old_guess.kind, old_guess.season, old_guess.episode)
+            if not item.matched and (item.query, item.kind, item.season, item.episode) == old_search:
+                new_guess = guess(item.path)
+                new_search = (new_guess.query, new_guess.kind, new_guess.season, new_guess.episode)
+                if tuple(baseline[:4]) == old_search:
+                    baseline[:4] = new_search
+                item.query, item.kind, item.season, item.episode = new_search
+            self.item_baselines[id(item)] = tuple(baseline)
+        self.refresh()
+        self.load_current()
+        if rename_logs:
+            self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
+        summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(dialog.plan))
+        if any(outcome != "Renamed" for _, outcome, _ in rows):
+            ResultsDialog("Batch rename results", summary, rows, self).exec()
+        else:
+            self.statusBar().showMessage(summary, 8000)
+
+    def apply_checked(self):
+        if self.busy:
+            return
+        self.save_current()
+        selected = [item for item in self.items if item.selected]
+        if not selected:
+            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to apply."))
+            return
+        destination, organize_tv = self.output_location()
+        sidecar = self.sidecar.isChecked()
+        if not self.confirm_apply(selected, sidecar, destination, organize_tv):
+            return
+        if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
+            seen = set()
+            overwritten = []
+            for item in selected:
+                try:
+                    path = artwork_sidecar_path(item, destination, organize_tv)
+                except ValueError:
+                    continue
+                if path is None:
+                    continue
+                key = os.path.normcase(os.path.abspath(path))
+                if path.is_file() and not path.is_symlink() or key in seen:
+                    if str(path) not in overwritten:
+                        overwritten.append(str(path))
+                seen.add(key)
+            if overwritten and QMessageBox.question(
+                    self, tr("Overwrite artwork?"), "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        subtitles = self.subtitles.isChecked()
+        subtitle_options = self.subtitle_options()
+        write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
+        backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
+        write_posters = self.settings.value("output/write_posters", False, type=bool)
+        keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
+        peers = [replace(item, values=item.values.copy()) for item in self.items]
+
+        def apply_all(control):
+            outcomes = []
+            for index, item in enumerate(selected):
+                if control.cancelled:
+                    break
+                control.report(index, len(selected))
+                try:
+                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files,
+                                          backup_folder)
+                    outcomes.append((item, None, warnings))
+                except Exception as error:
+                    item.status = "Failed: " + str(error)
+                    outcomes.append((item, str(error), []))
+            if write_posters and not control.cancelled:
+                applied = [item for item, error, _ in outcomes if error is None]
+                poster_warnings = self.write_show_posters(applied, organize_tv, keys, languages, choices)
+                outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
+            control.report(len(selected), len(selected))
+            return outcomes
+
+        self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
+
+    def confirm_apply(self, selected, sidecar, destination, organize_tv):
+        """Show what applying will do to each checked file. Returns True if the user chooses Apply."""
+        peers = [replace(item, values=item.values.copy()) for item in self.items]
+        nfo = self.settings.value("output/write_nfo", False, type=bool)
+        rows = []
+        for item in selected:
+            try:
+                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv)
+                rows.append((item.path.name, describe_apply(item, plan, nfo), ""))
+            except (OSError, ValueError) as error:
+                rows.append((item.path.name, [], str(error)))
+        lines = [plural(len(selected), "Review the changes to {v0} checked file before applying.",
+                        "Review the changes to {v0} checked files before applying.").format(v0=len(selected))]
+        lines.append(tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders"))
+        if organize_tv:
+            lines.append(tr("TV files will be organized into show and season folders."))
+        return ApplyPreviewDialog(rows, "\n".join(lines), self).exec() == QDialog.DialogCode.Accepted
+
+    def undo_changes(self):
+        if self.busy:
+            return
+        batches = self.history.batches()
+        if not batches:
+            QMessageBox.information(self, tr("Undo"), tr("There is nothing to undo."))
+            return
+        dialog = UndoDialog(batches, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        batch = next(batch for batch in batches if batch["id"] == dialog.selected_id)
+        blockers = self.history.blockers(batch["id"])
+        if blockers:
+            QMessageBox.warning(self, tr("Undo changes"), tr("“{v0}” from {v1} changed some of the same files. Undo the newer changes first.").format(
+                v0=blockers[-1]["description"], v1=blockers[-1]["time"].replace("T", " ")))
+            return
+        if QMessageBox.question(self, tr("Undo changes"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
+                v0=batch["description"], v1=batch["time"].replace("T", " ")),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        originals = [entry["original"] for entry in batch["entries"]]
+        description, problems = self.history.undo(batch["id"])
+        self.add_paths(originals)
+        if problems:
+            QMessageBox.warning(self, tr("Undo finished with problems"), "\n".join(problems))
+        else:
+            self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
+
+    def applied(self, selected, outcomes):
+        logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
+        if logs:
+            self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
+        for item in selected:
+            if item.status in {"Done", "Done with warning"}:
+                self.item_baselines[id(item)] = self.item_state(item)
+        removed = self.remove_finished(selected) if self.settings.value("queue/remove_finished", True, type=bool) else 0
+        self.refresh()
+        if removed and self.current is None and self.items:
+            self.table.selectRow(0)
+            self.current = self.items[0]
+        self.load_current()
+        done = sum(1 for _, error, _ in outcomes if error is None)
+        rows = []
+        for item, error, warnings in outcomes:
+            if error is not None:
+                rows.append((item.path.name, tr("Failed"), error))
+            elif warnings:
+                rows.append((item.path.name, tr("Done with warning"), "\n".join(warnings)))
+        if self.last_cancelled:
+            rows.extend((item.path.name, tr("Not applied"), tr("Cancelled before this file was processed."))
+                        for item in selected[len(outcomes):])
+        summary = tr("Completed {v0} of {v1} files.").format(v0=done, v1=len(selected))
+        if self.last_cancelled:
+            summary = "Cancelled. " + summary
+        if removed:
+            summary += " " + plural(removed, "{v0} finished file was removed from the list.", "{v0} finished files were removed from the list.").format(v0=removed)
+        if rows:
+            ResultsDialog("Apply results", summary, rows, self).exec()
+        else:
+            self.statusBar().showMessage(summary, 8000)
+
+    def remove_finished(self, items):
+        """Take files that were applied without problems out of the list. Returns how many were removed."""
+        finished = {id(item) for item in items if item.status == "Done"}
+        if not finished:
+            return 0
+        if self.current is not None and id(self.current) in finished:
+            self.current = None
+        self.items = [item for item in self.items if id(item) not in finished]
+        self.queue_order = [item for item in self.queue_order if id(item) not in finished]
+        for key in finished:
+            self.item_baselines.pop(key, None)
+        return len(finished)
