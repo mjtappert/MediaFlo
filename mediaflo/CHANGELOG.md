@@ -1,6 +1,6 @@
 # Change notes
 
-## Unreleased
+## 1.0.1
 
 MediaFlo 1.0.0 was a big release, with a redesigned interface, labels, and new subtitle and artwork options; see the [1.0.0 release notes](https://github.com/mjtappert/MediaFlo/releases/tag/v1.0.0). This release makes choosing files simpler.
 
