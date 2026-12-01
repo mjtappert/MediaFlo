@@ -102,7 +102,7 @@ class WriteShowPostersTests(unittest.TestCase):
             item = Item(path=season / "e1.mp4", kind="tv", season=2, tmdb_id=5, match_source="tmdb")
             item.undo_log = {"created": [], "replaced": []}
             choices = {("tmdb", 5, None): (b"chosen", "jpeg", "file.jpg")}
-            with patch("mediaflo.ui.make_client"), patch("mediaflo.ui.best_poster", return_value=(b"best", "png")) as best:
+            with patch("mediaflo.ui_apply.make_client"), patch("mediaflo.ui_apply.best_poster", return_value=(b"best", "png")) as best:
                 warnings = MainWindow.write_show_posters(None, [item], False, {"tmdb": "key"}, ("en", "en", "US"), choices)
             self.assertEqual(warnings, {})
             self.assertEqual((season.parent / "Poster.jpg").read_bytes(), b"chosen")

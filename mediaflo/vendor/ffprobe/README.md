@@ -1,7 +1,9 @@
-# FFprobe third-party notices
+# FFprobe and FFmpeg third-party notices
 
 MediaFlo uses FFprobe from the [FFmpeg project](https://ffmpeg.org/) to read
-media properties. These builds are distributed under the GNU Lesser General
+media properties, and FFmpeg to take frames from videos as artwork. FFmpeg
+comes from the same release archives as FFprobe, listed below, and uses the
+same shared libraries. These builds are distributed under the GNU Lesser General
 Public License, version 3. The license text is included as `LICENSE.txt` in
 each platform directory, with the referenced [GNU GPL version 3](GPL-3.0.txt).
 The FFmpeg shared libraries remain replaceable independently of MediaFlo.

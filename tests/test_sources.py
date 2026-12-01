@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import Qt, QSettings
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo.core import TMDB, Candidate, Item
@@ -65,7 +65,8 @@ class MatchReviewSourceTests(unittest.TestCase):
                 time.sleep(0.005)
         from_tmdb.assert_called_once_with("/tmdb.jpg", "w185")
         from_tvmaze.assert_called_once_with("https://img/tvmaze.jpg", "w185")
-        labels = [dialog.candidates.item(index).text() for index in range(dialog.candidates.count())]
+        labels = [dialog.candidates.item(index).text() + " " + str(dialog.candidates.item(index).data(Qt.ItemDataRole.UserRole + 2))
+                  for index in range(dialog.candidates.count())]
         self.assertTrue(any("TMDB" in label for label in labels))
         self.assertTrue(any("TVMaze" in label for label in labels))
 

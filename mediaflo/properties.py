@@ -7,7 +7,7 @@ from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
-from .core import subtitle_language
+from .core import MEDIA_FIELDS, subtitle_language
 from .i18n import tr
 
 
@@ -121,6 +121,74 @@ def media_property_sections(data):
         if not count:
             sections.append((f"{kind.capitalize()} tracks", [("Tracks", "None")]))
     return sections
+
+
+VIDEO_CODECS = {"hevc": "H265", "h264": "H264", "vvc": "H266", "av1": "AV1", "vp9": "VP9", "vp8": "VP8", "mpeg2video": "MPEG2",
+                "mpeg1video": "MPEG1", "mpeg4": "MPEG4", "vc1": "VC1"}
+AUDIO_CODECS = {"aac": "AAC", "ac3": "AC3", "eac3": "EAC3", "truehd": "TrueHD", "dts": "DTS", "flac": "FLAC", "opus": "Opus",
+                "vorbis": "Vorbis", "mp3": "MP3", "mp2": "MP2", "alac": "ALAC"}
+# The smallest width and height that still count as each resolution, so a cropped 1920 × 800 film is 1080p.
+RESOLUTIONS = ((7600, 4300, "4320p"), (3800, 2100, "2160p"), (2500, 1400, "1440p"), (1900, 1060, "1080p"), (1260, 700, "720p"),
+               (1000, 560, "576p"), (840, 470, "480p"))
+CHANNELS = {1: "1.0", 2: "2.0", 3: "2.1", 6: "5.1", 7: "6.1", 8: "7.1"}
+QUALITIES = {"4320p": "8K", "2160p": "4K"}
+
+
+def language_code(stream):
+    """A track's language as written in the file, in capitals (ENG), or "" when it is not set."""
+    code = str((stream.get("tags") or {}).get("language") or "").strip().upper()
+    return code if code.isascii() and code.isalpha() and 2 <= len(code) <= 3 and code != "UND" else ""
+
+
+def media_details(data):
+    """Short names for a file's main video and audio tracks, for use in filenames.
+
+    Returns resolution (2160p), quality (the resolution with 2160p as 4K and 4320p as 8K), codec (H265), hdr (HDR10,
+    HLG, or DV; empty without HDR), audio (EAC3), channels (5.1), language (ENG, for the main audio track), and
+    languages (JPN+ENG, for every audio track). A detail that cannot be told is empty. HDR10+ is reported as HDR10: it
+    is marked on frames, not the track."""
+    details = dict.fromkeys(MEDIA_FIELDS, "")
+    streams = [stream for stream in data.get("streams", []) if isinstance(stream, dict)]
+    video = next((stream for stream in streams
+                  if stream.get("codec_type") == "video" and not (stream.get("disposition") or {}).get("attached_pic")), None)
+    if video:
+        width, height = video.get("width"), video.get("height")
+        if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+            details["resolution"] = next((name for wide, tall, name in RESOLUTIONS if width >= wide or height >= tall), f"{height}p")
+            details["quality"] = QUALITIES.get(details["resolution"], details["resolution"])
+        codec = video.get("codec_name") or ""
+        details["codec"] = VIDEO_CODECS.get(codec, codec.upper())
+        side_data = [entry.get("side_data_type", "") for entry in video.get("side_data_list") or [] if isinstance(entry, dict)]
+        if any("DOVI" in name for name in side_data):
+            details["hdr"] = "DV"
+        else:
+            details["hdr"] = {"smpte2084": "HDR10", "arib-std-b67": "HLG"}.get(video.get("color_transfer"), "")
+    tracks = [stream for stream in streams if stream.get("codec_type") == "audio"]
+    audio = next((stream for stream in tracks if (stream.get("disposition") or {}).get("default")), tracks[0] if tracks else None)
+    if audio:
+        codec, profile = audio.get("codec_name") or "", audio.get("profile") or ""
+        name = "PCM" if codec.startswith("pcm_") else AUDIO_CODECS.get(codec, codec.upper())
+        if codec == "dts" and "DTS:X" in profile:
+            name = "DTS-X"
+        elif codec == "dts" and profile in ("DTS-HD MA", "DTS-HD HRA", "DTS-ES"):
+            name = profile
+        elif "Atmos" in profile:
+            name += " Atmos"
+        details["audio"] = name
+        layout = str(audio.get("channel_layout") or "")
+        count = audio.get("channels")
+        details["channels"] = layout[:3] if layout[:1].isdigit() and layout[1:2] == "." else CHANNELS.get(count, f"{count}.0" if count else "")
+        details["language"] = language_code(audio)
+        details["languages"] = "+".join(dict.fromkeys(filter(None, map(language_code, [audio, *tracks]))))
+    return details
+
+
+def read_media_details(path):
+    """The media_details() of a file, or None when it cannot be read."""
+    try:
+        return media_details(probe_media(path))
+    except RuntimeError:
+        return None
 
 
 def track_info(data):

@@ -6,7 +6,62 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from mediaflo.properties import bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_property_sections, probe_media, read_track_languages, track_labels, track_languages
+from mediaflo.core import MEDIA_FIELDS
+from mediaflo.properties import (bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_details, media_property_sections, probe_media,
+                                 read_media_details, read_track_languages, track_labels, track_languages)
+
+
+NO_DETAILS = dict.fromkeys(MEDIA_FIELDS, "")
+
+
+class MediaDetailsTests(unittest.TestCase):
+    def details(self, video=None, *audio):
+        streams = [{"codec_type": "video", "codec_name": "mjpeg", "width": 600, "height": 900, "disposition": {"attached_pic": 1}}]
+        streams += [{"codec_type": "video", **video}] if video else []
+        return media_details({"streams": streams + [{"codec_type": "audio", **track} for track in audio]})
+
+    def test_resolution_allows_for_cropped_and_narrow_pictures(self):
+        for width, height, expected in ((3840, 2160, "2160p"), (3840, 1600, "2160p"), (1920, 1080, "1080p"), (1920, 800, "1080p"),
+                                        (1440, 1080, "1080p"), (1280, 720, "720p"), (720, 576, "576p"), (720, 480, "480p"),
+                                        (640, 360, "360p"), (7680, 4320, "4320p")):
+            with self.subTest(width=width, height=height):
+                self.assertEqual(self.details({"codec_name": "h264", "width": width, "height": height})["resolution"], expected)
+
+    def test_video_codec_and_hdr(self):
+        self.assertEqual(self.details({"codec_name": "hevc", "width": 3840, "height": 2160, "color_transfer": "smpte2084"}),
+                         {**NO_DETAILS, "resolution": "2160p", "quality": "4K", "codec": "H265", "hdr": "HDR10"})
+        self.assertEqual(self.details({"codec_name": "av1", "width": 7680, "height": 4320})["quality"], "8K")
+        self.assertEqual(self.details({"codec_name": "h264", "width": 1920, "height": 1080})["quality"], "1080p")
+        self.assertEqual(self.details({"codec_name": "hevc", "color_transfer": "arib-std-b67"})["hdr"], "HLG")
+        dolby = {"codec_name": "hevc", "color_transfer": "smpte2084", "side_data_list": [{"side_data_type": "DOVI configuration record"}]}
+        self.assertEqual(self.details(dolby)["hdr"], "DV")
+        self.assertEqual(self.details({"codec_name": "h264", "color_transfer": "bt709"})["hdr"], "")
+        self.assertEqual(self.details({"codec_name": "prores"})["codec"], "PRORES")
+
+    def test_audio_uses_the_default_track(self):
+        tracks = ({"codec_name": "aac", "channels": 2, "channel_layout": "stereo"},
+                  {"codec_name": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos", "channels": 6, "channel_layout": "5.1(side)",
+                   "disposition": {"default": 1}})
+        self.assertEqual(self.details(None, *tracks), {**NO_DETAILS, "audio": "EAC3 Atmos", "channels": "5.1"})
+        self.assertEqual(self.details(None, tracks[0])["channels"], "2.0")
+        for codec, profile, expected in (("dts", "DTS-HD MA", "DTS-HD MA"), ("dts", "DTS-HD MA + DTS:X", "DTS-X"), ("dts", "DTS 96/24", "DTS"),
+                                         ("truehd", "Dolby TrueHD + Dolby Atmos", "TrueHD Atmos"), ("pcm_s24le", "", "PCM"), ("opus", "", "Opus")):
+            with self.subTest(codec=codec, profile=profile):
+                self.assertEqual(self.details(None, {"codec_name": codec, "profile": profile, "channels": 8})["audio"], expected)
+        self.assertEqual(self.details(None, {"codec_name": "flac", "channels": 8, "channel_layout": "7.1"})["channels"], "7.1")
+
+    def test_audio_languages_start_with_the_default_track(self):
+        tracks = ({"codec_name": "aac", "tags": {"language": "eng"}}, {"codec_name": "aac", "tags": {"language": "und"}},
+                  {"codec_name": "flac", "tags": {"language": "jpn"}, "disposition": {"default": 1}}, {"codec_name": "ac3", "tags": {"language": "eng"}})
+        details = self.details(None, *tracks)
+        self.assertEqual((details["language"], details["languages"]), ("JPN", "JPN+ENG"))
+        details = self.details(None, {"codec_name": "aac"})
+        self.assertEqual((details["language"], details["languages"]), ("", ""))
+
+    def test_an_unreadable_file_has_no_details(self):
+        self.assertEqual(media_details({}), NO_DETAILS)
+        with patch("mediaflo.properties.probe_media", side_effect=RuntimeError("no")):
+            self.assertIsNone(read_media_details(Path("/tmp/missing.mkv")))
 
 
 class MediaPropertiesTests(unittest.TestCase):

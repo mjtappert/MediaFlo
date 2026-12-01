@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mediaflo.core import (TMDB, Item, SubtitleOptions, apply_item, collect, guess, proposed_filename, rank_artwork_options, read_existing,
-                           safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply)
+from mediaflo.core import (DEFAULT_TAG_DELIMITERS, TMDB, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options,
+                           read_existing, safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply)
 
 
 class NamingTests(unittest.TestCase):
@@ -256,6 +256,34 @@ class NamingTests(unittest.TestCase):
             entries = {entry.path.name: entry for entry in subtitle_entries(item, options=SubtitleOptions(default_language="es"))}
             self.assertEqual(entries["Movie.srt"].destination.name, "Renamed.es.srt")
             self.assertTrue(entries["Movie.en.fr.srt"].blocking)
+
+    def test_forced_subtitles_are_read_from_the_name_or_guessed_from_the_text(self):
+        def srt(cues):
+            return "\n\n".join(f"{index}\n00:{minute:02d}:{second:02d},000 --> 00:{minute:02d}:{second + 2:02d},000\n{text}"
+                                for index, (minute, second, text) in enumerate(cues, 1))
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            item = guess(folder / "Movie.mp4")
+            item.filename = "Renamed.mp4"
+            (folder / "Movie.en.forced.srt").write_text(srt([(1, 0, "Hello")]))
+            (folder / "Movie.de.SDH.forced.srt").write_text(srt([(1, 0, "Hallo")]))
+            # Dialogue every few seconds, with sound descriptions in many cues: CC/SDH.
+            (folder / "Movie.fr.srt").write_text(srt([(minute, second, "[door slams]" if second % 20 == 0 else "Bonjour, ça va bien ?")
+                                                        for minute in range(3) for second in range(0, 58, 4)]))
+            # A few short lines spread over forty minutes: forced.
+            (folder / "Movie.es.srt").write_text(srt([(minute, 10, "Sign: Exit") for minute in range(0, 40, 8)]))
+            (folder / "Movie.it.srt").write_text(srt([(minute, second, "Ciao, come stai?") for minute in range(3) for second in range(0, 58, 4)]))
+            entries = {entry.path.name: entry for entry in subtitle_entries(item)}
+            self.assertEqual(entries["Movie.en.forced.srt"].destination.name, "Renamed.en.forced.srt")
+            self.assertEqual(entries["Movie.de.SDH.forced.srt"].destination.name, "Renamed.de.cc.forced.srt")
+            self.assertEqual((entries["Movie.fr.srt"].destination.name, entries["Movie.fr.srt"].guessed), ("Renamed.fr.cc.srt", ("captions",)))
+            self.assertEqual((entries["Movie.es.srt"].destination.name, entries["Movie.es.srt"].guessed), ("Renamed.es.forced.srt", ("forced",)))
+            self.assertEqual((entries["Movie.it.srt"].destination.name, entries["Movie.it.srt"].guessed), ("Renamed.it.srt", ()))
+            self.assertEqual(entries["Movie.en.forced.srt"].guessed, ())
+            item.subtitle_overrides = {str(folder / "Movie.es.srt"): {"forced": False}, str(folder / "Movie.it.srt"): {"forced": True}}
+            entries = {entry.path.name: entry for entry in subtitle_entries(item)}
+            self.assertEqual(entries["Movie.es.srt"].destination.name, "Renamed.es.srt")
+            self.assertEqual(entries["Movie.it.srt"].destination.name, "Renamed.it.forced.srt")
 
     def test_subtitles_link_by_episode_number_or_title_after_match(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -777,3 +805,138 @@ class NameTemplateTests(unittest.TestCase):
         self.assertIn("{title}", template_error("{title} {nope}", "movie"))
         self.assertTrue(template_error("{title", "movie"))
         self.assertTrue(template_error("{title}/{year}", "movie"))
+
+
+class LabelTests(unittest.TestCase):
+    def movie(self, name="Dune.mp4", labels=()):
+        item = guess(Path("/tmp/library") / name)
+        item.values = {"title": "Dune", "date": "2021-10-22"}
+        item.labels = labels
+        return item
+
+    def test_labels_follow_the_name_with_a_dot_or_as_written(self):
+        self.assertEqual(proposed_filename(self.movie(labels=("1080p",))), "Dune (2021).1080p.mp4")
+        self.assertEqual(proposed_filename(self.movie(labels=("[H265]", "[1080p]", "[HDR10]"))), "Dune (2021)[H265][1080p][HDR10].mp4")
+        self.assertEqual(proposed_filename(self.movie(labels=(" [H265]", "4K", " - Remux"))), "Dune (2021) [H265].4K - Remux.mp4")
+
+    def test_labels_are_added_to_episodes(self):
+        episode = Item(path=Path("/tmp/x.mkv"), kind="tv", season=1, episode=2, values={"title": "Safe", "series": "Firefly"}, labels=("1080p",))
+        self.assertEqual(proposed_filename(episode), "Firefly - S01E02 - Safe.1080p.mkv")
+
+    def test_templates_place_tags_and_labels(self):
+        templates = {"movie": "{title} ({year}) - {labels} {tags}", "tv": ""}
+        item = self.movie("Dune.2021.pt1.mp4", labels=("1080p", "HDR"))
+        self.assertEqual(proposed_filename(item, templates=templates), "Dune (2021) - 1080p.HDR pt1.mp4")
+        self.assertEqual(proposed_filename(self.movie(), templates=templates), "Dune (2021) -.mp4")
+        self.assertEqual(proposed_filename(item, templates={"movie": "{labels} {title}", "tv": ""}), "1080p.HDR Dune.pt1.mp4")
+        self.assertEqual(template_error("{title} ({year}) {tags}{labels}", "movie"), "")
+
+    def test_a_label_replaces_the_same_release_tag(self):
+        item = self.movie("Dune.2021.1080p.mp4", labels=("[1080p]",))
+        self.assertEqual(proposed_filename(item), "Dune (2021)[1080p].mp4")
+        item.labels = ("1080P",)
+        self.assertEqual(proposed_filename(item), "Dune (2021).1080P.mp4")
+
+    def test_bracketed_labels_in_a_filename_are_kept_and_left_out_of_the_search(self):
+        cases = {
+            "Dune (2021)[H265][1080p][HDR10].mkv": ("Dune", ("[H265]", "[1080p]", "[HDR10]"), "Dune (2021)[H265][1080p][HDR10].mkv"),
+            "Dune (2021) [H265][1080p].mkv": ("Dune", (" [H265]", "[1080p]"), "Dune (2021) [H265][1080p].mkv"),
+            "Dune.2021.1080p.[H265].mkv": ("Dune", ("1080p", "[H265]"), "Dune (2021).1080p[H265].mkv"),
+            "Dune [2021] 4K.mkv": ("Dune", ("4K",), "Dune (2021).4K.mkv"),
+            "[REC] (2007) [1080p].mkv": ("[REC]", (" [1080p]",), "Dune (2021) [1080p].mkv"),
+        }
+        for name, (query, tags, proposed) in cases.items():
+            with self.subTest(name=name):
+                item = self.movie(name)
+                self.assertEqual((item.query, item.release_tags), (query, tags))
+                self.assertEqual(proposed_filename(item), proposed)
+                self.assertEqual(proposed_filename(item, keep_tags=False), "Dune (2021).mkv")
+
+    def test_bracketed_labels_do_not_change_episode_search(self):
+        item = guess(Path("/tmp/library/Firefly S01E02 - Safe [1080p][H265].mkv"))
+        self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "Firefly", 1, 2))
+        self.assertEqual(episode_title_query(item), ("Firefly", "Safe"))
+
+    def test_a_tag_the_template_spells_out_is_not_repeated(self):
+        item = self.movie("Dune (2021) [H265].mkv")
+        self.assertEqual(proposed_filename(item, templates={"movie": "{title} ({year}) [H265]", "tv": ""}), "Dune (2021) [H265].mkv")
+
+    def test_labels_and_templates_use_details_read_from_the_video(self):
+        item = self.movie("Dune.2021.1080p.mkv", labels=("[{codec}][{resolution}][{hdr}]", " {audio} {channels}"))
+        self.assertEqual(proposed_filename(item), "Dune (2021).1080p.mkv")
+        item.media = {"resolution": "1080p", "codec": "H264", "hdr": "", "audio": "AAC", "channels": "2.0"}
+        self.assertEqual(proposed_filename(item), "Dune (2021)[H264][1080p] AAC 2.0.mkv")
+        item.media["hdr"] = "HDR10"
+        self.assertEqual(proposed_filename(item, keep_tags=False), "Dune (2021)[H264][1080p][HDR10] AAC 2.0.mkv")
+        item.labels = ("{resolution}",)
+        self.assertEqual(proposed_filename(item), "Dune (2021).1080p.mkv")
+        item.labels = ()
+        templates = {"movie": "{title} ({year}) [{hdr}] ({resolution} {codec})", "tv": ""}
+        self.assertEqual(proposed_filename(item, templates=templates), "Dune (2021) [HDR10] (1080p H264).mkv")
+        item.media = {}
+        self.assertEqual(proposed_filename(item, templates=templates), "Dune (2021).1080p.mkv")
+        self.assertEqual(template_error(templates["movie"], "movie"), "")
+        self.assertEqual(label_error("[{codec}][{hdr}]"), "")
+        self.assertIn("{resolution}", label_error("[{bitrate}]"))
+        self.assertTrue(label_error("[{codec]"))
+
+    def test_details_in_upper_case_and_a_4k_label_in_place_of_a_2160p_tag(self):
+        item = self.movie("Dune.2021.2160p.mkv", labels=("{quality}", "[{audio}][{language}]"))
+        item.media = {"resolution": "2160p", "quality": "4K", "audio": "TrueHD Atmos", "language": "ENG"}
+        self.assertEqual(proposed_filename(item), "Dune (2021).4K[TrueHD Atmos][ENG].mkv")
+        self.assertEqual(proposed_filename(item, upper=True), "Dune (2021).4K[TRUEHD ATMOS][ENG].mkv")
+        item.labels = ("{resolution}", "Remux")
+        self.assertEqual(proposed_filename(item, upper=True), "Dune (2021).2160p.Remux.mkv")
+
+    def test_a_movie_title_ends_at_its_year(self):
+        for name, query in (("Dune.2021.1080p.BluRay.x264-GROUP.mkv", "Dune"), ("Dune (2021) - Directors Cut [Remux].mkv", "Dune"),
+                            ("Dune (2021).1080p.mkv", "Dune"), ("Blade Runner 2049 (2017) 2160p WEB-DL.mkv", "Blade Runner 2049"),
+                            ("2012.1080p.mkv", ""), ("Dune BluRay.mkv", "Dune BluRay")):
+            with self.subTest(name=name):
+                self.assertEqual(guess(Path("/tmp/library") / name).query, query)
+        self.assertEqual(guess(Path("/tmp/library/Dune.2021.pt1.1080p.mkv")).release_tags, ("pt1", "1080p"))
+
+    def test_an_episode_name_ends_at_the_first_tag_delimiter(self):
+        self.addCleanup(set_tag_delimiters, DEFAULT_TAG_DELIMITERS)
+        names = {"Show - S01E02 - Red Coast.1080p.H265.mkv": "Red Coast", "Show - S01E02 - Red Coast - WEB-DL x264.mkv": "Red Coast",
+                 "Show - S01E02 - Red Coast [Remux] extra.mkv": "Red Coast", "Show.S01E02.Red.Coast.720p.WEB-DL.x264-GRP.mkv": "Red Coast",
+                 "Show - S01E02 - Mr. Robot Spider-Man.mkv": "Mr Robot Spider-Man", "Show - S01E02.1080p.mkv": "",
+                 "Show - S01E02 - Red Coast (WEB-DL).mkv": "Red Coast (WEB-DL)", "Show.S01E02.Red.Coast.WEB-DL.x264.mkv": "Red Coast WEB-DL x264"}
+        for name, title in names.items():
+            with self.subTest(name=name):
+                self.assertEqual(episode_title_query(guess(Path("/tmp/library") / name)), ("Show", title))
+        set_tag_delimiters("( web-dl")
+        self.assertEqual(episode_title_query(guess(Path("/tmp/library/Show - S01E02 - Red Coast (WEB-DL).mkv"))), ("Show", "Red Coast"))
+        self.assertEqual(episode_title_query(guess(Path("/tmp/library/Show.S01E02.Red.Coast.WEB-DL.x264.mkv"))), ("Show", "Red Coast"))
+        self.assertEqual(episode_title_query(guess(Path("/tmp/library/Show - S01E02 - Red Coast.Remux.mkv"))), ("Show", "Red Coast Remux"))
+        set_tag_delimiters("")
+        self.assertEqual(episode_title_query(guess(Path("/tmp/library/Show - S01E02 - Red Coast - 1080p x264.mkv"))), ("Show", "Red Coast"))
+
+    def test_tags_after_an_episode_name_do_not_stop_a_subtitle_linking_by_title(self):
+        video = guess(Path("/tmp/library/Show - S01E02 - Red Coast.1080p.H265.mkv"))
+        subtitle = guess(Path("/tmp/library/Show - S01E02 - Red Coast [WEB].mp4"))
+        self.assertEqual(episode_identity(video), ("show", "red coast", (1, 2)))
+        self.assertEqual(episode_identity(video), episode_identity(subtitle))
+        self.assertEqual(episode_identity(guess(Path("/tmp/library/Show - Red Coast.1080p.mkv")))[:2], ("show", "red coast"))
+
+    def test_labels_and_templates_can_include_the_matched_id(self):
+        item = self.movie("Dune.2021.mkv", labels=("{plex_id}",))
+        item.matched, item.tmdb_id, item.match_source = True, 438631, "tmdb"
+        self.assertEqual(proposed_filename(item), "Dune (2021) {tmdb-438631}.mkv")
+        item.labels = ("{jellyfin_id}", "[{match_id}]")
+        self.assertEqual(proposed_filename(item), "Dune (2021) [tmdbid-438631][tmdb-438631].mkv")
+        item.match_source = "tvmaze"
+        item.labels = ("{plex_id}", "{tvmaze_id}")
+        self.assertEqual(proposed_filename(item), "Dune (2021).438631.mkv")
+        item.labels, item.match_source = (), "tvdb"
+        self.assertEqual(proposed_filename(item, templates={"movie": "{title} ({year}) {plex_id}", "tv": ""}), "Dune (2021) {tvdb-438631}.mkv")
+        item.matched = False
+        item.labels = ("[{tmdb_id}]",)
+        self.assertEqual(proposed_filename(item), "Dune (2021).mkv")
+        self.assertEqual(label_error("{plex_id}"), "")
+
+    def test_labels_are_read_one_per_line(self):
+        self.assertEqual(parse_labels("1080p\n\n [H265]  \n1080p\n   \n4K"), ["1080p", " [H265]", "4K"])
+        self.assertEqual(label_error("[DTS-HD MA 5.1]"), "")
+        self.assertTrue(label_error("16:9"))
+        self.assertTrue(label_error("a/b"))

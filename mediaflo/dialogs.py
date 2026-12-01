@@ -3,22 +3,25 @@ import io
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal, Slot
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-    QScrollArea, QSizePolicy, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+    QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .i18n import plural, tr
 from . import __version__, keystore
 from .batch_rename import pattern_names, rename_plan
-from .core import CONFIDENCE_ORDER, DEFAULT_TEMPLATES, Candidate, SubtitleOptions, match_confidence, rank_artwork_options, subtitle_language, template_error
+from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner
+from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
+                   rank_artwork_options, subtitle_language, template_error)
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
+from .frames import grab_frame, timestamp
 from .providers import make_client
 from .properties import compare_tracks, media_property_sections, track_labels
-from .queue_table import ReorderableTable
+from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .workers import Worker
 
 
@@ -32,39 +35,34 @@ class MediaPropertiesDialog(QDialog):
         super().__init__(parent)
         close_only(self)
         self.setWindowTitle(tr("Media properties"))
-        self.resize(620, 620)
-        layout = QVBoxLayout(self)
-        heading = QLabel(tr("Media properties"))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
-        filename = QLabel(str(path))
-        filename.setTextFormat(Qt.TextFormat.PlainText)
-        filename.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        filename.setWordWrap(True)
-        filename.setObjectName("hint")
-        layout.addWidget(filename)
+        self.resize(640, 680)
+        layout, bar = dialog_shell(self, tr("Media properties"), str(path))
+        self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.shell_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         content = QWidget()
         sections = QVBoxLayout(content)
-        sections.setContentsMargins(0, 0, 0, 0)
+        sections.setContentsMargins(0, 0, 6, 0)
+        sections.setSpacing(10)
         for title, fields in media_property_sections(data):
-            group = QGroupBox(tr(title))
-            form = QFormLayout(group)
+            group = Card(tr(title), label_width=130)
             for name, value in fields:
                 label = QLabel(str(value))
                 label.setTextFormat(Qt.TextFormat.PlainText)
                 label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 label.setWordWrap(True)
-                form.addRow(tr(name), tr(label))
+                group.add_row(tr(name), label)
             sections.addWidget(group)
         sections.addStretch()
         scroll.setWidget(content)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(scroll, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
 
 
 def tile_icon(pixmap, size=150):
@@ -84,7 +82,137 @@ def loading_icon(size=150):
     return QIcon(tile)
 
 
+ID_FIELD_NAMES = {"plex_id": "Match ID for Plex", "jellyfin_id": "Match ID for Jellyfin", "match_id": "Match ID, source and number",
+                  "tmdb_id": "TMDB ID", "tvdb_id": "TheTVDB ID", "tvmaze_id": "TVMaze ID"}
+MEDIA_FIELD_NAMES = {"resolution": "Resolution", "quality": "Resolution, with 4K and 8K", "codec": "Video codec", "hdr": "Dynamic range",
+                     "audio": "Audio codec", "channels": "Audio channels", "language": "Audio language", "languages": "All audio languages"}
 LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian", "ja": "Japanese"}
+
+
+class FrameGrabDialog(QDialog):
+    """Pick a moment in a video and take that frame at full quality as artwork. The same moment can also be used for
+    the selected files or for every file in the list; the window then returns the time and the caller takes the frames."""
+
+    PREVIEW_WIDTH = 480
+
+    def __init__(self, path, info, selected=1, total=1, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Grab a frame"))
+        self.path, self.stream, self.duration = path, info["stream"], info["duration"]
+        self.selection = None
+        self.seconds = self.duration * 0.2
+        self.requested = None
+        self.alive = True
+        self.workers = set()
+        layout, bar = dialog_shell(self, tr("Grab a frame"), tr("Choose a moment in {v0}. The frame is taken at the video's full resolution.").format(v0=Path(path).name))
+        self.preview = QLabel(tr("Loading preview…"))
+        self.preview.setObjectName("artworkPreview")
+        self.preview.setFixedSize(self.PREVIEW_WIDTH, self.PREVIEW_WIDTH * 9 // 16)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
+        position = QHBoxLayout()
+        back, forward = QPushButton(tr("−5 s")), QPushButton(tr("+5 s"))
+        back.clicked.connect(lambda: self.slider.setValue(self.slider.value() - 5))
+        forward.clicked.connect(lambda: self.slider.setValue(self.slider.value() + 5))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, max(int(self.duration) - 1, 0))
+        self.slider.setValue(int(self.seconds))
+        self.slider.valueChanged.connect(self.position_changed)
+        self.time = QLabel()
+        position.addWidget(back)
+        position.addWidget(self.slider, 1)
+        position.addWidget(forward)
+        position.addWidget(self.time)
+        layout.addLayout(position)
+        scope_row = QHBoxLayout()
+        scope_label = QLabel(tr("Take this frame from"))
+        self.scope_choice = QComboBox()
+        self.scope_choice.addItem(tr("This file"), "current")
+        if selected > 1:
+            self.scope_choice.addItem(tr("Selected files ({v0})").format(v0=selected), "selected")
+        if total > 1:
+            self.scope_choice.addItem(tr("All files in the list ({v0})").format(v0=total), "all")
+        self.scope_choice.setToolTip(tr("Take the frame at the same time from each file, for example the same moment in every episode. Files shorter than that time use their last second."))
+        scope_row.addWidget(scope_label)
+        scope_row.addWidget(self.scope_choice)
+        scope_row.addStretch()
+        layout.addLayout(scope_row)
+        for widget in (scope_label, self.scope_choice):
+            widget.setVisible(self.scope_choice.count() > 1)
+        self.info = QLabel()
+        self.info.setObjectName("hint")
+        self.info.setWordWrap(True)
+        layout.addWidget(self.info)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.use_button = self.buttons.addButton(tr("Use this frame"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.use_button.setObjectName("primary")
+        self.buttons.accepted.connect(self.use_frame)
+        self.buttons.rejected.connect(self.reject)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
+        self.debounce = QTimer(self)
+        self.debounce.setSingleShot(True)
+        self.debounce.setInterval(200)
+        self.debounce.timeout.connect(self.request_preview)
+        self.position_changed(self.slider.value())
+
+    def position_changed(self, value):
+        self.seconds = float(value)
+        self.time.setText(f"{timestamp(value)} / {timestamp(self.duration)}")
+        self.debounce.start()
+
+    def start(self, function, finished):
+        worker = Worker(function)
+        self.workers.add(worker)
+        worker.signals.finished.connect(finished)
+        worker.signals.failed.connect(self.failed)
+        worker.signals.done.connect(lambda done: self.workers.discard(done))
+        worker.start()
+
+    def request_preview(self):
+        seconds = self.seconds
+        self.requested = seconds
+        self.start(lambda: (seconds, grab_frame(self.path, seconds, self.stream, self.PREVIEW_WIDTH)), self.preview_loaded)
+
+    @Slot(object)
+    def preview_loaded(self, result):
+        seconds, (data, _) = result
+        if not self.alive or seconds != self.requested:
+            return
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            self.preview.setPixmap(pixmap.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.info.setText("")
+
+    @Slot(str)
+    def failed(self, error):
+        if self.alive:
+            self.info.setText(tr(error))
+            self.use_button.setEnabled(True)
+
+    def scope(self):
+        return self.scope_choice.currentData()
+
+    def use_frame(self):
+        if self.scope() != "current":
+            self.accept()
+            return
+        seconds = self.seconds
+        self.use_button.setEnabled(False)
+        self.info.setText(tr("Taking the full-quality frame…"))
+        self.start(lambda: grab_frame(self.path, seconds, self.stream), self.frame_taken)
+
+    @Slot(object)
+    def frame_taken(self, result):
+        if not self.alive:
+            return
+        self.selection = result
+        self.accept()
+
+    def done(self, result):
+        self.alive = False
+        self.debounce.stop()
+        super().done(result)
 
 
 class ArtworkPicker(QDialog):
@@ -106,10 +234,7 @@ class ArtworkPicker(QDialog):
         self.alive = True
         self.entries = {}
         self.thumbnail_requests = set()
-        layout = QVBoxLayout(self)
-        heading = QLabel(tr("Choose an image"))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
+        layout, bar = dialog_shell(self, tr("Choose artwork"), tr("Pick an image; it is downloaded at full resolution for the preview."))
         body = QHBoxLayout()
         body.setSpacing(18)
         left = QVBoxLayout()
@@ -171,7 +296,8 @@ class ArtworkPicker(QDialog):
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        right.addWidget(self.buttons)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
         body.addLayout(right, 2)
         layout.addLayout(body, 1)
         self.list.currentRowChanged.connect(self.preview_row)
@@ -283,6 +409,22 @@ def release_notes():
         return "Release notes unavailable."
 
 
+# The services MediaFlo uses or links to, with their websites.
+SERVICE_SITES = (("TMDB", "https://www.themoviedb.org"), ("TheTVDB", "https://thetvdb.com"), ("TVMaze", "https://www.tvmaze.com"),
+                 ("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"))
+
+
+def attribution_html():
+    """Credits for each service, with a link to its website."""
+    links = {name: f"<a href='{url}'>{url.split('//', 1)[1]}</a>" for name, url in SERVICE_SITES}
+    lines = (tr("Metadata and artwork come from these services, depending on the sources you enable."),
+             tr("TMDB ({v0}): This product uses the TMDB API but is not endorsed or certified by TMDB.").format(v0=links["TMDB"]),
+             tr("TheTVDB ({v0}) and TVMaze ({v1}) are not endorsed by this product.").format(v0=links["TheTVDB"], v1=links["TVMaze"]),
+             tr("ThePosterDB ({v0}): MediaFlo only opens it in your browser. It is not affiliated with or endorsed by ThePosterDB, and posters you download there remain subject to their creators' terms.").format(v0=links["ThePosterDB"]),
+             tr("Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.").format(v0=links["FFmpeg"]))
+    return "<p>" + lines[0] + "</p><ul style='margin-left: -20px'>" + "".join(f"<li>{line}</li>" for line in lines[1:]) + "</ul>"
+
+
 def disclaimer_text():
     return tr("MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app.")
 
@@ -296,40 +438,28 @@ class WelcomeDialog(QDialog):
         self.settings = settings
         self.setWindowTitle(tr("Welcome to MediaFlo"))
         self.setMinimumWidth(580)
-        layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-        heading = QLabel(tr("Welcome to MediaFlo"))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
+        layout, bar = dialog_shell(self, tr("Welcome to MediaFlo"))
+        before = Card(tr("Before you start"), label_width=0)
         disclaimer = QLabel(disclaimer_text())
         disclaimer.setWordWrap(True)
-        layout.addWidget(disclaimer)
-        keys = QGroupBox(tr("Metadata keys"))
-        keys_layout = QVBoxLayout(keys)
-        keys_layout.setSpacing(10)
-        form = QFormLayout()
-        form.setVerticalSpacing(10)
-        keys_layout.addLayout(form)
+        before.add_wide(disclaimer)
+        layout.addWidget(before)
+        keys = Card(tr("Metadata keys"), tr("A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata."), label_width=130)
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
-        self.tmdb_key.setMinimumHeight(32)
-        form.addRow(tr("TMDB API key"), self.tmdb_key)
+        keys.add_row(tr("TMDB API key"), self.tmdb_key)
         self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
         self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
-        self.tvdb_key.setMinimumHeight(32)
-        form.addRow(tr("TheTVDB API key"), self.tvdb_key)
-        hint = QLabel(tr("A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata."))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        keys_layout.addWidget(hint)
+        keys.add_row(tr("TheTVDB API key"), self.tvdb_key)
         layout.addWidget(keys)
         buttons = QDialogButtonBox()
         start = buttons.addButton(tr("Get started"), QDialogButtonBox.ButtonRole.AcceptRole)
         start.setObjectName("primary")
         buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
         self.adjustSize()
 
     def accept(self):
@@ -392,17 +522,12 @@ class BatchRenameDialog(QDialog):
         self.plan = []
         self.setWindowTitle(tr("Batch rename files"))
         self.resize(820, 570)
-        layout = QVBoxLayout(self)
-        heading = QLabel(tr("Rename checked files"))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
-        hint = QLabel(tr("Files are numbered in the order shown. Names exclude the extension; original extensions are kept. Metadata is not changed."))
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        layout, bar = dialog_shell(self, tr("Rename checked files"), tr("Files are numbered in the order shown. Names exclude the extension; original extensions are kept. Metadata is not changed."))
+        pattern_card = Card(tr("Pattern"), label_width=0)
         self.pattern = QLineEdit()
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
         self.pattern.setPlaceholderText(tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series))
-        layout.addWidget(self.pattern)
+        pattern_card.add_wide(self.pattern)
         counters = QHBoxLayout()
         self.start = QSpinBox()
         self.start.setRange(0, 999999999)
@@ -423,39 +548,38 @@ class BatchRenameDialog(QDialog):
         original_button.clicked.connect(lambda: self.pattern.insert("<Original>"))
         counters.addWidget(original_button)
         counters.addStretch()
-        layout.addLayout(counters)
-        counter_hint = QLabel(tr("The inserted counter contains its start and padding; Step controls how much it increases per file."))
-        counter_hint.setObjectName("hint")
-        counter_hint.setWordWrap(True)
-        layout.addWidget(counter_hint)
+        counter_row = QWidget()
+        counter_row.setLayout(counters)
+        counters.setContentsMargins(0, 0, 0, 0)
+        pattern_card.add_wide(counter_row)
+        pattern_card.add_wide(hint(tr("The inserted counter contains its start and padding; Step controls how much it increases per file.")))
         self.include_subtitles = include_subtitles
         subtitle_note = QLabel("Matching subtitles: " + ("renamed with each video, using your subtitle settings."
                                                          if include_subtitles else "left unchanged; turn subtitle renaming on in the main window."))
         subtitle_note.setObjectName("hint")
         subtitle_note.setWordWrap(True)
-        layout.addWidget(subtitle_note)
+        pattern_card.add_wide(subtitle_note)
+        layout.addWidget(pattern_card)
         self.order_controls = FileOrderControls()
         self.order_controls.sortRequested.connect(self.sort_files)
         self.order_controls.moveRequested.connect(self.move_selected)
         layout.addWidget(self.order_controls)
-        order_hint = QLabel(tr("Drag rows or use Move up/down to change their order. New-name sorting uses the current preview; counters then update."))
-        order_hint.setObjectName("hint")
-        order_hint.setWordWrap(True)
-        layout.addWidget(order_hint)
         self.preview = ReorderableTable(3)
+        self.preview.setObjectName("reviewTable")
+        self.preview.setToolTip(tr("Drag rows or use Move up/down to change their order. New-name sorting uses the current preview; counters then update."))
         self.preview.rowMoveRequested.connect(self.move_row)
         self.preview.setHorizontalHeaderLabels([tr("Original"), tr("New name"), tr("Subtitles")])
         self.preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.preview.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.preview, 1)
-        self.message = QLabel()
-        self.message.setWordWrap(True)
-        layout.addWidget(self.message)
+        self.message = hint("")
+        bar.addWidget(self.message, 1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Rename files"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
+        bar.addWidget(self.buttons)
         self.pattern.textChanged.connect(self.update_preview)
         self.step.valueChanged.connect(self.update_preview)
         self.update_preview()
@@ -531,308 +655,347 @@ class BatchRenameDialog(QDialog):
             super().accept()
 
 
+# Every keyboard shortcut, by task, for the Keyboard shortcuts page in Settings.
+KEYBOARD_SHORTCUTS = (
+    ("Files", (("Ctrl+O", "Add videos and subtitles"), ("Ctrl+Shift+O", "Scan a folder"),
+               ("Space", "Check or uncheck the selected files"), ("Delete", "Remove the selected files from the list"))),
+    ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
+    ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the checked files"))),
+    ("Applying", (("Ctrl+Return", "Apply the checked files"),)),
+    ("MediaFlo", (("Ctrl+,", "Open settings"),)),
+)
+
+TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{series}"), ("Season, two digits", "{season:02d}"),
+                        ("Episode, two digits", "{episode:02d}"), ("Release tags", "{tags}"), ("Labels", "{labels}"))
+
+
 class SettingsDialog(QDialog):
     def __init__(self, settings, appearance, options, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("MediaFlo settings"))
-        self.resize(650, 620)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(12)
+        self.resize(920, 700)
+        self.setMinimumSize(720, 520)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        side = QFrame()
+        side.setObjectName("settingsSide")
+        side.setFixedWidth(200)
+        side_layout = QVBoxLayout(side)
+        side_layout.setContentsMargins(12, 18, 12, 12)
         heading = QLabel(tr("Settings"))
-        heading.setObjectName("appTitle")
-        layout.addWidget(heading)
-        intro = QLabel(tr("Customize how MediaFlo looks and handles your files."))
-        intro.setObjectName("hint")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
-        self.tabs = QTabWidget()
-        self.tabs.setObjectName("settingsTabs")
-        self.tabs.tabBar().setVisible(False)
-        body = QHBoxLayout()
-        body.setSpacing(16)
+        heading.setObjectName("pageTitle")
+        heading.setContentsMargins(8, 0, 0, 0)
+        side_layout.addWidget(heading)
+        side_layout.addSpacing(8)
         self.nav = QListWidget()
         self.nav.setObjectName("settingsNav")
-        self.nav.setFixedWidth(170)
-        body.addWidget(self.nav)
-        body.addWidget(self.tabs, 1)
-        layout.addLayout(body, 1)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side_layout.addWidget(self.nav, 1)
+        outer.addWidget(side)
 
-        appearance_page = QWidget()
-        appearance_layout = QVBoxLayout(appearance_page)
-        appearance_group = QGroupBox(tr("Theme"))
-        appearance_form = QFormLayout(appearance_group)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("settingsPages")
+        self.tabs.tabBar().setVisible(False)
+        self.tabs.setDocumentMode(True)
+        right.addWidget(self.tabs, 1)
+        outer.addLayout(right, 1)
+
+        # Appearance
+        theme = Card(tr("Theme"))
         self.appearance = QComboBox()
         for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark")):
             self.appearance.addItem(tr(label), mode)
         self.appearance.setCurrentIndex(self.appearance.findData(appearance))
-        appearance_form.addRow(tr("Appearance"), self.appearance)
+        theme.add_row(tr("Theme"), self.appearance, tr("System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette."))
         self.interface_language = QComboBox()
         for label, value in ((tr("Follow the system"), "system"), ("English", "en"), ("Français", "fr")):
             self.interface_language.addItem(label, value)
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
-        appearance_form.addRow(tr("Interface language"), self.interface_language)
-        language_note = QLabel(tr("MediaFlo restarts its menus and messages in the chosen language the next time you open it."))
-        language_note.setObjectName("hint")
-        language_note.setWordWrap(True)
-        appearance_form.addRow(language_note)
-        appearance_hint = QLabel(tr("System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette."))
-        appearance_hint.setObjectName("hint")
-        appearance_hint.setWordWrap(True)
-        appearance_form.addRow(appearance_hint)
-        appearance_layout.addWidget(appearance_group)
-        session_group = QGroupBox(tr("File list"))
-        session_layout = QVBoxLayout(session_group)
+        theme.add_row(tr("Interface language"), self.interface_language, tr("MediaFlo restarts its menus and messages in the chosen language the next time you open it."))
+        session = Card(tr("File list"))
         self.restore_queue = QCheckBox(tr("Restore the file list when MediaFlo starts"))
         self.restore_queue.setChecked(settings.value("session/restore_queue", True, type=bool))
-        session_layout.addWidget(self.restore_queue)
-        session_hint = QLabel(tr("Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out."))
-        session_hint.setObjectName("hint")
-        session_hint.setWordWrap(True)
-        session_layout.addWidget(session_hint)
+        session.add_row("", self.restore_queue, tr("Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out."))
         self.remove_finished = QCheckBox(tr("Remove files from the list once they are applied without problems"))
         self.remove_finished.setChecked(settings.value("queue/remove_finished", True, type=bool))
         self.remove_finished.setToolTip(tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        session_layout.addWidget(self.remove_finished)
-        appearance_layout.addWidget(session_group)
-        appearance_layout.addStretch()
+        session.add_row("", self.remove_finished, tr("Files with warnings or failures stay in the list. Undo adds files back."))
+        appearance_page, _ = page(tr("Appearance"), tr("How MediaFlo looks, and what it remembers between sessions."), theme, session)
         self.tabs.addTab(appearance_page, tr("Appearance"))
 
-
-        self.output_page = QWidget()
-        output_layout = QVBoxLayout(self.output_page)
-        output_group = QGroupBox(tr("Save location"))
-        output_group_layout = QVBoxLayout(output_group)
-        output_row = QHBoxLayout()
+        # Save location
+        location = Card(tr("Where files go"))
         self.output_directory = QLineEdit(settings.value("output/directory", "", type=str))
         self.output_directory.setPlaceholderText(tr("Original folder (default)"))
-        output_row.addWidget(self.output_directory, 1)
         browse_output = QPushButton(tr("Browse…"))
         browse_output.clicked.connect(self.browse_output_directory)
-        output_row.addWidget(browse_output)
-        output_group_layout.addLayout(output_row)
+        folder_row = row_of(self.output_directory, browse_output, stretch=False)
+        folder_row.layout().setStretch(0, 1)
+        location.add_row(tr("Save location"), folder_row, tr("Leave blank to save beside the original. Movies go directly in the save location. Batch rename stays in the original folder."))
         self.organize_tv = QCheckBox(tr("Organize TV into show and season folders"))
         self.organize_tv.setChecked(settings.value("output/organize_tv", False, type=bool))
-        output_group_layout.addWidget(self.organize_tv)
-        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
-        self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
-        self.write_nfo.setToolTip(tr("Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default."))
-        output_group_layout.addWidget(self.write_nfo)
+        location.add_row("", self.organize_tv, tr("Show Name (Year) / Season 01, or without the year when it is unknown. Needs a save location."))
+        writing = Card(tr("What is written"))
         self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
         self.write_in_place.setToolTip(tr("Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing. Files that are renamed are moved afterwards; moving to another drive copies the tagged file."))
-        output_group_layout.addWidget(self.write_in_place)
+        writing.add_row("", self.write_in_place, tr("Faster, and needs no extra disk space. The part of the file being changed is backed up while writing."))
+        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
+        self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
+        self.write_nfo.setToolTip(tr("Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default."))
+        writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
         self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
         self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
         self.write_posters.setToolTip(tr("Saves posters in the show folder when it is known: when TV is organized, or when the episode is in a Season folder. Existing posters are kept unless you choose one in the Artwork tab."))
-        output_group_layout.addWidget(self.write_posters)
-        output_hint = QLabel(tr("Matched TV: Show Name (Year) / Season 01. If the year is unknown, the show folder has no year. Movies go directly in the save location. Leave the location blank to save beside the original; organizing TV requires a save location. Batch rename stays in the original folder."))
-        output_hint.setWordWrap(True)
-        output_hint.setObjectName("hint")
-        output_group_layout.addWidget(output_hint)
-        output_layout.addWidget(output_group)
-        output_layout.addStretch()
+        writing.add_row("", self.write_posters, tr("Saved in the show folder when it is known. Existing posters are kept unless you choose one in the Artwork tab."))
+        self.output_page, _ = page(tr("Save location"), tr("Where applied files are saved, and what is written alongside them."), location, writing)
         self.tabs.addTab(self.output_page, tr("Save location"))
 
-        filenames_page = QWidget()
-        self.filenames_page = filenames_page
-        filenames_layout = QVBoxLayout(filenames_page)
-        filenames_group = QGroupBox(tr("Release tags"))
-        filenames_group_layout = QVBoxLayout(filenames_group)
-        self.keep_release_tags = QCheckBox(tr("Keep release tags such as 1080p, 4K, or pt1 in new filenames"))
-        self.keep_release_tags.setChecked(settings.value("filenames/keep_release_tags", True, type=bool))
-        filenames_group_layout.addWidget(self.keep_release_tags)
-        filenames_hint = QLabel(tr("Tags are left out of the title search either way. When kept, they follow the title, for example Dune (2021).1080p.mp4."))
-        filenames_hint.setObjectName("hint")
-        filenames_hint.setWordWrap(True)
-        filenames_group_layout.addWidget(filenames_hint)
-        template_group = QGroupBox(tr("Name templates"))
-        template_form = QFormLayout(template_group)
+        # Filenames
+        templates = Card(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
         self.movie_template = QLineEdit(settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str))
         self.tv_template = QLineEdit(settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str))
         self.movie_template.setPlaceholderText(DEFAULT_TEMPLATES["movie"])
         self.tv_template.setPlaceholderText(DEFAULT_TEMPLATES["tv"])
-        template_form.addRow(tr("Movies"), self.movie_template)
-        template_form.addRow(tr("TV episodes"), self.tv_template)
-        template_hint = QLabel(tr("Fields: {title}, {year}, {series}, {season}, {episode}. Use {season:02d} for two digits. Leave a box empty for the default."))
-        template_hint.setObjectName("hint")
-        template_hint.setWordWrap(True)
-        template_form.addRow(template_hint)
-        filenames_layout.addWidget(template_group)
-        filenames_layout.addWidget(filenames_group)
-        filenames_layout.addStretch()
-        self.tabs.addTab(filenames_page, tr("Filenames"))
+        templates.add_row(tr("Movies"), self.movie_template)
+        templates.add_row(tr("TV episodes"), self.tv_template)
+        self.template_example = QLabel()
+        self.template_example.setObjectName("example")
+        self.template_example.setWordWrap(True)
+        self.template_example.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        templates.add_row(tr("Example"), self.template_example)
+        field_menu = QMenu(self)
+        for name, field in TEMPLATE_FIELD_NAMES:
+            field_menu.addAction(tr(name) + "\t" + field, lambda field=field: self.insert_field(field))
+        field_menu.addSeparator()
+        for field, name in MEDIA_FIELD_NAMES.items():
+            field_menu.addAction(tr(name) + "\t" + MEDIA_SAMPLES[field], lambda field=field: self.insert_field("{" + field + "}"))
+        field_menu.addSeparator()
+        for field, name in ID_FIELD_NAMES.items():
+            field_menu.addAction(tr(name) + "\t" + ID_SAMPLES[field].strip(), lambda field=field: self.insert_field("{" + field + "}"))
+        self.field_button = QPushButton(tr("Insert field ▾"))
+        self.field_button.setToolTip(tr("Add a field to the template you were editing"))
+        self.field_button.setMenu(field_menu)
+        templates.add_row("", row_of(self.field_button), tr("{tags} and {labels} choose where release tags and labels go; without them, they follow the name."))
+        self.template_target = self.movie_template
+        for box in (self.movie_template, self.tv_template):
+            box.installEventFilter(self)
+            box.textChanged.connect(self.update_template_example)
 
-        self.subtitle_page = QWidget()
-        subtitle_layout = QVBoxLayout(self.subtitle_page)
-        subtitle_group = QGroupBox(tr("Subtitle renaming"))
-        subtitle_group_layout = QVBoxLayout(subtitle_group)
-        description = QLabel(tr("Subtitle files are renamed, not tagged. CC and SDH are normalized to .cc after the language code."))
-        description.setWordWrap(True)
-        subtitle_group_layout.addWidget(description)
-        form = QFormLayout()
+        labels = Card(tr("Labels"), tr("Quick additions to filenames, turned on for the selected files with Labels ▾ above the file list."))
+        self.labels = QPlainTextEdit(settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str))
+        self.labels.setAccessibleName(tr("Labels, one on each line"))
+        self.labels.setFixedHeight(104)
+        labels.add_row(tr("Labels"), self.labels, tr("One per line. A label that starts with a letter or digit is joined with a dot (Dune (2021).4K); any other is added exactly as written. A detail the video lacks is left out."))
+        detail_menu = QMenu(self)
+        for field, name in MEDIA_FIELD_NAMES.items():
+            detail_menu.addAction(tr(name) + "\t" + MEDIA_SAMPLES[field], lambda field=field: self.insert_detail(field))
+        detail_menu.addSeparator()
+        for field, name in ID_FIELD_NAMES.items():
+            detail_menu.addAction(tr(name) + "\t" + ID_SAMPLES[field].strip(), lambda field=field: self.insert_detail(field))
+        self.detail_button = QPushButton(tr("Insert detail ▾"))
+        self.detail_button.setToolTip(tr("Add a detail read from each video, such as its resolution or audio language, to the label being typed"))
+        self.detail_button.setMenu(detail_menu)
+        labels.add_row("", row_of(self.detail_button))
+        self.detail_case = QComboBox()
+        self.detail_case.setAccessibleName(tr("Case of details read from each video"))
+        self.detail_case.addItem(tr("Details as usually written: H265, TrueHD, Opus"), False)
+        self.detail_case.addItem(tr("Details in upper case: H265, TRUEHD, OPUS"), True)
+        self.detail_case.setCurrentIndex(int(settings.value("filenames/upper_case_details", False, type=bool)))
+        self.detail_case.currentIndexChanged.connect(self.update_template_example)
+        labels.add_row(tr("Detail case"), self.detail_case)
+
+        tags = Card(tr("Release tags"), tr("Tags such as 1080p, WEB-DL, or [H265] in the original name are always left out of searches."))
+        self.keep_release_tags = QCheckBox(tr("Keep release tags such as 1080p, 4K, or pt1 in new filenames"))
+        self.keep_release_tags.setChecked(settings.value("filenames/keep_tags", False, type=bool))
+        tags.add_row("", self.keep_release_tags, tr("Off: new names follow your templates exactly, and Labels adds back what you want."))
+        self.tag_delimiters = QLineEdit(settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
+        self.tag_delimiters.setMaximumWidth(240)
+        tags.add_row(tr("Episode names end at"), self.tag_delimiters, tr("Separated by spaces. A hyphen counts only with a space on each side and a dot only between two characters, so Spider-Man and Mr. Robot are safe. A resolution such as 1080p always ends the name; in a movie's name, everything after the year is ignored."))
+        self.filenames_page, _ = page(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags)
+        self.tabs.addTab(self.filenames_page, tr("Filenames"))
+        self.update_template_example()
+
+        # Subtitles
+        renaming = Card(tr("Subtitle renaming"), tr("Subtitle files are renamed, not tagged. CC and SDH are normalized to .cc after the language code."))
         self.default_language = QLineEdit(options.default_language)
         self.default_language.setPlaceholderText(tr("None (require a language in each filename)"))
         self.default_language.setToolTip(tr("Optional two- or three-letter language code, such as en or fr, for filenames without one."))
-        form.addRow(tr("Default language"), self.default_language)
-        subtitle_group_layout.addLayout(form)
+        self.default_language.setMaximumWidth(320)
+        renaming.add_row(tr("Default language"), self.default_language, tr("Without a default language, a subtitle missing its language prevents that video from being changed. You can also set it per subtitle in the Subtitles tab."))
         self.rename_standard = QCheckBox(tr("Rename regular subtitles"))
         self.rename_standard.setChecked(options.rename_standard)
-        subtitle_group_layout.addWidget(self.rename_standard)
+        renaming.add_row("", self.rename_standard)
         self.rename_captions = QCheckBox(tr("Rename CC / SDH captions"))
         self.rename_captions.setChecked(options.rename_captions)
-        subtitle_group_layout.addWidget(self.rename_captions)
-        hint = QLabel(tr("Without a default language, a subtitle missing its language prevents that video from being changed. You can also turn off subtitle renaming for the batch."))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        subtitle_group_layout.addWidget(hint)
-        subtitle_layout.addWidget(subtitle_group)
-        subtitle_layout.addStretch()
+        renaming.add_row("", self.rename_captions)
+        self.subtitle_page, _ = page(tr("Subtitles"), tr("How subtitles linked to each video are renamed with it."), renaming)
         self.tabs.addTab(self.subtitle_page, tr("Subtitles"))
 
-        artwork_page = QWidget()
-        artwork_layout = QVBoxLayout(artwork_page)
-        artwork_group = QGroupBox(tr("Sidecar artwork"))
-        artwork_group_layout = QVBoxLayout(artwork_group)
-        artwork_description = QLabel(tr("When sidecar artwork is enabled, an existing image with the same destination name is replaced."))
-        artwork_description.setWordWrap(True)
-        artwork_group_layout.addWidget(artwork_description)
+        # Artwork
+        sidecars = Card(tr("Sidecar artwork"), tr("When sidecar artwork is enabled, an existing image with the same destination name is replaced."))
         self.warn_overwrite = QCheckBox(tr("Warn before overwriting existing artwork sidecars"))
         self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
-        artwork_group_layout.addWidget(self.warn_overwrite)
-        artwork_layout.addWidget(artwork_group)
-        artwork_layout.addStretch()
+        sidecars.add_row("", self.warn_overwrite)
+        artwork_page, _ = page(tr("Artwork"), tr("How cover images are saved beside your videos."), sidecars)
         self.tabs.addTab(artwork_page, tr("Artwork"))
 
-        metadata_page = QWidget()
-        metadata_layout = QVBoxLayout(metadata_page)
-        source_group = QGroupBox(tr("Metadata sources"))
-        source_form = QFormLayout(source_group)
+        # Metadata
+        sources = Card(tr("Metadata sources"), tr("Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and wins ties."))
         self.metadata_source = QComboBox()
         for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVMaze (TV only, no key needed)", "tvmaze"),
                              ("TheTVDB (movies and TV, needs a key)", "tvdb")):
             self.metadata_source.addItem(tr(label), value)
         self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
-        source_form.addRow(tr("Preferred source"), self.metadata_source)
+        sources.add_row(tr("Preferred source"), self.metadata_source)
         self.match_episodes = QComboBox()
         self.match_episodes.addItem(tr("Season and episode number"), "number")
         self.match_episodes.addItem(tr("Episode title (TMDB only)"), "title")
         self.match_episodes.setCurrentIndex(self.match_episodes.findData(settings.value("metadata/match_episodes", "number", type=str)))
-        source_form.addRow(tr("Match episodes by"), self.match_episodes)
-        source_hint = QLabel(tr("Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and wins ties. TMDB can also find an episode from its title; the others match by season and episode number."))
-        source_hint.setObjectName("hint")
-        source_hint.setWordWrap(True)
-        source_form.addRow(source_hint)
-        metadata_layout.addWidget(source_group)
-        language_group = QGroupBox(tr("Languages"))
-        language_form = QFormLayout()
-        language_form.setVerticalSpacing(12)
-        language_form.setHorizontalSpacing(14)
+        sources.add_row(tr("Match episodes by"), self.match_episodes, tr("TMDB can also find an episode from its title; the others match by season and episode number."))
+        languages = Card(tr("Languages"))
         self.metadata_language = QComboBox()
-        self.metadata_language.setMinimumHeight(34)
         for code, name in LANGUAGES:
             self.metadata_language.addItem(tr(name), code)
         self.metadata_language.setCurrentIndex(max(0, self.metadata_language.findData(settings.value("metadata/language", "en", type=str))))
-        language_form.addRow(tr("Titles and episode details"), self.metadata_language)
+        languages.add_row(tr("Titles and episode details"), self.metadata_language)
         self.metadata_country = QComboBox()
-        self.metadata_country.setMinimumHeight(34)
         for code, name in COUNTRIES:
             self.metadata_country.addItem(tr(name), code)
         self.metadata_country.setCurrentIndex(max(0, self.metadata_country.findData(settings.value("metadata/country", "US", type=str))))
-        language_form.addRow(tr("Country"), self.metadata_country)
+        languages.add_row(tr("Country"), self.metadata_country, tr("Country affects TMDB only; TVMaze and TheTVDB do not offer languages or countries."))
         self.artwork_language = QComboBox()
-        self.artwork_language.setMinimumHeight(34)
         self.artwork_language.addItem(tr("Any language"), "")
         for code, name in LANGUAGES:
             self.artwork_language.addItem(tr(name), code)
         self.artwork_language.setCurrentIndex(max(0, self.artwork_language.findData(settings.value("artwork/language", "en", type=str))))
-        language_form.addRow(tr("Artwork"), self.artwork_language)
-        language_hint = QLabel(tr("Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins. Country affects TMDB only; TVMaze and TheTVDB do not offer languages or countries."))
-        language_hint.setObjectName("hint")
-        language_hint.setWordWrap(True)
-        language_group_layout = QVBoxLayout(language_group)
-        language_group_layout.addLayout(language_form)
-        language_group_layout.addWidget(language_hint)
-        metadata_layout.addWidget(language_group)
-        tmdb_group = QGroupBox(tr("TMDB"))
-        tmdb_form = QFormLayout(tmdb_group)
+        languages.add_row(tr("Artwork"), self.artwork_language, tr("Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins."))
+        keys = Card(tr("API keys"), tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
-        tmdb_form.addRow(tr("API key"), self.tmdb_key)
-        key_hint = QLabel(tr("Use your API key, not the API Read Access Token. The key is stored in the {v0}.").format(v0=keystore.storage_name()))
-        key_hint.setObjectName("hint")
-        key_hint.setWordWrap(True)
-        tmdb_form.addRow(key_hint)
-        metadata_layout.addWidget(tmdb_group)
-        tvdb_group = QGroupBox(tr("TheTVDB"))
-        tvdb_form = QFormLayout(tvdb_group)
+        keys.add_row(tr("TMDB"), self.tmdb_key, tr("Use your API key, not the API Read Access Token."))
         self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
         self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
-        tvdb_form.addRow(tr("API key"), self.tvdb_key)
-        tvdb_hint = QLabel(tr("Create a project key at thetvdb.com. It is stored in the {v0}.").format(v0=keystore.storage_name()))
-        tvdb_hint.setObjectName("hint")
-        tvdb_hint.setWordWrap(True)
-        tvdb_form.addRow(tvdb_hint)
-        metadata_layout.addWidget(tvdb_group)
-        metadata_layout.addStretch()
-        metadata_scroll = QScrollArea()
-        metadata_scroll.setWidgetResizable(True)
-        metadata_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        metadata_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        metadata_scroll.setWidget(metadata_page)
-        self.tabs.addTab(metadata_scroll, tr("Metadata"))
+        keys.add_row(tr("TheTVDB"), self.tvdb_key, tr("Create a project key at thetvdb.com."))
+        metadata_page, _ = page(tr("Metadata"), tr("Where titles, episode details, and artwork come from."), sources, languages, keys)
+        self.tabs.addTab(metadata_page, tr("Metadata"))
 
+        # Keyboard shortcuts
+        shortcut_cards = []
+        for group, shortcuts in KEYBOARD_SHORTCUTS:
+            card = Card(tr(group), label_width=130)
+            for key, action in shortcuts:
+                keycap = QLabel(QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText))
+                keycap.setObjectName("keycap")
+                keycap.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                card.grid.addWidget(keycap, card.next_row, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                card.grid.addWidget(QLabel(tr(action)), card.next_row, 1)
+                card.next_row += 1
+            shortcut_cards.append(card)
+        self.shortcuts_page, _ = page(tr("Keyboard shortcuts"), tr("Shortcuts work anywhere in the main window; Space and Delete work in the file list."), *shortcut_cards)
+        self.tabs.addTab(self.shortcuts_page, tr("Keyboard shortcuts"))
 
-        about_page = QWidget()
-        about_layout = QVBoxLayout(about_page)
-        about_group = QGroupBox(tr("About MediaFlo"))
-        about_group_layout = QVBoxLayout(about_group)
-        version = QLabel(tr("MediaFlo {v0}").format(v0=__version__))
-        version.setObjectName("sectionTitle")
-        about_group_layout.addWidget(version)
+        # About
+        about = Card(tr("MediaFlo {v0}").format(v0=__version__))
         self.check_updates_on_start = QCheckBox(tr("Check for updates when MediaFlo starts"))
         self.check_updates_on_start.setChecked(settings.value("updates/check_on_start", True, type=bool))
-        about_group_layout.addWidget(self.check_updates_on_start)
+        about.add_row("", self.check_updates_on_start)
         check_now = QPushButton(tr("Check for updates now"))
         check_now.setToolTip(tr("Look for a newer MediaFlo release on GitHub."))
         check_now.clicked.connect(lambda: self.parent().start_update_check(manual=True) if hasattr(self.parent(), "start_update_check") else None)
-        about_group_layout.addWidget(check_now, 0, Qt.AlignmentFlag.AlignLeft)
-        about_group_layout.addWidget(QLabel(tr("What's new")))
+        about.add_row("", row_of(check_now))
         notes = QTextEdit()
         notes.setReadOnly(True)
-        notes.setMaximumHeight(160)
-        notes.setPlainText(release_notes())
-        about_group_layout.addWidget(notes)
-        attribution = QLabel(tr("Metadata and artwork provided by TMDB, TheTVDB, and TVMaze, depending on the sources you enable. This product uses the TMDB API but is not endorsed or certified by TMDB. TheTVDB and TVMaze are not endorsed by this product.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details."))
+        notes.setMinimumHeight(180)
+        notes.setMarkdown(release_notes())
+        whats_new = Card(tr("What's new"), label_width=0)
+        whats_new.add_wide(notes)
+        credits = Card(tr("Credits and disclaimer"), label_width=0)
+        attribution = QLabel(attribution_html())
         attribution.setObjectName("attribution")
         attribution.setWordWrap(True)
+        attribution.setTextFormat(Qt.TextFormat.RichText)
+        attribution.setOpenExternalLinks(True)
         attribution.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        about_group_layout.addWidget(attribution)
+        credits.add_wide(attribution)
         disclaimer = QLabel(disclaimer_text())
         disclaimer.setObjectName("attribution")
         disclaimer.setWordWrap(True)
         disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        about_group_layout.addWidget(disclaimer)
-        about_layout.addWidget(about_group)
-        about_layout.addStretch()
-        about_scroll = QScrollArea()
-        about_scroll.setWidgetResizable(True)
-        about_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        about_scroll.setWidget(about_page)
-        self.tabs.addTab(about_scroll, tr("About"))
+        credits.add_wide(disclaimer)
+        about_page, _ = page(tr("About"), "", about, whats_new, credits)
+        self.tabs.addTab(about_page, tr("About"))
 
+        # Each entry is as tall as its text plus the padding the theme gives it, so entries never overlap.
+        row_height = self.nav.fontMetrics().height() + 22
         for index in range(self.tabs.count()):
-            self.nav.addItem(QListWidgetItem(self.tabs.tabText(index)))
-            self.nav.item(index).setSizeHint(QSize(160, 36))
+            entry = QListWidgetItem(self.tabs.tabText(index))
+            entry.setSizeHint(QSize(0, row_height))
+            self.nav.addItem(entry)
         self.nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.nav.setCurrentRow)
         self.nav.setCurrentRow(0)
+
+        bar = QFrame()
+        bar.setObjectName("dialogBar")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(26, 10, 26, 12)
+        saving_note = hint(tr("Changes apply when you save."))
+        saving_note.setWordWrap(False)
+        bar_layout.addWidget(saving_note)
+        bar_layout.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("primary")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bar_layout.addWidget(buttons)
+        right.addWidget(bar)
+
+    def eventFilter(self, watched, event):
+        # Insert field adds to whichever template box was used last.
+        if event.type() == QEvent.Type.FocusIn and watched in (self.movie_template, self.tv_template):
+            self.template_target = watched
+        return super().eventFilter(watched, event)
+
+    def insert_field(self, field):
+        self.template_target.insert(field)
+        self.template_target.setFocus()
+
+    def update_template_example(self, *_args):
+        """Show what the templates make of a sample movie and episode, or why they cannot be used."""
+        templates = {"movie": self.movie_template.text().strip() or DEFAULT_TEMPLATES["movie"],
+                     "tv": self.tv_template.text().strip() or DEFAULT_TEMPLATES["tv"]}
+        problem = template_error(templates["movie"], "movie") or template_error(templates["tv"], "tv")
+        if problem:
+            self.template_example.setText("⚠ " + problem)
+            self.template_example.setProperty("problem", True)
+        else:
+            upper = bool(self.detail_case.currentData()) if hasattr(self, "detail_case") else False
+            movie = Item(path=Path("Dune.2021.mkv"), kind="movie", values={"title": "Dune", "date": "2021-10-22"}, media=dict(MEDIA_SAMPLES),
+                         matched=True, tmdb_id=438631, match_source="tmdb")
+            episode = Item(path=Path("Show.S01E02.mkv"), kind="tv", season=1, episode=2, media=dict(MEDIA_SAMPLES),
+                           matched=True, tmdb_id=108545, match_source="tmdb",
+                           values={"title": "Red Coast", "series": "3 Body Problem", "series_year": "2024"})
+            try:
+                names = [proposed_filename(sample, False, templates, upper) for sample in (movie, episode)]
+                self.template_example.setText("\n".join(names))
+                self.template_example.setProperty("problem", False)
+            except ValueError as error:
+                self.template_example.setText("⚠ " + str(error))
+                self.template_example.setProperty("problem", True)
+        self.template_example.style().unpolish(self.template_example)
+        self.template_example.style().polish(self.template_example)
+
+    def insert_detail(self, field):
+        self.labels.insertPlainText("{" + field + "}")
+        self.labels.setFocus()
 
     def accept(self):
         directory = self.output_directory.text().strip()
@@ -855,6 +1018,12 @@ class SettingsDialog(QDialog):
                 box.setFocus()
                 QMessageBox.warning(self, tr("Invalid name template"), problem)
                 return
+        problem = next(filter(None, map(label_error, parse_labels(self.labels.toPlainText()))), "")
+        if problem:
+            self.tabs.setCurrentWidget(self.filenames_page)
+            self.labels.setFocus()
+            QMessageBox.warning(self, tr("Invalid label"), problem)
+            return
         super().accept()
 
     def browse_output_directory(self):
@@ -873,6 +1042,10 @@ CONFIDENCE_REASONS = {
     "close": "The title is similar to the filename. Check it before applying.",
     "weak": "The title differs from the filename. Check it before applying.",
 }
+
+
+CONFIDENCE_LEVELS = {"exact": "ready", "close": "orange", "weak": "red"}
+CONFIDENCE_SHORT = {"exact": "Exact", "close": "Similar", "weak": "Different"}
 
 
 def confidence_label(confidence):
@@ -897,82 +1070,93 @@ class MatchReviewDialog(QDialog):
         self.pixmaps = {}
         self.requested = set()
         self.alive = True
-        layout = QVBoxLayout(self)
-        heading = QLabel(plural(len(self.rows), "Choose matches for {v0} file", "Choose matches for {v0} files").format(v0=len(self.rows)))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
-        hint = QLabel(tr("Results from {v0}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.").format(v0=sources))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        layout, bar = dialog_shell(self, plural(len(self.rows), "Choose matches for {v0} file", "Choose matches for {v0} files").format(v0=len(self.rows)),
+                                   tr("Results from {v0}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.").format(v0=sources))
         body = QHBoxLayout()
-        body.setSpacing(16)
+        body.setSpacing(14)
         left = QVBoxLayout()
+        self.files_title = QLabel()
+        self.files_title.setObjectName("cardTitle")
+        left.addWidget(self.files_title)
         self.files = QListWidget()
         self.files.setObjectName("matchFiles")
-        self.files.setMinimumWidth(260)
+        self.files.setItemDelegate(QueueDelegate(self.files))
+        self.files.setMinimumWidth(280)
         left.addWidget(self.files, 1)
-        search_row = QHBoxLayout()
+        body.addLayout(left, 4)
+        middle = QVBoxLayout()
+        self.results_title = QLabel()
+        self.results_title.setObjectName("cardTitle")
+        self.results_title.setTextFormat(Qt.TextFormat.PlainText)
+        middle.addWidget(self.results_title)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(tr("Search another title…"))
+        self.search_edit.setPlaceholderText(tr("Search another title for this file…"))
         self.search_edit.returnPressed.connect(self.search_title)
         self.search_button = QPushButton(tr("Search"))
         self.search_button.clicked.connect(self.search_title)
-        search_row.addWidget(self.search_edit, 1)
-        search_row.addWidget(self.search_button)
-        left.addLayout(search_row)
-        body.addLayout(left, 3)
+        search_row = row_of(self.search_edit, self.search_button, stretch=False)
+        search_row.layout().setStretch(0, 1)
+        middle.addWidget(search_row)
         self.candidates = QListWidget()
         self.candidates.setObjectName("matchCandidates")
-        self.candidates.setIconSize(QSize(60, 90))
-        self.candidates.setSpacing(4)
-        body.addWidget(self.candidates, 4)
+        self.candidates.setItemDelegate(QueueDelegate(self.candidates))
+        self.candidates.setIconSize(QSize(40, 60))
+        middle.addWidget(self.candidates, 1)
+        body.addLayout(middle, 6)
         detail = QVBoxLayout()
-        detail.setSpacing(6)
+        detail.setContentsMargins(0, 0, 0, 0)
+        detail.setSpacing(8)
+        selected_title = QLabel(tr("Selected"))
+        selected_title.setObjectName("cardTitle")
+        detail.addWidget(selected_title)
+        self.detail_reason = banner_label()
+        detail.addWidget(self.detail_reason)
+        card = Card(label_width=0)
         self.poster = QLabel(tr("No poster"))
         self.poster.setObjectName("artworkPreview")
         self.poster.setFixedSize(150, 225)
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        detail.addWidget(self.poster, 0, Qt.AlignmentFlag.AlignHCenter)
+        card.add_wide(self.poster)
         self.detail_title = QLabel()
-        self.detail_title.setObjectName("sectionTitle")
+        self.detail_title.setObjectName("cardTitle")
         self.detail_title.setWordWrap(True)
-        detail.addWidget(self.detail_title)
-        self.detail_meta = QLabel()
-        self.detail_meta.setObjectName("hint")
-        self.detail_meta.setWordWrap(True)
-        detail.addWidget(self.detail_meta)
-        self.detail_reason = QLabel()
-        self.detail_reason.setWordWrap(True)
-        detail.addWidget(self.detail_reason)
-        self.overview = QLabel()
-        self.overview.setWordWrap(True)
+        card.add_wide(self.detail_title)
+        self.detail_meta = hint("")
+        card.add_wide(self.detail_meta)
+        self.overview = hint("")
         self.overview.setAlignment(Qt.AlignmentFlag.AlignTop)
         overview_scroll = QScrollArea()
         overview_scroll.setWidgetResizable(True)
         overview_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        overview_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         overview_scroll.setWidget(self.overview)
-        detail.addWidget(overview_scroll, 1)
-        body.addLayout(detail, 3)
+        overview_scroll.setMinimumHeight(110)
+        overview_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        card.add_wide(overview_scroll)
+        detail.addWidget(card)
+        detail.addStretch()
+        detail_holder = QWidget()
+        detail_holder.setLayout(detail)
+        detail_holder.setFixedWidth(300)
+        body.addWidget(detail_holder)
         layout.addLayout(body, 1)
-        actions = QHBoxLayout()
         top = QPushButton(tr("Use top suggestions"))
         top.setToolTip(tr("Choose the first suggestion for every file that has one."))
         top.clicked.connect(self.use_top_suggestions)
         leave = QPushButton(tr("Leave all unchanged"))
         leave.clicked.connect(self.leave_all_unchanged)
-        actions.addWidget(top)
-        actions.addWidget(leave)
-        actions.addStretch()
+        bar.addWidget(top)
+        bar.addWidget(leave)
+        bar.addStretch()
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        actions.addWidget(self.buttons)
-        layout.addLayout(actions)
+        bar.addWidget(self.buttons)
         for row in range(len(self.rows)):
             self.files.addItem(QListWidgetItem())
-            self.files.item(row).setSizeHint(QSize(0, 52))
+            self.files.item(row).setSizeHint(QSize(0, 56))
             self.update_file_row(row)
         self.files.currentRowChanged.connect(self.show_candidates)
         self.candidates.currentRowChanged.connect(self.choose)
@@ -993,24 +1177,44 @@ class MatchReviewDialog(QDialog):
         return tr("{v0}\n→ {v1}").format(v0=item.path.name, v1=outcome)
 
     def update_file_row(self, row):
-        self.files.item(row).setText(self.file_label(row))
+        item, candidates = self.rows[row]
+        choice = self.choices[row]
+        entry = self.files.item(row)
+        entry.setText(item.path.name)
+        entry.setToolTip(self.file_label(row))
+        if choice is not None:
+            entry.setData(DETAIL_ROLE, tr("→ {v0} ({v1}) · {v2}").format(v0=choice.title, v1=choice.year or tr("year unknown"), v2=SOURCE_NAMES[choice.source]))
+            entry.setData(PILL_ROLE, (CONFIDENCE_LEVELS[choice.confidence], tr(CONFIDENCE_SHORT[choice.confidence])))
+        else:
+            entry.setData(DETAIL_ROLE, tr("Left unchanged") if candidates else tr("No result · left unchanged"))
+            entry.setData(PILL_ROLE, ("muted", tr("None")))
+        matched = sum(choice is not None for choice in self.choices)
+        self.files_title.setText(tr("Files · {v0} of {v1} will be matched").format(v0=matched, v1=len(self.rows)))
 
     def show_candidates(self, row):
         self.candidates.blockSignals(True)
         self.candidates.clear()
         if 0 <= row < len(self.rows):
             _, candidates = self.rows[row]
-            leave = QListWidgetItem("Leave unchanged")
+            self.results_title.setText(tr("Results for {v0}").format(v0=self.rows[row][0].path.name))
+            leave = QListWidgetItem(tr("Leave unchanged"))
             leave.setData(Qt.ItemDataRole.UserRole, None)
-            leave.setSizeHint(QSize(0, 34))
+            leave.setData(DETAIL_ROLE, tr("Keep this file's current name and tags"))
+            leave.setSizeHint(QSize(0, 52))
             self.candidates.addItem(leave)
             for candidate in candidates:
-                entry = QListWidgetItem(tr("{v0} ({v1})\n{v2} · {v3}").format(v0=candidate.title, v1=candidate.year or 'year unknown', v2=SOURCE_NAMES[candidate.source], v3=confidence_label(candidate.confidence)))
+                entry = QListWidgetItem(tr("{v0} · {v1}").format(v0=candidate.title, v1=candidate.year or tr("year unknown")))
+                font = entry.font()
+                font.setBold(True)
+                entry.setFont(font)
+                overview = " ".join((candidate.result.get("overview") or "").split())
+                entry.setData(DETAIL_ROLE, f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}" + (f"\n{overview}" if overview else ""))
+                entry.setData(PILL_ROLE, (CONFIDENCE_LEVELS[candidate.confidence], confidence_label(candidate.confidence)))
                 entry.setToolTip(candidate.result.get("overview") or "No overview available.")
                 poster = candidate.result.get("poster_path")
                 key = (candidate.source, poster) if poster else None
                 entry.setData(Qt.ItemDataRole.UserRole, key)
-                entry.setSizeHint(QSize(0, 100))
+                entry.setSizeHint(QSize(0, 76))
                 if key in self.pixmaps:
                     entry.setIcon(QIcon(self.pixmaps[key]))
                 elif key:
@@ -1045,13 +1249,14 @@ class MatchReviewDialog(QDialog):
             self.poster.setText(tr("No poster"))
             self.detail_title.setText("Leave unchanged" if 0 <= row < len(self.rows) and self.rows[row][1] else "No match found")
             self.detail_meta.setText("")
-            self.detail_reason.setText("This file will be left unchanged. Search for another title above." if 0 <= row < len(self.rows) and not self.rows[row][1]
-                                       else "This file will be left unchanged.")
+            set_banner(self.detail_reason, "muted", tr("Left unchanged"), tr("Search for another title above.") if 0 <= row < len(self.rows) and not self.rows[row][1]
+                       else tr("This file will be left unchanged."))
             self.overview.setText("")
             return
         self.detail_title.setText(choice.title)
         self.detail_meta.setText(tr("{v0} · {v1} {v2}").format(v0=choice.year or 'Year unknown', v1=SOURCE_NAMES[choice.source], v2=choice.result.get('id')))
-        self.detail_reason.setText(self.episode_note(choice))
+        set_banner(self.detail_reason, "ready" if choice.inferred else CONFIDENCE_LEVELS[choice.confidence],
+                   confidence_label(choice.confidence), self.episode_note(choice))
         self.overview.setText(choice.result.get("overview") or "No overview available.")
         poster = choice.result.get("poster_path")
         key = (choice.source, poster) if poster else None
@@ -1169,26 +1374,24 @@ class BatchEditDialog(QDialog):
     def __init__(self, count, labels, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Edit fields"))
-        self.setMinimumWidth(460)
-        layout = QVBoxLayout(self)
-        heading = QLabel(plural(count, "Set fields for {v0} selected file. Blank fields are left as they are.",
-                                "Set fields for {v0} selected files. Blank fields are left as they are.").format(v0=count))
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
-        form = QFormLayout()
+        self.setMinimumWidth(520)
+        layout, bar = dialog_shell(self, tr("Edit fields"), plural(count, "Set fields for {v0} selected file. Blank fields are left as they are.",
+                                                                    "Set fields for {v0} selected files. Blank fields are left as they are.").format(v0=count))
+        form = Card(label_width=110)
         self.editors = {}
         for name in self.FIELDS:
             editor = QLineEdit()
             editor.setPlaceholderText(tr("Leave unchanged"))
-            form.addRow(tr(labels[name]), editor)
+            form.add_row(tr(labels[name]), editor)
             self.editors[name] = editor
-        layout.addLayout(form)
+        layout.addWidget(form)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.apply_button = buttons.addButton(tr("Set fields"), QDialogButtonBox.ButtonRole.AcceptRole)
         self.apply_button.setObjectName("primary")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
 
     def values(self):
         return {name: editor.text().strip() for name, editor in self.editors.items() if editor.text().strip()}
@@ -1211,20 +1414,25 @@ class ApplyPreviewDialog(QDialog):
         self.setWindowTitle(tr("Review changes"))
         self.resize(900, 520)
         self.rows = rows
-        layout = QVBoxLayout(self)
-        heading = QLabel(summary)
-        heading.setObjectName("sectionTitle")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
+        layout, bar = dialog_shell(self, tr("Review changes"), tr("Nothing has been written yet. Check what will happen to each file, then apply."))
+        blocked = sum(1 for _, _, error in rows if error)
+        self.banner = banner_label()
+        if blocked:
+            set_banner(self.banner, "red", summary, plural(blocked, "{v0} file has a problem and will not be applied.", "{v0} files have problems and will not be applied.").format(v0=blocked))
+        else:
+            set_banner(self.banner, "ready", summary)
+        layout.addWidget(self.banner)
         self.table = QTableWidget(len(rows), 2)
         self.table.setObjectName("applyPreview")
+        self.table.setItemDelegate(QueueDelegate(self.table))
+        self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setHorizontalHeaderLabels([tr("File"), tr("What will happen")])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setStretchLastSection(True)
-        failing = QColor(214, 69, 65, 90)
+        failing = QColor(214, 69, 65, 40)
         for row, (name, changes, error) in enumerate(rows):
             text = tr("Will not be applied: {v0}").format(v0=error) if error else "\n".join(changes)
             for column, value in enumerate((name, text)):
@@ -1232,8 +1440,12 @@ class ApplyPreviewDialog(QDialog):
                 cell.setToolTip(value)
                 if error:
                     cell.setBackground(failing)
+                if column == 0:
+                    cell.setData(DETAIL_ROLE, "")
+                    cell.setData(PILL_ROLE, ("red", tr("Not applied")) if error else ("rename", tr("Will apply")))
                 self.table.setItem(row, column, cell)
         self.table.resizeColumnToContents(0)
+        self.table.setColumnWidth(0, self.table.columnWidth(0) + 140)
         self.table.resizeRowsToContents()
         layout.addWidget(self.table, 1)
         ready = sum(1 for _, _, error in rows if not error)
@@ -1245,7 +1457,8 @@ class ApplyPreviewDialog(QDialog):
         self.apply_button.setEnabled(ready > 0)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
 
     def export_text(self):
         """The preview as CSV, one line per change."""
@@ -1267,6 +1480,13 @@ class ApplyPreviewDialog(QDialog):
             QMessageBox.warning(self, tr("Export"), tr("The changes could not be exported: {v0}").format(v0=error))
 
 
+def result_level(text):
+    """The colour of a result in the results window: red for failures, orange for warnings, green otherwise."""
+    levels = {"Failed": "red", "Not matched": "red", "Not renamed": "muted", "Renamed with warning": "orange",
+              "Done with warning": "orange", "Check match": "orange", "Artwork missing": "orange", "Kept previous match": "orange"}
+    return next((level for name, level in levels.items() if text in (name, tr(name))), "ready")
+
+
 class ResultsDialog(QDialog):
     """Per-file outcomes after matching, applying, or renaming."""
 
@@ -1274,14 +1494,17 @@ class ResultsDialog(QDialog):
         super().__init__(parent)
         close_only(self)
         self.setWindowTitle(tr(title))
-        self.resize(780, 440)
-        layout = QVBoxLayout(self)
-        heading = QLabel(tr(summary))
-        heading.setObjectName("sectionTitle")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
+        self.resize(820, 460)
+        layout, bar = dialog_shell(self, tr(title))
+        levels = [result_level(values[1]) for values in rows]
+        banner = banner_label()
+        worst = "red" if "red" in levels else "orange" if "orange" in levels else "ready"
+        set_banner(banner, worst, tr(summary))
+        layout.addWidget(banner)
         table = QTableWidget(len(rows), 3)
         table.setObjectName("resultsTable")
+        table.setItemDelegate(QueueDelegate(table))
+        table.setShowGrid(False)
         table.setHorizontalHeaderLabels([tr("File"), tr("Result"), tr("Details")])
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.verticalHeader().hide()
@@ -1290,12 +1513,17 @@ class ResultsDialog(QDialog):
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip(tr(text))
+                if column == 1:
+                    cell.setData(PILL_ROLE, (levels[row], text))
                 table.setItem(row, column, cell)
         table.resizeColumnsToContents()
+        table.setColumnWidth(1, table.columnWidth(1) + 40)
+        table.resizeRowsToContents()
         layout.addWidget(table, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.accept)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
 
 
 class UndoDialog(QDialog):
@@ -1307,13 +1535,10 @@ class UndoDialog(QDialog):
         self.resize(780, 440)
         self.batch_ids = [batch["id"] for batch in reversed(batches)]
         self.selected_id = None
-        layout = QVBoxLayout(self)
-        heading = QLabel(tr("Recent changes, newest first. Choose one to undo; its names and tags are put back as they were."))
-        heading.setObjectName("sectionTitle")
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
+        layout, bar = dialog_shell(self, tr("Undo changes"), tr("Recent changes, newest first. Choose one to undo; its names and tags are put back as they were."))
         self.table = QTableWidget(len(batches), 3)
         self.table.setObjectName("undoTable")
+        self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([tr("When"), tr("Change"), tr("Files")])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -1331,10 +1556,12 @@ class UndoDialog(QDialog):
         layout.addWidget(self.table, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         undo_button = QPushButton(tr("Undo"))
+        undo_button.setObjectName("primary")
         undo_button.clicked.connect(self.choose)
         buttons.addButton(undo_button, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
 
     def choose(self):
         row = self.table.currentRow()
@@ -1352,10 +1579,8 @@ class TrackComparisonDialog(QDialog):
         self.setWindowTitle(tr("Compare tracks"))
         self.resize(900, 500)
         self.results = results
-        layout = QVBoxLayout(self)
-        self.heading = QLabel()
-        self.heading.setObjectName("sectionTitle")
-        self.heading.setWordWrap(True)
+        layout, bar = dialog_shell(self, tr("Compare tracks"))
+        self.heading = banner_label()
         layout.addWidget(self.heading)
         options = QHBoxLayout()
         self.merge_files = QCheckBox(tr("Treat subtitle files like embedded tracks"))
@@ -1369,6 +1594,7 @@ class TrackComparisonDialog(QDialog):
         layout.addLayout(options)
         self.table = QTableWidget(0, 4)
         self.table.setObjectName("trackTable")
+        self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([tr("File"), tr("Audio"), tr("Subtitles"), tr("Differences")])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
@@ -1376,7 +1602,8 @@ class TrackComparisonDialog(QDialog):
         layout.addWidget(self.table, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.accept)
-        layout.addWidget(buttons)
+        bar.addStretch()
+        bar.addWidget(buttons)
         self.rebuild()
 
     def rebuild(self):
@@ -1384,11 +1611,12 @@ class TrackComparisonDialog(QDialog):
         labels = {str(path): track_labels(info, merge, details) for path, info, _ in self.results if info is not None}
         common, differences = compare_tracks(labels)
         differing = {name for name in differences if any(any(pair) for pair in differences[name].values())}
-        self.heading.setText(tr("{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.").format(
-            v0=len(differing), v1=len(labels), v2=", ".join(sorted(common["audio"])) or tr("None"),
-            v3=", ".join(sorted(common["subtitle"])) or tr("None")))
+        set_banner(self.heading, "orange" if differing else "ready",
+                   tr("{v0} of {v1} readable files differ from the most common tracks.").format(v0=len(differing), v1=len(labels)),
+                   tr("Most common audio: {v0}. Most common subtitles: {v1}.").format(v0=", ".join(sorted(common["audio"])) or tr("None"),
+                                                                                    v1=", ".join(sorted(common["subtitle"])) or tr("None")))
         highlight = QColor("#c98a1b")
-        highlight.setAlpha(90)
+        highlight.setAlpha(55)
         rows = sorted(self.results, key=lambda result: (result[1] is None, str(result[0]) not in differing))
         self.table.setRowCount(len(rows))
         for row, (path, info, error) in enumerate(rows):
@@ -1416,5 +1644,7 @@ class TrackComparisonDialog(QDialog):
                     cell.setBackground(highlight)
                 self.table.setItem(row, column, cell)
         self.table.resizeColumnsToContents()
+        for column in range(self.table.columnCount() - 1):
+            self.table.setColumnWidth(column, self.table.columnWidth(column) + 24)
 
 

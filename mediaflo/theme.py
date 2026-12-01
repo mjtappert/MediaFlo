@@ -3,9 +3,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QTimer, Qt
+from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPixmap, QPolygon
-from PySide6.QtWidgets import QStyleFactory
+from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyleFactory, QWidget
 
 
 def read_omarchy_colors(path):
@@ -48,11 +48,53 @@ def chevron_image(color, direction):
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(QColor(color), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        points = [QPoint(6, 9), QPoint(12, 15), QPoint(18, 9)] if direction == "down" else [QPoint(6, 15), QPoint(12, 9), QPoint(18, 15)]
+        points = {"down": [QPoint(6, 9), QPoint(12, 15), QPoint(18, 9)], "up": [QPoint(6, 15), QPoint(12, 9), QPoint(18, 15)],
+                  "right": [QPoint(9, 6), QPoint(15, 12), QPoint(9, 18)]}[direction]
         painter.drawPolyline(QPolygon(points))
         painter.end()
         pixmap.save(str(path))
     return path
+
+
+def switch_image(track, knob, on):
+    """Render a pill switch as a PNG, at normal and double resolution, for check boxes shown as switches."""
+    ARROW_DIR.mkdir(exist_ok=True)
+    name = f"switch-40x24-{'on' if on else 'off'}-{track.lstrip('#')}-{knob.lstrip('#')}"
+    for scale, suffix in ((1, ""), (2, "@2x")):
+        path = ARROW_DIR / f"{name}{suffix}.png"
+        if path.exists():
+            continue
+        pixmap = QPixmap(40 * scale, 24 * scale)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(track))
+        painter.drawRoundedRect(QRectF(1 * scale, 1 * scale, 38 * scale, 22 * scale), 11 * scale, 11 * scale)
+        painter.setBrush(QColor(knob))
+        painter.drawEllipse(QRectF((19 if on else 3) * scale, 3 * scale, 18 * scale, 18 * scale))
+        painter.end()
+        pixmap.save(str(path))
+    return ARROW_DIR / f"{name}.png"
+
+
+def check_image(color):
+    """Render a checkmark as a PNG, at normal and double resolution, for ticked menu items."""
+    ARROW_DIR.mkdir(exist_ok=True)
+    name = f"check-{color.lstrip('#')}"
+    for scale, suffix in ((1, ""), (2, "@2x")):
+        path = ARROW_DIR / f"{name}{suffix}.png"
+        if path.exists():
+            continue
+        pixmap = QPixmap(16 * scale, 16 * scale)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(color), 2 * scale, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPolyline(QPolygon([QPoint(3 * scale, 8 * scale), QPoint(7 * scale, 12 * scale), QPoint(13 * scale, 4 * scale)]))
+        painter.end()
+        pixmap.save(str(path))
+    return ARROW_DIR / f"{name}.png"
 
 
 def mix(first, second, amount):
@@ -101,6 +143,16 @@ def make_palette(background, foreground, accent, selection=None):
     return palette
 
 
+class MenuStyle(QProxyStyle):
+    """Fusion, with menus and dropdown lists in see-through windows so their rounded corners show no square edges."""
+
+    def polish(self, target):
+        if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")):
+            target.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            target.setWindowFlags(target.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        return super().polish(target)
+
+
 class ThemeController(QObject):
     def __init__(self, app, settings, theme_path=None, parent=None):
         super().__init__(parent)
@@ -119,7 +171,7 @@ class ThemeController(QObject):
         self.watcher.fileChanged.connect(self.schedule_reload)
         self.watcher.directoryChanged.connect(self.schedule_reload)
         app.styleHints().colorSchemeChanged.connect(self.system_changed)
-        app.setStyle(QStyleFactory.create("Fusion"))
+        app.setStyle(MenuStyle(QStyleFactory.create("Fusion")))
         self.reload()
 
     def schedule_reload(self, path):
@@ -172,17 +224,29 @@ class ThemeController(QObject):
         muted = mix(background, foreground, 0.72).name()
         accent = palette.color(QPalette.ColorRole.Highlight).name()
         accent_text = contrast_text(QColor(accent)).name()
+        # Titles are sized from the interface font, so they stay larger than the text under them at any size.
+        base = QApplication.font().pointSizeF() if QApplication.instance() and QApplication.font().pointSizeF() > 0 else 10
+        selected = mix(background, QColor(accent), 0.28).name()
         field = palette.color(QPalette.ColorRole.Base).name()
         handle = mix(background, foreground, 0.32).name()
         arrow = mix(background, foreground, 0.78).name()
         up = chevron_image(arrow, "up").as_posix()
+        tick = check_image(accent).as_posix()
+        right = chevron_image(arrow, "right").as_posix()
+        switch_off = switch_image(mix(background, foreground, 0.32).name(), "#ffffff", False).as_posix()
+        switch_on = switch_image(accent, accent_text, True).as_posix()
+        switch_disabled = switch_image(mix(background, foreground, 0.16).name(), mix(background, foreground, 0.4).name(), False).as_posix()
+        switch_disabled_on = switch_image(mix(background, QColor(accent), 0.4).name(), mix(background, foreground, 0.5).name(), True).as_posix()
         down = chevron_image(arrow, "down").as_posix()
         return f"""
             QMainWindow, QScrollArea, QWidget#page {{ background: {background.name()}; }}
             QGroupBox {{ background: {panel}; border: 1px solid {border}; border-radius: 10px;
                          margin-top: 14px; padding: 16px 14px 12px; font-weight: 600; }}
             QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 12px; padding: 0 6px; background: {panel}; }}
-            QCheckBox::indicator {{ width: 16px; height: 16px; }}
+            QCheckBox::indicator {{ width: 40px; height: 24px; image: url({switch_off}); }}
+            QCheckBox::indicator:checked {{ image: url({switch_on}); }}
+            QCheckBox::indicator:disabled {{ image: url({switch_disabled}); }}
+            QCheckBox::indicator:checked:disabled {{ image: url({switch_disabled_on}); }}
             QLabel#welcome {{ color: {muted}; font-size: 14px; line-height: 150%; }}
             QToolButton {{ padding: 7px 12px; border: 1px solid {border}; border-radius: 6px; }}
             QToolButton:hover {{ border-color: {accent}; }}
@@ -192,9 +256,33 @@ class ThemeController(QObject):
             QTabWidget#inspector::pane {{ border: 0; border-top: 1px solid {border}; top: -1px; }}
             QTabBar#inspectorTabs::tab {{ padding: 9px 16px; border: 0; background: transparent; }}
             QTabBar#inspectorTabs::tab:selected {{ font-weight: 600; border-bottom: 2px solid {accent}; }}
-            QListWidget#settingsNav {{ background: {panel}; border: 0; border-radius: 8px; padding: 6px; outline: 0; }}
-            QListWidget#settingsNav::item {{ padding: 9px 12px; border-radius: 6px; }}
-            QListWidget#settingsNav::item:selected {{ background: {accent}; color: {accent_text}; }}
+            QFrame#settingsSide {{ background: {panel}; border-right: 1px solid {border}; }}
+            QListWidget#settingsNav {{ background: transparent; border: 0; outline: 0; }}
+            QListWidget#settingsNav::item {{ padding: 9px 12px; border-radius: 6px; margin: 1px 0; }}
+            QListWidget#settingsNav::item:hover {{ background: {mix(background, foreground, 0.12).name()}; }}
+            QListWidget#settingsNav::item:selected {{ background: {selected}; color: {foreground.name()}; font-weight: 600; }}
+            QFrame#card {{ background: {panel}; border: 1px solid {mix(background, foreground, 0.18).name()}; border-radius: 10px; }}
+            QFrame#card QLabel {{ background: transparent; }}
+            QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
+            QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
+            QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}
+            QFrame#card QLabel#example[problem="true"] {{ color: #d64541; }}
+            QFrame#dialogBar {{ border-top: 1px solid {border}; }}
+            QMenu {{ background: {field}; border: 1px solid {border}; border-radius: 9px; padding: 6px; }}
+            QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 6px; margin: 1px 0; }}
+            QMenu::item:selected {{ background: {selected}; color: {foreground.name()}; }}
+            QMenu::item:disabled {{ color: {muted}; }}
+            QMenu::separator {{ height: 1px; background: {border}; margin: 5px 10px; }}
+            QMenu::indicator {{ width: 16px; height: 16px; left: 8px; }}
+            QMenu::indicator:checked {{ image: url({tick}); }}
+            QMenu::right-arrow {{ image: url({right}); width: 12px; height: 12px; right: 8px; }}
+            QFrame#card QLabel#keycap {{ font-family: monospace; font-weight: 600; background: {field}; border: 1px solid {border};
+                                         border-bottom-width: 2px; border-radius: 5px; padding: 2px 8px; }}
+            QToolButton#icon {{ padding: 0; border: 0; border-radius: 5px; min-width: 26px; min-height: 26px; }}
+            QToolButton#icon:hover {{ background: {mix(background, foreground, 0.14).name()}; }}
+            QToolButton#keep {{ padding: 3px 10px; border-radius: 10px; }}
+            QToolButton#keep:checked {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
+            QFrame#dialogBar QLabel {{ background: transparent; }}
             QListWidget#matchFiles::item, QListWidget#matchCandidates::item, QListWidget#artworkOptions::item {{ padding: 8px 10px; min-height: 24px; }}
             QListWidget#matchFiles, QListWidget#matchCandidates {{ padding: 4px; }}
             QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
@@ -207,8 +295,8 @@ class ThemeController(QObject):
             QPushButton {{ padding: 7px 12px; border: 1px solid {border}; border-radius: 5px; }}
             QPushButton:hover {{ border-color: {accent}; }}
             QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
-            QPushButton#emphasis {{ border: 2px solid {accent}; color: {accent}; font-weight: 600; padding: 6px 13px; }}
-            QPushButton#emphasis:hover {{ background: {panel}; }}
+            QPushButton#emphasis {{ border: 1px solid {accent}; color: {accent}; font-weight: 600; background: {mix(background, QColor(accent), 0.12).name()}; }}
+            QPushButton#emphasis:hover {{ background: {mix(background, QColor(accent), 0.22).name()}; }}
             QPushButton#emphasis:disabled {{ color: {muted}; background: {panel}; border: 1px solid {border}; }}
             QPushButton:disabled {{ color: {muted}; background: {panel}; border-color: {border}; }}
             QLineEdit, QTextEdit {{ padding: 5px; border: 1px solid {border}; border-radius: 6px; }}
@@ -218,9 +306,13 @@ class ThemeController(QObject):
             QComboBox:focus, QComboBox:on {{ border-color: {accent}; }}
             QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: top right; width: 28px; border: 0; background: transparent; }}
             QComboBox::down-arrow {{ image: url({down}); width: 12px; height: 12px; }}
-            QComboBox QAbstractItemView {{ background: {field}; border: 1px solid {border}; border-radius: 6px; padding: 4px;
-                                           outline: 0; selection-background-color: {accent}; selection-color: {accent_text}; }}
-            QComboBox QAbstractItemView::item {{ min-height: 24px; padding: 4px 8px; border-radius: 4px; }}
+            QComboBox {{ combobox-popup: 0; }}
+            QComboBoxPrivateContainer {{ background: transparent; border: 0; }}
+            QComboBox QAbstractItemView {{ background: {field}; border: 1px solid {border}; border-radius: 9px; padding: 6px;
+                                           outline: 0; selection-background-color: {selected}; selection-color: {foreground.name()}; }}
+            QComboBox QAbstractItemView::item {{ min-height: 20px; padding: 5px 12px; border-radius: 6px; margin: 1px 0; }}
+            QComboBox QAbstractItemView::item:hover {{ background: {selected}; }}
+            QComboBox QAbstractItemView::item:selected {{ background: {selected}; color: {foreground.name()}; }}
             QSpinBox {{ padding: 5px 10px; padding-right: 30px; border: 1px solid {border}; border-radius: 6px; }}
             QSpinBox:hover {{ border-color: {muted}; }}
             QSpinBox:focus {{ border-color: {accent}; }}
@@ -239,9 +331,17 @@ class ThemeController(QObject):
             QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
             QLineEdit[changed="true"], QTextEdit[changed="true"] {{ border: 2px solid {accent}; }}
             QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
+            QTableWidget#queue {{ border-radius: 8px; background: {panel}; selection-background-color: {selected};
+                                  selection-color: {foreground.name()}; }}
+            QPushButton#chip {{ border-radius: 10px; padding: 3px 12px; }}
+            QTableWidget#reviewTable, QTableWidget#applyPreview, QTableWidget#resultsTable, QTableWidget#undoTable, QTableWidget#trackTable,
+            QListWidget#reviewList, QListWidget#matchFiles, QListWidget#matchCandidates, QListWidget#artworkOptions {{ border: 1px solid {border}; border-radius: 8px;
+                background: {panel}; outline: 0; selection-background-color: {selected}; selection-color: {foreground.name()}; }}
+            QPushButton#chip:checked {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
             QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}
+            QTableWidget#resultsTable::item, QTableWidget#undoTable::item, QTableWidget#trackTable::item {{ padding: 4px 8px; }}
             QHeaderView#queueHeader::section {{ padding-left: 22px; padding-right: 14px; }}
-            QCheckBox {{ spacing: 6px; }}
+            QCheckBox {{ spacing: 8px; }}
             QTabWidget#settingsTabs::pane {{ border: 1px solid {border}; border-radius: 6px; background: {panel}; }}
             QTabWidget#settingsTabs QTabBar::tab {{ padding: 9px 14px; border: 1px solid {border};
                                                     border-bottom: 0; border-top-left-radius: 5px;

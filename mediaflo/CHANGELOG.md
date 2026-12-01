@@ -1,5 +1,58 @@
 # Change notes
 
+## 1.0.0
+
+MediaFlo 1.0 brings a redesigned interface, filenames built from your own templates and labels, and more control over subtitles and artwork.
+
+### Changes you'll notice
+
+- **New names follow your templates exactly.** Release tags from the old name, such as .1080p or [H265], are no longer kept unless you turn on Keep release tags in Settings → Filenames. This applies to existing installs too. Add back what you want with Labels.
+- **Subtitles may be renamed differently.** A subtitle whose name says neither CC/SDH nor forced is now checked against its text and can become .cc or .forced. Its card in the Subtitles tab says when a flag was guessed, and you can switch it off.
+- **Movie titles end at their release year**, so tags after the year stay out of searches. A year that is part of a title, as in Blade Runner 2049 (2017), is kept.
+- **The file list's columns are reset once.** Status comes first, and each file's original name shows under its new one.
+- **Buttons moved:** Match selected… and Match all sit beside Add, Undo… is beside Settings and no longer in More, and the Metadata tab's Keep existing check boxes are Keep buttons beside each field.
+
+### Interface
+
+- A redesigned look. Each file shows its status and subtitles as coloured labels, with its new name above the old one. Filters above the list show only the files that need a match, a check, or attention, and Filter files… narrows the list by name.
+- The check box above the file list checks every file, then none, then the files you had checked.
+- Settings, the Match, Metadata, Artwork, and Subtitles tabs, and every other window share one layout: a title, a status banner where there is an outcome, cards with aligned labels and each hint under its control, and a button bar. On/off settings are switches, and menus and dropdown lists have a cleaner look.
+- The Match tab shows the matched title, its poster and overview, and a link to it on its source's website. The Metadata tab says how many fields will change and notes a field's value in the file only when it differs.
+- The match review shows each result's poster, overview, and how well its title matches, with the search for another title beside the results it replaces.
+- Settings → Keyboard shortcuts lists every shortcut.
+- If a newly chosen match cannot be loaded, the file says it is still matched to the earlier result instead of looking unchanged.
+
+### Filenames and labels
+
+- Add your own labels to filenames, such as 1080p, 4K, [H265], or [HDR10]. Labels ▾ above the file list turns a label on or off for the selected files and adds new ones; the list is kept in Settings → Filenames.
+- Labels and name templates can use details read from each video: {resolution}, {quality} (4K in place of 2160p), {codec}, {hdr}, {audio}, {channels}, {language}, and {languages}. A label such as [{codec}][{resolution}][{hdr}] becomes [H265][2160p][HDR10] for one file and [H264][1080p] for another. They can be written in upper case.
+- Labels and templates can include the matched ID: {plex_id} adds {tmdb-438631} and {jellyfin_id} adds [tmdbid-438631] for TMDB and TheTVDB matches; {match_id}, {tmdb_id}, {tvdb_id}, and {tvmaze_id} give the ID on its own.
+- Name templates accept {tags} and {labels} to choose where release tags and labels go, show a live example in Settings, and Insert field adds fields to them.
+- Tags after an episode's name no longer get into searches or stop subtitles from linking. Settings → Filenames chooses the delimiters that end an episode name.
+- Bracketed tags already in a filename, such as [H265], are treated like other release tags and left out of the title search.
+
+### Subtitles
+
+- Set a subtitle's language, CC/SDH, and forced flag by hand on its card in the Subtitles tab. With several files selected, their subtitles named the same way change too. The choices are kept with the file list.
+- Forced subtitles are named .forced after the language and any .cc, as in Movie.en.forced.srt.
+
+### Artwork
+
+- Grab frame… in the Artwork tab takes a frame from the video at full resolution, as lossless PNG (or high-quality JPEG over 20 MB), with non-square pixels corrected and HDR tone-mapped. The same moment can be used for the selected files or every file in the list.
+- The artwork choice, the artwork lock, and a chosen image can apply to every selected file: turn on Apply to all selected files in the Artwork tab.
+- Saving artwork as an image file beside each video moved from the bottom of the window to the Artwork tab.
+
+### Other
+
+- About credits ThePosterDB and links each service's website.
+- MediaFlo includes FFmpeg beside FFprobe, from the same verified FFmpeg-Builds archives.
+
+### Known limits
+
+- HDR10+ is reported as HDR10.
+- Plex and Jellyfin ID tags are made for TMDB and TheTVDB matches only. For TV episodes, the ID is the show's.
+- Guessing CC/SDH and forced subtitles from their text is a best effort; check the Subtitles tab on your first batch.
+
 ## 0.8.2
 
 - Retag files in their current folders even when a save location is set: uncheck Move to … beside Apply. The choice is remembered.

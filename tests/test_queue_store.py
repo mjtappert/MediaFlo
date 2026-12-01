@@ -24,6 +24,8 @@ class QueueStoreTests(unittest.TestCase):
         item = Item(path=self.video("Show - S01E02.mp4"), kind="tv", query="Show", season=1, episode=2, filename="Show - S01E02 - Pilot.mp4")
         item.values = {"title": "Pilot", "series": "Show"}
         item.locks = {"genre"}
+        item.labels = ("1080p", " [H265]")
+        item.media = {"resolution": "1080p", "codec": "H265", "hdr": "", "audio": "AAC", "channels": "2.0"}
         item.matched, item.match_signature, item.match_source, item.match_confidence = True, ("tv", "Show", 1, 2), "tmdb", "close"
         item.tmdb_id, item.status, item.selected = 42, "Ready for review", False
         item.custom_artwork, item.custom_artwork_type, item.artwork_choice = b"\x89PNGimage", "png", "custom"
@@ -37,6 +39,8 @@ class QueueStoreTests(unittest.TestCase):
                          ("tv", "Show", 1, 2, "Show - S01E02 - Pilot.mp4"))
         self.assertEqual(loaded.values, {"title": "Pilot", "series": "Show"})
         self.assertEqual(loaded.locks, {"genre"})
+        self.assertEqual(loaded.labels, ("1080p", " [H265]"))
+        self.assertEqual(loaded.media, item.media)
         self.assertEqual(loaded.match_signature, ("tv", "Show", 1, 2))
         self.assertEqual((loaded.tmdb_id, loaded.match_source, loaded.match_confidence, loaded.selected), (42, "tmdb", "close", False))
         self.assertEqual((loaded.custom_artwork, loaded.artwork_choice), (b"\x89PNGimage", "custom"))
