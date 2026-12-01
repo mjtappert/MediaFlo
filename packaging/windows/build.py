@@ -32,10 +32,10 @@ def app_version():
     return re.search(r'^__version__ = "([^"]+)"$', text, re.M).group(1)
 
 
-def render_png(svg, size):
-    """The SVG drawn as a square PNG of `size` pixels, with a transparent background."""
+def render(svg, size):
+    """The SVG drawn as a square image of `size` pixels, with a transparent background."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtCore import QBuffer, QIODevice, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
 
@@ -46,22 +46,42 @@ def render_png(svg, size):
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     QSvgRenderer(str(svg)).render(painter)
     painter.end()
+    return image
+
+
+def png_bytes(image):
+    from PySide6.QtCore import QBuffer, QIODevice
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "PNG")
     return bytes(buffer.data())
 
 
+def bitmap_bytes(image):
+    """An icon image as Windows expects it below 256 pixels: a 32-bit bitmap with alpha, rows from the bottom up,
+    under a header that counts the height twice for the 1-bit mask that follows. The mask is left clear, since the
+    alpha already says what shows."""
+    size = image.width()
+    # Format_ARGB32 keeps each pixel as B, G, R, A bytes in memory, which is the bitmap's own order.
+    rows = [bytes(image.constScanLine(row))[:size * 4] for row in range(size)]
+    mask_row = b"\0" * ((size + 31) // 32 * 4)
+    pixels = b"".join(reversed(rows))
+    header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, len(pixels) + len(mask_row) * size, 0, 0, 0, 0)
+    return header + pixels + mask_row * size
+
+
 def make_icon(svg, target):
-    """Write a Windows .ico with the SVG drawn at each size in ICON_SIZES. Each image is stored as a PNG, which Windows
-    reads at every size."""
-    images = [render_png(svg, size) for size in ICON_SIZES]
+    """Write a Windows .ico with the SVG drawn at each size in ICON_SIZES. The 256-pixel image is stored as PNG and the
+    smaller ones as bitmaps: Explorer, shortcuts, and the taskbar show those, and some of them show nothing for a
+    small PNG."""
+    images = [png_bytes(image) if size == 256 else bitmap_bytes(image)
+              for size, image in ((size, render(svg, size)) for size in ICON_SIZES)]
     offset = 6 + 16 * len(images)
     entries, data = b"", b""
-    for size, png in zip(ICON_SIZES, images):
+    for size, image in zip(ICON_SIZES, images):
         # Width and height are one byte each; 0 means 256.
-        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(png), offset + len(data))
-        data += png
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(image), offset + len(data))
+        data += image
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + data)
     return target
@@ -127,6 +147,20 @@ def smoke_test(exe):
     return found
 
 
+def check_shell_icon(path):
+    """Ask Windows for the icon Explorer shows for `path`, and fail if it is blank."""
+    script = ("Add-Type -AssemblyName System.Drawing; "
+              f"$bitmap = [System.Drawing.Icon]::ExtractAssociatedIcon('{path}').ToBitmap(); $drawn = 0; "
+              "for ($x = 0; $x -lt $bitmap.Width; $x++) { for ($y = 0; $y -lt $bitmap.Height; $y++) { "
+              "if ($bitmap.GetPixel($x, $y).A -gt 0) { $drawn++ } } }; "
+              "Write-Output \"$drawn $($bitmap.Width * $bitmap.Height)\"")
+    output = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True).stdout
+    drawn, total = map(int, output.split())
+    print(f"Explorer's icon for {Path(path).name}: {drawn} of {total} pixels drawn")
+    if drawn < total // 4:
+        raise SystemExit(f"Explorer shows a blank icon for {path}.")
+
+
 def find_iscc():
     found = shutil.which("iscc")
     if found:
@@ -154,6 +188,7 @@ def check_installer(setup):
         shortcut = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "MediaFlo.lnk"
         if not shortcut.is_file():
             raise SystemExit(f"The installer did not add {shortcut}.")
+        check_shell_icon(shortcut)
     finally:
         uninstaller = target / "unins000.exe"
         if uninstaller.is_file():
@@ -178,9 +213,13 @@ def main():
     icon = make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", BUILD / "MediaFlo.ico")
     versions = version_file(version, BUILD / "version.txt")
     subprocess.run(pyinstaller_command(icon, versions), check=True)
-    smoke_test(DIST / "MediaFlo" / "MediaFlo.exe")
+    exe = DIST / "MediaFlo" / "MediaFlo.exe"
+    check_shell_icon(exe)
+    smoke_test(exe)
     if not arguments.no_installer:
-        check_installer(build_installer(version, icon))
+        setup = build_installer(version, icon)
+        check_shell_icon(setup)
+        check_installer(setup)
 
 
 if __name__ == "__main__":

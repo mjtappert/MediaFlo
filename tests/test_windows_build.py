@@ -7,7 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QApplication
 
 from mediaflo import __version__
@@ -26,18 +26,32 @@ class WindowsBuildTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_the_icon_holds_every_size_drawn_from_the_svg(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = build.make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", Path(folder) / "MediaFlo.ico").read_bytes()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        icon = build.make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", Path(folder.name) / "MediaFlo.ico")
+        data = icon.read_bytes()
         reserved, kind, count = struct.unpack("<HHH", data[:6])
         self.assertEqual((reserved, kind, count), (0, 1, len(build.ICON_SIZES)))
         for number, size in enumerate(build.ICON_SIZES):
             width, height, _, _, _, bits, length, offset = struct.unpack("<BBBBHHII", data[6 + 16 * number:22 + 16 * number])
             self.assertEqual((width or 256, height or 256, bits), (size, size, 32))
-            image = QImage.fromData(data[offset:offset + length], "PNG")
+            image = data[offset:offset + length]
+            if size == 256:
+                self.assertTrue(image.startswith(b"\x89PNG"))
+            else:
+                # Windows shows nothing for some small PNG icons, so they are bitmaps: 40-byte header, height doubled.
+                self.assertEqual(struct.unpack("<IiiHH", image[:16]), (40, size, size * 2, 1, 32))
+                self.assertEqual(length, 40 + size * size * 4 + (size + 31) // 32 * 4 * size)
+        reader = QImageReader(str(icon), b"ico")
+        self.assertEqual(reader.imageCount(), len(build.ICON_SIZES))
+        for number, size in enumerate(build.ICON_SIZES):
+            reader.jumpToImage(number)
+            image = reader.read()
             self.assertEqual((image.width(), image.height()), (size, size))
-            self.assertTrue(image.hasAlphaChannel())
-        # The middle of the icon is drawn, not left transparent.
-        self.assertGreater(QImage.fromData(data[offset:offset + length], "PNG").pixelColor(128, 128).alpha(), 0)
+            # Drawn the right way up: clear corners, the white play symbol in the middle, the light bars below it.
+            self.assertEqual(image.pixelColor(0, 0).alpha(), 0)
+            self.assertGreater(image.pixelColor(size // 2, size // 2).lightness(), 200)
+            self.assertLess(image.pixelColor(size // 2, size // 6).lightness(), 160)
 
     def test_the_version_comes_from_the_app(self):
         self.assertEqual(build.app_version(), __version__)

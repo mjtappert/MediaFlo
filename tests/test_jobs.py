@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import QEvent, QPointF, Qt, QThreadPool
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo.core import Item
@@ -113,6 +114,43 @@ class JobQueueTests(unittest.TestCase):
         self.assertIsNone(self.queue.remaining(job)[1])
 
 
+class FlyoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_times_are_said_the_way_people_say_them(self):
+        from mediaflo.queue_flyout import duration_words
+        self.assertEqual([duration_words(seconds) for seconds in (45, 754, 3900)], ["45 s", "12 min", "1 h 05 min"])
+
+    def test_waiting_jobs_are_listed_and_a_long_queue_is_shortened(self):
+        from mediaflo.queue_flyout import QueueFlyout
+        from PySide6.QtWidgets import QWidget
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        flyout = QueueFlyout(parent, QWidget(parent))
+        queue = JobQueue(QThreadPool.globalInstance())
+        release = threading.Event()
+        self.addCleanup(QThreadPool.globalInstance().waitForDone)
+        self.addCleanup(release.set)
+        queue.add("Apply 20 files", [], lambda control: release.wait(5), lambda result, cancelled: None)
+        for number in range(7):
+            queue.add(f"Rename {number + 1} files", [], lambda control: None, lambda result, cancelled: None)
+        self.assertTrue(wait_until(lambda: queue.current is not None))
+        queue.current.started = time.monotonic() - 754
+        queue.current.progress = (5, 20)
+        queue.current.worker.cancel()
+        flyout.show_queue(queue)
+        self.assertEqual(flyout.waiting.text().splitlines(), [f"Rename {number} files" for number in range(1, 6)] + ["and 2 more jobs"])
+        self.assertTrue(flyout.waiting_title.isVisibleTo(flyout))
+        self.assertEqual(flyout.left.text(), "About 37 min left")
+        self.assertTrue(flyout.stopping.isVisibleTo(flyout))
+        # Without a file name yet, the file lines stay hidden.
+        self.assertFalse(flyout.file.isVisibleTo(flyout))
+        for job in list(queue.jobs)[1:]:
+            queue.cancel(job)
+
+
 class WindowQueueTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -151,6 +189,7 @@ class WindowQueueTests(unittest.TestCase):
             return "done"
 
         results = []
+        self.window.show()
         self.select(0)
         self.window.run_job("Remove audio tracks from 1 file", [written], work, lambda result, cancelled: results.append(result))
         self.assertTrue(wait_until(lambda: self.window.jobs.current is not None and self.window.jobs.current.detail))
@@ -160,10 +199,27 @@ class WindowQueueTests(unittest.TestCase):
         self.assertTrue(self.window.lock_banner.isVisibleTo(self.window))
         self.assertEqual(self.window.target_items(), [])
         self.assertEqual(self.window.table.item(0, 4).data(PILL_ROLE), ("rename", "Writing…"))
-        tooltip = self.window.jobs_progress.toolTip()
-        self.assertIn("File 1 of 2: e01.mp4 · 40% copied", tooltip)
-        self.assertIn("25% of the job done", tooltip)
-        self.assertIn("Running for", tooltip)
+        flyout = self.window.jobs_flyout
+        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Enter))
+        self.assertTrue(flyout.isVisible())
+        self.assertEqual((flyout.title.text(), flyout.file.text()), ("Remove audio tracks from 1 file", "e01.mp4"))
+        self.assertEqual((flyout.file_count.text(), flyout.file_state.text(), flyout.file_bar.value()), ("File 1 of 2", "40% copied", 40))
+        self.assertEqual((flyout.job_percent.text(), flyout.job_bar.value(), flyout.job_bar.maximum()), ("25%", 1, 4))
+        self.assertTrue(flyout.elapsed.text().startswith("Running for"))
+        self.assertFalse(flyout.waiting.isVisibleTo(flyout))
+        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Leave))
+        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Enter))
+        time.sleep(0.5)
+        self.app.processEvents()
+        self.assertTrue(flyout.isVisible(), "the card stays open while the pointer is over it")
+        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Leave))
+        self.assertTrue(wait_until(lambda: not flyout.isVisible()))
+        with patch.object(self.window.jobs_button, "showMenu") as show_menu:
+            for target in (self.window.jobs_progress, flyout):
+                press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 3), QPointF(5, 3), Qt.MouseButton.LeftButton,
+                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+                QApplication.sendEvent(target, press)
+        self.assertEqual(show_menu.call_count, 2)
         self.assertIn("Remove audio tracks from 1 file", self.window.jobs_button.text())
 
         self.select(1)

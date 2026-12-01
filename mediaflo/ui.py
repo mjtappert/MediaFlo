@@ -5,10 +5,10 @@ import os
 import sys
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QCursor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
+                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
 from . import __version__, keystore
@@ -19,7 +19,7 @@ from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, Resu
 from .history import History
 from .inplace import recover_interrupted
 from .jobs import JobQueue
-from .frames import timestamp as duration_text
+from .queue_flyout import QueueFlyout
 from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
@@ -192,8 +192,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_button = QToolButton()
         self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.jobs_button.setMenu(self.jobs_menu)
-        self.jobs_button.setToolTip(tr("Files being written, one job at a time. Open to remove a waiting job or stop the running one."))
+        self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Open to remove a waiting job or stop the running one."))
         self.jobs_button.setVisible(False)
+        # Hovering over the queue's progress shows the details of the running job and what waits.
+        self.jobs_flyout = QueueFlyout(self, self.jobs_button)
+        self.jobs_flyout.watch(self.jobs_progress, self.jobs_button)
         self.statusBar().addPermanentWidget(self.jobs_progress)
         self.statusBar().addPermanentWidget(self.jobs_button)
         self.statusBar().addPermanentWidget(self.summary_label)
@@ -1013,6 +1016,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_button.setVisible(self.jobs.active)
         self.jobs_progress.setVisible(job is not None)
         if not self.jobs.active:
+            self.jobs_flyout.hide()
             return
         waiting = len(self.jobs.jobs) - (1 if job else 0)
         text = job.description if job else tr("Waiting")
@@ -1025,44 +1029,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if waiting:
             text += " · " + tr("{v0} more queued").format(v0=waiting)
         self.jobs_button.setText(text + " ▾")
-        tooltip = self.jobs_tooltip()
-        for widget in (self.jobs_progress, self.jobs_button):
-            widget.setToolTip(tooltip)
-            # A tooltip that is showing does not change by itself, so it is shown again with the new progress.
-            if widget.underMouse() and QToolTip.isVisible():
-                QToolTip.showText(QCursor.pos(), tooltip, widget)
-
-    def jobs_tooltip(self):
-        """The running job, the file it is on and how far through it, the time taken and left, and what waits."""
-        job = self.jobs.current
-        lines = []
-        if job is not None:
-            lines.append(job.description)
-            detail = job.detail
-            if detail.get("file"):
-                line = tr("File {v0} of {v1}: {v2}").format(v0=detail.get("index", 0) + 1, v1=detail.get("count", 1), v2=detail["file"])
-                percent = detail.get("percent")
-                if percent is not None:
-                    line += " · " + (tr("checking the copy") if percent == 99 else tr("{v0}% copied").format(v0=percent))
-                lines.append(line)
-            done, total = job.progress
-            if total:
-                lines.append(tr("{v0}% of the job done").format(v0=int(done * 100 / total)))
-            elapsed, left = self.jobs.remaining(job)
-            timing = tr("Running for {v0}").format(v0=duration_text(elapsed))
-            if left is not None:
-                timing += " · " + tr("about {v0} left").format(v0=duration_text(left))
-            lines.append(timing)
-            if job.worker.control.cancelled:
-                lines.append(tr("Stopping after the current file."))
-        waiting = [queued.description for queued in self.jobs.jobs if not queued.running]
-        if waiting:
-            lines.append("")
-            lines.append(tr("Waiting:"))
-            lines.extend(f"• {description}" for description in waiting)
-        lines.append("")
-        lines.append(tr("Click for options."))
-        return "\n".join(lines)
+        if self.jobs_flyout.isVisible():
+            self.jobs_flyout.show_queue(self.jobs)
 
     def fill_jobs_menu(self):
         self.jobs_menu.clear()
