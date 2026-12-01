@@ -1138,4 +1138,8 @@ FRENCH.update({
     "Stopping after the current file.": "Arrêt après le fichier en cours.",
     "Waiting:": "En attente :",
     "Click for options.": "Cliquez pour les options.",
+    "The installer for the new version is saved at:\n{v0}\n\nInstall it now? MediaFlo closes first, and your settings and file list are kept.":
+        "Le programme d'installation de la nouvelle version est enregistré dans :\n{v0}\n\nL'installer maintenant ? MediaFlo se ferme d'abord ; vos paramètres et votre liste de fichiers sont conservés.",
+    "The installer could not be started. Run it from:\n{v0}": "Le programme d'installation n'a pas pu être lancé. Lancez-le depuis :\n{v0}",
+    "Downloading the update…": "Téléchargement de la mise à jour…",
 })

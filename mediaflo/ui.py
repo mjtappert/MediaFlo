@@ -2,8 +2,9 @@
 naming, matching, and applying live in the ui_* modules it is built from."""
 
 import os
+import sys
 from pathlib import Path
-from PySide6.QtCore import QByteArray, QEvent, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
+from PySide6.QtCore import QByteArray, QEvent, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QCursor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -21,7 +22,7 @@ from .jobs import JobQueue
 from .frames import timestamp as duration_text
 from .queue_store import QueueStore
 from .subtitle_cards import tint
-from .updates import download, fetch_latest, is_newer
+from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import DETAIL_ROLE, PILL_ROLE, DropTable
 from .theme import ThemeController
 from .workers import Worker
@@ -347,10 +348,36 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         elif clicked is page_button:
             QDesktopServices.openUrl(QUrl(latest["page"]))
 
+    @staticmethod
+    def installed():
+        """Whether this copy was installed with the Windows installer (a packaged MediaFlo.exe) rather than run from
+        the MediaFlo folder; installed copies update with the installer."""
+        return bool(getattr(sys, "frozen", False))
+
     def download_update(self, latest):
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or Path.home() / "Downloads")
+        if self.installed():
+            if not latest.get("installer_url"):
+                QDesktopServices.openUrl(QUrl(latest["page"]))
+                return
+            self.run_worker(lambda: download(latest["installer_url"], folder, latest["version"], name=installer_name(latest["version"])),
+                            self.installer_downloaded, message=tr("Downloading the update…"))
+            return
         self.run_worker(lambda: download(latest["zip_url"], folder, latest["version"]),
                         self.update_downloaded, message="Downloading the update…")
+
+    def installer_downloaded(self, path):
+        """Offer to run the new installer now; MediaFlo closes so the installer can replace it."""
+        if QMessageBox.question(self, tr("Update downloaded"),
+                                tr("The installer for the new version is saved at:\n{v0}\n\nInstall it now? MediaFlo closes first, and your settings and file list are kept.").format(v0=path),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
+            return
+        if not self.close():
+            return
+        started, _process = QProcess.startDetached(str(path), [])
+        if not started:
+            QMessageBox.warning(None, tr("Update downloaded"), tr("The installer could not be started. Run it from:\n{v0}").format(v0=path))
 
     def update_downloaded(self, path):
         QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))

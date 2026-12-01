@@ -4,6 +4,7 @@
 
 ### Changes you'll notice
 
+- **A Windows installer.** Download `MediaFlo-<version>-Setup.exe` from the release page: it installs MediaFlo for your user without administrator rights, with Python included, adds it to the Start menu with its own icon, and can be uninstalled from Settings → Apps. Installed copies update by downloading the new installer. The installer is not code-signed yet, so SmartScreen may warn about it the first time. The `MediaFlo.bat` launcher in the app package still works, and shares its settings with the installed app.
 - **MediaFlo stays usable while it writes files.** Apply, Batch rename, and Remove audio tracks go into a write queue and run one job at a time, so you can keep matching and editing other files, and queue more. Files waiting or being written show Queued or Writing… and can't be changed until they're done.
 - **The write queue's progress is in the status bar.** Hover over it to see the file being written, how far through it is, how long the job has run, and about how long is left; open it to drop a waiting job or stop the running one after its current file.
 - **Results open in their own window** instead of stopping the app until they are closed.

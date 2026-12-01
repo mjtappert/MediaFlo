@@ -19,8 +19,43 @@ def use_own_taskbar_icon():
             pass
 
 
+def smoke_test(report):
+    """Used by the Windows build to check a packaged copy: start MediaFlo without showing its window, run the bundled
+    FFprobe and FFmpeg, and write what was found to `report` as JSON. Settings and app data go under a separate name so
+    a real install is not touched. Returns 0 when everything needed was found."""
+    import json
+    import subprocess
+    from .frames import ffmpeg_executable
+    from .properties import ffprobe_executable
+
+    app = QApplication(sys.argv)
+    app.setOrganizationName("MediaFlo")
+    app.setApplicationName("MediaFlo smoke test")
+    window = MainWindow(check_updates=False, restore_queue=False)
+    found = {"version": __version__, "frozen": bool(getattr(sys, "frozen", False)), "icon": not window.windowIcon().isNull()}
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    for name, executable in (("ffprobe", ffprobe_executable()), ("ffmpeg", ffmpeg_executable())):
+        try:
+            runs = bool(executable) and subprocess.run([executable, "-version"], capture_output=True, timeout=30,
+                                                       creationflags=flags).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            runs = False
+        found[name] = executable if runs else None
+    try:
+        import keyring
+        found["keyring"] = type(keyring.get_keyring()).__name__
+    except Exception as error:
+        found["keyring"] = f"error: {error}"
+    window.close()
+    with open(report, "w", encoding="utf-8") as output:
+        json.dump(found, output, indent=1)
+    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] else 1
+
+
 def main():
     use_own_taskbar_icon()
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
+        return smoke_test(sys.argv[2])
     app = QApplication(sys.argv)
     app.setApplicationName("MediaFlo")
     app.setApplicationVersion(__version__)

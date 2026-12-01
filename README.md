@@ -57,7 +57,9 @@ On later launches, run `.venv/bin/python -m mediaflo` from the MediaFlo folder w
 
 **Windows**
 
-Extract or copy the complete MediaFlo folder to a writable location, then double-click `MediaFlo.bat`. You can right-click it and choose **Send to → Desktop (create shortcut)** for easier access. Keep the launcher in the MediaFlo folder; a desktop shortcut can point to it there.
+Download `MediaFlo-<version>-Setup.exe` from the [latest release](https://github.com/mjtappert/MediaFlo/releases/latest) and run it. It installs MediaFlo for your user only, without administrator rights, into `%LOCALAPPDATA%\Programs\MediaFlo`, adds it to the Start menu (and, if you choose, the desktop), and lists it under **Settings → Apps** for uninstalling. Python is included, so nothing else needs to be installed or downloaded. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**. When a new version is out, MediaFlo offers to download its installer and run it; your settings, undo history, and file list are kept, and they are shared with the `MediaFlo.bat` version below, so you can switch from one to the other.
+
+To run MediaFlo from its folder instead, extract or copy the complete MediaFlo folder from `MediaFlo-<version>.zip` to a writable location, then double-click `MediaFlo.bat`. You can right-click it and choose **Send to → Desktop (create shortcut)** for easier access. Keep the launcher in the MediaFlo folder; a desktop shortcut can point to it there.
 
 The first launch creates a separate `.venv-windows` environment and downloads the required Python packages, so it needs internet access and may take a few minutes. Later launches reuse that environment and open the app without a terminal window. If Python 3.10 or newer cannot be found, the launcher installs Python 3.12 for your user with winget, or with uv if winget is unavailable. If setup fails, the launcher keeps its window open with an error message. Internet access is also needed whenever package requirements change.
 
@@ -127,7 +129,9 @@ Movie filenames default to `Title (Year).mp4`; TV filenames default to `Series -
 
 ## Development
 
-For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app; the Tests workflow runs the suite on every pull request.
+For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app, and the Windows installer workflow, which attaches `MediaFlo-<version>-Setup.exe`; the Tests workflow runs the suite on every pull request.
+
+The Windows installer workflow also runs on every push to a branch other than `main` and keeps the installer as a workflow artifact for a week. To build it yourself on Windows, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run `python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"` and `python packaging/windows/build.py`. It writes `dist\MediaFlo\MediaFlo.exe` and `dist\MediaFlo-<version>-Setup.exe`, starts the exe to check that it works, and installs, starts, and uninstalls the installer the same way; `--no-installer` stops after the exe.
 
 ```sh
 python -m unittest discover -s tests -v

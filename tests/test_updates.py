@@ -43,7 +43,7 @@ class FetchTests(unittest.TestCase):
         session.get.return_value = response(payload)
         latest = fetch_latest(session)
         self.assertEqual(latest, {"version": "9.9.9", "tag": "v9.9.9", "page": "https://example/release",
-                                  "notes": "Notes", "zip_url": "https://example/zip"})
+                                  "notes": "Notes", "zip_url": "https://example/zip", "installer_url": ""})
         self.assertIn("api.github.com", session.get.call_args.args[0])
 
     def test_the_app_package_is_preferred_over_the_source_archive(self):
@@ -53,6 +53,13 @@ class FetchTests(unittest.TestCase):
         session = MagicMock()
         session.get.return_value = response(payload)
         self.assertEqual(fetch_latest(session)["zip_url"], "https://example/MediaFlo-9.9.9.zip")
+
+    def test_the_windows_installer_is_found_beside_the_app_package(self):
+        payload = {"tag_name": "v9.9.9", "assets": [{"name": "MediaFlo-9.9.9.zip", "browser_download_url": "https://example/zip"},
+                                                    {"name": "MediaFlo-9.9.9-Setup.exe", "browser_download_url": "https://example/setup"}]}
+        session = MagicMock()
+        session.get.return_value = response(payload)
+        self.assertEqual(fetch_latest(session)["installer_url"], "https://example/setup")
 
     def test_download_saves_the_archive_and_removes_partial_files(self):
         folder = Path(tempfile.mkdtemp())
@@ -64,6 +71,9 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(Exception):
             download("https://example/zip", folder, "9.9.10", session)
         self.assertFalse((folder / "MediaFlo-9.9.10.zip").exists())
+        session.get.return_value = response(chunks=[b"exe"])
+        self.assertEqual(download("https://example/setup", folder, "9.9.9", session, name="MediaFlo-9.9.9-Setup.exe").name,
+                         "MediaFlo-9.9.9-Setup.exe")
 
 
 class PromptRuleTests(unittest.TestCase):
@@ -89,6 +99,30 @@ class PromptRuleTests(unittest.TestCase):
         with patch.object(QMessageBox, "information") as information:
             self.window.update_checked({"version": __version__, "notes": "", "page": "", "zip_url": ""})
         information.assert_called_once()
+
+    def test_an_installed_copy_updates_with_the_installer_and_closes_to_run_it(self):
+        latest = {"version": "99.0.0", "notes": "", "page": "https://example/release", "zip_url": "https://example/zip",
+                  "installer_url": "https://example/setup"}
+        with patch.object(type(self.window), "installed", return_value=True), patch.object(self.window, "run_worker") as run_worker:
+            self.window.download_update(latest)
+        run_worker.assert_called_once()
+        self.assertEqual(run_worker.call_args.args[1], self.window.installer_downloaded)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.window, "close", return_value=True) as close, \
+             patch("mediaflo.ui.QProcess.startDetached", return_value=(True, 1)) as start:
+            self.window.installer_downloaded(Path("C:/Downloads/MediaFlo-99.0.0-Setup.exe"))
+        close.assert_called_once()
+        self.assertEqual(start.call_args.args[0], str(Path("C:/Downloads/MediaFlo-99.0.0-Setup.exe")))
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.window, "close", return_value=False), patch("mediaflo.ui.QProcess.startDetached") as start:
+            self.window.installer_downloaded(Path("setup.exe"))
+        start.assert_not_called()
+
+    def test_an_installed_copy_opens_the_release_page_when_there_is_no_installer(self):
+        latest = {"version": "99.0.0", "notes": "", "page": "https://example/release", "zip_url": "https://example/zip", "installer_url": ""}
+        with patch.object(type(self.window), "installed", return_value=True), patch("mediaflo.ui.QDesktopServices.openUrl") as open_url:
+            self.window.download_update(latest)
+        self.assertEqual(open_url.call_args.args[0].toString(), "https://example/release")
 
     def test_startup_offers_each_new_version_only_once(self):
         latest = {"version": "99.0.0", "notes": "", "page": "", "zip_url": ""}

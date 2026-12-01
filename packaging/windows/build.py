@@ -1,0 +1,186 @@
+"""Builds MediaFlo for Windows: MediaFlo.exe and the files beside it with PyInstaller, then MediaFlo-<version>-Setup.exe
+with Inno Setup. On Windows, with MediaFlo's requirements and PyInstaller installed, run from anywhere:
+
+    python packaging/windows/build.py
+
+Each step is checked: the exe is started in smoke-test mode, and the installer is installed silently into a temporary
+folder, started the same way, and uninstalled. The icon and the version shown in the exe's Properties are made from
+mediaflo/assets/mediaflo.svg and mediaflo/__init__.py, so neither is kept twice in the repository.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+BUILD = ROOT / "build" / "windows"
+DIST = ROOT / "dist"
+ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+
+
+def app_version():
+    text = (ROOT / "mediaflo" / "__init__.py").read_text(encoding="utf-8")
+    return re.search(r'^__version__ = "([^"]+)"$', text, re.M).group(1)
+
+
+def render_png(svg, size):
+    """The SVG drawn as a square PNG of `size` pixels, with a transparent background."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QBuffer, QIODevice, Qt
+    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+
+    _app = QGuiApplication.instance() or QGuiApplication([])
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(str(svg)).render(painter)
+    painter.end()
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+def make_icon(svg, target):
+    """Write a Windows .ico with the SVG drawn at each size in ICON_SIZES. Each image is stored as a PNG, which Windows
+    reads at every size."""
+    images = [render_png(svg, size) for size in ICON_SIZES]
+    offset = 6 + 16 * len(images)
+    entries, data = b"", b""
+    for size, png in zip(ICON_SIZES, images):
+        # Width and height are one byte each; 0 means 256.
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(png), offset + len(data))
+        data += png
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + data)
+    return target
+
+
+def version_numbers(version):
+    numbers = [int(number) for number in re.findall(r"\d+", version)[:4]]
+    return tuple(numbers + [0] * (4 - len(numbers)))
+
+
+def version_file(version, target):
+    """The version details PyInstaller writes into the exe, shown under Properties → Details."""
+    numbers = version_numbers(version)
+    strings = {"CompanyName": "MediaFlo", "FileDescription": "MediaFlo", "FileVersion": version, "InternalName": "MediaFlo",
+               "LegalCopyright": "MediaFlo contributors", "OriginalFilename": "MediaFlo.exe", "ProductName": "MediaFlo",
+               "ProductVersion": version}
+    table = ",\n".join(f"          StringStruct({key!r}, {value!r})" for key, value in strings.items())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0,
+                    date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+{table}
+    ])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+""", encoding="utf-8")
+    return target
+
+
+def pyinstaller_command(icon, versions):
+    """PyInstaller makes a folder holding MediaFlo.exe and an _internal folder with Python, Qt, and MediaFlo. Files that
+    MediaFlo finds beside its own code go to the same places inside _internal; only the Windows FFmpeg is included."""
+    package = ROOT / "mediaflo"
+    vendor = package / "vendor" / "ffprobe"
+    data = [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
+            (vendor / "windows-x86_64", "mediaflo/vendor/ffprobe/windows-x86_64"),
+            (vendor / "GPL-3.0.txt", "mediaflo/vendor/ffprobe"), (vendor / "README.md", "mediaflo/vendor/ffprobe")]
+    command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", "MediaFlo",
+               "--icon", str(icon), "--version-file", str(versions), "--distpath", str(DIST),
+               "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), "--paths", str(ROOT),
+               # keyring finds its Windows Credential Manager backend through its package metadata.
+               "--copy-metadata", "keyring", "--collect-submodules", "keyring.backends", "--exclude-module", "tkinter"]
+    for source, target in data:
+        command += ["--add-data", f"{source}{os.pathsep}{target}"]
+    return command + [str(HERE / "launch.py")]
+
+
+def smoke_test(exe):
+    """Start a built MediaFlo.exe in smoke-test mode and return what it found; raises if it did not work."""
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / "report.json"
+        result = subprocess.run([str(exe), "--smoke-test", str(report)], timeout=180)
+        found = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+    print(f"Smoke test of {exe}: {json.dumps(found)}")
+    if result.returncode or not found.get("frozen"):
+        raise SystemExit(f"{exe} did not start correctly (exit code {result.returncode}).")
+    if "Windows" not in str(found.get("keyring")):
+        raise SystemExit(f"{exe} could not reach Windows Credential Manager: {found.get('keyring')}")
+    return found
+
+
+def find_iscc():
+    found = shutil.which("iscc")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
+        for candidate in (Path(base) / "Inno Setup 6" / "ISCC.exe", Path(base) / "Programs" / "Inno Setup 6" / "ISCC.exe"):
+            if base and candidate.is_file():
+                return str(candidate)
+    raise SystemExit("Inno Setup 6 was not found. Install it from jrsoftware.org, or run with --no-installer.")
+
+
+def build_installer(version, icon):
+    subprocess.run([find_iscc(), f"/DAppVersion={version}", f"/DSourceDir={DIST / 'MediaFlo'}", f"/DOutputDir={DIST}",
+                    f"/DIconFile={icon}", str(HERE / "MediaFlo.iss")], check=True)
+    return DIST / f"MediaFlo-{version}-Setup.exe"
+
+
+def check_installer(setup):
+    """Install silently into a temporary folder, start the installed copy, check its Start menu entry, and uninstall."""
+    target = Path(tempfile.mkdtemp(prefix="MediaFlo install "))
+    subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/DIR={target}"],
+                   check=True, timeout=600)
+    try:
+        smoke_test(target / "MediaFlo.exe")
+        shortcut = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "MediaFlo.lnk"
+        if not shortcut.is_file():
+            raise SystemExit(f"The installer did not add {shortcut}.")
+    finally:
+        uninstaller = target / "unins000.exe"
+        if uninstaller.is_file():
+            subprocess.run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], check=True, timeout=600)
+            # The uninstaller finishes in a copy of itself, so give it a moment to remove the folder.
+            for _ in range(60):
+                if not (target / "MediaFlo.exe").exists():
+                    break
+                time.sleep(1)
+    if (target / "MediaFlo.exe").exists():
+        raise SystemExit("Uninstalling did not remove MediaFlo.exe.")
+    print(f"{setup.name} installs, starts, and uninstalls.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--no-installer", action="store_true", help="build and check MediaFlo.exe only")
+    arguments = parser.parse_args()
+    if sys.platform != "win32":
+        raise SystemExit("The Windows build runs on Windows.")
+    version = app_version()
+    icon = make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", BUILD / "MediaFlo.ico")
+    versions = version_file(version, BUILD / "version.txt")
+    subprocess.run(pyinstaller_command(icon, versions), check=True)
+    smoke_test(DIST / "MediaFlo" / "MediaFlo.exe")
+    if not arguments.no_installer:
+        check_installer(build_installer(version, icon))
+
+
+if __name__ == "__main__":
+    main()

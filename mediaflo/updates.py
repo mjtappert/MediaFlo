@@ -31,18 +31,25 @@ def fetch_latest(session=None, timeout=10):
     tag = data.get("tag_name") or ""
     version = tag.lstrip("vV")
     # Prefer the app package attached to the release; older releases only have GitHub's source archive.
-    package = next((asset.get("browser_download_url") for asset in data.get("assets") or []
-                    if asset.get("name") == f"MediaFlo-{version}.zip" and asset.get("browser_download_url")), None)
+    assets = {asset.get("name"): asset.get("browser_download_url") for asset in data.get("assets") or []
+              if asset.get("browser_download_url")}
     return {"version": version, "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
             "notes": data.get("body") or "",
-            "zip_url": package or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}"}
+            "zip_url": assets.get(f"MediaFlo-{version}.zip") or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}",
+            # The Windows installer, which installed copies update with; releases before 1.2.0 have none.
+            "installer_url": assets.get(installer_name(version), "")}
 
 
-def download(zip_url, folder, version, session=None):
+def installer_name(version):
+    return f"MediaFlo-{version}-Setup.exe"
+
+
+def download(zip_url, folder, version, session=None, name=None):
+    """Save a release file in `folder`, named `name` or MediaFlo-<version>.zip. A partial file is removed on failure."""
     session = session or requests.Session()
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"MediaFlo-{version}.zip"
+    target = folder / (name or f"MediaFlo-{version}.zip")
     try:
         with session.get(zip_url, headers=HEADERS, timeout=60, stream=True) as response:
             response.raise_for_status()
