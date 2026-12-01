@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.2.1
+
+This release fixes subtitle checking on Windows network drives while audio tracks are being removed.
+
+### Fixes
+
+- On Windows, removing audio tracks from files on a network drive no longer makes every file in that folder say "Could not inspect" under Subtitles. The copy being written beside each file was locked by the program writing it, and checking it failed the whole folder. MediaFlo now leaves its own files in progress out of folder listings and scans, and skips any file Windows refuses to check instead of giving up on the folder.
+
 ## 1.2.0
 
 MediaFlo now keeps working while it writes your files, and comes with a Windows installer.

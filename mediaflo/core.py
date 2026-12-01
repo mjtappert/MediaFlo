@@ -296,14 +296,32 @@ def guess_cached(path):
     return guess(path)
 
 
+def is_work_file(path):
+    """One of MediaFlo's own files in progress beside a video, such as the copy Remove audio tracks writes or a tagged
+    copy about to replace the original. Their names start with a dot and hold ".mediaflo-"; they are never listed as
+    videos or subtitles."""
+    name = Path(path).name
+    return name.startswith(".") and ".mediaflo-" in name
+
+
+def is_file_safely(path):
+    """Path.is_file(), but False for a file Windows will not even look at. On a network share, a file another program
+    is writing can refuse that check (WinError 33), and one such file must not stop the rest of its folder being read."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def collect(paths):
-    """Video files in the given paths. Folders are searched recursively; symbolic links to folders are not followed."""
+    """Video files in the given paths. Folders are searched recursively; symbolic links to folders are not followed.
+    MediaFlo's own files in progress are left out."""
     found = []
     seen = set()
     for path in map(Path, paths):
         candidates = sorted(Path(root, name) for root, _, names in os.walk(path) for name in names) if path.is_dir() else [path]
         for candidate in candidates:
-            if candidate.is_file() and candidate.suffix.lower() in SUPPORTED:
+            if candidate.suffix.lower() in SUPPORTED and not is_work_file(candidate) and is_file_safely(candidate):
                 key = os.path.normcase(os.path.abspath(candidate))
                 if key not in seen:
                     seen.add(key)
@@ -550,7 +568,7 @@ class TMDB:
         elif not parts and item.path.is_file():
             hints = {}
             for path in item.path.parent.iterdir():
-                if path.suffix.lower() != ".srt" or not path.is_file():
+                if path.suffix.lower() != ".srt" or is_work_file(path) or not is_file_safely(path):
                     continue
                 stem, _, _ = subtitle_parts(path, item)
                 subtitle_parts_by_title = episode_title_parts(stem)
@@ -905,7 +923,7 @@ def folder_videos(folder, candidates, listings=None):
         return listings[key]
     videos = {}
     for path in candidates:
-        if path.suffix.lower() in SUPPORTED and path.is_file():
+        if path.suffix.lower() in SUPPORTED and not is_work_file(path) and is_file_safely(path):
             videos[path_key(path)] = guess_cached(path)
     if listings is not None:
         listings[key] = videos
@@ -926,9 +944,12 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
     item_stem = normalized_name(item.path.stem)
     item_series, _, item_number = episode_identity(item)
     for candidate in candidates:
-        if candidate.suffix.lower() != ".srt":
+        if candidate.suffix.lower() != ".srt" or is_work_file(candidate):
             continue
-        if not (candidate.is_file() or candidate.is_symlink()):
+        try:
+            if not (candidate.is_file() or candidate.is_symlink()):
+                continue
+        except OSError:
             continue
         stem_key, series_key, number_key = subtitle_keys(candidate.name)
         same_episode = series_key == item_series and (not number_key or not item_number or number_key == item_number)

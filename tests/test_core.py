@@ -780,9 +780,6 @@ class ReleaseTagSearchTests(unittest.TestCase):
         self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "3 Body Problem", 1, 1))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class NameTemplateTests(unittest.TestCase):
     def test_default_templates_keep_the_existing_names(self):
@@ -940,3 +937,49 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(label_error("[DTS-HD MA 5.1]"), "")
         self.assertTrue(label_error("16:9"))
         self.assertTrue(label_error("a/b"))
+
+
+class WorkFileTests(unittest.TestCase):
+    """MediaFlo's files in progress, and files Windows will not look at, do not stop a folder being read."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.video = self.folder / "24 - S03E14 - Day 3 200 AM.mp4"
+        self.video.touch()
+        (self.folder / "24 - S03E14 - Day 3 200 AM.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+        self.work = self.folder / ".24 - S03E18 - Day 3 600 AM.mediaflo-audio.mp4"
+        self.work.touch()
+
+    def test_work_files_are_recognized_by_name(self):
+        from mediaflo.core import is_work_file
+        self.assertTrue(is_work_file(self.work))
+        self.assertTrue(is_work_file(self.folder / ".mediaflo-k2j3h4.mkv"))
+        self.assertTrue(is_work_file(self.folder / ".mediaflo-Movie.nfo"))
+        self.assertFalse(is_work_file(self.video))
+        self.assertFalse(is_work_file(self.folder / "mediaflo-notes.mp4"))
+
+    def test_folder_scans_leave_out_work_files(self):
+        self.assertEqual(collect([self.folder]), [self.video])
+
+    def test_a_file_windows_refuses_to_check_does_not_stop_subtitles_being_found(self):
+        locked = self.folder / "24 - S03E18 - Day 3 600 AM.mp4"
+        locked.touch()
+        real_is_file = Path.is_file
+
+        def is_file(path):
+            # What Windows says about a file another program is writing on a network share.
+            if path.name in (locked.name, self.work.name):
+                raise OSError(33, "The process cannot access the file because another process has locked a portion of the file")
+            return real_is_file(path)
+
+        with patch.object(Path, "is_file", is_file):
+            entries = subtitle_entries(Item(self.video, kind="tv", query="24", season=3, episode=14, filename=self.video.name))
+            found = collect([self.folder])
+        self.assertEqual([entry.path.name for entry in entries], ["24 - S03E14 - Day 3 200 AM.en.srt"])
+        self.assertEqual(found, [self.video])
+
+
+if __name__ == "__main__":
+    unittest.main()
