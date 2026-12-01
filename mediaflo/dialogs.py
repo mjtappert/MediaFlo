@@ -7,13 +7,14 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
     QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .i18n import plural, tr
 from . import __version__, keystore
+from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
@@ -22,8 +23,8 @@ from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .providers import make_client
 from .mkv import tool as mkv_tool
-from .properties import compare_tracks, ffprobe_executable, media_property_sections, track_labels
-from .subtitle_cards import tint
+from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, track_labels
+from .subtitle_cards import LEVEL_COLORS, tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .workers import Worker
 
@@ -66,6 +67,195 @@ class MediaPropertiesDialog(QDialog):
         buttons.rejected.connect(self.reject)
         bar.addStretch()
         bar.addWidget(buttons)
+
+
+def color_of(level, alpha):
+    """A status colour, such as red or ready, with an alpha from 0 to 255."""
+    return QColor(*LEVEL_COLORS[level], alpha)
+
+
+def kind_header(track):
+    """A column heading for a kind of audio track: language, then codec and channels, then its title if it has one."""
+    lines = [track["language"].upper() or tr("Unknown language"), " ".join(filter(None, (track["codec_text"], track["channels_text"])))]
+    if track["title"]:
+        lines.append(track["title"] if len(track["title"]) <= 24 else track["title"][:23] + "…")
+    return "\n".join(lines)
+
+
+class AudioTracksDialog(QDialog):
+    """Choose which kinds of audio track the selected files keep and which kind plays by default, such as the AC3 5.1
+    track of every episode in a season. Each file keeps its own tracks of the kept kinds; asks twice before anything
+    is changed."""
+
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Remove audio tracks"))
+        self.resize(940, 720)
+        # `files` holds (name, tracks) for each readable selected file.
+        self.files = files
+        self.kinds = track_kinds([tracks for _, tracks in files])
+        summary = files[0][0] if len(files) == 1 else plural(len(files), "{v0} selected file", "{v0} selected files").format(v0=len(files))
+        layout, bar = dialog_shell(self, tr("Remove audio tracks"), summary)
+        self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
+        card = Card(tr("Audio tracks"), tr("Turn off the tracks to remove, and choose the one that plays by default."), label_width=0)
+        self.keeps, self.defaults = [], QButtonGroup(self)
+        favourite = max(range(len(self.kinds)), key=lambda number: self.kinds[number][3], default=0)
+        for number, (_, example, count, _) in enumerate(self.kinds):
+            keep = QCheckBox(tr("Keep"))
+            keep.setChecked(True)
+            keep.setAccessibleName(tr("Keep {v0}").format(v0=track_text(example, bitrate=len(files) == 1)))
+            keep.toggled.connect(self.update_choices)
+            default = QRadioButton(tr("Default"))
+            default.setAccessibleName(tr("Make {v0} the default").format(v0=track_text(example, bitrate=len(files) == 1)))
+            default.setChecked(number == favourite)
+            self.defaults.addButton(default, number)
+            text = track_text(example, bitrate=len(files) == 1)
+            if len(files) > 1:
+                text += " · " + tr("in {v0} of {v1} files").format(v0=count, v1=len(files))
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            card.add_wide(row_of(keep, default, label))
+            self.keeps.append(keep)
+        self.defaults.idToggled.connect(lambda *_args: self.update_choices())
+        layout.addWidget(card)
+        # Which file has which tracks, and what each will be left with; it follows the choices above.
+        self.table = QTableWidget(len(files), len(self.kinds) + 2)
+        self.table.setObjectName("trackTable")
+        self.table.setShowGrid(False)
+        self.table.setHorizontalHeaderLabels([tr("File"), *(kind_header(example) for _, example, *_ in self.kinds), tr("After")])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        for row, (name, tracks) in enumerate(files):
+            cell = QTableWidgetItem(name)
+            cell.setToolTip(name)
+            self.table.setItem(row, 0, cell)
+            for column, (kind, *_) in enumerate(self.kinds, 1):
+                matching = [track for track in tracks if track_kind(track) == kind]
+                text = "—"
+                if matching:
+                    details = [bitrate_text(matching[0]["bitrate"]) if matching[0]["bitrate"] else "",
+                               f"×{len(matching)}" if len(matching) > 1 else "",
+                               tr("default") if any(track["default"] for track in matching) else ""]
+                    text = "✓ " + " · ".join(filter(None, details))
+                cell = QTableWidgetItem(text.strip())
+                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                cell.setData(Qt.ItemDataRole.UserRole, bool(matching))
+                self.table.setItem(row, column, cell)
+            self.table.setItem(row, len(self.kinds) + 1, QTableWidgetItem())
+        self.table.resizeColumnsToContents()
+        self.table.setColumnWidth(0, min(self.table.columnWidth(0) + 16, 300))
+        layout.addWidget(self.table, 1)
+        options = Card(tr("Options"), label_width=0)
+        self.trash = QCheckBox(tr("Move the originals to the trash"))
+        self.trash.setChecked(True)
+        self.trash.setToolTip(tr("Keep the originals in the trash until you empty it. Turn this off to replace them for good."))
+        options.add_wide(self.trash)
+        options.add_wide(hint(tr("Video, subtitles, chapters, tags, and artwork are copied as they are; nothing is re-encoded. "
+                                 "A new copy is written beside each file and checked, then takes its place, so each file needs that much free space. "
+                                 "MP4 files are copied with FFmpeg and MKV files with mkvmerge from MKVToolNix.")))
+        layout.addWidget(options)
+        self.summary = hint("")
+        layout.addWidget(self.summary)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.remove_button = self.buttons.addButton(tr("Remove tracks…"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.buttons.accepted.connect(self.confirm)
+        self.buttons.rejected.connect(self.reject)
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
+        self.update_choices()
+
+    def kept_kinds(self):
+        return {kind for (kind, *_), keep in zip(self.kinds, self.keeps) if keep.isChecked()}
+
+    def default_kind(self):
+        number = self.defaults.checkedId()
+        return self.kinds[number][0] if number >= 0 else None
+
+    def plans(self):
+        """(name, kept stream indices, default index, why it is left alone) for each file."""
+        kept, default = self.kept_kinds(), self.default_kind()
+        return [(name, *plan_tracks(tracks, kept, default)) for name, tracks in self.files]
+
+    def changing(self):
+        return [plan for plan in self.plans() if not plan[3]]
+
+    def update_choices(self):
+        # Only a kept kind can be the default; when the default is removed, the first kept kind takes its place.
+        for number, keep in enumerate(self.keeps):
+            button = self.defaults.button(number)
+            button.setEnabled(keep.isChecked())
+            if button.isChecked() and not keep.isChecked():
+                first = next((index for index, box in enumerate(self.keeps) if box.isChecked()), None)
+                if first is not None:
+                    self.defaults.button(first).setChecked(True)
+        removed = sum(not keep.isChecked() for keep in self.keeps)
+        changing, total = len(self.changing()), len(self.files)
+        if not self.kept_kinds():
+            self.summary.setText(tr("Keep at least one audio track."))
+        elif not changing:
+            self.summary.setText(tr("Turn off a track to remove it, or choose a different default."))
+        else:
+            text = plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing)
+            if changing < total:
+                text += " " + plural(total - changing, "{v0} is left alone: it already matches or would have no audio left.",
+                                     "{v0} are left alone: they already match or would have no audio left.").format(v0=total - changing)
+            self.summary.setText(text)
+        self.remove_button.setText(tr("Remove tracks…") if removed else tr("Set default…"))
+        self.remove_button.setEnabled(bool(changing))
+        self.refresh_table()
+
+    def refresh_table(self):
+        """Tint the tracks that will be removed red and the new default green, and say what each file is left with."""
+        kept, default = self.kept_kinds(), self.default_kind()
+        clear, removed, chosen = QColor(0, 0, 0, 0), color_of("red", 50), color_of("ready", 50)
+        for row, ((_, tracks), (_, keep, new_default, reason)) in enumerate(zip(self.files, self.plans())):
+            for column, (kind, *_) in enumerate(self.kinds, 1):
+                cell = self.table.item(row, column)
+                present = cell.data(Qt.ItemDataRole.UserRole)
+                cell.setBackground(clear if not present or reason else removed if kind not in kept else chosen if kind == default else clear)
+            after = self.table.item(row, len(self.kinds) + 1)
+            if reason:
+                after.setText(tr("Left alone. {v0}").format(v0=reason))
+                after.setForeground(color_of("muted", 255))
+            else:
+                after.setText(", ".join(track_text(track, bitrate=False) + (" (" + tr("default") + ")" if track["index"] == new_default else "")
+                                        for track in tracks if track["index"] in keep))
+                after.setData(Qt.ItemDataRole.ForegroundRole, None)
+            after.setToolTip(after.text())
+
+    def confirmation_text(self):
+        removed = [track_text(example, bitrate=False) for (_, example, *_), keep in zip(self.kinds, self.keeps) if not keep.isChecked()]
+        default = next(example for kind, example, *_ in self.kinds if kind == self.default_kind())
+        lines = [tr("Remove:") + " " + "; ".join(removed)] if removed else []
+        lines.append(tr("Default:") + " " + track_text(default, bitrate=False))
+        return "\n".join(lines)
+
+    def ask(self, title, text, details, button_text):
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Cancel, self)
+        box.setInformativeText(details)
+        go = box.addButton(button_text, QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is go
+
+    def confirm(self):
+        """Ask twice, the second time spelling out that the removed tracks are gone for good."""
+        count = len(self.changing())
+        if not count or not self.ask(tr("Remove audio tracks"),
+                                     plural(count, "Change the audio tracks of {v0} file?", "Change the audio tracks of {v0} files?").format(v0=count),
+                                     self.confirmation_text(), tr("Continue…")):
+            return
+        if self.trash.isChecked():
+            warning = tr("The new files have only the tracks you kept. The originals go to the trash; they are gone once the trash is emptied.")
+        else:
+            warning = tr("The new files have only the tracks you kept. The originals are replaced and cannot be recovered.")
+        if not self.ask(tr("Are you really sure?"), tr("ARE YOU REALLY SURE?"), warning + "\n\n" + self.confirmation_text(),
+                        plural(count, "Yes, change {v0} file", "Yes, change {v0} files").format(v0=count)):
+            return
+        self.accept()
 
 
 def tile_icon(pixmap, size=150):
@@ -1512,7 +1702,8 @@ class ApplyPreviewDialog(QDialog):
 def result_level(text):
     """The colour of a result in the results window: red for failures, orange for warnings, green otherwise."""
     levels = {"Failed": "red", "Not matched": "red", "Not renamed": "muted", "Renamed with warning": "orange",
-              "Done with warning": "orange", "Check match": "orange", "Artwork missing": "orange", "Kept previous match": "orange"}
+              "Done with warning": "orange", "Check match": "orange", "Artwork missing": "orange", "Kept previous match": "orange",
+              "Not changed": "muted"}
     return next((level for name, level in levels.items() if text in (name, tr(name))), "ready")
 
 

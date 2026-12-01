@@ -9,7 +9,18 @@ from .i18n import configure as configure_language, current_language
 from .ui import MainWindow
 
 
+def use_own_taskbar_icon():
+    """On Windows, give MediaFlo its own taskbar identity; otherwise it is grouped under pythonw.exe and shows Python's icon."""
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MediaFlo.MediaFlo")
+        except (AttributeError, OSError):
+            pass
+
+
 def main():
+    use_own_taskbar_icon()
     app = QApplication(sys.argv)
     app.setApplicationName("MediaFlo")
     app.setApplicationVersion(__version__)

@@ -1015,4 +1015,90 @@ FRENCH.update({
         "{v0} fichier sans correspondance ou au nom modifié à la main garde son nom jusqu'à ce qu'il soit associé.",
     "{v0} files with no match or a name edited by hand keep their names until they are matched.":
         "{v0} fichiers sans correspondance ou au nom modifié à la main gardent leur nom jusqu'à ce qu'ils soient associés.",
+    "Remove audio tracks": "Retirer des pistes audio",
+    "Remove audio tracks…": "Retirer des pistes audio…",
+    "Remove audio tracks from the selected files or choose their default track, without re-encoding them.":
+        "Retirer des pistes audio des fichiers sélectionnés ou choisir leur piste par défaut, sans les réencoder.",
+    "Reading audio tracks…": "Lecture des pistes audio…",
+    "Audio tracks": "Pistes audio",
+    "Turn off the tracks to remove, and choose the one that plays by default.":
+        "Désactivez les pistes à retirer et choisissez celle qui est lue par défaut.",
+    "Default": "Par défaut",
+    "Unknown language": "Langue inconnue",
+    "Options": "Options",
+    "Video, subtitles, chapters, tags, and artwork are copied as they are; nothing is re-encoded. A new copy is written beside each file and checked, then takes its place, so each file needs that much free space. MP4 files are copied with FFmpeg and MKV files with mkvmerge from MKVToolNix.":
+        "La vidéo, les sous-titres, les chapitres, les étiquettes et les images sont copiés tels quels ; rien n'est réencodé. Une nouvelle copie est écrite à côté de chaque fichier et vérifiée, puis prend sa place : chaque fichier a donc besoin d'autant d'espace libre. Les fichiers MP4 sont copiés avec FFmpeg et les fichiers MKV avec mkvmerge de MKVToolNix.",
+    "Keep at least one audio track.": "Gardez au moins une piste audio.",
+    "Turn off a track to remove it, or choose a different default.":
+        "Désactivez une piste pour la retirer, ou choisissez une autre piste par défaut.",
+    "Remove tracks…": "Retirer les pistes…",
+    "Set default…": "Définir par défaut…",
+    "Remove:": "Retirer :",
+    "Default:": "Par défaut :",
+    "Change the audio tracks of {v0} file?": "Modifier les pistes audio de {v0} fichier ?",
+    "Change the audio tracks of {v0} files?": "Modifier les pistes audio de {v0} fichiers ?",
+    "Continue…": "Continuer…",
+    "Are you really sure?": "Êtes-vous vraiment sûr ?",
+    "ARE YOU REALLY SURE?": "ÊTES-VOUS VRAIMENT SÛR ?",
+    "Yes, change {v0} file": "Oui, modifier {v0} fichier",
+    "Yes, change {v0} files": "Oui, modifier {v0} fichiers",
+    "Not changed": "Non modifié",
+    "Cancelled before the file was replaced.": "Annulé avant le remplacement du fichier.",
+    "Moved the original to the trash.": "L'original a été mis à la corbeille.",
+    "Copying without the removed audio tracks…": "Copie sans les pistes audio retirées…",
+    "Changed the audio tracks of {v0} file.": "Pistes audio de {v0} fichier modifiées.",
+    "Changed the audio tracks of {v0} files.": "Pistes audio de {v0} fichiers modifiées.",
+    "Could not start {v0}: {v1}": "Impossible de lancer {v0} : {v1}",
+    "The copy could not be made: {v0}": "La copie n'a pas pu être faite : {v0}",
+    "exit code {v0}": "code de sortie {v0}",
+    "video": "vidéo",
+    "subtitle": "sous-titres",
+    "The copy has a different number of {v0} tracks, so the original was kept.":
+        "La copie n'a pas le même nombre de pistes {v0} ; l'original a été gardé.",
+    "The copy's audio tracks are not the ones that were kept, so the original was kept.":
+        "Les pistes audio de la copie ne sont pas celles qui ont été gardées ; l'original a été gardé.",
+    "The copy's default audio track was not set, so the original was kept.":
+        "La piste audio par défaut de la copie n'a pas été définie ; l'original a été gardé.",
+    "The copy is {v0:.0f} seconds long instead of {v1:.0f}, so the original was kept.":
+        "La copie dure {v0:.0f} secondes au lieu de {v1:.0f} ; l'original a été gardé.",
+    "Keep at least one audio track and make one of them the default.":
+        "Gardez au moins une piste audio et faites de l'une d'elles la piste par défaut.",
+    "mkvmerge from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo.":
+        "mkvmerge de MKVToolNix est nécessaire pour modifier les fichiers MKV. Installez MKVToolNix, puis rouvrez MediaFlo.",
+    "FFmpeg is unavailable for this system. Install FFmpeg to change audio tracks.":
+        "FFmpeg n'est pas disponible pour ce système. Installez FFmpeg pour modifier les pistes audio.",
+    "There is not enough free space beside the file for its copy ({v0:,.1f} GiB needed).":
+        "Il n'y a pas assez d'espace libre à côté du fichier pour sa copie ({v0:,.1f} Gio nécessaires).",
+    "The tags could not be copied to the new file, so the original was kept: {v0}":
+        "Les étiquettes n'ont pas pu être copiées dans le nouveau fichier ; l'original a été gardé : {v0}",
+    "The original is in the trash, but the new file could not take its name: {v0}. The new file is {v1}.":
+        "L'original est dans la corbeille, mais le nouveau fichier n'a pas pu prendre son nom : {v0}. Le nouveau fichier est {v1}.",
+    "The new file could not replace the original, which is unchanged: {v0}":
+        "Le nouveau fichier n'a pas pu remplacer l'original, qui n'est pas modifié : {v0}",
+    "Keep {v0}": "Garder {v0}",
+    "Make {v0} the default": "Faire de {v0} la piste par défaut",
+    "in {v0} of {v1} files": "dans {v0} fichiers sur {v1}",
+    "{v0} selected file": "{v0} fichier sélectionné",
+    "{v0} selected files": "{v0} fichiers sélectionnés",
+    "Move the originals to the trash": "Mettre les originaux à la corbeille",
+    "Keep the originals in the trash until you empty it. Turn this off to replace them for good.":
+        "Garder les originaux dans la corbeille jusqu'à ce que vous la vidiez. Désactivez cette option pour les remplacer définitivement.",
+    "{v0} file will change.": "{v0} fichier sera modifié.",
+    "{v0} files will change.": "{v0} fichiers seront modifiés.",
+    "{v0} is left alone: it already matches or would have no audio left.":
+        "{v0} n'est pas modifié : il correspond déjà ou n'aurait plus d'audio.",
+    "{v0} are left alone: they already match or would have no audio left.":
+        "{v0} ne sont pas modifiés : ils correspondent déjà ou n'auraient plus d'audio.",
+    "It already has only these tracks, with this default.": "Il n'a déjà que ces pistes, avec cette piste par défaut.",
+    "It would have no audio tracks left.": "Il n'aurait plus aucune piste audio.",
+    "It has no audio tracks.": "Il n'a aucune piste audio.",
+    "The new files have only the tracks you kept. The originals go to the trash; they are gone once the trash is emptied.":
+        "Les nouveaux fichiers ne contiennent que les pistes gardées. Les originaux vont à la corbeille ; ils disparaissent quand la corbeille est vidée.",
+    "The new files have only the tracks you kept. The originals are replaced and cannot be recovered.":
+        "Les nouveaux fichiers ne contiennent que les pistes gardées. Les originaux sont remplacés et ne peuvent pas être récupérés.",
+    "The original could not be moved to the trash, so nothing was changed. Turn off Move the originals to the trash to replace it instead.":
+        "L'original n'a pas pu être mis à la corbeille ; rien n'a été modifié. Désactivez Mettre les originaux à la corbeille pour le remplacer à la place.",
+    "After": "Après",
+    "default": "par défaut",
+    "Left alone. {v0}": "Non modifié. {v0}",
 })

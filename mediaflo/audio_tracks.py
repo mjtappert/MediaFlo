@@ -1,0 +1,289 @@
+"""Removes audio tracks from a video and chooses its default audio track, without re-encoding anything.
+
+MP4 and M4V files are copied stream for stream by FFmpeg, and their iTunes tags and cover art are then copied back with
+mutagen, since FFmpeg leaves some of them out, such as content ratings. MKV files are copied by mkvmerge from
+MKVToolNix, which keeps their tags, attachments, and chapters as they are; FFmpeg would turn MKV cover art into a video
+track and drop season and series tags. The copy is written beside the original and checked, and then takes its place;
+the original goes to the trash or is replaced.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from mutagen.mp4 import MP4
+
+from .frames import ffmpeg_executable
+from .i18n import tr
+from .inplace import top_level_atoms
+from .mkv import MKV_SUFFIXES, tool as mkv_tool
+from .properties import AUDIO_CODECS, CHANNELS, bitrate_text, probe_media
+
+
+class Cancelled(Exception):
+    """The copy was stopped before it replaced the original. Nothing was changed."""
+
+
+def audio_tracks(data):
+    """The audio tracks in probe data, in order: stream index, codec, language, channels, title, bitrate, default."""
+    tracks = []
+    for stream in data.get("streams", []):
+        if not isinstance(stream, dict) or stream.get("codec_type") != "audio":
+            continue
+        tags = stream.get("tags") or {}
+        codec, profile = stream.get("codec_name") or "", stream.get("profile") or ""
+        name = "PCM" if codec.startswith("pcm_") else AUDIO_CODECS.get(codec, codec.upper() or "?")
+        if codec == "dts" and profile.startswith("DTS-"):
+            name = profile
+        layout, channels = str(stream.get("channel_layout") or ""), stream.get("channels")
+        tracks.append({"index": stream.get("index"), "codec": codec, "codec_text": name,
+                       "language": str(tags.get("language") or "").lower() if tags.get("language") != "und" else "",
+                       "channels": channels or 0,
+                       "channels_text": layout[:3] if layout[:1].isdigit() and layout[1:2] == "." else CHANNELS.get(channels, f"{channels}.0" if channels else ""),
+                       "title": str(tags.get("title") or tags.get("name") or ""),
+                       "bitrate": stream.get("bit_rate") or tags.get("BPS") or "",
+                       "default": bool((stream.get("disposition") or {}).get("default"))})
+    return tracks
+
+
+def track_text(track, bitrate=True):
+    """One line describing a track: ENG · AC3 · 5.1 · 640 kb/s · “Surround”."""
+    parts = [track["language"].upper() or tr("Unknown language"), track["codec_text"], track["channels_text"]]
+    if bitrate and track["bitrate"]:
+        parts.append(bitrate_text(track["bitrate"]))
+    if track["title"]:
+        parts.append(f"“{track['title']}”")
+    return " · ".join(part for part in parts if part and part != "Unknown")
+
+
+def track_kind(track):
+    """What makes tracks in different files the same kind, such as the English AC3 5.1 track of every episode in a
+    season: codec, language, channels, and title. Bitrates differ from file to file, so they are left out."""
+    return (track["codec"], track["language"], track["channels"], track["title"])
+
+
+def track_kinds(files):
+    """Each kind of audio track in `files` (lists of tracks), in the order first seen: (kind, an example track, how
+    many files have it, how many files have it as their default)."""
+    kinds = {}
+    for tracks in files:
+        for kind in dict.fromkeys(map(track_kind, tracks)):
+            example = next(track for track in tracks if track_kind(track) == kind)
+            entry = kinds.setdefault(kind, [kind, example, 0, 0])
+            entry[2] += 1
+            entry[3] += any(track["default"] and track_kind(track) == kind for track in tracks)
+    return [tuple(entry) for entry in kinds.values()]
+
+
+def plan_tracks(tracks, keep_kinds, default_kind):
+    """For one file: (stream indices to keep, the default track's index, why it is left alone). The default is the
+    first kept track of `default_kind`, or the first kept track when the file has none. The reason is empty when the
+    file changes."""
+    keep = [track["index"] for track in tracks if track_kind(track) in keep_kinds]
+    if not keep:
+        return [], None, tr("It would have no audio tracks left.")
+    default = next((track["index"] for track in tracks if track["index"] in keep and track_kind(track) == default_kind), keep[0])
+    if len(keep) == len(tracks) and [track["index"] for track in tracks if track["default"]] == [default]:
+        return keep, default, tr("It already has only these tracks, with this default.")
+    return keep, default, ""
+
+
+def free_space_needed(path):
+    """The free space a copy needs: the file's size and a little room for the container."""
+    return os.path.getsize(path) + 16 * 1024 * 1024
+
+
+def temporary_path(path):
+    path = Path(path)
+    return path.with_name(f".{path.stem}.mediaflo-audio{path.suffix}")
+
+
+def starts_with_moov(path):
+    """Whether an MP4 keeps its tags before its media data ("fast start"), so the copy can be laid out the same way."""
+    try:
+        names = [name for name, _, _ in top_level_atoms(path)]
+    except (OSError, ValueError):
+        return False
+    return b"moov" in names and b"mdat" in names and names.index(b"moov") < names.index(b"mdat")
+
+
+def ffmpeg_command(executable, path, output, data, keep, default):
+    """The FFmpeg command that copies an MP4 with only the `keep` audio tracks (stream indices) and `default` as the
+    default track. Cover art and chapter text tracks are left out: the tags are copied back afterwards, and FFmpeg
+    writes chapters again from the file's chapter list."""
+    command = [executable, "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1", "-i", str(path)]
+    names, audio = [], 0
+    for stream in data.get("streams", []):
+        if not isinstance(stream, dict):
+            continue
+        kind = stream.get("codec_type")
+        if kind == "audio" and stream.get("index") not in keep:
+            continue
+        if kind == "video" and (stream.get("disposition") or {}).get("attached_pic"):
+            continue
+        if kind == "data" and stream.get("codec_tag_string") == "text":
+            continue
+        if kind not in ("video", "audio", "subtitle", "data"):
+            continue
+        command += ["-map", f"0:{stream['index']}"]
+        tags = stream.get("tags") or {}
+        # FFmpeg reads an MP4 track's name as "name" but only writes "title".
+        names.append(tags.get("title") or tags.get("name") or "")
+        if kind == "audio":
+            flag = "+default" if stream.get("index") == default else "-default"
+            command += [f"-disposition:a:{audio}", flag]
+            audio += 1
+    command += ["-c", "copy", "-map_metadata", "0", "-map_chapters", "0"]
+    for number, name in enumerate(names):
+        if name:
+            command += [f"-metadata:s:{number}", f"title={name}"]
+    if starts_with_moov(path):
+        command += ["-movflags", "+faststart"]
+    return command + ["-f", "mp4", "-y", str(output)]
+
+
+def mkvmerge_command(executable, path, output, keep, default, data):
+    """The mkvmerge command that copies an MKV with only the `keep` audio tracks and `default` as the default track.
+    mkvmerge numbers tracks in the order FFprobe lists them, before any attachments."""
+    tracks = [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") != "attachment"
+              and not ((stream.get("disposition") or {}).get("attached_pic") and (stream.get("tags") or {}).get("filename"))]
+    ids = {stream.get("index"): number for number, stream in enumerate(tracks)}
+    command = [executable, "--gui-mode", "-o", str(output), "--audio-tracks", ",".join(str(ids[index]) for index in keep)]
+    for index in keep:
+        command += ["--default-track-flag", f"{ids[index]}:{1 if index == default else 0}"]
+    return command + [str(path)]
+
+
+def run_copy(command, duration, progress, cancelled):
+    """Run FFmpeg or mkvmerge, reporting progress from 0 to 100 and stopping when `cancelled()` becomes true."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL,
+                                       text=True, encoding="utf-8", errors="replace", creationflags=flags)
+        except OSError as error:
+            raise RuntimeError(tr("Could not start {v0}: {v1}").format(v0=Path(command[0]).stem, v1=error)) from error
+        with process:
+            output = []
+            for line in process.stdout:
+                line = line.strip()
+                output.append(line)
+                if cancelled():
+                    process.kill()
+                    process.wait()
+                    raise Cancelled()
+                if line.startswith("out_time_us=") and duration > 0:
+                    try:
+                        progress(min(int(int(line.split("=", 1)[1]) / 1e4 / duration), 99))
+                    except ValueError:
+                        pass
+                elif line.startswith("#GUI#progress "):
+                    try:
+                        progress(min(int(line.split()[1].rstrip("%")), 99))
+                    except (IndexError, ValueError):
+                        pass
+        process.wait()
+        errors.seek(0)
+        message = (errors.read().decode("utf-8", errors="replace").strip()
+                   or "\n".join(line for line in output if "error" in line.lower())).strip()[-400:]
+    # mkvmerge exits with 1 for warnings; only 2 and above are errors.
+    if process.returncode and not (process.returncode == 1 and "mkvmerge" in Path(command[0]).name.lower()):
+        raise RuntimeError(tr("The copy could not be made: {v0}").format(v0=message or tr("exit code {v0}").format(v0=process.returncode)))
+
+
+def copy_mp4_tags(source, target):
+    """Copy every iTunes tag, including cover art and content ratings, from one MP4 to another."""
+    original = MP4(source)
+    copy = MP4(target)
+    if copy.tags is None:
+        copy.add_tags()
+    copy.tags.clear()
+    for key, value in (original.tags or {}).items():
+        copy.tags[key] = value
+    copy.save()
+
+
+def duration_of(data):
+    try:
+        return float((data.get("format") or {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def check_copy(original, copy, keep, default):
+    """Make sure the copy has the same video and subtitles, only the kept audio tracks with the right default, and the
+    same length. Raises RuntimeError describing the first difference."""
+    def tracks(data, kind):
+        return [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") == kind
+                and not (stream.get("disposition") or {}).get("attached_pic")]
+
+    for kind, name in (("video", tr("video")), ("subtitle", tr("subtitle"))):
+        if len(tracks(copy, kind)) != len(tracks(original, kind)):
+            raise RuntimeError(tr("The copy has a different number of {v0} tracks, so the original was kept.").format(v0=name))
+    wanted = [stream for stream in tracks(original, "audio") if stream.get("index") in keep]
+    made = tracks(copy, "audio")
+    if [stream.get("codec_name") for stream in made] != [stream.get("codec_name") for stream in wanted]:
+        raise RuntimeError(tr("The copy's audio tracks are not the ones that were kept, so the original was kept."))
+    position = [stream.get("index") for stream in wanted].index(default)
+    if not (made[position].get("disposition") or {}).get("default"):
+        raise RuntimeError(tr("The copy's default audio track was not set, so the original was kept."))
+    before, after = duration_of(original), duration_of(copy)
+    if before and abs(before - after) > max(2.0, before * 0.01):
+        raise RuntimeError(tr("The copy is {v0:.0f} seconds long instead of {v1:.0f}, so the original was kept.").format(v0=after, v1=before))
+
+
+def move_to_trash(path):
+    """Move a file to the system trash; returns whether it worked."""
+    from PySide6.QtCore import QFile
+    result = QFile.moveToTrash(str(path))
+    return bool(result[0] if isinstance(result, tuple) else result)
+
+
+def remove_audio_tracks(path, keep, default, trash=True, progress=lambda percent: None, cancelled=lambda: False):
+    """Keep only the audio tracks whose stream indices are in `keep`, make `default` the default one, and copy
+    everything else as it is. The copy is written beside the file and checked before it takes the file's place; the
+    original then goes to the trash, or is replaced when `trash` is false. Raises RuntimeError, or Cancelled, with
+    the file unchanged."""
+    path = Path(path)
+    data = probe_media(path)
+    keep = [track["index"] for track in audio_tracks(data) if track["index"] in set(keep)]
+    if not keep or default not in keep:
+        raise RuntimeError(tr("Keep at least one audio track and make one of them the default."))
+    mkv = path.suffix.lower() in MKV_SUFFIXES
+    executable = mkv_tool("mkvmerge") if mkv else ffmpeg_executable()
+    if not executable:
+        raise RuntimeError(tr("mkvmerge from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo.")
+                           if mkv else tr("FFmpeg is unavailable for this system. Install FFmpeg to change audio tracks."))
+    if shutil.disk_usage(path.parent).free < free_space_needed(path):
+        raise RuntimeError(tr("There is not enough free space beside the file for its copy ({v0:,.1f} GiB needed).").format(
+            v0=free_space_needed(path) / 1024 ** 3))
+    output = temporary_path(path)
+    command = mkvmerge_command(executable, path, output, keep, default, data) if mkv \
+        else ffmpeg_command(executable, path, output, data, keep, default)
+    try:
+        run_copy(command, duration_of(data), progress, cancelled)
+        if not mkv:
+            try:
+                copy_mp4_tags(path, output)
+            except Exception as error:
+                raise RuntimeError(tr("The tags could not be copied to the new file, so the original was kept: {v0}").format(v0=error)) from error
+        check_copy(data, probe_media(output), keep, default)
+        if cancelled():
+            raise Cancelled()
+        shutil.copymode(path, output)
+        if trash and not move_to_trash(path):
+            raise RuntimeError(tr("The original could not be moved to the trash, so nothing was changed. Turn off Move the originals to the trash to replace it instead."))
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    try:
+        os.replace(output, path)
+    except OSError as error:
+        if trash:
+            raise RuntimeError(tr("The original is in the trash, but the new file could not take its name: {v0}. The new file is {v1}.").format(
+                v0=error, v1=output)) from error
+        output.unlink(missing_ok=True)
+        raise RuntimeError(tr("The new file could not replace the original, which is unchanged: {v0}").format(v0=error)) from error
+    progress(100)

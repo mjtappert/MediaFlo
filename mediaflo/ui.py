@@ -649,6 +649,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Match selected…"), self.find_matches)
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
+        menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         menu.addSeparator()
         menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
