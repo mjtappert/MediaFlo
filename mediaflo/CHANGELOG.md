@@ -1,5 +1,19 @@
 # Change notes
 
+## Unreleased
+
+MediaFlo 1.0.0 was a big release, with a redesigned interface, labels, and new subtitle and artwork options; see the [1.0.0 release notes](https://github.com/mjtappert/MediaFlo/releases/tag/v1.0.0). This release makes choosing files simpler.
+
+### Changes you'll notice
+
+- **Files are chosen by selecting them.** The check boxes beside each file are gone. Apply and Batch rename now act on the selected files, the same ones Match selected, Labels, and Edit fields use. Ctrl+A selects every file, and the count beside Apply says how many are selected.
+- **Space no longer checks files.** Select them instead.
+
+### Other changes
+
+- Settings → About lists the tools MediaFlo runs (FFprobe, FFmpeg, and MKVToolNix), whether it can find each one, and what is missing without it. Without MKVToolNix, MKV files are still renamed and moved but their tags and cover art are not written; About says how to install it.
+- About credits MKVToolNix and links its website.
+
 ## 1.0.0
 
 MediaFlo 1.0 brings a redesigned interface, filenames built from your own templates and labels, and more control over subtitles and artwork.

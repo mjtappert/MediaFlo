@@ -1,43 +1,12 @@
-from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPalette
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QStyle, QStyledItemDelegate, QStyleOptionButton, QStyleOptionViewItem, QTableWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
 
 from .i18n import register, tr
 
 
 class QueueHeader(QHeaderView):
-    """Plain header; drag a heading to reorder columns and drag its edge to resize. The first column's heading is a
-    check box for every file, showing whether all, none, or some are checked."""
-
-    checkClicked = Signal()
-
-    def __init__(self, orientation, parent=None):
-        super().__init__(orientation, parent)
-        self.check_state = Qt.CheckState.Unchecked
-
-    def set_check_state(self, state):
-        if state != self.check_state:
-            self.check_state = state
-            self.viewport().update()
-
-    def paintSection(self, painter, rect, logical):
-        painter.save()
-        super().paintSection(painter, rect, logical)
-        painter.restore()
-        if logical != 0:
-            return
-        option = QStyleOptionButton()
-        size = self.style().pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth, option, self)
-        option.rect = QRect(rect.center().x() - size // 2, rect.center().y() - size // 2, size, size)
-        option.state = QStyle.StateFlag.State_Enabled | {Qt.CheckState.Checked: QStyle.StateFlag.State_On,
-                                                          Qt.CheckState.PartiallyChecked: QStyle.StateFlag.State_NoChange}.get(self.check_state, QStyle.StateFlag.State_Off)
-        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorCheckBox, option, painter, self)
-
-    def mousePressEvent(self, event):
-        if self.logicalIndexAt(event.position().toPoint()) == 0 and event.button() == Qt.MouseButton.LeftButton:
-            self.checkClicked.emit()
-            return
-        super().mousePressEvent(event)
+    """Plain header; drag a heading to reorder columns and drag its edge to resize."""
 
 
 # A cell's pill, as (level, text), and the muted second line under its text.
@@ -58,9 +27,6 @@ class QueueDelegate(QStyledItemDelegate):
         painter.setPen(line)
         painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
         painter.restore()
-        if index.column() == 0 and index.data(Qt.ItemDataRole.CheckStateRole) is not None:
-            self.paint_check(painter, option, index)
-            return
         if pill is None and detail is None:
             super().paint(painter, option, index)
             return
@@ -132,40 +98,6 @@ class QueueDelegate(QStyledItemDelegate):
         painter.drawText(box.adjusted(21, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
         return width
 
-    @staticmethod
-    def check_rect(option):
-        """The check box, centred in its cell under the Apply heading."""
-        widget = option.widget
-        size = widget.style().pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth, option, widget) if widget else 16
-        return QRect(option.rect.center().x() - size // 2, option.rect.center().y() - size // 2, size, size)
-
-    def paint_check(self, painter, option, index):
-        view = QStyleOptionViewItem(option)
-        self.initStyleOption(view, index)
-        checked = view.checkState == Qt.CheckState.Checked
-        view.features &= ~QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
-        view.text = ""
-        widget = option.widget
-        style = widget.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, widget)
-        box = QStyleOptionViewItem(option)
-        box.rect = self.check_rect(option)
-        box.state = (option.state & ~QStyle.StateFlag.State_HasFocus) | (QStyle.StateFlag.State_On if checked else QStyle.StateFlag.State_Off)
-        style.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorItemViewItemCheck, box, painter, widget)
-
-    def editorEvent(self, event, model, option, index):
-        """Clicking the centred check box toggles it; clicking elsewhere in the cell just selects the row."""
-        if index.column() != 0 or not index.flags() & Qt.ItemFlag.ItemIsUserCheckable:
-            return super().editorEvent(event, model, option, index)
-        if event.type() not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick):
-            return False
-        if event.button() != Qt.MouseButton.LeftButton or not self.check_rect(option).contains(event.position().toPoint()):
-            return False
-        if event.type() == QEvent.Type.MouseButtonRelease:
-            # The model may hand back the state as a plain number.
-            checked = Qt.CheckState(index.data(Qt.ItemDataRole.CheckStateRole)) == Qt.CheckState.Checked
-            model.setData(index, Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
-        return True
 
 
 WELCOME_HTML = (
@@ -252,7 +184,6 @@ class ReorderableTable(QTableWidget):
 
 
 class DropTable(ReorderableTable):
-    checkToggleRequested = Signal()
     removeRequested = Signal()
 
     def __init__(self):
@@ -266,7 +197,6 @@ class DropTable(ReorderableTable):
         self.setHorizontalHeaderLabels(["", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status")])
         for column in range(self.columnCount()):
             self.horizontalHeaderItem(column).setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
-        self.horizontalHeaderItem(0).setToolTip(tr("Click to check every file, then none, then the files you had checked. Checked files are written when you press Apply."))
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -275,11 +205,12 @@ class DropTable(ReorderableTable):
         header.setStretchLastSection(True)
         header.setMinimumSectionSize(24)
         header.setResizeContentsPrecision(-1)
-        # The check box column needs no heading: it is only as wide as the box.
-        for column, width in enumerate((self.check_width(), 170, 340, 130, 150)):
+        for column, width in enumerate((24, 170, 340, 130, 150)):
             header.resizeSection(column, width)
-        # Status comes first after the check box, and the original name shows under the new one.
+        # Status comes first, and the original name shows under the new one. The first column held check boxes
+        # before files were chosen by selecting them; it stays hidden so saved layouts keep their meaning.
         header.moveSection(header.visualIndex(4), 1)
+        self.setColumnHidden(0, True)
         self.setColumnHidden(1, True)
         self.verticalHeader().setDefaultSectionSize(54)
         self.verticalHeader().hide()
@@ -290,10 +221,6 @@ class DropTable(ReorderableTable):
         self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.set_empty(True)
 
-    def check_width(self):
-        """Just wide enough for the check box, so the names get the room."""
-        return self.style().pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth) + 12
-
     def set_empty(self, empty):
         self.empty_label.setVisible(empty)
         self.empty_label.setGeometry(self.viewport().rect())
@@ -303,9 +230,7 @@ class DropTable(ReorderableTable):
         self.empty_label.setGeometry(self.viewport().rect())
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Space:
-            self.checkToggleRequested.emit()
-        elif event.key() == Qt.Key.Key_Delete:
+        if event.key() == Qt.Key.Key_Delete:
             self.removeRequested.emit()
         else:
             super().keyPressEvent(event)

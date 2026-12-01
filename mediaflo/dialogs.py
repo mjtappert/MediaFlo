@@ -1,4 +1,5 @@
 import csv
+import html
 import io
 import re
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
@@ -18,9 +19,11 @@ from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_ban
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, subtitle_language, template_error)
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
-from .frames import grab_frame, timestamp
+from .frames import ffmpeg_executable, grab_frame, timestamp
 from .providers import make_client
-from .properties import compare_tracks, media_property_sections, track_labels
+from .mkv import tool as mkv_tool
+from .properties import compare_tracks, ffprobe_executable, media_property_sections, track_labels
+from .subtitle_cards import tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .workers import Worker
 
@@ -409,9 +412,9 @@ def release_notes():
         return "Release notes unavailable."
 
 
-# The services MediaFlo uses or links to, with their websites.
+# The services and programs MediaFlo uses or links to, with their websites.
 SERVICE_SITES = (("TMDB", "https://www.themoviedb.org"), ("TheTVDB", "https://thetvdb.com"), ("TVMaze", "https://www.tvmaze.com"),
-                 ("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"))
+                 ("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"), ("MKVToolNix", "https://mkvtoolnix.download"))
 
 
 def attribution_html():
@@ -421,7 +424,8 @@ def attribution_html():
              tr("TMDB ({v0}): This product uses the TMDB API but is not endorsed or certified by TMDB.").format(v0=links["TMDB"]),
              tr("TheTVDB ({v0}) and TVMaze ({v1}) are not endorsed by this product.").format(v0=links["TheTVDB"], v1=links["TVMaze"]),
              tr("ThePosterDB ({v0}): MediaFlo only opens it in your browser. It is not affiliated with or endorsed by ThePosterDB, and posters you download there remain subject to their creators' terms.").format(v0=links["ThePosterDB"]),
-             tr("Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.").format(v0=links["FFmpeg"]))
+             tr("Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.").format(v0=links["FFmpeg"]),
+             tr("MKV tags and cover art are written with mkvpropedit from MKVToolNix ({v0}) by Moritz Bunkus, free software under the GNU GPL. It is installed separately and is not included with MediaFlo.").format(v0=links["MKVToolNix"]))
     return "<p>" + lines[0] + "</p><ul style='margin-left: -20px'>" + "".join(f"<li>{line}</li>" for line in lines[1:]) + "</ul>"
 
 
@@ -522,7 +526,7 @@ class BatchRenameDialog(QDialog):
         self.plan = []
         self.setWindowTitle(tr("Batch rename files"))
         self.resize(820, 570)
-        layout, bar = dialog_shell(self, tr("Rename checked files"), tr("Files are numbered in the order shown. Names exclude the extension; original extensions are kept. Metadata is not changed."))
+        layout, bar = dialog_shell(self, tr("Rename selected files"), tr("Files are numbered in the order shown. Names exclude the extension; original extensions are kept. Metadata is not changed."))
         pattern_card = Card(tr("Pattern"), label_width=0)
         self.pattern = QLineEdit()
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
@@ -632,7 +636,7 @@ class BatchRenameDialog(QDialog):
             self.message.setText(str(error))
         else:
             subtitle_names = [", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in entry.subtitles) or "None" for entry in self.plan]
-            self.message.setText(plural(len(self.plan), "Previewing {v0} checked file. No files have been changed yet.", "Previewing {v0} checked files. No files have been changed yet.").format(v0=len(self.plan)))
+            self.message.setText(plural(len(self.plan), "Previewing {v0} selected file. No files have been changed yet.", "Previewing {v0} selected files. No files have been changed yet.").format(v0=len(self.plan)))
         self.preview.setRowCount(0)
         self.preview.setRowCount(len(self.items))
         for row, item in enumerate(self.items):
@@ -649,7 +653,7 @@ class BatchRenameDialog(QDialog):
         self.update_preview()
         if not self.plan:
             return
-        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.", "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
+        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} selected file and the subtitles shown in the preview? Metadata will not be changed.", "Rename {v0} selected files and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             super().accept()
@@ -658,10 +662,10 @@ class BatchRenameDialog(QDialog):
 # Every keyboard shortcut, by task, for the Keyboard shortcuts page in Settings.
 KEYBOARD_SHORTCUTS = (
     ("Files", (("Ctrl+O", "Add videos and subtitles"), ("Ctrl+Shift+O", "Scan a folder"),
-               ("Space", "Check or uncheck the selected files"), ("Delete", "Remove the selected files from the list"))),
+               ("Ctrl+A", "Select every file"), ("Delete", "Remove the selected files from the list"))),
     ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
-    ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the checked files"))),
-    ("Applying", (("Ctrl+Return", "Apply the checked files"),)),
+    ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the selected files"))),
+    ("Applying", (("Ctrl+Return", "Apply the selected files"),)),
     ("MediaFlo", (("Ctrl+,", "Open settings"),)),
 )
 
@@ -899,7 +903,7 @@ class SettingsDialog(QDialog):
                 card.grid.addWidget(QLabel(tr(action)), card.next_row, 1)
                 card.next_row += 1
             shortcut_cards.append(card)
-        self.shortcuts_page, _ = page(tr("Keyboard shortcuts"), tr("Shortcuts work anywhere in the main window; Space and Delete work in the file list."), *shortcut_cards)
+        self.shortcuts_page, _ = page(tr("Keyboard shortcuts"), tr("Shortcuts work anywhere in the main window; Ctrl+A and Delete work in the file list."), *shortcut_cards)
         self.tabs.addTab(self.shortcuts_page, tr("Keyboard shortcuts"))
 
         # About
@@ -915,6 +919,7 @@ class SettingsDialog(QDialog):
         notes.setReadOnly(True)
         notes.setMinimumHeight(180)
         notes.setMarkdown(release_notes())
+        tools = self.tools_card()
         whats_new = Card(tr("What's new"), label_width=0)
         whats_new.add_wide(notes)
         credits = Card(tr("Credits and disclaimer"), label_width=0)
@@ -930,7 +935,7 @@ class SettingsDialog(QDialog):
         disclaimer.setWordWrap(True)
         disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         credits.add_wide(disclaimer)
-        about_page, _ = page(tr("About"), "", about, whats_new, credits)
+        about_page, _ = page(tr("About"), "", about, tools, whats_new, credits)
         self.tabs.addTab(about_page, tr("About"))
 
         # Each entry is as tall as its text plus the padding the theme gives it, so entries never overlap.
@@ -957,6 +962,30 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         bar_layout.addWidget(buttons)
         right.addWidget(bar)
+
+    @staticmethod
+    def tools_card():
+        """The programs MediaFlo runs, whether it can find each one, and what is missing without it."""
+        card = Card(tr("Tools"), tr("Programs MediaFlo runs to read and write your videos."), label_width=110)
+        vendor = Path(__file__).parent / "vendor"
+        for name, location, use, missing in (
+                ("FFprobe", ffprobe_executable(), tr("Reads each video's tracks, resolution, codecs, and languages."),
+                 tr("Media properties, track comparison, and labels filled in from each video are unavailable. Restore MediaFlo's files or install FFmpeg.")),
+                ("FFmpeg", ffmpeg_executable(), tr("Takes frames from videos for Grab frame."),
+                 tr("Grab frame is unavailable. Restore MediaFlo's files or install FFmpeg.")),
+                ("MKVToolNix", mkv_tool("mkvpropedit"), tr("Writes tags and cover art into MKV files in place, without remuxing them."),
+                 tr("MKV files are still renamed and moved, but their tags and cover art are not written. On Linux, install your distribution's mkvtoolnix package; on Windows, install MKVToolNix from mkvtoolnix.download. Then reopen MediaFlo."))):
+            if location and Path(location).is_relative_to(vendor):
+                level, state = "ready", tr("Included with MediaFlo")
+            elif location:
+                level, state = "ready", tr("Found at {v0}").format(v0=location)
+            else:
+                level, state = "red", tr("Not installed")
+            status = QLabel(f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>")
+            status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            status.setWordWrap(True)
+            card.add_row(name, status, use if location else use + " " + missing)
+        return card
 
     def eventFilter(self, watched, event):
         # Insert field adds to whichever template box was used last.
@@ -1010,11 +1039,11 @@ class SettingsDialog(QDialog):
             self.default_language.setFocus()
             QMessageBox.warning(self, tr("Invalid language"), tr("Enter a two- or three-letter language code, such as en or fr, or leave it blank."))
             return
-        for box, kind, page in ((self.movie_template, "movie", self.filenames_page), (self.tv_template, "tv", self.filenames_page)):
+        for box, kind in ((self.movie_template, "movie"), (self.tv_template, "tv")):
             template = box.text().strip() or DEFAULT_TEMPLATES[kind]
             problem = template_error(template, kind)
             if problem:
-                self.tabs.setCurrentWidget(page)
+                self.tabs.setCurrentWidget(self.filenames_page)
                 box.setFocus()
                 QMessageBox.warning(self, tr("Invalid name template"), problem)
                 return
