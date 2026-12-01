@@ -1,0 +1,299 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from mutagen.mp4 import MP4, MP4Cover
+from PySide6.QtWidgets import QApplication, QDialog, QLabel
+
+from mediaflo import audio_tracks
+from mediaflo.dialogs import AudioTracksDialog
+from mediaflo.frames import ffmpeg_executable
+from mediaflo.mkv import tool as mkv_tool
+from mediaflo.properties import probe_media
+
+
+def make_video(path, extra=()):
+    """A short video with a stereo AAC track and a 5.1 AC3 track named Surround; the AAC track is the default."""
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=2", "-f", "lavfi", "-i", "sine=d=2",
+                    "-f", "lavfi", "-i", "sine=f=880:d=2", "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264",
+                    "-c:a:0", "aac", "-ac:a:0", "2", "-c:a:1", "ac3", "-ac:a:1", "6", "-metadata:s:a:0", "language=eng",
+                    "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=Surround", "-disposition:a:0", "default",
+                    "-disposition:a:1", "0", *extra, "-y", str(path)], check=True)
+    return path
+
+
+def stream(index, kind, **values):
+    return {"index": index, "codec_type": kind, **values}
+
+
+class CommandTests(unittest.TestCase):
+    DATA = {"format": {"duration": "60"}, "streams": [
+        stream(0, "video", codec_name="h264"),
+        stream(1, "audio", codec_name="aac", channels=2, tags={"language": "eng"}, disposition={"default": 1}),
+        stream(2, "audio", codec_name="ac3", channels=6, channel_layout="5.1(side)", tags={"language": "eng", "name": "Surround"}),
+        stream(3, "subtitle", codec_name="mov_text"),
+        stream(4, "data", codec_tag_string="text"),
+        stream(5, "video", codec_name="mjpeg", disposition={"attached_pic": 1}),
+    ]}
+
+    def test_tracks_are_described_and_compared_by_codec_language_and_channels(self):
+        tracks = audio_tracks.audio_tracks(self.DATA)
+        self.assertEqual([audio_tracks.track_text(track) for track in tracks], ["ENG · AAC · 2.0", "ENG · AC3 · 5.1 · “Surround”"])
+        self.assertEqual([track["default"] for track in tracks], [True, False])
+        self.assertEqual([audio_tracks.track_kind(track) for track in tracks], [("aac", "eng", 2, ""), ("ac3", "eng", 6, "Surround")])
+
+    def test_kinds_are_counted_across_files_and_each_file_gets_its_own_plan(self):
+        full = audio_tracks.audio_tracks(self.DATA)
+        stereo_only = [dict(full[0], index=4)]
+        swapped = [dict(full[1], index=1, default=True, bitrate="448000"), dict(full[0], index=2, default=False)]
+        kinds = audio_tracks.track_kinds([full, stereo_only, swapped])
+        self.assertEqual([(kind[0], count, defaults) for kind, _, count, defaults in kinds], [("aac", 3, 2), ("ac3", 2, 1)])
+        surround = kinds[1][0]
+        self.assertEqual(audio_tracks.plan_tracks(full, {surround}, surround), ([2], 2, ""))
+        self.assertEqual(audio_tracks.plan_tracks(swapped, {surround}, surround), ([1], 1, ""))
+        self.assertEqual(audio_tracks.plan_tracks(stereo_only, {surround}, surround)[2], "It would have no audio tracks left.")
+        self.assertEqual(audio_tracks.plan_tracks(swapped, {kinds[0][0], surround}, surround)[2],
+                         "It already has only these tracks, with this default.")
+        self.assertEqual(audio_tracks.plan_tracks(full, {kinds[0][0], surround}, surround), ([1, 2], 2, ""))
+
+    def test_mp4_copy_keeps_the_chosen_tracks_and_leaves_cover_art_and_chapter_text_to_be_written_again(self):
+        with patch("mediaflo.audio_tracks.starts_with_moov", return_value=True):
+            command = audio_tracks.ffmpeg_command("ffmpeg", "in.mp4", "out.mp4", self.DATA, keep=[2], default=2)
+        maps = [command[number + 1] for number, part in enumerate(command) if part == "-map"]
+        self.assertEqual(maps, ["0:0", "0:2", "0:3"])
+        self.assertEqual(command[command.index("-disposition:a:0") + 1], "+default")
+        self.assertEqual(command[command.index("-metadata:s:1") + 1], "title=Surround")
+        self.assertIn("+faststart", command)
+        self.assertNotIn("-an", command)
+
+    def test_mkvmerge_numbers_tracks_without_attachments(self):
+        data = {"streams": [stream(0, "video"), stream(1, "audio"), stream(2, "audio"),
+                            stream(3, "video", disposition={"attached_pic": 1}, tags={"filename": "cover.jpg"}), stream(4, "audio")]}
+        command = audio_tracks.mkvmerge_command("mkvmerge", "in.mkv", "out.mkv", [2, 4], 4, data)
+        self.assertEqual(command[command.index("--audio-tracks") + 1], "2,3")
+        self.assertEqual([command[number + 1] for number, part in enumerate(command) if part == "--default-track-flag"], ["2:0", "3:1"])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
+class RemoveAudioTracksTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    def tracks(self, path):
+        return audio_tracks.audio_tracks(probe_media(path))
+
+    def test_mp4_keeps_its_tags_and_cover_art_and_only_the_kept_track(self):
+        video = make_video(self.folder / "Show - S01E01.mp4", ["-movflags", "+faststart"])
+        tags = MP4(video)
+        tags["©nam"], tags["stik"], tags["covr"] = ["Pilot"], [10], [MP4Cover(b"\xff\xd8\xff\xe0" + b"0" * 64, MP4Cover.FORMAT_JPEG)]
+        tags["----:com.apple.iTunes:iTunEXTC"] = [b"us-tv|TV-14|500|"]
+        tags.save()
+        aac, ac3 = self.tracks(video)
+        progress = []
+        audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"], trash=False, progress=progress.append)
+        (left,) = self.tracks(video)
+        self.assertEqual((left["codec"], left["title"], left["default"]), ("ac3", "Surround", True))
+        copied = MP4(video)
+        self.assertEqual((copied["©nam"], copied["stik"], copied["----:com.apple.iTunes:iTunEXTC"]), (["Pilot"], [10], [b"us-tv|TV-14|500|"]))
+        self.assertEqual(bytes(copied["covr"][0]), bytes(tags["covr"][0]))
+        self.assertTrue(audio_tracks.starts_with_moov(video))
+        self.assertEqual(progress[-1], 100)
+        self.assertEqual(list(self.folder.iterdir()), [video])
+
+    def test_only_the_default_can_change(self):
+        video = make_video(self.folder / "movie.mp4")
+        aac, ac3 = self.tracks(video)
+        audio_tracks.remove_audio_tracks(video, [aac["index"], ac3["index"]], ac3["index"], trash=False)
+        self.assertEqual([(track["codec"], track["default"]) for track in self.tracks(video)], [("aac", False), ("ac3", True)])
+
+    def test_original_goes_to_the_trash(self):
+        video = make_video(self.folder / "movie.mp4")
+        aac, ac3 = self.tracks(video)
+        trashed = []
+        with patch("mediaflo.audio_tracks.move_to_trash", side_effect=lambda path: trashed.append(Path(path).read_bytes()) or Path(path).unlink() or True):
+            original = video.read_bytes()
+            audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"])
+        self.assertEqual(trashed, [original])
+        self.assertEqual([track["codec"] for track in self.tracks(video)], ["ac3"])
+
+    def test_file_is_unchanged_when_the_trash_fails_the_check_fails_or_the_copy_is_cancelled(self):
+        video = make_video(self.folder / "movie.mp4")
+        original = video.read_bytes()
+        aac, ac3 = self.tracks(video)
+        with patch("mediaflo.audio_tracks.move_to_trash", return_value=False), self.assertRaisesRegex(RuntimeError, "trash"):
+            audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"])
+        with patch("mediaflo.audio_tracks.check_copy", side_effect=RuntimeError("different")), self.assertRaisesRegex(RuntimeError, "different"):
+            audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"], trash=False)
+        with self.assertRaises(audio_tracks.Cancelled):
+            audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"], trash=False, cancelled=lambda: True)
+        with self.assertRaisesRegex(RuntimeError, "Keep at least one"):
+            audio_tracks.remove_audio_tracks(video, [ac3["index"]], aac["index"], trash=False)
+        self.assertEqual(video.read_bytes(), original)
+        self.assertEqual(list(self.folder.iterdir()), [video])
+
+    def test_check_finds_a_copy_without_the_kept_tracks(self):
+        video = make_video(self.folder / "movie.mp4")
+        data = probe_media(video)
+        aac, ac3 = audio_tracks.audio_tracks(data)
+        with self.assertRaisesRegex(RuntimeError, "not the ones"):
+            audio_tracks.check_copy(data, data, [ac3["index"]], ac3["index"])
+        with self.assertRaisesRegex(RuntimeError, "default"):
+            audio_tracks.check_copy(data, data, [aac["index"], ac3["index"]], ac3["index"])
+
+    @unittest.skipUnless(mkv_tool("mkvmerge"), "mkvmerge is needed")
+    def test_mkv_keeps_its_attachments_and_tags(self):
+        source = make_video(self.folder / "source.mkv", ["-metadata", "title=Pilot"])
+        cover = self.folder / "cover.jpg"
+        cover.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 64)
+        video = self.folder / "movie.mkv"
+        subprocess.run([mkv_tool("mkvmerge"), "-q", "-o", str(video), "--attachment-name", "cover.jpg", "--attachment-mime-type",
+                        "image/jpeg", "--attach-file", str(cover), str(source)], check=True)
+        aac, ac3 = self.tracks(video)
+        audio_tracks.remove_audio_tracks(video, [ac3["index"]], ac3["index"], trash=False)
+        data = probe_media(video)
+        (left,) = audio_tracks.audio_tracks(data)
+        self.assertEqual((left["codec"], left["title"], left["default"]), ("ac3", "Surround", True))
+        self.assertEqual((data["format"].get("tags") or {}).get("title"), "Pilot")
+        self.assertEqual([(stream.get("tags") or {}).get("filename") for stream in data["streams"]
+                          if (stream.get("disposition") or {}).get("attached_pic")], ["cover.jpg"])
+        self.assertEqual([stream["codec_type"] for stream in data["streams"] if not (stream.get("disposition") or {}).get("attached_pic")],
+                         ["video", "audio"])
+
+
+class AudioTracksDialogTests(unittest.TestCase):
+    AAC = {"index": 1, "codec": "aac", "codec_text": "AAC", "language": "eng", "channels": 2, "channels_text": "2.0", "title": "",
+           "bitrate": "", "default": True}
+    AC3 = {"index": 2, "codec": "ac3", "codec_text": "AC3", "language": "eng", "channels": 6, "channels_text": "5.1",
+           "title": "Surround", "bitrate": "640000", "default": False}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def dialog(self, files):
+        dialog = AudioTracksDialog(files)
+        self.addCleanup(dialog.deleteLater)
+        return dialog
+
+    def season(self):
+        """Three episodes with stereo and surround tracks, and one with only stereo."""
+        return [(f"e0{number}.mp4", [self.AAC, dict(self.AC3, bitrate=str(400000 + number))]) for number in (1, 2, 3)] + \
+            [("e04.mp4", [self.AAC])]
+
+    def test_one_choice_covers_every_selected_file(self):
+        dialog = self.dialog(self.season())
+        self.assertEqual(len(dialog.keeps), 2)
+        self.assertIn("ENG · AC3 · 5.1 · “Surround” · in 3 of 4 files", [label.text() for label in dialog.findChildren(QLabel)])
+        self.assertFalse(dialog.remove_button.isEnabled())
+        dialog.keeps[0].setChecked(False)
+        self.assertEqual(dialog.default_kind(), ("ac3", "eng", 6, "Surround"))
+        self.assertFalse(dialog.defaults.button(0).isEnabled())
+        self.assertEqual([plan[1:3] for plan in dialog.changing()], [([2], 2)] * 3)
+        self.assertIn("3 files will change. 1 is left alone", dialog.summary.text())
+        dialog.keeps[1].setChecked(False)
+        self.assertFalse(dialog.remove_button.isEnabled())
+
+    def test_table_shows_each_files_tracks_and_what_it_is_left_with(self):
+        dialog = self.dialog(self.season())
+        table = dialog.table
+        self.assertEqual([table.horizontalHeaderItem(column).text() for column in range(table.columnCount())],
+                         ["File", "ENG\nAAC 2.0", "ENG\nAC3 5.1\nSurround", "After"])
+        self.assertEqual([table.item(row, 2).text() for row in range(4)], ["✓ 400 kb/s", "✓ 400 kb/s", "✓ 400 kb/s", "—"])
+        self.assertEqual(table.item(0, 1).text(), "✓ default")
+        dialog.keeps[0].setChecked(False)
+        self.assertEqual(table.item(0, 3).text(), "ENG · AC3 · 5.1 · “Surround” (default)")
+        self.assertEqual(table.item(3, 3).text(), "Left alone. It would have no audio tracks left.")
+        self.assertNotEqual(table.item(0, 1).background().color().alpha(), 0)
+        self.assertEqual(table.item(3, 1).background().color().alpha(), 0)
+
+    def test_choosing_another_default_alone_is_allowed(self):
+        dialog = self.dialog([("movie.mp4", [self.AAC, self.AC3])])
+        self.assertEqual(dialog.shell_summary.text(), "movie.mp4")
+        dialog.defaults.button(1).setChecked(True)
+        self.assertTrue(dialog.remove_button.isEnabled())
+        self.assertEqual(dialog.remove_button.text(), "Set default…")
+
+    def test_asks_twice_before_changing_anything(self):
+        dialog = self.dialog(self.season())
+        dialog.keeps[0].setChecked(False)
+        with patch.object(dialog, "ask", side_effect=[True, False]) as ask:
+            dialog.confirm()
+        self.assertEqual(dialog.result(), 0)
+        self.assertIn("3 files", ask.call_args_list[0].args[1])
+        self.assertEqual(ask.call_args_list[1].args[1], "ARE YOU REALLY SURE?")
+        self.assertIn("Remove: ENG · AAC · 2.0", ask.call_args_list[1].args[2])
+        self.assertIn("trash", ask.call_args_list[1].args[2])
+        with patch.object(dialog, "ask", side_effect=[False]) as ask:
+            dialog.confirm()
+        self.assertEqual((ask.call_count, dialog.result()), (1, 0))
+        with patch.object(dialog, "ask", side_effect=[True, True]):
+            dialog.confirm()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
+class WindowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        from mediaflo.ui import MainWindow
+        state = patch.object(MainWindow, "state_root", return_value=self.folder / "state")
+        state.start()
+        self.addCleanup(state.stop)
+        self.window = MainWindow()
+        self.addCleanup(self.window.deleteLater)
+
+    def wait(self):
+        deadline = time.monotonic() + 30
+        while self.window.busy and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertFalse(self.window.busy, "Background task did not finish")
+
+    def test_every_selected_file_keeps_the_chosen_kind_of_track(self):
+        from mediaflo.core import Item
+        first, second = make_video(self.folder / "e01.mp4"), make_video(self.folder / "e02.mp4")
+        other = self.folder / "e03.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=2", "-f", "lavfi", "-i", "sine=d=2",
+                        "-c:v", "libx264", "-c:a", "aac", "-ac", "2", "-metadata:s:a:0", "language=eng", "-y", str(other)], check=True)
+        self.window.items = [Item(path) for path in (first, second, other)]
+        self.window.refresh()
+        self.window.table.selectAll()
+        self.window.current = self.window.items[0]
+
+        def choose(dialog):
+            self.assertEqual(len(dialog.files), 3)
+            dialog.keeps[0].setChecked(False)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(AudioTracksDialog, "exec", new=choose), \
+             patch("mediaflo.audio_tracks.move_to_trash", side_effect=lambda path: Path(path).unlink() or True), \
+             patch("mediaflo.ui_review.ResultsDialog") as results:
+            self.window.change_audio_tracks()
+            self.wait()
+            self.wait()
+        for path in (first, second):
+            self.assertEqual([track["codec"] for track in audio_tracks.audio_tracks(probe_media(path))], ["ac3"])
+        self.assertEqual([track["codec"] for track in audio_tracks.audio_tracks(probe_media(other))], ["aac"])
+        self.assertEqual(self.window.items[0].media["audio"], "AC3")
+        rows = results.call_args.args[2]
+        self.assertEqual([row[:2] for row in rows], [("e01.mp4", "Done"), ("e02.mp4", "Done"), ("e03.mp4", "Not changed")])
+        self.assertEqual(rows[2][2], "It would have no audio tracks left.")
+
+
+if __name__ == "__main__":
+    unittest.main()

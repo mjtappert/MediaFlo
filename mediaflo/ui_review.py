@@ -11,8 +11,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QMenu
 from .i18n import plural, tr
 from . import keystore
 from .core import FIELDS, SOURCE_NAMES, subtitle_entries, tvmaze_still_option
-from .dialogs import ArtworkPicker, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
-from .properties import probe_media, read_track_languages
+from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks
+from .dialogs import ArtworkPicker, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
+from .properties import probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .posters import poster_options
@@ -162,7 +163,10 @@ class ReviewTabs:
         self.compare_tracks_button.setToolTip(tr("Check which audio and subtitle tracks match and which differ across the files in the list."))
         self.compare_tracks_button.clicked.connect(self.show_track_comparison)
         self.compare_tracks_button.setEnabled(False)
-        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button))
+        self.audio_tracks_button = QPushButton(tr("Remove audio tracks…"))
+        self.audio_tracks_button.setToolTip(tr("Remove audio tracks from the selected files or choose their default track, without re-encoding them."))
+        self.audio_tracks_button.clicked.connect(self.change_audio_tracks)
+        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button, self.audio_tracks_button))
         self.file_summary = hint("")
         file_card.add_wide(self.file_summary)
         return self.inspector_page(self.match_banner, self.match_card, search, file_card)
@@ -811,3 +815,82 @@ class ReviewTabs:
         files = [(item.path, linked_subtitle_labels(self.subtitle_cache.get(id(item), []))) for item in self.items]
         self.run_worker(lambda: read_track_languages(files), lambda results: TrackComparisonDialog(results, self).exec(),
                         message="Comparing audio and subtitle tracks…")
+
+    def change_audio_tracks(self):
+        """Remove audio tracks from the selected files, or choose their default track; every file gets the same choice."""
+        self.save_current()
+        targets = self.target_items() or ([self.current] if self.current is not None else [])
+        if self.busy or not targets:
+            return
+
+        def read_all(control):
+            results = []
+            for index, target in enumerate(targets):
+                if control.cancelled:
+                    break
+                control.report(index, len(targets))
+                try:
+                    results.append((target, audio_tracks(probe_media(target.path)), ""))
+                except RuntimeError as error:
+                    results.append((target, None, str(error)))
+            return results
+
+        self.run_worker(read_all, self.show_audio_tracks, message=tr("Reading audio tracks…"), progress=True)
+
+    def show_audio_tracks(self, results):
+        if not results or self.last_cancelled:
+            return
+        readable = [(target, tracks) for target, tracks, _ in results if tracks]
+        skipped = [(target.path.name, tr("Not changed"), error or tr("It has no audio tracks."))
+                   for target, tracks, error in results if not tracks]
+        if not readable:
+            QMessageBox.warning(self, tr("Remove audio tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            return
+        dialog = AudioTracksDialog([(target.path.name, tracks) for target, tracks in readable], self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        trash = dialog.trash.isChecked()
+        work = []
+        for (target, _), (name, keep, default, reason) in zip(readable, dialog.plans()):
+            if reason:
+                skipped.append((name, tr("Not changed"), reason))
+            else:
+                work.append((target, keep, default))
+
+        def change_all(control):
+            outcomes = []
+            for number, (target, keep, default) in enumerate(work):
+                if control.cancelled:
+                    break
+                report = lambda percent, number=number: control.report(number * 100 + percent, len(work) * 100)
+                try:
+                    remove_audio_tracks(target.path, keep, default, trash, report, lambda: control.cancelled)
+                except Cancelled:
+                    outcomes.append((target, tr("Not changed"), tr("Cancelled before the file was replaced."), None))
+                    break
+                except RuntimeError as error:
+                    outcomes.append((target, tr("Failed"), str(error), None))
+                    continue
+                outcomes.append((target, tr("Done"), tr("Moved the original to the trash.") if trash else "", read_media_details(target.path)))
+            return outcomes
+
+        self.run_worker(change_all, lambda outcomes: self.audio_tracks_changed(outcomes, skipped),
+                        message=tr("Copying without the removed audio tracks…"), progress=True)
+
+    def audio_tracks_changed(self, outcomes, skipped):
+        for target, result, _, details in outcomes:
+            if result == tr("Done") and details is not None:
+                old = self.proposal(target)
+                target.media = details
+                new = self.proposal(target)
+                if new is not None and target.filename == old:
+                    target.filename = new
+        self.refresh()
+        self.load_current()
+        done = sum(result == tr("Done") for _, result, _, _ in outcomes)
+        summary = plural(done, "Changed the audio tracks of {v0} file.", "Changed the audio tracks of {v0} files.").format(v0=done)
+        rows = [(target.path.name, result, details) for target, result, details, _ in outcomes] + skipped
+        if len(rows) > 1 or done != len(rows):
+            ResultsDialog("Remove audio tracks", summary, rows, self).exec()
+        else:
+            self.statusBar().showMessage(summary, 8000)

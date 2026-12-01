@@ -1,5 +1,17 @@
 # Change notes
 
+## 1.1.0
+
+This release removes audio tracks you don't want, such as a low-quality AAC track beside an AC3 one, from a whole season at a time and without re-encoding.
+
+### New
+
+- **Remove audio tracks** from the selected files, for example a whole season, without re-encoding them, and choose which remaining track plays by default. Choose it in the Match tab's File card or by right-clicking files. Tracks are chosen by kind (language, codec, channels, and title), so episodes whose bitrates differ get the same choice, and a table shows which tracks each file has and what it will be left with. MP4 files are copied with FFmpeg and MKV files with mkvmerge; tags, chapters, subtitles, and artwork are kept. MediaFlo asks twice, and the originals go to the trash by default.
+
+### Fixes
+
+- On Windows, MediaFlo shows its own icon in the taskbar instead of Python's.
+
 ## 1.0.1
 
 MediaFlo 1.0.0 was a big release, with a redesigned interface, labels, and new subtitle and artwork options; see the [1.0.0 release notes](https://github.com/mjtappert/MediaFlo/releases/tag/v1.0.0). This release makes choosing files simpler.
