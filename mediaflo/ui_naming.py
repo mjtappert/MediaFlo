@@ -94,7 +94,7 @@ class Naming:
         read yet, or read before a detail was added. Proposed names that were not edited by hand are then updated, and
         `message` is shown."""
         templates = list(self.name_templates().values())
-        pending = [item for item in items if item.matched and any(map(uses_media, [*templates, *item.labels]))
+        pending = [item for item in items if item.matched and not self.jobs.locked(item) and any(map(uses_media, [*templates, *item.labels]))
                    and (item.media is None or item.media and any(name not in item.media for name in MEDIA_FIELDS))]
         if not pending or self.busy:
             if message:
@@ -139,6 +139,8 @@ class Naming:
     def update_proposed_filenames(self, previous):
         """Apply changed naming settings to matched files whose filename was not edited by hand."""
         for item in self.items:
+            if self.jobs.locked(item):
+                continue
             old, new = self.proposal(item, previous), self.proposal(item)
             if item.matched and old is not None and new is not None and item.filename == old:
                 item.filename = new

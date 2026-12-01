@@ -263,6 +263,15 @@ class ThemeController(QObject):
             QListWidget#settingsNav::item:selected {{ background: {selected}; color: {foreground.name()}; font-weight: 600; }}
             QFrame#card {{ background: {panel}; border: 1px solid {mix(background, foreground, 0.18).name()}; border-radius: 10px; }}
             QFrame#card QLabel {{ background: transparent; }}
+            QFrame#flyout {{ background: {field}; border: 1px solid {border}; border-radius: 10px; }}
+            QFrame#flyout QLabel {{ background: transparent; }}
+            QLabel#flyoutTitle {{ font-size: {base * 1.05:.1f}pt; font-weight: 600; }}
+            QLabel#flyoutFile {{ font-weight: 600; }}
+            QLabel#flyoutHeading {{ color: {muted}; font-size: {base * 0.85:.1f}pt; font-weight: 600; letter-spacing: 1px; }}
+            QLabel#flyoutWarning {{ color: {mix(foreground, QColor("#e27d1e"), 0.7).name()}; }}
+            QFrame#flyoutRule {{ background: {mix(QColor(field), foreground, 0.14).name()}; border: 0; }}
+            QProgressBar#flyoutBar {{ background: {mix(QColor(field), foreground, 0.16).name()}; border: 0; border-radius: 3px; }}
+            QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
             QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}

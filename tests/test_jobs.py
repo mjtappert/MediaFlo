@@ -1,0 +1,269 @@
+import os
+import threading
+import time
+import unittest
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QPointF, Qt, QThreadPool
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from mediaflo.core import Item
+from mediaflo.jobs import JobQueue
+from mediaflo.queue_table import PILL_ROLE
+
+
+def wait_until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    return condition()
+
+
+class JobQueueTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.queue = JobQueue(QThreadPool.globalInstance())
+        self.addCleanup(QThreadPool.globalInstance().waitForDone)
+
+    def test_jobs_run_one_at_a_time_in_order_and_lock_their_files(self):
+        first, second = Item(Path("a.mp4")), Item(Path("b.mp4"))
+        release = threading.Event()
+        order, finished = [], []
+
+        def run(name):
+            def work(control):
+                order.append(name)
+                if name == "first":
+                    release.wait(5)
+                return name
+            return work
+
+        self.queue.add("First", [first], run("first"), lambda result, cancelled: finished.append((result, cancelled)))
+        self.queue.add("Second", [second], run("second"), lambda result, cancelled: finished.append((result, cancelled)))
+        self.assertTrue(wait_until(lambda: order == ["first"]))
+        self.assertEqual((self.queue.state(first), self.queue.state(second), self.queue.state(Item(Path("c.mp4")))),
+                         ("running", "queued", ""))
+        release.set()
+        self.assertTrue(wait_until(lambda: not self.queue.active))
+        self.assertEqual(order, ["first", "second"])
+        self.assertEqual(finished, [("first", False), ("second", False)])
+        self.assertFalse(self.queue.locked(first))
+
+    def test_files_in_the_running_job_are_written_one_at_a_time(self):
+        files = [Item(Path(f"e0{number}.mp4")) for number in (1, 2, 3)]
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def work(control):
+            control.describe(file="e02.mp4", index=1, count=3)
+            release.wait(5)
+
+        self.queue.add("Apply 3 files", files, work, lambda result, cancelled: None)
+        self.assertTrue(wait_until(lambda: self.queue.current is not None and self.queue.current.detail))
+        self.assertEqual([self.queue.state(item) for item in files], ["written", "running", "queued"])
+
+    def test_cancelling_drops_a_waiting_job_and_stops_the_running_one_between_files(self):
+        release = threading.Event()
+        finished, steps = [], []
+
+        def work(control):
+            for step in range(3):
+                if control.cancelled:
+                    break
+                steps.append(step)
+                release.wait(5)
+            return len(steps)
+
+        running = self.queue.add("Running", [Item(Path("a.mp4"))], work, lambda result, cancelled: finished.append((result, cancelled)))
+        waiting = self.queue.add("Waiting", [Item(Path("b.mp4"))], lambda control: "never", lambda result, cancelled: finished.append(result))
+        self.assertTrue(wait_until(lambda: steps == [0]))
+        self.queue.cancel(waiting)
+        self.queue.cancel(running)
+        release.set()
+        self.assertTrue(wait_until(lambda: not self.queue.active))
+        self.assertEqual(finished, [(1, True)])
+
+    def test_a_job_that_raises_is_reported_and_the_next_one_still_runs(self):
+        failures, finished = [], []
+        self.queue.failed.connect(lambda job, error: failures.append((job.description, error)))
+        self.queue.add("Broken", [], lambda control: 1 / 0, lambda result, cancelled: None)
+        self.queue.add("Fine", [], lambda control: "ok", lambda result, cancelled: finished.append(result))
+        self.assertTrue(wait_until(lambda: not self.queue.active))
+        self.assertEqual(failures, [("Broken", "division by zero")])
+        self.assertEqual(finished, ["ok"])
+
+    def test_time_left_is_estimated_from_progress(self):
+        release = threading.Event()
+        job = self.queue.add("Copy", [], lambda control: release.wait(5), lambda result, cancelled: None)
+        self.addCleanup(release.set)
+        job.started = time.monotonic() - 60
+        job.progress = (25, 100)
+        elapsed, left = self.queue.remaining(job)
+        self.assertAlmostEqual(elapsed, 60, delta=1)
+        self.assertAlmostEqual(left, 180, delta=3)
+        job.progress = (0, 100)
+        self.assertIsNone(self.queue.remaining(job)[1])
+
+
+class FlyoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_times_are_said_the_way_people_say_them(self):
+        from mediaflo.queue_flyout import duration_words
+        self.assertEqual([duration_words(seconds) for seconds in (45, 754, 3900)], ["45 s", "12 min", "1 h 05 min"])
+
+    def test_waiting_jobs_are_listed_and_a_long_queue_is_shortened(self):
+        from mediaflo.queue_flyout import QueueFlyout
+        from PySide6.QtWidgets import QWidget
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        flyout = QueueFlyout(parent, QWidget(parent))
+        queue = JobQueue(QThreadPool.globalInstance())
+        release = threading.Event()
+        self.addCleanup(QThreadPool.globalInstance().waitForDone)
+        self.addCleanup(release.set)
+        queue.add("Apply 20 files", [], lambda control: release.wait(5), lambda result, cancelled: None)
+        for number in range(7):
+            queue.add(f"Rename {number + 1} files", [], lambda control: None, lambda result, cancelled: None)
+        self.assertTrue(wait_until(lambda: queue.current is not None))
+        queue.current.started = time.monotonic() - 754
+        queue.current.progress = (5, 20)
+        queue.current.worker.cancel()
+        flyout.show_queue(queue)
+        self.assertEqual(flyout.waiting.text().splitlines(), [f"Rename {number} files" for number in range(1, 6)] + ["and 2 more jobs"])
+        self.assertTrue(flyout.waiting_title.isVisibleTo(flyout))
+        self.assertEqual(flyout.left.text(), "About 37 min left")
+        self.assertTrue(flyout.stopping.isVisibleTo(flyout))
+        # Without a file name yet, the file lines stay hidden.
+        self.assertFalse(flyout.file.isVisibleTo(flyout))
+        for job in list(queue.jobs)[1:]:
+            queue.cancel(job)
+
+
+class WindowQueueTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        from mediaflo.ui import MainWindow
+        state = patch.object(MainWindow, "state_root", return_value=self.folder / "state")
+        state.start()
+        self.addCleanup(state.stop)
+        self.window = MainWindow()
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(QThreadPool.globalInstance().waitForDone)
+        self.window.items = [Item(self.folder / name, filename=name) for name in ("e01.mp4", "e02.mp4")]
+        for item in self.window.items:
+            self.window.item_baselines[id(item)] = self.window.item_state(item)
+        self.window.refresh()
+
+    def select(self, row):
+        self.window.table.clearSelection()
+        self.window.table.selectRow(row)
+        self.app.processEvents()
+
+    def test_the_window_stays_usable_while_a_file_is_written(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        written = self.window.items[0]
+
+        def work(control):
+            control.report(1, 4)
+            control.describe(file="e01.mp4", index=0, count=2, percent=40)
+            release.wait(5)
+            return "done"
+
+        results = []
+        self.window.show()
+        self.select(0)
+        self.window.run_job("Remove audio tracks from 1 file", [written], work, lambda result, cancelled: results.append(result))
+        self.assertTrue(wait_until(lambda: self.window.jobs.current is not None and self.window.jobs.current.detail))
+        self.assertFalse(self.window.busy)
+        self.assertTrue(self.window.centralWidget().isEnabled())
+        self.assertFalse(self.window.details.isEnabled())
+        self.assertTrue(self.window.lock_banner.isVisibleTo(self.window))
+        self.assertEqual(self.window.target_items(), [])
+        self.assertEqual(self.window.table.item(0, 4).data(PILL_ROLE), ("rename", "Writing…"))
+        flyout = self.window.jobs_flyout
+        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Enter))
+        self.assertTrue(flyout.isVisible())
+        self.assertEqual((flyout.title.text(), flyout.file.text()), ("Remove audio tracks from 1 file", "e01.mp4"))
+        self.assertEqual((flyout.file_count.text(), flyout.file_state.text(), flyout.file_bar.value()), ("File 1 of 2", "40% copied", 40))
+        self.assertEqual((flyout.job_percent.text(), flyout.job_bar.value(), flyout.job_bar.maximum()), ("25%", 1, 4))
+        self.assertTrue(flyout.elapsed.text().startswith("Running for"))
+        self.assertFalse(flyout.waiting.isVisibleTo(flyout))
+        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Leave))
+        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Enter))
+        time.sleep(0.5)
+        self.app.processEvents()
+        self.assertTrue(flyout.isVisible(), "the card stays open while the pointer is over it")
+        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Leave))
+        self.assertTrue(wait_until(lambda: not flyout.isVisible()))
+        with patch.object(self.window.jobs_button, "showMenu") as show_menu:
+            for target in (self.window.jobs_progress, flyout):
+                press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 3), QPointF(5, 3), Qt.MouseButton.LeftButton,
+                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+                QApplication.sendEvent(target, press)
+        self.assertEqual(show_menu.call_count, 2)
+        self.assertIn("Remove audio tracks from 1 file", self.window.jobs_button.text())
+
+        self.select(1)
+        self.assertTrue(self.window.details.isEnabled())
+        self.window.filename.setText("Edited.mp4")
+        self.window.save_current()
+        self.assertEqual(self.window.items[1].filename, "Edited.mp4")
+        self.assertEqual(self.window.target_items(), [self.window.items[1]])
+
+        release.set()
+        self.assertTrue(wait_until(lambda: not self.window.jobs.active))
+        self.assertEqual(results, ["done"])
+        self.assertFalse(self.window.jobs_button.isVisible())
+        self.assertEqual(self.window.items[1].filename, "Edited.mp4")
+        self.select(0)
+        self.assertTrue(self.window.details.isEnabled())
+
+    def test_files_being_written_stay_in_the_list_and_undo_waits(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.window.run_job("Apply 1 file", [self.window.items[0]], lambda control: release.wait(5), lambda result, cancelled: None)
+        self.window.table.selectAll()
+        self.window.remove_selected()
+        self.assertEqual([item.path.name for item in self.window.items], ["e01.mp4"])
+        with patch.object(QMessageBox, "information") as information:
+            self.window.undo_changes()
+        self.assertIn("write queue", information.call_args.args[2])
+
+    def test_closing_waits_for_the_current_file(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.window.show()
+        self.window.run_job("Apply 2 files", list(self.window.items), lambda control: release.wait(5), lambda result, cancelled: None)
+        self.window.run_job("Rename 1 file", [], lambda control: None, lambda result, cancelled: None)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+            self.assertFalse(self.window.close())
+        self.assertTrue(self.window.isVisible())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(type(self.window), "restores_queue", return_value=False):
+            self.assertFalse(self.window.close())
+            self.assertEqual(len(self.window.jobs.jobs), 1)
+            release.set()
+            self.assertTrue(wait_until(lambda: not self.window.isVisible()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QTextCursor
+from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
 from mediaflo import __version__
@@ -60,7 +60,7 @@ def dispose_window(window):
 def wait_for_scan(window):
     """Wait for the window's background scan to finish, so its results are visible before the test continues."""
     deadline = time.monotonic() + 10
-    while window.busy and time.monotonic() < deadline:
+    while (window.busy or window.jobs.active) and time.monotonic() < deadline:
         QApplication.processEvents()
         time.sleep(0.01)
     if window.busy:
@@ -219,10 +219,10 @@ class BatchWorkflowTests(unittest.TestCase):
 
     def wait_for_worker(self):
         deadline = time.monotonic() + 5
-        while self.window.busy and time.monotonic() < deadline:
+        while (self.window.busy or self.window.jobs.active) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
-        self.assertFalse(self.window.busy, "Background task did not finish")
+        self.assertFalse(self.window.busy or self.window.jobs.active, "Background task did not finish")
 
     def test_input_folder_is_shared_persisted_and_cancellation_does_not_change_it(self):
         videos = self.folder / "Videos"
@@ -272,7 +272,7 @@ class BatchWorkflowTests(unittest.TestCase):
 
     def wait_until_idle(self, window):
         end = time.time() + 20
-        while window.busy and time.time() < end:
+        while (window.busy or window.jobs.active) and time.time() < end:
             self.app.processEvents()
             time.sleep(0.01)
 
@@ -909,6 +909,7 @@ class BatchWorkflowTests(unittest.TestCase):
 
         with patch.object(BatchRenameDialog, "exec", accept_dialog), patch.object(QMessageBox, "information"):
             self.window.batch_rename()
+            self.wait_for_worker()
         item = self.window.items[0]
         self.assertEqual(item.path.name, "The Flintstones - S02E01.mp4")
         self.assertEqual(item.filename, "Custom pending.mp4")
@@ -934,6 +935,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui_apply.BatchRenameDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted), \
              patch.object(QMessageBox, "information"):
             self.window.batch_rename()
+            self.wait_for_worker()
         self.assertFalse(self.window.has_unwritten_changes())
         self.assertEqual(self.window.current.filename, "The Flintstones - S02E01.mp4")
 
@@ -1783,7 +1785,7 @@ class BatchWorkflowTests(unittest.TestCase):
             return ["a warning"] if item.status == "Done with warning" else []
 
         self.window.table.selectAll()
-        with patch("mediaflo.ui_apply.apply_item", side_effect=apply), patch.object(ResultsDialog, "exec") as results:
+        with patch("mediaflo.ui_apply.apply_item", side_effect=apply), patch.object(ResultsDialog, "show") as results:
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertEqual(sorted(item.path.name for item in self.window.items), ["Failed.mp4", "Warned.mp4"])
@@ -2102,6 +2104,54 @@ class WindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
+    def test_the_file_card_reads_the_video_details_by_itself(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "Movie.mp4"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1920x1080:d=0.2", "-f", "lavfi",
+                            "-i", "sine=d=0.2", "-c:v", "libx264", "-c:a", "ac3", "-ac", "6", "-metadata:s:a:0", "language=eng",
+                            "-y", str(video)], check=True)
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.items = [Item(video, filename=video.name)]
+            window.refresh()
+            window.table.selectRow(0)
+            self.app.processEvents()
+            self.assertEqual(window.file_summary.text(), "Reading video details…")
+            deadline = time.monotonic() + 10
+            while window.items[0].media is None and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.app.processEvents()
+            self.assertEqual(window.file_summary.text(), "1080p · H264 · AC3 5.1 · ENG")
+            self.assertFalse(window.busy)
+            # Shown again, it is not read a second time.
+            with patch("mediaflo.ui_review.read_media_details") as read:
+                window.load_current()
+            read.assert_not_called()
+            QThreadPool.globalInstance().waitForDone()
+
+    def test_review_tabs_take_their_text_colour_from_the_theme_once_shown_and_when_it_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            settings.setValue("appearance", "light")
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            bar = window.details.tabBar()
+            window.show()
+            self.app.processEvents()
+            for mode in ("light", "dark"):
+                window.theme.set_mode(mode)
+                self.app.processEvents()
+                text = window.palette().color(QPalette.ColorRole.WindowText)
+                self.assertEqual(bar.tabTextColor(bar.currentIndex()).name(), text.name(), mode)
+                self.assertEqual(bar.tabTextColor(1).name(), text.name(), mode)
+                self.assertLess(bar.tabTextColor(1).alphaF(), 1)
+            window.close()
 
     def test_select_search_review_and_switch(self):
         with tempfile.TemporaryDirectory() as directory:

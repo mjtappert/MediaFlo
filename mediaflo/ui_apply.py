@@ -63,18 +63,37 @@ class Applying:
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        plan = list(dialog.plan)
+
+        def rename_all(control):
+            done = []
+            for index, entry in enumerate(plan):
+                if control.cancelled:
+                    break
+                control.report(index, len(plan))
+                control.describe(file=entry.item.path.name, index=index, count=len(plan))
+                old_path = entry.item.path
+                old_guess = guess(old_path)
+                try:
+                    done.append((entry, old_path, old_guess, rename_entry(entry), None))
+                except OSError as error:
+                    done.append((entry, old_path, old_guess, [], str(error)))
+                    break
+            control.report(len(plan), len(plan))
+            return done
+
+        self.run_job(plural(len(plan), "Rename {v0} file", "Rename {v0} files").format(v0=len(plan)), [entry.item for entry in plan],
+                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled))
+
+    def renamed(self, plan, done, cancelled):
         rows = []
         rename_logs = []
         completed = 0
-        for index, entry in enumerate(dialog.plan):
+        for entry, old_path, old_guess, warnings, error in done:
             item = entry.item
-            old_path = item.path
-            old_guess = guess(old_path)
-            try:
-                warnings = rename_entry(entry)
-            except OSError as error:
-                rows.append((old_path.name, tr("Failed"), str(error)))
-                rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in dialog.plan[index + 1:])
+            if error is not None:
+                rows.append((old_path.name, tr("Failed"), error))
+                rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in plan[len(done):])
                 break
             completed += 1
             moves = [(str(old_path), str(entry.target))] + [(str(old), str(new)) for old, new in entry.subtitles]
@@ -94,13 +113,14 @@ class Applying:
                     baseline[:4] = new_search
                 item.query, item.kind, item.season, item.episode = new_search
             self.item_baselines[id(item)] = tuple(baseline)
-        self.refresh()
-        self.load_current()
+        if cancelled and len(done) < len(plan) and not any(error for *_, error in done):
+            rows.extend((later.item.path.name, tr("Not renamed"), tr("Cancelled before this file was renamed.")) for later in plan[len(done):])
+        self.finish_job([entry.item for entry in plan])
         if rename_logs:
             self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
-        summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(dialog.plan))
-        if any(outcome != "Renamed" for _, outcome, _ in rows):
-            ResultsDialog("Batch rename results", summary, rows, self).exec()
+        summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(plan))
+        if any(outcome != tr("Renamed") for _, outcome, _ in rows):
+            self.show_results("Batch rename results", summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)
 
@@ -149,6 +169,7 @@ class Applying:
                 if control.cancelled:
                     break
                 control.report(index, len(selected))
+                control.describe(file=item.path.name, index=index, count=len(selected))
                 try:
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files,
                                           backup_folder)
@@ -163,7 +184,8 @@ class Applying:
             control.report(len(selected), len(selected))
             return outcomes
 
-        self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
+        self.run_job(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)), selected, apply_all,
+                     lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled))
 
     def confirm_apply(self, selected, sidecar, destination, organize_tv):
         """Show what applying will do to each selected file. Returns True if the user chooses Apply."""
@@ -185,6 +207,9 @@ class Applying:
 
     def undo_changes(self):
         if self.busy:
+            return
+        if self.jobs.active:
+            QMessageBox.information(self, tr("Undo"), tr("Undo is available once the files waiting in the write queue have been written."))
             return
         batches = self.history.batches()
         if not batches:
@@ -211,7 +236,7 @@ class Applying:
         else:
             self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
 
-    def applied(self, selected, outcomes):
+    def applied(self, selected, outcomes, cancelled=False):
         logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
         if logs:
             self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
@@ -219,11 +244,11 @@ class Applying:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)
         removed = self.remove_finished(selected) if self.settings.value("queue/remove_finished", True, type=bool) else 0
-        self.refresh()
+        self.finish_job(selected)
         if removed and self.current is None and self.items:
             self.table.selectRow(0)
             self.current = self.items[0]
-        self.load_current()
+            self.load_current()
         done = sum(1 for _, error, _ in outcomes if error is None)
         rows = []
         for item, error, warnings in outcomes:
@@ -231,16 +256,16 @@ class Applying:
                 rows.append((item.path.name, tr("Failed"), error))
             elif warnings:
                 rows.append((item.path.name, tr("Done with warning"), "\n".join(warnings)))
-        if self.last_cancelled:
+        if cancelled:
             rows.extend((item.path.name, tr("Not applied"), tr("Cancelled before this file was processed."))
                         for item in selected[len(outcomes):])
         summary = tr("Completed {v0} of {v1} files.").format(v0=done, v1=len(selected))
-        if self.last_cancelled:
+        if cancelled:
             summary = "Cancelled. " + summary
         if removed:
             summary += " " + plural(removed, "{v0} finished file was removed from the list.", "{v0} finished files were removed from the list.").format(v0=removed)
         if rows:
-            ResultsDialog("Apply results", summary, rows, self).exec()
+            self.show_results("Apply results", summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)
 

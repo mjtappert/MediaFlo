@@ -189,10 +189,13 @@ class InterfaceLanguageTests(unittest.TestCase):
         from mediaflo import i18n
         root = Path(__file__).resolve().parents[1] / "mediaflo"
         missing = []
-        for path in ["ui.py", "dialogs.py", "queue_table.py", "core.py", "providers.py", "batch_rename.py", "keystore.py", "nfo.py", "history.py", "subtitle_cards.py"]:
-            tree = ast.parse((root / path).read_text(encoding="utf-8"))
+        for path in sorted(root.glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr" and node.args \
-                        and isinstance(node.args[0], ast.Constant) and node.args[0].value not in i18n.FRENCH:
-                    missing.append(node.args[0].value)
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id not in ("tr", "plural"):
+                    continue
+                # tr(text) and plural(count, one, many)
+                for argument in node.args[:1] if node.func.id == "tr" else node.args[1:3]:
+                    if isinstance(argument, ast.Constant) and isinstance(argument.value, str) and argument.value not in i18n.FRENCH:
+                        missing.append(f"{path.name}: {argument.value}")
         self.assertEqual(missing, [])

@@ -259,10 +259,10 @@ class WindowTests(unittest.TestCase):
 
     def wait(self):
         deadline = time.monotonic() + 30
-        while self.window.busy and time.monotonic() < deadline:
+        while (self.window.busy or self.window.jobs.active) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
-        self.assertFalse(self.window.busy, "Background task did not finish")
+        self.assertFalse(self.window.busy or self.window.jobs.active, "Background task did not finish")
 
     def test_every_selected_file_keeps_the_chosen_kind_of_track(self):
         from mediaflo.core import Item
@@ -282,7 +282,7 @@ class WindowTests(unittest.TestCase):
 
         with patch.object(AudioTracksDialog, "exec", new=choose), \
              patch("mediaflo.audio_tracks.move_to_trash", side_effect=lambda path: Path(path).unlink() or True), \
-             patch("mediaflo.ui_review.ResultsDialog") as results:
+             patch("mediaflo.ui.ResultsDialog") as results:
             self.window.change_audio_tracks()
             self.wait()
             self.wait()

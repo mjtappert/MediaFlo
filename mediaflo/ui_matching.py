@@ -98,7 +98,7 @@ class Matching:
         if self.busy:
             return
         self.save_current()
-        items = [item for item in self.items if not item.matched]
+        items = [item for item in self.items if not item.matched and not self.jobs.locked(item)]
         if not items:
             if not self.items:
                 return

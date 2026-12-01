@@ -7,6 +7,7 @@ class WorkerSignals(QObject):
     finished = Signal(object)
     failed = Signal(str)
     progress = Signal(int, int)
+    detail = Signal(object)
     done = Signal(object)
 
 
@@ -19,6 +20,10 @@ class TaskControl:
 
     def report(self, done, total):
         self.signals.progress.emit(done, total)
+
+    def describe(self, **detail):
+        """Say what the task is doing now, such as the file it is on and how far through that file it is."""
+        self.signals.detail.emit(detail)
 
     @property
     def cancelled(self):

@@ -2,6 +2,7 @@
 
 import html
 from pathlib import Path
+import shiboken6
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QPalette, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QMenu, QHBoxLayout, QLabel, QLineEdit,
@@ -19,6 +20,7 @@ from .frames import grab_frame, timestamp, video_info
 from .posters import poster_options
 from .cards import Card, banner_label, hint, row_of, set_banner
 from .subtitle_cards import SubtitleList, summary_state
+from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, linked_subtitle_labels, match_url,
                          read_image_file, subtitle_kind)
 
@@ -49,6 +51,9 @@ class ReviewTabs:
         self.inspector_header.setWordWrap(True)
         self.inspector_header.setContentsMargins(4, 0, 4, 0)
         review.addWidget(self.inspector_header)
+        self.lock_banner = banner_label()
+        self.lock_banner.setVisible(False)
+        review.addWidget(self.lock_banner)
         review.addWidget(self.details, 1)
         self.review_stack = QStackedWidget()
         self.review_stack.addWidget(self.placeholder)
@@ -423,11 +428,45 @@ class ReviewTabs:
             else:
                 self.match_poster.clear()
                 self.match_poster.setText(tr("No image"))
-        details = item.media or {}
+        self.update_file_summary()
+
+    def update_file_summary(self):
+        """The File card's line about the video: 1080p · H264 · AC3 5.1 · ENG. Details not read yet are read in the
+        background the first time the file is shown, so its media properties need not be opened to see them."""
+        item = self.current
+        if item is None:
+            return
+        if item.media is None:
+            self.file_summary.setText(tr("Reading video details…"))
+            self.read_file_details(item)
+            return
+        details = item.media
         summary = " · ".join(part for part in (details.get("resolution"), details.get("codec"), details.get("hdr"),
                                                " ".join(filter(None, (details.get("audio"), details.get("channels")))),
                                                details.get("language")) if part)
-        self.file_summary.setText(summary or tr("Open Media properties for the video, audio, and subtitle tracks."))
+        self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
+
+    def read_file_details(self, item):
+        """Read one file's video details without stopping the window; a file being written waits until it is done."""
+        if id(item) in self.details_reading or self.jobs.locked(item):
+            return
+        self.details_reading.add(id(item))
+        path = item.path
+        worker = Worker(lambda: read_media_details(path))
+        worker.signals.finished.connect(lambda details, item=item: self.file_details_read(item, details))
+        worker.signals.failed.connect(lambda _error, item=item: self.file_details_read(item, None))
+        worker.start(self.pool)
+
+    def file_details_read(self, item, details):
+        # A read can finish after its window has closed.
+        if not shiboken6.isValid(self.file_summary):
+            return
+        self.details_reading.discard(id(item))
+        # Details read for names in the meantime, or after the file was written, are newer.
+        if item.media is None and not self.jobs.locked(item):
+            item.media = details or {}
+        if item is self.current:
+            self.update_file_summary()
 
     def update_field_states(self):
         item = self.current
@@ -601,7 +640,7 @@ class ReviewTabs:
 
     def show_frame_grab(self, item, info):
         selected = [target for target in self.target_items() if not target.lock_artwork]
-        everything = [target for target in self.items if not target.lock_artwork]
+        everything = [target for target in self.items if not target.lock_artwork and not self.jobs.locked(target)]
         dialog = FrameGrabDialog(item.path, info, len(selected), len(everything), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -862,7 +901,12 @@ class ReviewTabs:
             for number, (target, keep, default) in enumerate(work):
                 if control.cancelled:
                     break
-                report = lambda percent, number=number: control.report(number * 100 + percent, len(work) * 100)
+
+                def report(percent, number=number, name=target.path.name):
+                    control.report(number * 100 + percent, len(work) * 100)
+                    control.describe(file=name, index=number, count=len(work), percent=percent)
+
+                report(0)
                 try:
                     remove_audio_tracks(target.path, keep, default, trash, report, lambda: control.cancelled)
                 except Cancelled:
@@ -874,8 +918,8 @@ class ReviewTabs:
                 outcomes.append((target, tr("Done"), tr("Moved the original to the trash.") if trash else "", read_media_details(target.path)))
             return outcomes
 
-        self.run_worker(change_all, lambda outcomes: self.audio_tracks_changed(outcomes, skipped),
-                        message=tr("Copying without the removed audio tracks…"), progress=True)
+        self.run_job(plural(len(work), "Remove audio tracks from {v0} file", "Remove audio tracks from {v0} files").format(v0=len(work)),
+                     [target for target, _, _ in work], change_all, lambda outcomes, cancelled: self.audio_tracks_changed(outcomes, skipped))
 
     def audio_tracks_changed(self, outcomes, skipped):
         for target, result, _, details in outcomes:
@@ -885,12 +929,11 @@ class ReviewTabs:
                 new = self.proposal(target)
                 if new is not None and target.filename == old:
                     target.filename = new
-        self.refresh()
-        self.load_current()
+        self.finish_job([target for target, *_ in outcomes])
         done = sum(result == tr("Done") for _, result, _, _ in outcomes)
         summary = plural(done, "Changed the audio tracks of {v0} file.", "Changed the audio tracks of {v0} files.").format(v0=done)
         rows = [(target.path.name, result, details) for target, result, details, _ in outcomes] + skipped
         if len(rows) > 1 or done != len(rows):
-            ResultsDialog("Remove audio tracks", summary, rows, self).exec()
+            self.show_results("Remove audio tracks", summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)
