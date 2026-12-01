@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.2.1
+
+This release fixes subtitle checking on Windows network drives while audio tracks are being removed.
 
 ### Fixes
 
