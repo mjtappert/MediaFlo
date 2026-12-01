@@ -98,7 +98,7 @@ class MatchAllSourceChoiceTests(unittest.TestCase):
 
     def wait_for_worker(self):
         deadline = time.monotonic() + 5
-        while self.window.busy and time.monotonic() < deadline:
+        while (self.window.busy or self.window.jobs.active) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
 

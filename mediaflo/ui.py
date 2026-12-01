@@ -4,18 +4,21 @@ naming, matching, and applying live in the ui_* modules it is built from."""
 import os
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QCursor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-                               QSplitter, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget)
+                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
 from . import __version__, keystore
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, SubtitleOptions, collect, guess, parse_labels,
                    set_tag_delimiters, read_existing, subtitle_concern, subtitle_entries)
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog
+from .cards import set_banner
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
 from .history import History
 from .inplace import recover_interrupted
+from .jobs import JobQueue
+from .frames import timestamp as duration_text
 from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, is_newer
@@ -53,6 +56,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.worker = None
         self.worker_success = None
         self.last_cancelled = False
+        self.jobs = JobQueue(self.pool, self)
+        self.close_when_written = False
+        self.result_windows = []
         self.editors = {}
         self.locks = {}
         self.field_notes = {}
@@ -176,7 +182,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.cancel_button.clicked.connect(self.cancel_task)
         self.statusBar().addPermanentWidget(self.progress)
         self.statusBar().addPermanentWidget(self.cancel_button)
+        # The write queue: what is being written now and what waits its turn.
+        self.jobs_progress = QProgressBar()
+        self.jobs_progress.setMaximumWidth(160)
+        self.jobs_progress.setVisible(False)
+        self.jobs_menu = QMenu(self)
+        self.jobs_menu.aboutToShow.connect(self.fill_jobs_menu)
+        self.jobs_button = QToolButton()
+        self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.jobs_button.setMenu(self.jobs_menu)
+        self.jobs_button.setToolTip(tr("Files being written, one job at a time. Open to remove a waiting job or stop the running one."))
+        self.jobs_button.setVisible(False)
+        self.statusBar().addPermanentWidget(self.jobs_progress)
+        self.statusBar().addPermanentWidget(self.jobs_button)
         self.statusBar().addPermanentWidget(self.summary_label)
+        self.jobs.changed.connect(self.jobs_changed)
+        self.jobs.progressed.connect(self.update_jobs_status)
+        self.jobs.failed.connect(self.job_failed)
         self.update_summary()
         self.update_episode_fields()
 
@@ -523,6 +545,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 subtitles = "Could not inspect"
                 pill = ("red", tr("Could not inspect"))
             group, level, state = queue_state(item, entries)
+            writing = self.jobs.state(item)
+            if writing:
+                level, state = {"running": ("rename", tr("Writing…")), "written": ("ready", tr("Written"))}.get(writing, ("muted", tr("Queued")))
             self.queue_groups[id(item)] = group
             check.setData(Qt.ItemDataRole.UserRole, group)
             low_confidence = item.matched and item.match_confidence in LOW_CONFIDENCE
@@ -698,7 +723,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.statusBar().showMessage(plural(len(items), "Updated fields in {v0} file.", "Updated fields in {v0} files.").format(v0=len(items)), 8000)
 
     def target_items(self):
-        return [self.items[row] for row in self.selected_rows()]
+        """The selected files that can be changed: files waiting to be written, or being written, are left out."""
+        return [self.items[row] for row in self.selected_rows() if not self.jobs.locked(self.items[row])]
 
     def refresh_queue_order(self):
         self.refresh()
@@ -748,7 +774,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def save_current(self):
         item = self.current
-        if item is None:
+        # A file in the write queue is not changed until it has been written.
+        if item is None or self.jobs.locked(item):
             return
         item.query = self.query.text()
         item.kind = self.kind.currentData()
@@ -770,7 +797,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def load_current(self):
         item = self.current
         self.review_stack.setCurrentWidget(self.review_page if item is not None else self.placeholder)
-        self.details.setEnabled(item is not None and not self.busy)
+        self.update_lock_state()
         if item is None:
             return
         self.update_inspector_header()
@@ -808,6 +835,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if not rows:
             return
         self.save_current()
+        kept = [row for row in rows if self.jobs.locked(self.items[row])]
+        rows = [row for row in rows if row not in kept]
+        if kept:
+            self.statusBar().showMessage(plural(len(kept), "{v0} file is waiting to be written and stays in the list.",
+                                                "{v0} files are waiting to be written and stay in the list.").format(v0=len(kept)), 8000)
+        if not rows:
+            return
         removing = [self.items[row] for row in rows]
         if any(self.item_baselines.get(id(item)) != self.item_state(item) for item in removing):
             if QMessageBox.question(self, tr("Remove files"), tr("Remove the selected files and discard their unwritten changes? The files on disk are not changed."), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -836,9 +870,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         ) != QMessageBox.StandardButton.Yes:
             return
         self.current = None
-        self.items.clear()
-        self.queue_order.clear()
-        self.item_baselines.clear()
+        kept = [item for item in self.items if self.jobs.locked(item)]
+        for item in self.items:
+            if item not in kept:
+                self.item_baselines.pop(id(item), None)
+        self.items = kept
+        self.queue_order = [item for item in self.queue_order if item in kept]
+        if kept:
+            self.statusBar().showMessage(plural(len(kept), "{v0} file is waiting to be written and stays in the list.",
+                                                "{v0} files are waiting to be written and stay in the list.").format(v0=len(kept)), 8000)
         self.refresh()
         self.load_current()
         self.refresh_subtitles()
@@ -891,6 +931,137 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def worker_failed(self, error):
         self.end_task()
         QMessageBox.warning(self, tr("MediaFlo"), tr(error))
+
+    def run_job(self, description, items, run, finished):
+        """Add a write to the queue. `run(control)` writes the files in the background; `finished(result, cancelled)`
+        runs in the window afterwards. The files stay locked until then, while the rest of the window can be used."""
+        self.save_current()
+        waiting = self.jobs.active
+        self.jobs.add(description, items, run, finished)
+        self.refresh()
+        self.update_lock_state()
+        if waiting:
+            self.statusBar().showMessage(tr("Added “{v0}” to the write queue.").format(v0=description), 8000)
+
+    def finish_job(self, items):
+        """After a write: keep any edits in progress, show what changed, and reload the file being reviewed only if the
+        write changed it, so typing in another file is not interrupted. The tabs of a file that was written still show
+        it as it was before, so they are not saved over it."""
+        if not any(item is self.current for item in items):
+            self.save_current()
+        self.refresh()
+        if self.current is None or any(item is self.current for item in items) or self.current not in self.items:
+            if self.current is not None and self.current not in self.items:
+                self.current = None
+            self.load_current()
+        else:
+            self.update_lock_state()
+
+    def update_lock_state(self):
+        """The review tabs can be used unless a task is running or the file is waiting to be written."""
+        item = self.current
+        writing = self.jobs.state(item) if item is not None else ""
+        self.details.setEnabled(item is not None and not self.busy and not writing)
+        self.lock_banner.setVisible(bool(writing))
+        if writing:
+            headline = {"running": tr("Being written"), "written": tr("Written")}.get(writing, tr("Waiting to be written"))
+            set_banner(self.lock_banner, "ready" if writing == "written" else "rename", headline,
+                       tr("This file can be changed again once its job has finished."))
+
+    @Slot()
+    def jobs_changed(self):
+        self.update_jobs_status()
+        if not self.jobs.active:
+            self.refresh()
+            self.update_lock_state()
+            if self.close_when_written:
+                QTimer.singleShot(0, self.close)
+            return
+        self.refresh()
+        self.update_lock_state()
+
+    @Slot()
+    def update_jobs_status(self):
+        job = self.jobs.current
+        self.jobs_button.setVisible(self.jobs.active)
+        self.jobs_progress.setVisible(job is not None)
+        if not self.jobs.active:
+            return
+        waiting = len(self.jobs.jobs) - (1 if job else 0)
+        text = job.description if job else tr("Waiting")
+        done, total = job.progress if job else (0, 0)
+        if total:
+            self.jobs_progress.setRange(0, total)
+            self.jobs_progress.setValue(done)
+        else:
+            self.jobs_progress.setRange(0, 0)
+        if waiting:
+            text += " · " + tr("{v0} more queued").format(v0=waiting)
+        self.jobs_button.setText(text + " ▾")
+        tooltip = self.jobs_tooltip()
+        for widget in (self.jobs_progress, self.jobs_button):
+            widget.setToolTip(tooltip)
+            # A tooltip that is showing does not change by itself, so it is shown again with the new progress.
+            if widget.underMouse() and QToolTip.isVisible():
+                QToolTip.showText(QCursor.pos(), tooltip, widget)
+
+    def jobs_tooltip(self):
+        """The running job, the file it is on and how far through it, the time taken and left, and what waits."""
+        job = self.jobs.current
+        lines = []
+        if job is not None:
+            lines.append(job.description)
+            detail = job.detail
+            if detail.get("file"):
+                line = tr("File {v0} of {v1}: {v2}").format(v0=detail.get("index", 0) + 1, v1=detail.get("count", 1), v2=detail["file"])
+                percent = detail.get("percent")
+                if percent is not None:
+                    line += " · " + (tr("checking the copy") if percent == 99 else tr("{v0}% copied").format(v0=percent))
+                lines.append(line)
+            done, total = job.progress
+            if total:
+                lines.append(tr("{v0}% of the job done").format(v0=int(done * 100 / total)))
+            elapsed, left = self.jobs.remaining(job)
+            timing = tr("Running for {v0}").format(v0=duration_text(elapsed))
+            if left is not None:
+                timing += " · " + tr("about {v0} left").format(v0=duration_text(left))
+            lines.append(timing)
+            if job.worker.control.cancelled:
+                lines.append(tr("Stopping after the current file."))
+        waiting = [queued.description for queued in self.jobs.jobs if not queued.running]
+        if waiting:
+            lines.append("")
+            lines.append(tr("Waiting:"))
+            lines.extend(f"• {description}" for description in waiting)
+        lines.append("")
+        lines.append(tr("Click for options."))
+        return "\n".join(lines)
+
+    def fill_jobs_menu(self):
+        self.jobs_menu.clear()
+        for job in self.jobs.jobs:
+            if job.running:
+                stopping = job.worker.control.cancelled
+                action = self.jobs_menu.addAction(tr("Stopping: {v0}").format(v0=job.description) if stopping
+                                                  else tr("Stop after the current file: {v0}").format(v0=job.description))
+                action.setEnabled(not stopping)
+            else:
+                action = self.jobs_menu.addAction(tr("Remove from the queue: {v0}").format(v0=job.description))
+            action.triggered.connect(lambda _checked=False, job=job: self.jobs.cancel(job))
+
+    @Slot(object, str)
+    def job_failed(self, job, error):
+        self.finish_job(job.items)
+        self.show_results(job.description, tr("The write could not finish: {v0}").format(v0=tr(error)), [])
+
+    def show_results(self, title, summary, rows):
+        """Show the results of a write in their own window, so they do not stop work on other files."""
+        dialog = ResultsDialog(title, summary, rows, self)
+        dialog.setModal(False)
+        dialog.finished.connect(lambda _result, dialog=dialog: self.result_windows.remove(dialog) if dialog in self.result_windows else None)
+        self.result_windows.append(dialog)
+        dialog.show()
+        return dialog
 
     @staticmethod
     def state_root():
@@ -960,11 +1131,30 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and hasattr(self, "table"):
             QTimer.singleShot(0, self, self.fit_pill_columns)
             QTimer.singleShot(0, self, self.match_toolbar_heights)
+        # The window only takes on the theme's colours once it is shown, and again when the theme changes; the tab
+        # colours are picked from them, so they are picked again then.
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "details"):
+            self.mark_inspector_tab()
+            self.update_inspector_header()
+            if self.items:
+                self.refresh()
 
     def closeEvent(self, event):
         if self.busy:
             QMessageBox.information(self, tr("MediaFlo"), tr("Please wait for the current operation to finish."))
             event.ignore()
+            return
+        if self.jobs.active:
+            event.ignore()
+            if self.close_when_written:
+                return
+            if QMessageBox.question(self, tr("Files are being written"),
+                                    tr("MediaFlo is still writing files. Stop after the current file, drop the jobs waiting in the queue, and close?"),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self.close_when_written = True
+                self.jobs.cancel_all()
+                self.statusBar().showMessage(tr("Closing once the current file has been written…"))
             return
         self.save_current()
         if self.restores_queue():

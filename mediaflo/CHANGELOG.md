@@ -1,5 +1,18 @@
 # Change notes
 
+## Unreleased
+
+### Changes you'll notice
+
+- **MediaFlo stays usable while it writes files.** Apply, Batch rename, and Remove audio tracks go into a write queue and run one job at a time, so you can keep matching and editing other files, and queue more. Files waiting or being written show Queued or Writing… and can't be changed until they're done.
+- **The write queue's progress is in the status bar.** Hover over it to see the file being written, how far through it is, how long the job has run, and about how long is left; open it to drop a waiting job or stop the running one after its current file.
+- **Results open in their own window** instead of stopping the app until they are closed.
+
+### Fixes
+
+- The review tabs' names are the right colour as soon as MediaFlo opens, and after switching themes, instead of only after a tab is clicked.
+- Batch rename no longer freezes the window while it renames files.
+
 ## 1.1.0
 
 This release removes audio tracks you don't want, such as a low-quality AAC track beside an AC3 one, from a whole season at a time and without re-encoding.

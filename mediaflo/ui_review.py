@@ -49,6 +49,9 @@ class ReviewTabs:
         self.inspector_header.setWordWrap(True)
         self.inspector_header.setContentsMargins(4, 0, 4, 0)
         review.addWidget(self.inspector_header)
+        self.lock_banner = banner_label()
+        self.lock_banner.setVisible(False)
+        review.addWidget(self.lock_banner)
         review.addWidget(self.details, 1)
         self.review_stack = QStackedWidget()
         self.review_stack.addWidget(self.placeholder)
@@ -601,7 +604,7 @@ class ReviewTabs:
 
     def show_frame_grab(self, item, info):
         selected = [target for target in self.target_items() if not target.lock_artwork]
-        everything = [target for target in self.items if not target.lock_artwork]
+        everything = [target for target in self.items if not target.lock_artwork and not self.jobs.locked(target)]
         dialog = FrameGrabDialog(item.path, info, len(selected), len(everything), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -862,7 +865,12 @@ class ReviewTabs:
             for number, (target, keep, default) in enumerate(work):
                 if control.cancelled:
                     break
-                report = lambda percent, number=number: control.report(number * 100 + percent, len(work) * 100)
+
+                def report(percent, number=number, name=target.path.name):
+                    control.report(number * 100 + percent, len(work) * 100)
+                    control.describe(file=name, index=number, count=len(work), percent=percent)
+
+                report(0)
                 try:
                     remove_audio_tracks(target.path, keep, default, trash, report, lambda: control.cancelled)
                 except Cancelled:
@@ -874,8 +882,8 @@ class ReviewTabs:
                 outcomes.append((target, tr("Done"), tr("Moved the original to the trash.") if trash else "", read_media_details(target.path)))
             return outcomes
 
-        self.run_worker(change_all, lambda outcomes: self.audio_tracks_changed(outcomes, skipped),
-                        message=tr("Copying without the removed audio tracks…"), progress=True)
+        self.run_job(plural(len(work), "Remove audio tracks from {v0} file", "Remove audio tracks from {v0} files").format(v0=len(work)),
+                     [target for target, _, _ in work], change_all, lambda outcomes, cancelled: self.audio_tracks_changed(outcomes, skipped))
 
     def audio_tracks_changed(self, outcomes, skipped):
         for target, result, _, details in outcomes:
@@ -885,12 +893,11 @@ class ReviewTabs:
                 new = self.proposal(target)
                 if new is not None and target.filename == old:
                     target.filename = new
-        self.refresh()
-        self.load_current()
+        self.finish_job([target for target, *_ in outcomes])
         done = sum(result == tr("Done") for _, result, _, _ in outcomes)
         summary = plural(done, "Changed the audio tracks of {v0} file.", "Changed the audio tracks of {v0} files.").format(v0=done)
         rows = [(target.path.name, result, details) for target, result, details, _ in outcomes] + skipped
         if len(rows) > 1 or done != len(rows):
-            ResultsDialog("Remove audio tracks", summary, rows, self).exec()
+            self.show_results("Remove audio tracks", summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)
