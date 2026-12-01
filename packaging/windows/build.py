@@ -121,7 +121,8 @@ def smoke_test(exe):
     print(f"Smoke test of {exe}: {json.dumps(found)}")
     if result.returncode or not found.get("frozen"):
         raise SystemExit(f"{exe} did not start correctly (exit code {result.returncode}).")
-    if "Windows" not in str(found.get("keyring")):
+    # keyring's Windows Credential Manager backend is WinVaultKeyring.
+    if found.get("keyring") != "WinVaultKeyring":
         raise SystemExit(f"{exe} could not reach Windows Credential Manager: {found.get('keyring')}")
     return found
 
