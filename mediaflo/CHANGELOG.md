@@ -1,6 +1,6 @@
 # Change notes
 
-## Unreleased
+## 1.0.0
 
 MediaFlo 1.0 brings a redesigned interface, filenames built from your own templates and labels, and more control over subtitles and artwork.
 
