@@ -2105,6 +2105,35 @@ class WindowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
+    def test_the_file_card_reads_the_video_details_by_itself(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "Movie.mp4"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1920x1080:d=0.2", "-f", "lavfi",
+                            "-i", "sine=d=0.2", "-c:v", "libx264", "-c:a", "ac3", "-ac", "6", "-metadata:s:a:0", "language=eng",
+                            "-y", str(video)], check=True)
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.items = [Item(video, filename=video.name)]
+            window.refresh()
+            window.table.selectRow(0)
+            self.app.processEvents()
+            self.assertEqual(window.file_summary.text(), "Reading video details…")
+            deadline = time.monotonic() + 10
+            while window.items[0].media is None and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.app.processEvents()
+            self.assertEqual(window.file_summary.text(), "1080p · H264 · AC3 5.1 · ENG")
+            self.assertFalse(window.busy)
+            # Shown again, it is not read a second time.
+            with patch("mediaflo.ui_review.read_media_details") as read:
+                window.load_current()
+            read.assert_not_called()
+            QThreadPool.globalInstance().waitForDone()
+
     def test_review_tabs_take_their_text_colour_from_the_theme_once_shown_and_when_it_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)

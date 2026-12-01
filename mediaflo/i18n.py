@@ -1150,4 +1150,6 @@ FRENCH.update({
     "About {v0} left": "Environ {v0} restant",
     "and {v0} more job": "et {v0} autre tâche",
     "and {v0} more jobs": "et {v0} autres tâches",
+    "The video details could not be read. Open Media properties for its tracks.":
+        "Les détails de la vidéo n'ont pas pu être lus. Ouvrez Propriétés du média pour voir ses pistes.",
 })

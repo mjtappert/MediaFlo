@@ -59,6 +59,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.last_cancelled = False
         self.jobs = JobQueue(self.pool, self)
         self.close_when_written = False
+        self.details_reading = set()
         self.result_windows = []
         self.editors = {}
         self.locks = {}
