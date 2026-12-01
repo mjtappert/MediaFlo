@@ -30,6 +30,9 @@ from .ui_matching import Matching
 from .ui_naming import Naming
 from .ui_review import ReviewTabs
 
+# Other modules and tests import these helpers from here.
+__all__ = ["MainWindow", "gather_candidates", "linked_subtitle_labels"]
+
 
 class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def __init__(self, check_updates=False, restore_queue=False):
@@ -155,9 +158,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.apply_count = QLabel()
         self.apply_count.setObjectName("hint")
         footer.addWidget(self.apply_count)
-        self.apply_button = QPushButton(tr("Apply checked files"))
+        self.apply_button = QPushButton(tr("Apply selected files"))
         self.apply_button.setObjectName("primary")
-        self.apply_button.setToolTip(tr("Write the checked files (Ctrl+Return)"))
+        self.apply_button.setToolTip(tr("Write the selected files (Ctrl+Return)"))
         self.apply_button.clicked.connect(self.apply_checked)
         footer.addWidget(self.apply_button)
         layout.addLayout(footer)
@@ -209,7 +212,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.batch_rename_action.setEnabled(False)
         more = QPushButton()
         more.setText(tr("More ▾"))
-        more.setToolTip(tr("Clear the queue or batch rename the checked files"))
+        more.setToolTip(tr("Clear the queue, edit fields, or batch rename the selected files"))
         more.setMenu(more_menu)
         self.labels_menu = QMenu(self)
         self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
@@ -263,22 +266,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.table.dropped.connect(self.add_paths)
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
-        self.table.itemSelectionChanged.connect(lambda: self.update_artwork_scope() if hasattr(self, "artwork_all") else None)
+        self.table.itemSelectionChanged.connect(self.selection_changed)
         self.table.cellClicked.connect(self.open_subtitle_details)
         self.table.setMouseTracking(True)
         self.table.cellEntered.connect(self.update_cell_cursor)
-        self.table.itemChanged.connect(self.checked_changed)
-        self.table.checkToggleRequested.connect(self.toggle_checked)
-        self.table.horizontalHeader().checkClicked.connect(self.cycle_checked)
-        self.check_cycle = (None, None)
         self.table.removeRequested.connect(self.remove_selected)
         table_header = self.table.horizontalHeader()
         header_state = self.settings.value("queue/header_state_v2")
         if isinstance(header_state, QByteArray):
             table_header.restoreState(header_state)
-        # A saved layout also brings back the minimum width it was saved with, which kept this column wide.
+        # A layout saved by 1.0.0 still shows the check box column, which selecting files replaced.
         table_header.setMinimumSectionSize(24)
-        table_header.resizeSection(0, self.table.check_width())
+        self.table.setColumnHidden(0, True)
         table_header.sectionMoved.connect(self.save_queue_header)
         table_header.sectionResized.connect(self.save_queue_header)
         layout.addWidget(self.table, 1)
@@ -505,8 +504,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.queue_groups = {}
         for row, item in enumerate(self.items):
             check = QTableWidgetItem()
-            check.setFlags(check.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            check.setCheckState(Qt.CheckState.Checked if item.selected else Qt.CheckState.Unchecked)
             self.table.setItem(row, 0, check)
             concern = ""
             try:
@@ -627,16 +624,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.details.setCurrentWidget(self.subtitle_tab)
 
     def update_summary(self):
-        checked = sum(item.selected for item in self.items)
-        shown = self.visible_items() if hasattr(self, "filter_buttons") else self.items
-        shown_checked = sum(item.selected for item in shown)
-        self.table.horizontalHeader().set_check_state(Qt.CheckState.Checked if shown and shown_checked == len(shown) else
-                                                      Qt.CheckState.PartiallyChecked if shown_checked else Qt.CheckState.Unchecked)
-        attention = sum(item.selected and any(entry.blocking for entry in self.subtitle_cache.get(id(item), [])) for item in self.items)
-        self.apply_warning.setText(plural(attention, "⚠ {v0} checked file has subtitles that need attention",
-                                          "⚠ {v0} checked files have subtitles that need attention").format(v0=attention) if attention else "")
-        self.apply_count.setText(tr("{v0} checked").format(v0=checked) if self.items else "")
-        self.apply_button.setText(plural(checked, "Apply {v0} file", "Apply {v0} files").format(v0=checked) if checked else tr("Apply checked files"))
+        selected = self.target_items() if hasattr(self, "filter_buttons") else []
+        attention = sum(any(entry.blocking for entry in self.subtitle_cache.get(id(item), [])) for item in selected)
+        self.apply_warning.setText(plural(attention, "⚠ {v0} selected file has subtitles that need attention",
+                                          "⚠ {v0} selected files have subtitles that need attention").format(v0=attention) if attention else "")
+        self.apply_count.setText(tr("{v0} of {v1} selected · Ctrl+A selects all").format(v0=len(selected), v1=len(self.items)) if self.items else "")
+        self.apply_button.setText(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)) if selected else tr("Apply selected files"))
+        self.apply_button.setEnabled(bool(selected))
         if not self.items:
             self.summary_label.setText(tr("No files in the list"))
             return
@@ -657,7 +651,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         menu.addSeparator()
-        menu.addAction(tr("Check or uncheck"), self.toggle_checked)
         menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
         menu.addAction(tr("Move down"), lambda: self.move_queue_selected(1))
         menu.addSeparator()
@@ -666,35 +659,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Remove from list"), self.remove_selected)
         menu.exec(self.table.viewport().mapToGlobal(position))
 
+    def selection_changed(self):
+        """Apply and the batch options act on the selected files, so their counts follow the selection."""
+        if hasattr(self, "artwork_all"):
+            self.update_artwork_scope()
+        if hasattr(self, "apply_button"):
+            self.update_summary()
+
     def visible_items(self):
         return [item for row, item in enumerate(self.items) if not self.table.isRowHidden(row)]
-
-    def cycle_checked(self):
-        """Check every shown file, then none, then the ones that were checked before the first click."""
-        items = self.visible_items()
-        if not items or self.busy:
-            return
-        checked = frozenset(id(item) for item in items if item.selected)
-        everything = frozenset(id(item) for item in items)
-        memory, last = self.check_cycle
-        if checked != last:
-            # Boxes were changed by hand since the last click: that choice is the one to come back to.
-            memory = checked if checked and checked != everything else None
-        if checked == everything:
-            chosen = frozenset()
-        elif not checked and memory:
-            chosen = memory
-        else:
-            chosen = everything
-        for item in items:
-            item.selected = id(item) in chosen
-        self.check_cycle = (memory, chosen)
-        self.refresh()
-
-    def checked_changed(self, cell):
-        if cell.column() == 0 and cell.row() < len(self.items):
-            self.items[cell.row()].selected = cell.checkState() == Qt.CheckState.Checked
-            self.update_summary()
 
     def selected_rows(self):
         """Selected row numbers in list order, or the current row when nothing is selected."""
@@ -725,19 +698,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def target_items(self):
         return [self.items[row] for row in self.selected_rows()]
-
-    def toggle_checked(self):
-        rows = self.selected_rows()
-        if not rows:
-            return
-        new_state = Qt.CheckState.Unchecked if self.items[rows[0]].selected else Qt.CheckState.Checked
-        self.table.blockSignals(True)
-        for row in rows:
-            self.table.item(row, 0).setCheckState(new_state)
-        self.table.blockSignals(False)
-        for row in rows:
-            self.items[row].selected = new_state == Qt.CheckState.Checked
-        self.update_summary()
 
     def refresh_queue_order(self):
         self.refresh()
@@ -837,6 +797,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.save_current()
         self.current = self.items[row] if 0 <= row < len(self.items) else None
         self.load_current()
+        # With nothing selected, Apply acts on the current file, so its count follows it too.
+        self.update_summary()
 
     def remove_selected(self):
         if self.busy:

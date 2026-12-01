@@ -97,7 +97,7 @@ class QueueLayoutTests(unittest.TestCase):
             self.assertLessEqual(header.sectionSize(0), 32)
             for column in range(header.count()):
                 self.assertEqual(header.sectionResizeMode(column), QHeaderView.ResizeMode.Interactive)
-                self.assertIn("check every file" if column == 0 else "reorder", window.table.horizontalHeaderItem(column).toolTip())
+                self.assertIn("reorder", window.table.horizontalHeaderItem(column).toolTip())
             window.splitter.moveSplitter(480, 0)
             header.moveSection(header.visualIndex(2), 0)
             header.resizeSection(4, 237)
@@ -132,8 +132,9 @@ class QueueLayoutTests(unittest.TestCase):
                 reopened.items = [item]
                 reopened.refresh()
                 self.assertEqual(reopened.table.item(0, restored.logicalIndex(0)).text(), "New.mp4")
-                reopened.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
-                self.assertFalse(item.selected)
+                self.assertTrue(restored.isSectionHidden(0))
+                reopened.table.selectRow(0)
+                self.assertEqual(reopened.target_items(), [item])
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
                     reopened.close()
@@ -438,6 +439,7 @@ class BatchWorkflowTests(unittest.TestCase):
         video.touch()
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [video])
+        self.window.table.selectAll()
         with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch("mediaflo.ui_apply.apply_item", return_value=[]) as apply, \
              patch.object(QMessageBox, "information"):
             preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
@@ -500,6 +502,8 @@ class BatchWorkflowTests(unittest.TestCase):
         sidecar = sidecar_dir / "Episode.jpg"
         sidecar.write_bytes(b"old")
         self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectAll()
         self.window.sidecar.setChecked(True)
         self.window.settings.setValue("output/directory", str(destination))
         self.window.settings.setValue("output/organize_tv", True)
@@ -800,7 +804,7 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.move_selected(-1)
         self.assertEqual(dialog.items[0].path.name, "Show10.mp4")
 
-    def test_queue_reordering_preserves_current_edits_and_checkbox_state(self):
+    def test_queue_reordering_preserves_current_edits_and_selection(self):
         paths = [self.folder / name for name in ("Show10.mp4", "Show2.mp4", "Show1.mp4")]
         for path in paths:
             path.touch()
@@ -809,13 +813,12 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectRow(1)
         selected = self.window.current
         self.window.filename.setText("Pending.mp4")
-        self.window.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
         self.window.sort_queue("original_asc")
         self.assertEqual([item.path.name for item in self.window.items], ["Show1.mp4", "Show2.mp4", "Show10.mp4"])
         self.assertIs(self.window.current, selected)
         self.assertEqual(self.window.table.currentRow(), 1)
         self.assertEqual(selected.filename, "Pending.mp4")
-        self.assertFalse(selected.selected)
+        self.assertEqual(self.window.target_items(), [selected])
         self.window.move_queue_selected(-1)
         self.assertIs(self.window.items[0], selected)
         self.assertEqual(self.window.table.currentRow(), 0)
@@ -825,44 +828,40 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([item.path for item in self.window.items], paths)
         self.assertEqual(self.window.filename.text(), "Pending.mp4")
 
-    def test_apply_box_is_centred_and_pills_are_not_cut_short(self):
+    def test_status_pills_are_not_cut_short(self):
         movie, = self.matched_movies("Movie.mp4")
         movie.status = "Done with warning: something"
         self.window.refresh()
         self.window.show()
         self.app.processEvents()
         table = self.window.table
-        rect = table.visualItemRect(table.item(0, 0))
-        centre = rect.center()
-        self.assertTrue(movie.selected)
-        for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
-            QApplication.sendEvent(table.viewport(), QMouseEvent(kind, QPointF(centre), QPointF(table.viewport().mapToGlobal(centre)),
-                                                                 Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
-        self.assertFalse(movie.selected)
+        self.assertTrue(table.isColumnHidden(0))
         font = QFont(table.font())
         font.setBold(True)
         label = table.item(0, 4).data(Qt.ItemDataRole.UserRole + 1)[1]
         self.assertGreater(table.horizontalHeader().sectionSize(4), QFontMetrics(font).horizontalAdvance(label) + 30)
 
-    def test_the_apply_heading_checks_all_none_then_the_earlier_choice(self):
+    def test_apply_and_batch_rename_use_the_selected_files(self):
         first, second, third = self.matched_movies("First.mp4", "Second.mp4", "Third.mp4")
-        third.selected = False
-        self.window.refresh()
-        header = self.window.table.horizontalHeader()
-        self.assertEqual(header.check_state, Qt.CheckState.PartiallyChecked)
-        header.checkClicked.emit()
-        self.assertEqual([item.selected for item in (first, second, third)], [True, True, True])
-        self.assertEqual(header.check_state, Qt.CheckState.Checked)
-        header.checkClicked.emit()
-        self.assertEqual([item.selected for item in (first, second, third)], [False, False, False])
-        self.assertEqual(header.check_state, Qt.CheckState.Unchecked)
-        header.checkClicked.emit()
-        self.assertEqual([item.selected for item in (first, second, third)], [True, True, False])
-        self.window.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
-        header.checkClicked.emit()
-        header.checkClicked.emit()
-        header.checkClicked.emit()
-        self.assertEqual([item.selected for item in (first, second, third)], [True, False, False])
+        self.select_rows(0, 2)
+        self.assertEqual(self.window.target_items(), [first, third])
+        self.assertEqual(self.window.apply_button.text(), "Apply 2 files")
+        self.assertIn("2 of 3 selected", self.window.apply_count.text())
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch("mediaflo.ui_apply.apply_item", return_value=[]) as apply, \
+             patch.object(ResultsDialog, "exec"):
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.window.apply_checked()
+            self.wait_for_worker()
+        self.assertEqual(sorted(call.args[0].path.name for call in apply.call_args_list), ["First.mp4", "Third.mp4"])
+        self.window.table.selectAll()
+        self.assertEqual(self.window.apply_button.text(), "Apply 3 files")
+        self.window.table.clearSelection()
+        self.window.table.setCurrentCell(-1, -1)
+        self.assertFalse(self.window.apply_button.isEnabled())
+        with patch.object(BatchRenameDialog, "exec") as rename, patch.object(QMessageBox, "information") as information:
+            self.window.batch_rename()
+        rename.assert_not_called()
+        self.assertIn("Select the files", information.call_args.args[2])
 
     def test_queue_drop_reorders_rows_and_still_accepts_external_files(self):
         paths = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4")]
@@ -899,7 +898,7 @@ class BatchWorkflowTests(unittest.TestCase):
         subtitle.write_bytes(b"subtitle")
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
-        self.window.items[1].selected = False
+        self.window.table.selectRow(0)
         self.window.filename.setText("Custom pending.mp4")
         self.window.save_current()
 
@@ -967,6 +966,8 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_artwork_warning_can_cancel_before_writing(self):
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", tmdb_artwork=b"new", tmdb_artwork_type="jpeg")
         self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectAll()
         self.window.sidecar.setChecked(True)
         sidecar = self.folder / "Movie.jpg"
         sidecar.write_bytes(b"old")
@@ -981,6 +982,8 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_artwork_warning_disabled_or_unnecessary(self):
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", tmdb_artwork=b"new", tmdb_artwork_type="jpeg")
         self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectAll()
         self.window.sidecar.setChecked(True)
         for existing, warn, locked in ((False, True, False), (True, False, False), (True, True, True)):
             with self.subTest(existing=existing, warn=warn, locked=locked):
@@ -1581,6 +1584,17 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertTrue(attribution.wordWrap())
         self.assertIs(dialog.tabs.widget(dialog.tabs.count() - 1).findChild(QLabel, "attribution"), attribution)
 
+    def test_about_lists_the_tools_and_explains_a_missing_mkvtoolnix(self):
+        for found in ("/usr/bin/mkvpropedit", None):
+            with self.subTest(found=found), patch("mediaflo.dialogs.mkv_tool", return_value=found):
+                dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+                text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+                self.assertIn("MKVToolNix", text)
+                self.assertIn("Found at /usr/bin/mkvpropedit" if found else "Not installed", text)
+                self.assertEqual("tags and cover art are not written" in text, found is None)
+                self.assertIn("mkvtoolnix.download", dialog.findChild(QLabel, "attribution").text())
+                dialog.deleteLater()
+
     def test_about_attribution_is_readable_at_default_size(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.tabs.setCurrentIndex(dialog.tabs.count() - 1)
@@ -1733,6 +1747,7 @@ class BatchWorkflowTests(unittest.TestCase):
             add_and_wait(self.window, videos)
         self.window.filename.setText("Changed one.mp4")
         self.window.items[1].filename = "Changed two.mp4"
+        self.window.table.selectAll()
 
         def apply_or_fail(item, *args):
             if item.path == videos[1]:
@@ -1767,6 +1782,7 @@ class BatchWorkflowTests(unittest.TestCase):
             item.selected = False
             return ["a warning"] if item.status == "Done with warning" else []
 
+        self.window.table.selectAll()
         with patch("mediaflo.ui_apply.apply_item", side_effect=apply), patch.object(ResultsDialog, "exec") as results:
             self.window.apply_checked()
             self.wait_for_worker()

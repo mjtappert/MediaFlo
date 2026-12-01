@@ -1,4 +1,4 @@
-"""Writing the checked files: the review before applying, batch rename, posters, undo, and what happens after. Part of MainWindow."""
+"""Writing the selected files: the review before applying, batch rename, posters, undo, and what happens after. Part of MainWindow."""
 
 import os
 from dataclasses import replace
@@ -56,9 +56,9 @@ class Applying:
 
     def batch_rename(self):
         self.save_current()
-        selected = [item for item in self.items if item.selected]
+        selected = self.target_items()
         if not selected:
-            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to rename."))
+            QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to rename."))
             return
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -108,9 +108,9 @@ class Applying:
         if self.busy:
             return
         self.save_current()
-        selected = [item for item in self.items if item.selected]
+        selected = self.target_items()
         if not selected:
-            QMessageBox.information(self, tr("Nothing selected"), tr("Check the files you want to apply."))
+            QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to apply."))
             return
         destination, organize_tv = self.output_location()
         sidecar = self.sidecar.isChecked()
@@ -166,7 +166,7 @@ class Applying:
         self.run_worker(apply_all, lambda outcomes: self.applied(selected, outcomes), message="Applying changes…", progress=True)
 
     def confirm_apply(self, selected, sidecar, destination, organize_tv):
-        """Show what applying will do to each checked file. Returns True if the user chooses Apply."""
+        """Show what applying will do to each selected file. Returns True if the user chooses Apply."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
         rows = []
@@ -176,8 +176,8 @@ class Applying:
                 rows.append((item.path.name, describe_apply(item, plan, nfo), ""))
             except (OSError, ValueError) as error:
                 rows.append((item.path.name, [], str(error)))
-        lines = [plural(len(selected), "Review the changes to {v0} checked file before applying.",
-                        "Review the changes to {v0} checked files before applying.").format(v0=len(selected))]
+        lines = [plural(len(selected), "Review the changes to {v0} selected file before applying.",
+                        "Review the changes to {v0} selected files before applying.").format(v0=len(selected))]
         lines.append(tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders"))
         if organize_tv:
             lines.append(tr("TV files will be organized into show and season folders."))
