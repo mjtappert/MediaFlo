@@ -4,7 +4,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from .core import name_ending, safe_component, sidecar_kind, sidecar_stem, subtitle_plan
+from .core import name_ending, path_key, safe_component, sidecar_kind, sidecar_stem, subtitle_plan
 from .fileops import exists_error, same_drive, taken
 from .i18n import tr
 
@@ -19,13 +19,23 @@ class RenameEntry:
     subtitles: tuple
 
 
-def pattern_names(items, pattern, step=1, options=None):
+def counter_positions(items, share=False):
+    """Each file's place in the count. With `share`, files in one folder whose names differ only by a subtitle
+    language or -thumb, such as Title201_eng.srt and Title201_fra.srt, take the place of the first of them."""
+    positions, groups = [], {}
+    for index, item in enumerate(items):
+        key = (path_key(item.path.parent), sidecar_stem(item.path).casefold()) if share else index
+        positions.append(groups.setdefault(key, len(groups)))
+    return positions
+
+
+def pattern_names(items, pattern, step=1, options=None, share=False):
     if not pattern.strip():
         raise ValueError(tr("Enter a filename pattern."))
     if step < 1:
         raise ValueError(tr("The counter step must be at least 1."))
     names = []
-    for index, item in enumerate(items):
+    for index, item in zip(counter_positions(items, share), items):
         def replace_token(match):
             if match.group(1).lower() == "original":
                 return sidecar_stem(item.path)
@@ -42,11 +52,11 @@ def pattern_names(items, pattern, step=1, options=None):
     return names
 
 
-def rename_plan(items, pattern, step, include_subtitles, options, peers):
+def rename_plan(items, pattern, step, include_subtitles, options, peers, share=False):
     entries = []
     destinations = set()
     sources = set()
-    for item, name in zip(items, pattern_names(items, pattern, step, options)):
+    for item, name in zip(items, pattern_names(items, pattern, step, options, share)):
         source = item.path
         if source.is_symlink() or not source.is_file():
             message = "Not a regular file: {v0}" if sidecar_kind(source) else "Not a regular video file: {v0}"

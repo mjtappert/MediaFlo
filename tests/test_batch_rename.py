@@ -28,6 +28,24 @@ class BatchRenameTests(unittest.TestCase):
         names = pattern_names(self.items[:2], "<Original> - <Inc Nr:009>", 2)
         self.assertEqual(names, ["FLINTSTONES812 - 009.mp4", "FLINTSTONES813 - 011.mp4"])
 
+    def test_subtitles_of_one_title_share_a_number_in_each_language(self):
+        disc = "THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3"
+        items = []
+        for name in (f"{disc}.Title201_eng_4608.srt", f"{disc}.Title201_fra_4608.srt", f"{disc}.Title202_eng_4608.srt",
+                     f"{disc}.Title202_fra_4608.srt"):
+            (self.folder / name).write_text("subtitle")
+            items.append(guess(self.folder / name))
+        pattern = "The Flintstones - S03E<Inc Nr:01>"
+        self.assertEqual(pattern_names(items, pattern, share=True), ["The Flintstones - S03E01.en.srt", "The Flintstones - S03E01.fr.srt",
+                                                                     "The Flintstones - S03E02.en.srt", "The Flintstones - S03E02.fr.srt"])
+        self.assertEqual(pattern_names(items, pattern)[1], "The Flintstones - S03E02.fr.srt")
+        plan = rename_plan(items, pattern, 1, True, SubtitleOptions(), items, share=True)
+        self.assertEqual([entry.target.name for entry in plan][:2], ["The Flintstones - S03E01.en.srt", "The Flintstones - S03E01.fr.srt"])
+        # Two files that would still get the same name are refused, as before.
+        (self.folder / f"{disc}.Title201_eng_9999.srt").write_text("another")
+        with self.assertRaisesRegex(ValueError, "same destination"):
+            rename_plan([items[0], guess(self.folder / f"{disc}.Title201_eng_9999.srt")], pattern, 1, True, SubtitleOptions(), items, share=True)
+
     def test_invalid_pattern_and_duplicate_destination_are_rejected(self):
         for pattern in ("", "../bad", "<Unknown>", "trailing.", "<Inc Nr:>"):
             with self.subTest(pattern=pattern), self.assertRaises(ValueError):

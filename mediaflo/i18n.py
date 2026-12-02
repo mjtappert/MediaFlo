@@ -1170,4 +1170,18 @@ FRENCH.update({
     "This image is listed on its own and has no subtitles.": "Cette image est listée seule et n'a pas de sous-titres.",
     "A subtitle listed on its own: applying it only renames it.": "Un sous-titre listé seul : l'appliquer ne fait que le renommer.",
     "An image listed on its own: applying it only renames it.": "Une image listée seule : l'appliquer ne fait que la renommer.",
+    "Episode thumbnails": "Vignettes d'épisode",
+    "Give a title's subtitles in each language, and its thumbnail, one number": "Donner un seul numéro aux sous-titres de chaque langue d'un titre et à sa vignette",
+    "Files in one folder whose names differ only by a subtitle language or -thumb, such as Title201_eng.srt and Title201_fra.srt, get the same number.":
+        "Les fichiers d'un même dossier dont les noms ne diffèrent que par la langue d'un sous-titre ou -thumb, comme Title201_eng.srt et Title201_fra.srt, reçoivent le même numéro.",
+    "Its language, {v0}, was read from its text, not its name. Change it below if that is wrong.":
+        "Sa langue, {v0}, a été lue dans son texte et non dans son nom. Modifiez-la ci-dessous si elle est fausse.",
+    "Images listed on their own, such as an episode's JPG or PNG thumbnail.": "Images listées seules, comme la vignette JPG ou PNG d'un épisode.",
+    "How a thumbnail's new name ends": "Fin du nouveau nom d'une vignette",
+    "Keep -thumb when the image's name has it": "Garder -thumb quand le nom de l'image le contient",
+    "Always end with -thumb, as Kodi names them": "Toujours finir par -thumb, comme Kodi les nomme",
+    "Never add -thumb, as Plex names them": "Ne jamais ajouter -thumb, comme Plex les nomme",
+    "-thumb": "-thumb",
+    "Used for matched names and Batch rename: Firefly - S01E02 - Safe-thumb.jpg or Firefly - S01E02 - Safe.jpg.":
+        "Utilisé pour les noms après correspondance et le renommage par lot : Firefly - S01E02 - Safe-thumb.jpg ou Firefly - S01E02 - Safe.jpg.",
 })

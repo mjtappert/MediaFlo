@@ -747,6 +747,11 @@ class BatchRenameDialog(QDialog):
         counters.setContentsMargins(0, 0, 0, 0)
         pattern_card.add_wide(counter_row)
         pattern_card.add_wide(hint(tr("The inserted counter contains its start and padding; Step controls how much it increases per file.")))
+        self.share_numbers = QCheckBox(tr("Give a title's subtitles in each language, and its thumbnail, one number"))
+        self.share_numbers.setToolTip(tr("Files in one folder whose names differ only by a subtitle language or -thumb, such as Title201_eng.srt and Title201_fra.srt, get the same number."))
+        self.share_numbers.setChecked(True)
+        self.share_numbers.toggled.connect(self.update_preview)
+        pattern_card.add_wide(self.share_numbers)
         self.include_subtitles = include_subtitles
         subtitle_note = QLabel("Matching subtitles: " + ("renamed with each video, using your subtitle settings."
                                                          if include_subtitles else "left unchanged; turn subtitle renaming on in the main window."))
@@ -806,7 +811,7 @@ class BatchRenameDialog(QDialog):
             self.items.sort(key=lambda item: natural_filename_key(item.path.name), reverse=choice.endswith("desc"))
         else:
             try:
-                names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options)
+                names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options, self.share_numbers.isChecked())
             except ValueError:
                 self.message.setText(tr("Enter a valid pattern before sorting by new name."))
                 return
@@ -820,8 +825,9 @@ class BatchRenameDialog(QDialog):
         names = ["" for item in self.items]
         subtitle_names = ["" for item in self.items]
         try:
-            names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options)
-            self.plan = rename_plan(self.items, self.pattern.text(), self.step.value(), self.include_subtitles, self.options, self.peers)
+            names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options, self.share_numbers.isChecked())
+            self.plan = rename_plan(self.items, self.pattern.text(), self.step.value(), self.include_subtitles, self.options, self.peers,
+                                    self.share_numbers.isChecked())
         except (ValueError, OSError) as error:
             self.message.setText(str(error))
         else:
@@ -1011,7 +1017,15 @@ class SettingsDialog(QDialog):
         self.tag_delimiters = QLineEdit(settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
         self.tag_delimiters.setMaximumWidth(240)
         tags.add_row(tr("Episode names end at"), self.tag_delimiters, tr("Separated by spaces. A hyphen counts only with a space on each side and a dot only between two characters, so Spider-Man and Mr. Robot are safe. A resolution such as 1080p always ends the name; in a movie's name, everything after the year is ignored."))
-        self.filenames_page, _ = page(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags)
+        thumbnails = Card(tr("Episode thumbnails"), tr("Images listed on their own, such as an episode's JPG or PNG thumbnail."))
+        self.thumbnails = QComboBox()
+        self.thumbnails.setAccessibleName(tr("How a thumbnail's new name ends"))
+        self.thumbnails.addItem(tr("Keep -thumb when the image's name has it"), "keep")
+        self.thumbnails.addItem(tr("Always end with -thumb, as Kodi names them"), "add")
+        self.thumbnails.addItem(tr("Never add -thumb, as Plex names them"), "remove")
+        self.thumbnails.setCurrentIndex(max(self.thumbnails.findData(settings.value("filenames/thumbnails", "keep", type=str)), 0))
+        thumbnails.add_row(tr("-thumb"), self.thumbnails, tr("Used for matched names and Batch rename: Firefly - S01E02 - Safe-thumb.jpg or Firefly - S01E02 - Safe.jpg."))
+        self.filenames_page, _ = page(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags, thumbnails)
         self.tabs.addTab(self.filenames_page, tr("Filenames"))
         self.update_template_example()
 
@@ -1252,7 +1266,7 @@ class SettingsDialog(QDialog):
 
     def options(self):
         return SubtitleOptions(subtitle_language(self.default_language.text()),
-                               self.rename_standard.isChecked(), self.rename_captions.isChecked())
+                               self.rename_standard.isChecked(), self.rename_captions.isChecked(), self.thumbnails.currentData())
 
 
 CONFIDENCE_LABELS = {"exact": "Exact title", "close": "Similar title", "weak": "Different title"}

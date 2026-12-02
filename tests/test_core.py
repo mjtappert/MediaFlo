@@ -1088,6 +1088,49 @@ class SidecarTests(unittest.TestCase):
         from mediaflo.batch_rename import pattern_names
         items = [guess(self.folder / "show.s01e01.en.sdh.srt"), guess(self.folder / "show.s01e02-thumb.jpg")]
         self.assertEqual(pattern_names(items, "Show <Original>"), ["Show show.s01e01.en.cc.srt", "Show show.s01e02-thumb.jpg"])
+        self.assertEqual(pattern_names(items[1:], "Show <Original>", options=SubtitleOptions(thumbnails="remove")), ["Show show.s01e02.jpg"])
+
+    def test_languages_joined_by_underscores_and_track_numbers_are_read(self):
+        from mediaflo.core import split_subtitle_name
+        disc = "THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3"
+        names = {f"{disc}.Title201_eng_4608.srt": (f"{disc}.Title201", "eng"), "Movie_fra.srt": ("Movie", "fra"),
+                 "Movie - English SDH.srt": ("Movie", "English.SDH"), "Movie_eng.sdh.srt": ("Movie", "eng.sdh"),
+                 "Movie.spa.forced.srt": ("Movie", "spa.forced"), "Show_S01E01_Part_Two.srt": ("Show_S01E01_Part_Two", ""),
+                 "Le_fin_2.srt": ("Le_fin_2", ""), "Movie_sdh.srt": ("Movie_sdh", ""), "eng.srt": ("eng", "")}
+        self.assertEqual({name: split_subtitle_name(name) for name in names}, names)
+        self.assertEqual(guess(Path(f"{disc}.Title201_fra_4608.srt")).query, "THE FLINTSTONES THE COMPLETE SERIES Title201")
+
+    def test_ripped_subtitles_link_to_their_video_with_their_language(self):
+        disc = "THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3"
+        video = self.folder / f"{disc}.Title201.mkv"
+        video.touch()
+        for language in ("eng", "fra"):
+            (self.folder / f"{disc}.Title201_{language}_4608.srt").write_text("subtitle")
+        entries = subtitle_entries(guess(video), "The Flintstones - S03E01 - The Swimming Pool.mkv")
+        self.assertEqual(sorted(entry.destination.name for entry in entries),
+                         ["The Flintstones - S03E01 - The Swimming Pool.en.srt", "The Flintstones - S03E01 - The Swimming Pool.fr.srt"])
+
+    def test_a_name_without_a_language_is_read_from_the_text(self):
+        french = " ".join(["Je ne sais pas ce que tu veux, mais elle est dans la maison avec les enfants et nous."] * 4)
+        subtitle = self.folder / "Movie.srt"
+        subtitle.write_text(f"1\n00:00:01,000 --> 00:00:04,000\n{french}\n")
+        (self.folder / "Movie.mp4").touch()
+        entry, = subtitle_entries(Item(self.folder / "Movie.mp4", filename="Movie (2020).mp4"), options=SubtitleOptions(default_language="en"))
+        self.assertEqual((entry.language, entry.guessed, entry.destination.name), ("fr", ("language",), "Movie (2020).fr.srt"))
+        # The default language is for text too short or unclear to tell.
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:04,000\nHi.\n")
+        entry, = subtitle_entries(Item(self.folder / "Movie.mp4", filename="Movie (2020).mp4"), options=SubtitleOptions(default_language="en"))
+        self.assertEqual((entry.language, entry.guessed), ("en", ()))
+
+    def test_the_thumbnail_setting_adds_or_removes_thumb(self):
+        marked, plain = guess(Path("firefly.s01e02-thumb.jpg")), guess(Path("firefly.s01e02.png"))
+        for item in (marked, plain):
+            item.values = {"series": "Firefly", "title": "Safe"}
+        names = {setting: [proposed_filename(item, subtitle_options=SubtitleOptions(thumbnails=setting)) for item in (marked, plain)]
+                 for setting in ("keep", "add", "remove")}
+        self.assertEqual(names, {"keep": ["Firefly - S01E02 - Safe-thumb.jpg", "Firefly - S01E02 - Safe.png"],
+                                 "add": ["Firefly - S01E02 - Safe-thumb.jpg", "Firefly - S01E02 - Safe-thumb.png"],
+                                 "remove": ["Firefly - S01E02 - Safe.jpg", "Firefly - S01E02 - Safe.png"]})
 
 
 if __name__ == "__main__":

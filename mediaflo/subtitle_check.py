@@ -150,6 +150,32 @@ def subtitle_kind_cached(path):
     return _kinds[key]
 
 
+def text_language(path):
+    """The language a subtitle's cues are written in, from their words, or "" when that is unclear."""
+    try:
+        text, _ = decode(Path(path).read_bytes())
+    except OSError:
+        return ""
+    return detect_language(" ".join(cue[2] for cue in cue_texts(text)))
+
+
+_languages = {}
+
+
+def text_language_cached(path):
+    """text_language, reused while the file's size and modification time stay the same."""
+    try:
+        stat = Path(path).stat()
+        key = (str(path), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return ""
+    if key not in _languages:
+        if len(_languages) >= 4096:
+            _languages.clear()
+        _languages[key] = text_language(path)
+    return _languages[key]
+
+
 def check_subtitle_cached(path, language=""):
     """check_subtitle, reused while the file's size and modification time stay the same."""
     try:

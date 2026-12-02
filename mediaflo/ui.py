@@ -432,6 +432,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
+            self.settings.setValue("filenames/thumbnails", options.thumbnails)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
@@ -459,6 +460,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.value("subtitles/default_language", "", type=str),
             self.settings.value("subtitles/rename_standard", True, type=bool),
             self.settings.value("subtitles/rename_captions", True, type=bool),
+            self.settings.value("filenames/thumbnails", "keep", type=str),
         )
 
     def subtitle_rename_changed(self, enabled):

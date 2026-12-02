@@ -1,5 +1,16 @@
 # Change notes
 
+## 1.2.3
+
+Subtitles named by disc rippers get their language, Batch rename numbers a title's subtitles together, and thumbnails can drop -thumb.
+
+### Changes you'll notice
+
+- **Subtitles named by disc rippers are understood.** A language joined with underscores and followed by a track number, as in `THE_FLINTSTONES_DISC_3.Title201_eng_4608.srt`, is now read as English, so these subtitles get their language and link to their video. Language names such as `- Spanish` are read too.
+- **A subtitle without a language in its name is read from its text.** English, French, Spanish, German, Italian, Portuguese, and Dutch are recognized; its card says the language was read from the text so you can correct it. The default language in Settings is now for text too short or unclear to tell.
+- **Batch rename numbers a title's subtitles together.** With **Give a title's subtitles in each language, and its thumbnail, one number**, on by default, `Title201_eng.srt` and `Title201_fra.srt` become `E01.en.srt` and `E01.fr.srt` instead of `E01` and `E02`.
+- **Choose whether thumbnails end with `-thumb`.** **Settings → Filenames → Episode thumbnails** keeps `-thumb` as the image's name has it, always adds it (Kodi), or never adds it (Plex).
+
 ## 1.2.2
 
 Subtitles and episode thumbnails can now be matched and renamed without their video.
