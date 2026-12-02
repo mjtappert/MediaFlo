@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.2.6
+
+Undo keeps changes for 30 days, and shows exactly what undoing a change does.
 
 ### Changes you'll notice
 
