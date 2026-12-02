@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.2.4
+
+Settings → About shows the version of each tool MediaFlo runs, and the Match tab searches by a file's new name after a batch rename.
 
 ### Changes you'll notice
 
