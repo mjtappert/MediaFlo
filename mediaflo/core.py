@@ -1080,16 +1080,18 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
     for candidate in candidates:
         if candidate.suffix.lower() != ".srt" or is_work_file(candidate):
             continue
+        # Names are compared before the file is looked at, since on a network drive each look is a round trip.
+        stem_key, series_key, number_key = subtitle_keys(candidate.name)
+        # With no series on either side the subtitle cannot score as the same episode, so it is not looked at.
+        same_episode = bool(item_series) and series_key == item_series and (not number_key or not item_number or number_key == item_number)
+        if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
+            continue
+        if path_key(candidate) in listed:
+            continue
         try:
             if not (candidate.is_file() or candidate.is_symlink()):
                 continue
         except OSError:
-            continue
-        stem_key, series_key, number_key = subtitle_keys(candidate.name)
-        same_episode = series_key == item_series and (not number_key or not item_number or number_key == item_number)
-        if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
-            continue
-        if path_key(candidate) in listed:
             continue
         score = subtitle_match_score(candidate, item)
         if not score:
@@ -1198,11 +1200,11 @@ def labelled_language(entry):
     return ""
 
 
-def subtitle_plan(item, filename=None, options=None, peers=None):
+def subtitle_plan(item, filename=None, options=None, peers=None, listings=None):
     """(old, new) for the subtitles renamed with a video. A subtitle or image in the list has none."""
     if sidecar_kind(item.path):
         return []
-    entries = subtitle_entries(item, filename, options, peers)
+    entries = subtitle_entries(item, filename, options, peers, listings)
     errors = [f"{entry.path.name}: {entry.message}" for entry in entries if entry.blocking]
     if errors:
         raise ValueError("Cannot rename subtitles: " + "; ".join(errors))
@@ -1246,7 +1248,9 @@ class StagedApply:
     subtitle_stats: dict = field(default_factory=dict)
 
 
-def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False):
+def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, listings=None):
+    """What applying will do to a file. `listings` shares folder listings between files planned together, so only
+    pass it when nothing is changed between them, as in the preview before applying."""
     source = item.path
     if not item.matched:
         raise ValueError(tr("Match and review this file before applying changes."))
@@ -1267,7 +1271,7 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     sidecar_path = artwork_sidecar_path(item, destination, organize_tv) if sidecar else None
     if sidecar_path and (sidecar_path.is_symlink() or (sidecar_path.exists() and not sidecar_path.is_file())):
         raise ValueError(tr("Artwork sidecar is not a regular file: {v0}").format(v0=sidecar_path.name))
-    subtitle_moves = [(old, target.parent / new.name) for old, new in subtitle_plan(item, options=subtitle_options, peers=peers)
+    subtitle_moves = [(old, target.parent / new.name) for old, new in subtitle_plan(item, options=subtitle_options, peers=peers, listings=listings)
                       if old != target.parent / new.name] if subtitles else []
     destinations = [os.path.normcase(os.path.abspath(new)) for _, new in subtitle_moves]
     if len(destinations) != len(set(destinations)):

@@ -592,10 +592,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 entries, subtitle_names = [], []
                 subtitles = "Could not inspect"
                 pill = ("red", tr("Could not inspect"))
-            group, level, state = queue_state(item, entries)
-            writing = self.jobs.state(item)
-            if writing:
-                level, state = {"running": ("rename", tr("Writing…")), "written": ("ready", tr("Written"))}.get(writing, ("muted", tr("Queued")))
+            group, level, state = self.status_state(item, entries)
             self.queue_groups[id(item)] = group
             check.setData(Qt.ItemDataRole.UserRole, group)
             low_confidence = item.matched and item.match_confidence in LOW_CONFIDENCE
@@ -643,6 +640,37 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.batch_rename_action.setEnabled(bool(self.items))
         self.compare_tracks_button.setEnabled(bool(self.items))
         self.batch_edit_action.setEnabled(bool(self.items))
+        self.fit_pill_columns()
+        self.apply_queue_filter()
+        self.update_summary()
+
+    def status_state(self, item, entries):
+        """(group, level, text) for a file's Status pill, including where it is in the write queue."""
+        group, level, state = queue_state(item, entries)
+        writing = self.jobs.state(item)
+        if writing:
+            level, state = {"running": ("rename", tr("Writing…")), "written": ("ready", tr("Written"))}.get(writing, ("muted", tr("Queued")))
+        return group, level, state
+
+    def refresh_statuses(self):
+        """Update the Status column and the filter counts from what is already known, without looking at any file
+        again. The write queue does this as it moves from file to file: reading every folder again each time keeps
+        the window from responding while a long queue runs, most of all on a network drive."""
+        if self.table.rowCount() != len(self.items):
+            self.refresh()
+            return
+        self.table.blockSignals(True)
+        for row, item in enumerate(self.items):
+            group, level, state = self.status_state(item, self.subtitle_cache.get(id(item), []))
+            self.queue_groups[id(item)] = group
+            check, cell = self.table.item(row, 0), self.table.item(row, 4)
+            if check is not None:
+                check.setData(Qt.ItemDataRole.UserRole, group)
+            if cell is not None:
+                cell.setText(display_status(item.status))
+                cell.setToolTip(tr(item.status))
+                cell.setData(PILL_ROLE, (level, state))
+        self.table.blockSignals(False)
         self.fit_pill_columns()
         self.apply_queue_filter()
         self.update_summary()
@@ -1018,15 +1046,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @Slot()
     def jobs_changed(self):
+        # A job's own finish rebuilds the list; moving through the queue only changes the Status column.
         self.update_jobs_status()
-        if not self.jobs.active:
-            self.refresh()
-            self.update_lock_state()
-            if self.close_when_written:
-                QTimer.singleShot(0, self.close)
-            return
-        self.refresh()
+        self.refresh_statuses()
         self.update_lock_state()
+        if not self.jobs.active and self.close_when_written:
+            QTimer.singleShot(0, self.close)
 
     @Slot()
     def update_jobs_status(self):
