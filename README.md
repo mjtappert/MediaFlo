@@ -63,6 +63,10 @@ To run MediaFlo from its folder instead, extract or copy the complete MediaFlo f
 
 The first launch creates a separate `.venv-windows` environment and downloads the required Python packages, so it needs internet access and may take a few minutes. Later launches reuse that environment and open the app without a terminal window. If Python 3.10 or newer cannot be found, the launcher installs Python 3.12 for your user with winget, or with uv if winget is unavailable. If setup fails, the launcher keeps its window open with an error message. Internet access is also needed whenever package requirements change.
 
+**macOS (Apple Silicon)**
+
+Download `MediaFlo-<version>-macOS.dmg` from the [latest release](https://github.com/mjtappert/MediaFlo/releases/latest), open it, and drag **MediaFlo** to **Applications**. The app isn't signed with an Apple Developer certificate yet, so the first time you open it macOS says it can't verify the developer: choose **Done**, then open **System Settings → Privacy & Security** and choose **Open Anyway**. After that it opens normally. FFprobe and FFmpeg are included; for MKV tags, install [MKVToolNix](https://mkvtoolnix.download/) in Applications or with Homebrew. Updates download the new disk image and open it; drag the new MediaFlo over the old one. Intel Macs aren't supported yet.
+
 Use **Settings → Metadata** to choose where titles and artwork come from: TMDB (the default, movies and TV), TVMaze (TV only, no key needed), or TheTVDB (movies and TV, with its own project key from thetvdb.com). TMDB can also find an episode from its title; the other sources match by season and episode number. To match TV files by episode title instead, choose **Episode title (TMDB only)** under **Match episodes by**. The season and episode numbers in the filename are then ignored; a title that matches no episode falls back to the usual search.
 
 On first launch, a welcome window shows the disclaimer and lets you enter a TMDB key, a TheTVDB key, or both; you can skip them and add them later. You need a TMDB account and API key for searches with TMDB. Enter the **API key**, not the API Read Access Token, under **Settings → Metadata**. It is stored in your operating system's keyring when one is available, such as Secret Service on Linux or Windows Credential Manager. Otherwise it is kept unencrypted in your local user settings. Don't share it. The app needs internet access to search and fetch artwork. This product uses the TMDB API but is not endorsed or certified by TMDB. Changes in the settings window take effect when you choose **Save**; **Cancel** discards them.
@@ -83,7 +87,22 @@ The Match tab's File card shows the selected video's resolution, video codec, au
 
 To drop an audio track you don't want, such as a low-quality AAC track beside an AC3 one, select the files, for example a whole season, and choose **Remove audio tracks…** in the Match tab's File card or by right-clicking the files. The window lists each kind of audio track in the selected files, by language, codec, channels, and title, with how many files have it; turn off **Keep** for the ones to remove and choose which kept kind is the **Default**. Each file keeps its own tracks of the kept kinds; a file is left alone if it would have no audio left or already has just those tracks, and the results say so. Nothing is re-encoded: video, subtitles, chapters, tags, and artwork are copied as they are, MP4 files with FFmpeg (their iTunes tags and cover art are then copied over in full) and MKV files with mkvmerge from MKVToolNix. Each new copy is written beside its file and checked—same video and subtitle tracks, only the kept audio, the right default, the same length—before it takes the file's place, so each file needs that much free space. MediaFlo asks twice before starting. By default the originals go to the trash; turn off **Move the originals to the trash** to replace them for good. This cannot be undone with **Undo…**.
 
-MediaFlo includes FFprobe and FFmpeg for x86-64 Linux (glibc 2.28 or newer) and x86-64 Windows, so no separate FFmpeg installation or internet connection is needed for media properties or grabbing frames on those systems. On other architectures it uses FFprobe from the system PATH, if available. See the [FFprobe notices](mediaflo/vendor/ffprobe/README.md) for licenses and source information. Keep the bundled files together when copying the app.
+MediaFlo includes FFprobe and FFmpeg for x86-64 Linux (glibc 2.28 or newer), x86-64 Windows, and Apple Silicon Macs, so no separate FFmpeg installation or internet connection is needed for media properties or grabbing frames on those systems. On other architectures it uses FFprobe from the system PATH, if available. See the [FFprobe notices](mediaflo/vendor/ffprobe/README.md) for licenses and source information. Keep the bundled files together when copying the app.
+
+## Command line
+
+`mediaflo-cli` does the main jobs from a terminal, with the same settings, API keys, name templates, subtitle handling, and Undo history as the app:
+
+```sh
+mediaflo-cli scan ~/Videos/Show                  # what MediaFlo finds and how it reads each name
+mediaflo-cli match ~/Videos/Show                 # pick each match, preview, choose files to apply
+mediaflo-cli rename ~/Videos/Show --pattern "Show - S01E<Inc Nr:01>"
+mediaflo-cli undo                                # pick a change to undo; undo --list or --last
+```
+
+`match` lists each file's results to pick with the arrow keys and Enter, with options to search with a different title or skip the file. It then shows what will change and lists the files to apply, all ticked: Space unticks one, Enter goes ahead. For scripts, `--auto` takes each top result whose title matches, `--yes` applies or renames without asking, `--dry-run` only shows the changes, and `--json` prints the results as JSON. `--here` keeps files in their folders instead of the save location, and `--sidecar` saves artwork beside each file. Run `mediaflo-cli <command> --help` for every option.
+
+The Linux installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
 
 ## Workflow
 
