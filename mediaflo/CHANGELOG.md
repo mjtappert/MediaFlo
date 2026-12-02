@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.2.5
+
+MediaFlo stays responsive while a long write queue runs on a network drive.
+
+### Fixes
+
+- MediaFlo no longer stops responding while a long write queue runs on a network drive. The list no longer looks at every subtitle again each time the queue moves to the next file.
+
 ## 1.2.4
 
 Settings → About shows the version of each tool MediaFlo runs, and the Match tab searches by a file's new name after a batch rename.
