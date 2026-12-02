@@ -205,9 +205,11 @@ class Applying:
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
         rows = []
+        # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
+        listings = {}
         for item in selected:
             try:
-                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv)
+                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv, listings)
                 rows.append((item.path.name, describe_apply(item, plan, nfo), ""))
             except (OSError, ValueError) as error:
                 rows.append((item.path.name, [], str(error)))

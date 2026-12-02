@@ -56,13 +56,15 @@ def rename_plan(items, pattern, step, include_subtitles, options, peers, share=F
     entries = []
     destinations = set()
     sources = set()
+    # The plan is made before anything is renamed, so each folder is listed once for all the files in it.
+    listings = {}
     for item, name in zip(items, pattern_names(items, pattern, step, options, share)):
         source = item.path
         if source.is_symlink() or not source.is_file():
             message = "Not a regular file: {v0}" if sidecar_kind(source) else "Not a regular video file: {v0}"
             raise ValueError(tr(message).format(v0=source))
         target = source.with_name(name)
-        subtitles = tuple((old, new) for old, new in subtitle_plan(item, name, options, peers) if old != new) if include_subtitles else ()
+        subtitles = tuple((old, new) for old, new in subtitle_plan(item, name, options, peers, listings) if old != new) if include_subtitles else ()
         moves = ([(source, target)] if source != target else []) + list(subtitles)
         for old, new in moves:
             if old.is_symlink() or not old.is_file():

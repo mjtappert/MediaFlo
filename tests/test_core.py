@@ -1122,6 +1122,26 @@ class SidecarTests(unittest.TestCase):
         entry, = subtitle_entries(Item(self.folder / "Movie.mp4", filename="Movie (2020).mp4"), options=SubtitleOptions(default_language="en"))
         self.assertEqual((entry.language, entry.guessed), ("en", ()))
 
+    def test_only_subtitles_whose_names_could_match_are_looked_at(self):
+        # On a network drive each look at a file is a round trip, so a folder of other videos' subtitles is not checked.
+        for number in range(1, 21):
+            for name in (f"show.{number:03d}.mkv", f"show.{number:03d}.en.srt", f"Show - S01E{number:02d}.mkv", f"Show - S01E{number:02d}.en.srt"):
+                (self.folder / name).write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        looked_at = []
+        real_is_file = Path.is_file
+
+        def is_file(path):
+            if path.suffix == ".srt":
+                looked_at.append(path.name)
+            return real_is_file(path)
+
+        with patch.object(Path, "is_file", is_file):
+            for name in ("show.007.mkv", "Show - S01E07.mkv"):
+                looked_at.clear()
+                entries = subtitle_entries(guess(self.folder / name))
+                self.assertEqual([entry.path.name for entry in entries], [name[:-4] + ".en.srt"])
+                self.assertEqual(looked_at, [name[:-4] + ".en.srt"])
+
     def test_the_thumbnail_setting_adds_or_removes_thumb(self):
         marked, plain = guess(Path("firefly.s01e02-thumb.jpg")), guess(Path("firefly.s01e02.png"))
         for item in (marked, plain):

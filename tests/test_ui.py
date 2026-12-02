@@ -17,7 +17,7 @@ from mediaflo import __version__
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
-from mediaflo.queue_table import QueueHeader
+from mediaflo.queue_table import PILL_ROLE, QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
 
@@ -952,6 +952,29 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectRow(0)
         self.assertEqual((self.window.query.text(), self.window.kind.currentData(), self.window.season.value(), self.window.episode.value()),
                          ("The Flintstones", "tv", 3, 1))
+
+    def test_a_long_write_queue_does_not_rebuild_the_list_for_every_file(self):
+        paths = [self.folder / f"show.{number:03d}.mkv" for number in range(1, 13)]
+        for path in paths:
+            path.write_bytes(b"video")
+            path.with_suffix(".en.srt").write_text("subtitle")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, paths)
+        states = []
+        real_statuses = MainWindow.refresh_statuses
+
+        def statuses(window):
+            real_statuses(window)
+            states.append([window.table.item(row, 4).data(PILL_ROLE)[1] for row in range(window.table.rowCount())])
+
+        with patch.object(MainWindow, "refresh", autospec=True, side_effect=MainWindow.refresh) as refresh, \
+             patch.object(MainWindow, "refresh_statuses", statuses):
+            self.batch_rename_all("Show - S01E<Inc Nr:01>")
+        self.assertLessEqual(refresh.call_count, 3)
+        self.assertTrue(all(item.path.name.startswith("Show - S01E") for item in self.window.items))
+        # The Status column still followed the queue from file to file.
+        self.assertTrue(any("Written" in row and "Queued" in row for row in states))
+        self.assertEqual(self.window.table.item(0, 3).text(), "✓ 1 linked")
 
     def test_a_search_typed_by_hand_survives_a_batch_rename(self):
         paths = [self.folder / name for name in ("FLINTSTONES812.mp4", "FLINTSTONES813.mp4")]
