@@ -1,8 +1,6 @@
 import json
 import os
-import platform
 import re
-import shutil
 import subprocess
 from collections import Counter
 from fractions import Fraction
@@ -11,17 +9,11 @@ from pathlib import Path
 
 from .core import MEDIA_FIELDS, subtitle_language
 from .i18n import tr
+from .tools import bundled_or_installed
 
 
 def ffprobe_executable():
-    system = platform.system().lower()
-    machine = platform.machine().lower()
-    if system in {"linux", "windows"} and machine in {"x86_64", "amd64"}:
-        filename = "ffprobe.exe" if system == "windows" else "ffprobe"
-        bundled = Path(__file__).parent / "vendor" / "ffprobe" / f"{system}-x86_64" / "bin" / filename
-        if bundled.is_file():
-            return str(bundled)
-    return shutil.which("ffprobe")
+    return bundled_or_installed("ffprobe")
 
 
 @lru_cache(maxsize=16)

@@ -95,17 +95,49 @@ class MediaPropertiesTests(unittest.TestCase):
     def test_platform_selection_prefers_bundled_probe(self):
         for system, machine, ending in (("Linux", "x86_64", ("linux-x86_64", "bin", "ffprobe")),
                                         ("Windows", "AMD64", ("windows-x86_64", "bin", "ffprobe.exe"))):
-            with self.subTest(system=system), patch("mediaflo.properties.platform.system", return_value=system), \
-                 patch("mediaflo.properties.platform.machine", return_value=machine), \
-                 patch("mediaflo.properties.shutil.which") as which:
+            with self.subTest(system=system), patch("mediaflo.tools.platform.system", return_value=system), \
+                 patch("mediaflo.tools.platform.machine", return_value=machine), \
+                 patch("mediaflo.tools.shutil.which") as which:
                 self.assertEqual(Path(ffprobe_executable()).parts[-3:], ending)
                 which.assert_not_called()
 
     def test_unsupported_platform_uses_system_probe(self):
-        with patch("mediaflo.properties.platform.system", return_value="Linux"), \
-             patch("mediaflo.properties.platform.machine", return_value="aarch64"), \
-             patch("mediaflo.properties.shutil.which", return_value="/usr/bin/ffprobe"):
+        with patch("mediaflo.tools.platform.system", return_value="Linux"), \
+             patch("mediaflo.tools.platform.machine", return_value="aarch64"), \
+             patch("mediaflo.tools.shutil.which", return_value="/usr/bin/ffprobe"):
             self.assertEqual(ffprobe_executable(), "/usr/bin/ffprobe")
+
+    def test_a_mac_finds_homebrew_tools_that_the_finder_path_leaves_out(self):
+        from mediaflo import mkv, tools
+        with tempfile.TemporaryDirectory() as folder:
+            brew = Path(folder) / "bin"
+            brew.mkdir()
+            for name in ("ffprobe", "mkvpropedit"):
+                (brew / name).write_text("#!/bin/sh\n")
+                (brew / name).chmod(0o755)
+            with patch("mediaflo.tools.sys.platform", "darwin"), patch("mediaflo.tools.platform.system", return_value="Darwin"), \
+                 patch("mediaflo.tools.platform.machine", return_value="x86_64"), patch("mediaflo.tools.shutil.which", return_value=None), \
+                 patch("mediaflo.tools.MAC_FOLDERS", (str(brew),)):
+                self.assertEqual(ffprobe_executable(), str(brew / "ffprobe"))
+                self.assertEqual(mkv.tool("mkvpropedit"), str(brew / "mkvpropedit"))
+                self.assertIsNone(tools.find_installed("mkvmerge"))
+
+    def test_a_mac_finds_mkvtoolnix_inside_its_app(self):
+        from mediaflo import mkv
+        with tempfile.TemporaryDirectory() as folder:
+            applications = Path(folder)
+            for version in ("MKVToolNix-94.0.app", "MKVToolNix-103.0.app"):
+                program = applications / version / "Contents" / "MacOS" / "mkvpropedit"
+                program.parent.mkdir(parents=True)
+                program.write_text("")
+            real_path = Path
+
+            def path(value, *rest):
+                return applications if value == "/Applications" else real_path(value, *rest)
+
+            with patch("mediaflo.mkv.find_installed", return_value=None), patch("mediaflo.mkv.platform.system", return_value="Darwin"), \
+                 patch("mediaflo.mkv.Path", path):
+                self.assertIn("MKVToolNix-103.0.app", mkv.tool("mkvpropedit"))
 
     def test_probe_errors_and_command(self):
         with patch("mediaflo.properties.ffprobe_executable", return_value=None):

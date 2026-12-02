@@ -6,3 +6,5 @@ build/
 dist/
 *.egg-info/
 workspace.code-workspace
+# Built on macOS by packaging/macos/build_ffmpeg.sh, in CI; not kept in the repository.
+mediaflo/vendor/ffprobe/macos-arm64/

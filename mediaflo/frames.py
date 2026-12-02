@@ -6,14 +6,12 @@ washed out. They are saved as lossless PNG, or as high-quality JPEG when the PNG
 """
 
 import os
-import platform
-import shutil
 import subprocess
 from fractions import Fraction
-from pathlib import Path
 
 from .i18n import tr
 from .properties import probe_media
+from .tools import bundled_or_installed
 
 LIMIT = 20 * 1024 * 1024
 HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
@@ -22,14 +20,7 @@ TONE_MAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=ton
 
 
 def ffmpeg_executable():
-    system = platform.system().lower()
-    machine = platform.machine().lower()
-    if system in {"linux", "windows"} and machine in {"x86_64", "amd64"}:
-        filename = "ffmpeg.exe" if system == "windows" else "ffmpeg"
-        bundled = Path(__file__).parent / "vendor" / "ffprobe" / f"{system}-x86_64" / "bin" / filename
-        if bundled.is_file():
-            return str(bundled)
-    return shutil.which("ffmpeg")
+    return bundled_or_installed("ffmpeg")
 
 
 def video_info(path):

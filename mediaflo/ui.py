@@ -359,8 +359,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @staticmethod
     def installed():
-        """Whether this copy was installed with the Windows installer (a packaged MediaFlo.exe) rather than run from
-        the MediaFlo folder; installed copies update with the installer."""
+        """Whether this copy is a packaged MediaFlo.exe or MediaFlo.app rather than run from the MediaFlo folder;
+        packaged copies update with the Windows installer or the Mac disk image."""
         return bool(getattr(sys, "frozen", False))
 
     def download_update(self, latest):
@@ -376,7 +376,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                         self.update_downloaded, message="Downloading the update…")
 
     def installer_downloaded(self, path):
-        """Offer to run the new installer now; MediaFlo closes so the installer can replace it."""
+        """Offer to run the new installer now; MediaFlo closes so the installer can replace it. On a Mac, the disk
+        image is opened, and the new MediaFlo is dragged over the old one."""
+        if sys.platform == "darwin":
+            if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+            return
         if QMessageBox.question(self, tr("Update downloaded"),
                                 tr("The installer for the new version is saved at:\n{v0}\n\nInstall it now? MediaFlo closes first, and your settings and file list are kept.").format(v0=path),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
