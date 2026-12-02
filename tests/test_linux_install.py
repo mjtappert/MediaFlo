@@ -59,6 +59,24 @@ class LinuxInstallerTests(unittest.TestCase):
             install_linux.install(self.project, self.launcher)
         self.assertFalse(self.launcher.exists())
 
+    def test_the_command_runs_the_cli_and_an_unmanaged_one_is_kept(self):
+        command = self.root / "bin/mediaflo-cli"
+        with patch("install_linux.subprocess.run"):
+            install_linux.install(self.project, self.launcher, command)
+        script = command.read_text(encoding="utf-8")
+        self.assertIn("-m mediaflo.cli", script)
+        self.assertTrue(os.access(command, os.X_OK))
+        python = self.project / ".venv/bin/python"
+        python.parent.mkdir(parents=True)
+        python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+        python.chmod(0o755)
+        result = subprocess.run([str(command), "scan", "a b"], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["-m", "mediaflo.cli", "scan", "a b"])
+        command.write_text("someone else's script", encoding="utf-8")
+        with patch("install_linux.subprocess.run"), self.assertRaises(FileExistsError):
+            install_linux.install(self.project, self.launcher, command)
+        self.assertEqual(command.read_text(encoding="utf-8"), "someone else's script")
+
     def test_failed_setup_does_not_create_launcher(self):
         with patch("install_linux.subprocess.run", side_effect=subprocess.CalledProcessError(1, "venv")):
             with self.assertRaises(subprocess.CalledProcessError):

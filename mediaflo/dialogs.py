@@ -19,7 +19,7 @@ from . import __version__, keystore
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner
-from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
+from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, subtitle_language, template_error)
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .frames import ffmpeg_executable, grab_frame, timestamp
@@ -1807,25 +1807,6 @@ class ApplyPreviewDialog(QDialog):
             Path(path).write_text(self.export_text(), encoding="utf-8-sig")
         except OSError as error:
             QMessageBox.warning(self, tr("Export"), tr("The changes could not be exported: {v0}").format(v0=error))
-
-
-def change_summary(steps):
-    """A few words for what applying does to a file, such as Move · 8 tags · Artwork · 2 subtitles · .nfo."""
-    counts = {}
-    for kind, _, count in steps:
-        counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
-    parts = []
-    for kind, words in (("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
-                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("warning", tr("⚠ MKV tags not written")),
-                        ("none", tr("No changes"))):
-        if kind not in counts:
-            continue
-        if kind == "tags":
-            words = plural(counts[kind], "{v0} tag", "{v0} tags").format(v0=counts[kind])
-        elif kind == "subtitle":
-            words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
-        parts.append(words)
-    return " · ".join(parts)
 
 
 def result_level(text):

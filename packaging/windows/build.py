@@ -1,5 +1,5 @@
-"""Builds MediaFlo for Windows: MediaFlo.exe and the files beside it with PyInstaller, then MediaFlo-<version>-Setup.exe
-with Inno Setup. On Windows, with MediaFlo's requirements and PyInstaller installed, run from anywhere:
+"""Builds MediaFlo for Windows: MediaFlo.exe, the console mediaflo-cli.exe, and the files they share with PyInstaller,
+then MediaFlo-<version>-Setup.exe with Inno Setup. On Windows, with MediaFlo's requirements and PyInstaller installed, run from anywhere:
 
     python packaging/windows/build.py
 
@@ -92,11 +92,11 @@ def version_numbers(version):
     return tuple(numbers + [0] * (4 - len(numbers)))
 
 
-def version_file(version, target):
+def version_file(version, target, name="MediaFlo.exe"):
     """The version details PyInstaller writes into the exe, shown under Properties → Details."""
     numbers = version_numbers(version)
     strings = {"CompanyName": "MediaFlo", "FileDescription": "MediaFlo", "FileVersion": version, "InternalName": "MediaFlo",
-               "LegalCopyright": "MediaFlo contributors", "OriginalFilename": "MediaFlo.exe", "ProductName": "MediaFlo",
+               "LegalCopyright": "MediaFlo contributors", "OriginalFilename": name, "ProductName": "MediaFlo",
                "ProductVersion": version}
     table = ",\n".join(f"          StringStruct({key!r}, {value!r})" for key, value in strings.items())
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -114,22 +114,46 @@ def version_file(version, target):
     return target
 
 
-def pyinstaller_command(icon, versions):
-    """PyInstaller makes a folder holding MediaFlo.exe and an _internal folder with Python, Qt, and MediaFlo. Files that
-    MediaFlo finds beside its own code go to the same places inside _internal; only the Windows FFmpeg is included."""
+def bundled_data():
+    """(source, folder in the bundle) for the files MediaFlo finds beside its own code. Only the Windows FFmpeg is included."""
     package = ROOT / "mediaflo"
     vendor = package / "vendor" / "ffprobe"
-    data = [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
+    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
             (vendor / "windows-x86_64", "mediaflo/vendor/ffprobe/windows-x86_64"),
             (vendor / "GPL-3.0.txt", "mediaflo/vendor/ffprobe"), (vendor / "README.md", "mediaflo/vendor/ffprobe")]
-    command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", "MediaFlo",
-               "--icon", str(icon), "--version-file", str(versions), "--distpath", str(DIST),
-               "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), "--paths", str(ROOT),
-               # keyring finds its Windows Credential Manager backend through its package metadata.
-               "--copy-metadata", "keyring", "--collect-submodules", "keyring.backends", "--exclude-module", "tkinter"]
-    for source, target in data:
-        command += ["--add-data", f"{source}{os.pathsep}{target}"]
-    return command + [str(HERE / "launch.py")]
+
+
+def pyinstaller_spec(icon, versions, cli_versions):
+    """A PyInstaller spec for one folder holding the windowed MediaFlo.exe and the console mediaflo-cli.exe, which share
+    the _internal folder with Python, Qt, and MediaFlo, so the command line adds little to the installer."""
+    data = [(str(source), target) for source, target in bundled_data()]
+    return f"""# Made by packaging/windows/build.py; changes here are lost on the next build.
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+
+# keyring finds its Windows Credential Manager backend through its package metadata.
+common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring"),
+              hiddenimports=collect_submodules("keyring.backends"), excludes=["tkinter"])
+app = Analysis([{str(HERE / "launch.py")!r}], **common)
+cli = Analysis([{str(HERE / "cli.py")!r}], **common)
+app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r},
+              version={str(versions)!r}, console=False, upx=False)
+cli_exe = EXE(PYZ(cli.pure), cli.scripts, [], exclude_binaries=True, name="mediaflo-cli", icon={str(icon)!r},
+              version={str(cli_versions)!r}, console=True, upx=False)
+COLLECT(app_exe, app.binaries, app.datas, cli_exe, cli.binaries, cli.datas, name="MediaFlo", upx=False)
+"""
+
+
+def pyinstaller_command(spec):
+    return [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST),
+            "--workpath", str(BUILD / "pyinstaller"), str(spec)]
+
+
+def check_cli(exe, version):
+    """Run mediaflo-cli.exe and check it prints MediaFlo's version."""
+    output = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+    print(f"{exe.name} --version: {output}")
+    if output != f"MediaFlo {version}":
+        raise SystemExit(f"{exe} did not report MediaFlo {version}.")
 
 
 def smoke_test(exe):
@@ -178,13 +202,14 @@ def build_installer(version, icon):
     return DIST / f"MediaFlo-{version}-Setup.exe"
 
 
-def check_installer(setup):
+def check_installer(setup, version):
     """Install silently into a temporary folder, start the installed copy, check its Start menu entry, and uninstall."""
     target = Path(tempfile.mkdtemp(prefix="MediaFlo install "))
     subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/DIR={target}"],
                    check=True, timeout=600)
     try:
         smoke_test(target / "MediaFlo.exe")
+        check_cli(target / "mediaflo-cli.exe", version)
         shortcut = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "MediaFlo.lnk"
         if not shortcut.is_file():
             raise SystemExit(f"The installer did not add {shortcut}.")
@@ -212,14 +237,18 @@ def main():
     version = app_version()
     icon = make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", BUILD / "MediaFlo.ico")
     versions = version_file(version, BUILD / "version.txt")
-    subprocess.run(pyinstaller_command(icon, versions), check=True)
+    cli_versions = version_file(version, BUILD / "cli-version.txt", "mediaflo-cli.exe")
+    spec = BUILD / "MediaFlo.spec"
+    spec.write_text(pyinstaller_spec(icon, versions, cli_versions), encoding="utf-8")
+    subprocess.run(pyinstaller_command(spec), check=True)
     exe = DIST / "MediaFlo" / "MediaFlo.exe"
     check_shell_icon(exe)
     smoke_test(exe)
+    check_cli(DIST / "MediaFlo" / "mediaflo-cli.exe", version)
     if not arguments.no_installer:
         setup = build_installer(version, icon)
         check_shell_icon(setup)
-        check_installer(setup)
+        check_installer(setup, version)
 
 
 if __name__ == "__main__":

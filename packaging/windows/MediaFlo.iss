@@ -34,13 +34,22 @@ SolidCompression=yes
 ; Asks to close a running MediaFlo before replacing its files.
 CloseApplications=yes
 RestartApplications=no
+; Adding the install folder to PATH, so mediaflo-cli runs in any new terminal, is announced to open programs.
+ChangesEnvironment=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
+[CustomMessages]
+en.CommandLine=Command line:
+en.AddToPath=Add mediaflo-cli to PATH, so it runs in any terminal
+fr.CommandLine=Ligne de commande :
+fr.AddToPath=Ajouter mediaflo-cli au PATH, pour le lancer depuis n'importe quel terminal
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:CommandLine}"
 
 [InstallDelete]
 ; Files a newer version no longer needs would otherwise stay behind from the older one.
@@ -54,5 +63,37 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\MediaFlo"; Filename: "{app}\MediaFlo.exe"; AppUserModelID: "MediaFlo.MediaFlo"
 Name: "{autodesktop}\MediaFlo"; Filename: "{app}\MediaFlo.exe"; AppUserModelID: "MediaFlo.MediaFlo"; Tasks: desktopicon
 
+[Registry]
+; The user's own PATH, so no administrator rights are needed. It is only added once, and removed on uninstall.
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
+
 [Run]
 Filename: "{app}\MediaFlo.exe"; Description: "{cm:LaunchProgram,MediaFlo}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function NeedsAddPath(Folder: string): Boolean;
+var
+  Path: string;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path) then
+    Result := True
+  else
+    Result := Pos(';' + Uppercase(Folder) + ';', ';' + Uppercase(Path) + ';') = 0;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Path, Folder: string;
+  Start: Integer;
+begin
+  if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path) then
+  begin
+    Folder := ExpandConstant('{app}');
+    Start := Pos(';' + Uppercase(Folder), Uppercase(Path));
+    if Start > 0 then
+    begin
+      Delete(Path, Start, Length(Folder) + 1);
+      RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path);
+    end;
+  end;
+end;

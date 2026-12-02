@@ -61,14 +61,19 @@ class WindowsBuildTests(unittest.TestCase):
         self.assertIn("filevers=(1, 2, 0, 0)", text)
         self.assertIn("StringStruct('ProductVersion', '1.2.0')", text)
 
-    def test_the_exe_bundles_what_mediaflo_reads_beside_its_code(self):
-        command = build.pyinstaller_command(Path("MediaFlo.ico"), Path("version.txt"))
-        data = [command[number + 1].split(os.pathsep)[1] for number, part in enumerate(command) if part == "--add-data"]
+    def test_both_programs_bundle_what_mediaflo_reads_beside_its_code(self):
+        data = [target for _, target in build.bundled_data()]
         self.assertIn("mediaflo/assets", data)
         self.assertIn("mediaflo/vendor/ffprobe/windows-x86_64", data)
         self.assertNotIn("mediaflo/vendor/ffprobe/linux-x86_64", data)
-        self.assertIn("--windowed", command)
-        self.assertEqual(command[-1], str(ROOT / "packaging" / "windows" / "launch.py"))
+        spec = build.pyinstaller_spec(Path("MediaFlo.ico"), Path("version.txt"), Path("cli-version.txt"))
+        compile(spec, "MediaFlo.spec", "exec")
+        self.assertIn('name="MediaFlo", icon=', spec)
+        self.assertIn("console=False", spec)
+        self.assertIn('name="mediaflo-cli"', spec)
+        self.assertIn("console=True", spec)
+        self.assertIn(str(ROOT / "packaging" / "windows" / "cli.py"), spec)
+        self.assertEqual(build.pyinstaller_command(Path("MediaFlo.spec"))[-1], "MediaFlo.spec")
 
     def test_the_installer_keeps_one_app_id_and_installs_without_administrator_rights(self):
         script = (ROOT / "packaging" / "windows" / "MediaFlo.iss").read_text(encoding="utf-8")

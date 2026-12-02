@@ -1133,6 +1133,8 @@ FRENCH.update({
     "A subtitle listed on its own: applying it only renames it.": "Un sous-titre listé seul : l'appliquer ne fait que le renommer.",
     "An image listed on its own: applying it only renames it.": "Une image listée seule : l'appliquer ne fait que la renommer.",
     "Episode thumbnails": "Vignettes d'épisode",
+    "Rename {v0} file?": "Renommer {v0} fichier ?",
+    "Rename {v0} files?": "Renommer {v0} fichiers ?",
     'Nothing is written until you apply.': "Rien n'est écrit avant l'application.",
     'Move': 'Déplacer',
     'Rename': 'Renommer',
