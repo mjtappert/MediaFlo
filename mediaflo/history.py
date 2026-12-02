@@ -3,7 +3,8 @@
 import json
 import os
 import uuid
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from mutagen.mp4 import MP4Cover
@@ -14,15 +15,25 @@ from .fileops import move_file
 from .inplace import write_tags_safely
 
 
-KEEP = 10
 NUMERIC_ATOMS = {"tvsn", "tves"}
+# The kinds of limit Undo can keep changes by, each with its default: days, changes, or megabytes.
+UNDO_LIMITS = {"days": 30, "count": 100, "size": 1024}
+
+
+@dataclass(frozen=True)
+class Retention:
+    """How long Undo keeps changes: for `value` days ("days"), the `value` most recent changes ("count"), or the most
+    recent changes that fit in `value` MB ("size"). The most recent change is always kept."""
+    kind: str = "days"
+    value: int = 30
 
 
 class History:
-    def __init__(self, root):
+    def __init__(self, root, retention=Retention()):
         self.root = Path(root)
         self.file = self.root / "history.json"
         self.artwork_dir = self.root / "artwork"
+        self.retention = retention
 
     def batches(self):
         if not self.file.exists():
@@ -53,11 +64,51 @@ class History:
         batch = {"id": uuid.uuid4().hex, "time": datetime.now().isoformat(timespec="seconds"),
                  "description": description, "entries": entries}
         batches.append(batch)
-        for old in batches[:-KEEP]:
-            for entry in old["entries"]:
-                self._discard_files(entry)
-        self._save(batches[-KEEP:])
+        self._save(self._drop_old(batches))
         return batch["id"]
+
+    def kept(self, batches, retention=None, now=None):
+        """The batches `retention` (this history's own by default) keeps, oldest first."""
+        retention = retention or self.retention
+        if retention.kind == "count":
+            return batches[-max(retention.value, 1):]
+        if retention.kind == "size":
+            kept, total = [], 0
+            for batch in reversed(batches):
+                total += batch_size(batch)
+                if kept and total > retention.value * 1024 * 1024:
+                    break
+                kept.append(batch)
+            return kept[::-1]
+        cutoff = (now or datetime.now()) - timedelta(days=retention.value)
+        return [batch for batch in batches if batch_time(batch) >= cutoff] or batches[-1:]
+
+    def _drop_old(self, batches):
+        kept = self.kept(batches)
+        ids = {batch["id"] for batch in kept}
+        for old in batches:
+            if old["id"] not in ids:
+                for entry in old["entries"]:
+                    self._discard_files(entry)
+        return kept
+
+    def would_drop(self, retention):
+        """How many changes `retention` would remove now."""
+        batches = self.batches()
+        return len(batches) - len(self.kept(batches, retention))
+
+    def prune(self):
+        """Remove the changes this history's retention no longer keeps. Returns how many were removed."""
+        batches = self.batches()
+        kept = self._drop_old(batches)
+        if len(kept) != len(batches):
+            self._save(kept)
+        return len(batches) - len(kept)
+
+    def storage(self):
+        """(changes, bytes) the history keeps now, its record and the artwork it would put back."""
+        batches = self.batches()
+        return len(batches), sum(map(batch_size, batches))
 
     def _stash(self, data):
         path = self.artwork_dir / f"{uuid.uuid4().hex}.bin"
@@ -88,6 +139,63 @@ class History:
             self._discard_files(entry)
         self._save(batches)
         return batch["description"], problems
+
+
+def batch_time(batch):
+    try:
+        return datetime.fromisoformat(batch["time"])
+    except (KeyError, TypeError, ValueError):
+        # A change whose time cannot be read is kept, as if it were made now.
+        return datetime.now()
+
+
+def batch_size(batch):
+    """The space one change takes: its record and the artwork files it keeps."""
+    size = len(json.dumps(batch, ensure_ascii=False).encode("utf-8"))
+    for entry in batch["entries"]:
+        for path in [entry.get("artwork_file"), *(old.get("data_file") for old in entry.get("replaced", []))]:
+            try:
+                size += Path(path).stat().st_size if path else 0
+            except OSError:
+                pass
+    return size
+
+
+def blocked_by(batches):
+    """{batch id: the newest later batch that changed some of the same files}. Such a change is undone first."""
+    newest, blocked = {}, {}
+    for batch in reversed(batches):
+        paths = batch_paths(batch)
+        later = [newest[path] for path in paths if path in newest]
+        if later:
+            blocked[batch["id"]] = max(later, key=lambda other: other["time"])
+        for path in paths:
+            newest.setdefault(path, batch)
+    return blocked
+
+
+def undo_steps(entry):
+    """What undoing one file's change does, in the order it happens, as (text, problem) pairs; `problem` is True for
+    a step that cannot be done as things are now."""
+    steps = [(tr("Delete {v0}, which this change created").format(v0=Path(path).name), False) for path in entry.get("created", [])]
+    steps += [(tr("Put back the earlier {v0}").format(v0=Path(old["path"]).name), False) for old in entry.get("replaced", [])]
+    if entry.get("tags") is not None:
+        values = [f"{tr(FIELDS[name][0])}: {value}" for name, value in entry["tags"].items() if name in FIELDS]
+        steps.append((tr("Put back its earlier tags: {v0}").format(v0="; ".join(values)) if values else tr("Clear the tags this change wrote"), False))
+        steps.append((tr("Put back its earlier cover art") if entry.get("had_artwork") else tr("Remove its cover art, as it had none before"), False))
+    for old, new in reversed(entry.get("renames", [])):
+        old_path, new_path = Path(old), Path(new)
+        if new_path.parent == old_path.parent:
+            text = tr("Rename {v0} back to {v1}").format(v0=new_path.name, v1=old_path.name)
+        else:
+            text = tr("Move {v0} back to {v1}").format(v0=new_path.name, v1=old_path.parent)
+        if not new_path.exists():
+            steps.append((text + " — " + tr("it is no longer there, so this cannot be done"), True))
+        elif old_path.exists():
+            steps.append((text + " — " + tr("that name is taken now, so this cannot be done"), True))
+        else:
+            steps.append((text, False))
+    return steps or [(tr("Nothing to put back"), False)]
 
 
 def batch_paths(batch):

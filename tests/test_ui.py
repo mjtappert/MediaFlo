@@ -17,6 +17,7 @@ from mediaflo import __version__
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.history import History, Retention
 from mediaflo.queue_table import PILL_ROLE, QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
@@ -701,7 +702,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Keyboard shortcuts", "About"])
+                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
@@ -1764,6 +1765,32 @@ class BatchWorkflowTests(unittest.TestCase):
                 self.assertIn("mkvtoolnix.download", dialog.findChild(QLabel, "attribution").text())
                 dialog.deleteLater()
 
+    def test_undo_keeps_changes_for_the_chosen_limit_and_asks_before_removing_any(self):
+        self.window.history = History(self.folder / "undo history", self.window.undo_retention())
+        for number in range(5):
+            self.window.history.record(f"batch {number}", [{"original": f"/a{number}", "current": f"/b{number}", "renames": [],
+                                                           "created": [], "tags": None, "had_artwork": False, "artwork": None}])
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual((dialog.undo_limit.currentData(), dialog.undo_value.value(), dialog.undo_value.suffix()), ("days", 30, " days"))
+        self.assertTrue(dialog.undo_page.isAncestorOf(dialog.undo_limit))
+        self.assertTrue(any("It holds 5 changes now" in label.text() for label in dialog.undo_page.findChildren(QLabel)))
+        dialog.undo_limit.setCurrentIndex(dialog.undo_limit.findData("count"))
+        self.assertEqual((dialog.undo_value.value(), dialog.undo_value.suffix()), (100, " changes"))
+        dialog.undo_value.setValue(2)
+        for answer, kept in ((QMessageBox.StandardButton.No, 5), (QMessageBox.StandardButton.Yes, 2)):
+            with patch("mediaflo.ui.SettingsDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted), \
+                 patch.object(QMessageBox, "question", return_value=answer) as question:
+                self.window.configure()
+            self.assertIn("removes 3 changes", question.call_args.args[2])
+            self.assertEqual(len(self.window.history.batches()), kept)
+        self.assertEqual(self.window.undo_retention(), Retention("count", 2))
+        reopened = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual((reopened.undo_limit.currentData(), reopened.undo_value.value()), ("count", 2))
+        reopened.undo_limit.setCurrentIndex(reopened.undo_limit.findData("size"))
+        self.assertEqual((reopened.undo_value.value(), reopened.undo_value.suffix()), (1024, " MB"))
+        dialog.deleteLater()
+        reopened.deleteLater()
+
     def test_about_shows_each_tools_version(self):
         versions = {"-version": ("8.1.3", "n8.1.3-1004-g8524289d26-20261129"), "--version": ("103.0", "v103.0")}
         with patch("mediaflo.dialogs.mkv_tool", return_value="/usr/bin/mkvpropedit"), \
@@ -2067,22 +2094,44 @@ class UndoDialogTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_undo_list_shows_newest_first_and_returns_the_chosen_change(self):
+    def test_undo_list_groups_changes_by_day_and_returns_the_chosen_change(self):
+        today, yesterday = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+        entry = {"original": "/shows/a.mp4", "current": "/shows/A (2020).mp4", "renames": [["/shows/a.mp4", "/shows/A (2020).mp4"]],
+                 "created": [], "replaced": [], "tags": {"title": "a"}, "had_artwork": False}
         batches = [
-            {"id": "older", "time": "2026-11-28T09:00:00", "description": "Applied 1 file(s)", "entries": [{"original": "/shows/a.mp4"}]},
-            {"id": "newer", "time": "2026-11-29T10:00:00", "description": "Renamed 2 file(s)",
+            {"id": "oldest", "time": "2026-11-28T09:00:00", "description": "Applied 1 file", "entries": [entry]},
+            {"id": "older", "time": f"{yesterday}T09:30:00", "description": "Applied 1 file", "entries": [dict(entry, original="/shows/x.mp4")]},
+            {"id": "newer", "time": f"{today}T10:00:00", "description": "Renamed 2 files",
              "entries": [{"original": "/shows/b.mp4"}, {"original": "/shows/c.mp4"}]},
         ]
         dialog = UndoDialog(batches)
-        self.assertEqual(dialog.table.rowCount(), 2)
-        self.assertEqual(dialog.table.item(0, 0).text(), "2026-11-29 10:00:00")
-        self.assertEqual(dialog.table.item(0, 1).text(), "Renamed 2 file(s)")
-        self.assertEqual(dialog.table.item(0, 2).text(), "b.mp4, c.mp4")
+        days = [dialog.changes.topLevelItem(index) for index in range(dialog.changes.topLevelItemCount())]
+        self.assertEqual([day.text(0) for day in days[:2]], ["Today", "Yesterday"])
+        self.assertIn("2026", days[2].text(0))
+        self.assertEqual([days[0].child(0).text(column) for column in range(3)], ["10:00", "Renamed 2 files", "2 files"])
+        self.assertFalse(days[0].flags() & Qt.ItemFlag.ItemIsSelectable)
         dialog.choose()
         self.assertEqual(dialog.selected_id, "newer")
-        dialog.table.selectRow(1)
+        dialog.changes.setCurrentItem(days[2].child(0))
+        files = dialog.details.topLevelItem(0)
+        self.assertEqual(files.text(0), "A (2020).mp4 (was a.mp4)")
+        steps = [files.child(index).text(0) for index in range(files.childCount())]
+        self.assertEqual(steps[0], "Put back its earlier tags: Title: a")
+        self.assertTrue(steps[-1].startswith("⚠ Rename A (2020).mp4 back to a.mp4"))
         dialog.choose()
-        self.assertEqual(dialog.selected_id, "older")
+        self.assertEqual(dialog.selected_id, "oldest")
+        dialog.deleteLater()
+
+    def test_a_change_that_must_wait_says_so_and_cannot_be_chosen(self):
+        batches = [{"id": "older", "time": "2026-11-28T09:00:00", "description": "Applied 1 file", "entries": [{"original": "/a"}]},
+                   {"id": "newer", "time": "2026-11-29T09:00:00", "description": "Renamed 1 file", "entries": [{"original": "/a"}]}]
+        dialog = UndoDialog(batches, blocked={"older": batches[1]})
+        dialog.changes.setCurrentItem(dialog.changes.topLevelItem(1).child(0))
+        self.assertFalse(dialog.undo_button.isEnabled())
+        self.assertIn("Renamed 1 file", dialog.banner.text())
+        dialog.choose()
+        self.assertIsNone(dialog.selected_id)
+        dialog.deleteLater()
 
     def test_undo_changes_menu_undoes_the_chosen_change(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,12 @@
 # Change notes
 
+## Unreleased
+
+### Changes you'll notice
+
+- **Undo keeps changes for 30 days**, instead of only the last 10. **Settings → Undo history** can limit it by days, number of changes, or storage size, and shows how much space it uses.
+- **The Undo window shows what undoing does.** Changes are grouped by day; select one to see each file it touched and what will be put back, renamed, or deleted.
+
 ## 1.2.5
 
 MediaFlo stays responsive while a long write queue runs on a network drive.

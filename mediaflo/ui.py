@@ -16,7 +16,7 @@ from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, SubtitleOp
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
-from .history import History
+from .history import UNDO_LIMITS, History, Retention
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout
@@ -67,7 +67,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.reset_buttons = {}
         self.update_worker = None
         self.update_manual = False
-        self.history = History(self.history_root())
+        self.history = History(self.history_root(), self.undo_retention())
+        try:
+            self.history.prune()
+        except (OSError, ValueError):
+            # An unreadable history is left as it is; Undo says so when it is opened.
+            pass
         self.keeps_queue = restore_queue
         self.poster_choices = {}
         self.queue_store = QueueStore(self.state_root() / "queue")
@@ -436,6 +441,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
+            self.save_undo_retention(dialog.undo_retention())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
@@ -454,6 +460,30 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.refresh_subtitles()
             self.refresh_key_banner()
             self.read_details_for_names(self.items)
+
+    def undo_retention(self):
+        """How long Undo keeps changes, from Settings → Appearance: 30 days unless chosen otherwise."""
+        kind = self.settings.value("undo/limit", "days", type=str)
+        kind = kind if kind in UNDO_LIMITS else "days"
+        return Retention(kind, self.settings.value(f"undo/{kind}", UNDO_LIMITS[kind], type=int))
+
+    def save_undo_retention(self, retention):
+        """Keep changes for as long as Settings now say. Changes Undo holds now are only removed after asking."""
+        if retention == self.history.retention:
+            return
+        dropped = self.history.would_drop(retention)
+        if dropped and QMessageBox.question(
+                self, tr("Undo history"), plural(dropped, "The new limit removes {v0} change from Undo now. It cannot be undone after that. Continue?",
+                                                 "The new limit removes {v0} changes from Undo now. They cannot be undone after that. Continue?").format(v0=dropped),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            self.statusBar().showMessage(tr("Undo keeps changes as before."), 8000)
+            return
+        self.settings.setValue("undo/limit", retention.kind)
+        self.settings.setValue(f"undo/{retention.kind}", retention.value)
+        self.history.retention = retention
+        removed = self.history.prune()
+        if removed:
+            self.statusBar().showMessage(plural(removed, "Removed {v0} older change from Undo.", "Removed {v0} older changes from Undo.").format(v0=removed), 8000)
 
     def subtitle_options(self):
         return SubtitleOptions(

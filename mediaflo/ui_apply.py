@@ -9,6 +9,7 @@ from .i18n import plural, tr
 from .batch_rename import rename_entry
 from .core import apply_item, artwork_sidecar_path, guess, describe_apply, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
+from .history import blocked_by
 from .providers import make_client
 from .posters import best_poster, existing_posters, poster_jobs, write_poster
 
@@ -230,7 +231,7 @@ class Applying:
         if not batches:
             QMessageBox.information(self, tr("Undo"), tr("There is nothing to undo."))
             return
-        dialog = UndoDialog(batches, self)
+        dialog = UndoDialog(batches, self, blocked_by(batches))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         batch = next(batch for batch in batches if batch["id"] == dialog.selected_id)
