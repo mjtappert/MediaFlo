@@ -3,7 +3,8 @@
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from .i18n import plural, tr
-from .core import (DEFAULT_LABELS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_FIELDS, MEDIA_SAMPLES, filled_labels,
+from . import appsettings
+from .core import (DEFAULT_LABELS, ID_SAMPLES, MEDIA_FIELDS, MEDIA_SAMPLES, filled_labels,
                    label_error, media_values, parse_labels, proposed_filename, uses_media)
 from .properties import read_media_details
 
@@ -12,12 +13,10 @@ class Naming:
     def naming(self):
         """How names are proposed: whether release tags are kept, the name templates, whether details read from
         the video are in upper case, and the subtitle settings that end a subtitle's name with its language."""
-        return (self.settings.value("filenames/keep_tags", False, type=bool), self.name_templates(),
-                self.settings.value("filenames/upper_case_details", False, type=bool), self.subtitle_options())
+        return appsettings.naming(self.settings)
 
     def name_templates(self):
-        return {"movie": self.settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
-                "tv": self.settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str)}
+        return appsettings.name_templates(self.settings)
 
     def label_presets(self):
         return parse_labels(self.settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str))

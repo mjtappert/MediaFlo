@@ -1,0 +1,78 @@
+"""Reading MediaFlo's saved settings, shared by the window and the command line so both behave the same."""
+
+from pathlib import Path
+
+from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths
+
+from . import keystore
+from .core import DEFAULT_TEMPLATES, SubtitleOptions
+from .history import UNDO_LIMITS, Retention
+
+
+def identify_app():
+    """Name the app so settings and app data are found in the same place by the window and the command line."""
+    QCoreApplication.setOrganizationName("MediaFlo")
+    QCoreApplication.setApplicationName("MediaFlo")
+
+
+def state_root():
+    """The folder for Undo history, the saved file list, and files being recovered."""
+    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    return Path(base or Path.home() / ".mediaflo")
+
+
+def subtitle_options(settings):
+    return SubtitleOptions(settings.value("subtitles/default_language", "", type=str),
+                           settings.value("subtitles/rename_standard", True, type=bool),
+                           settings.value("subtitles/rename_captions", True, type=bool),
+                           settings.value("filenames/thumbnails", "keep", type=str))
+
+
+def name_templates(settings):
+    return {"movie": settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
+            "tv": settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str)}
+
+
+def naming(settings):
+    """What proposed_filename() needs after the file: whether release tags are kept, the name templates, whether
+    details read from the video are in upper case, and the subtitle settings."""
+    return (settings.value("filenames/keep_tags", False, type=bool), name_templates(settings),
+            settings.value("filenames/upper_case_details", False, type=bool), subtitle_options(settings))
+
+
+def undo_retention(settings):
+    """How long Undo keeps changes: 30 days unless chosen otherwise."""
+    kind = settings.value("undo/limit", "days", type=str)
+    kind = kind if kind in UNDO_LIMITS else "days"
+    return Retention(kind, settings.value(f"undo/{kind}", UNDO_LIMITS[kind], type=int))
+
+
+def metadata_source(settings):
+    return settings.value("metadata/source", "tmdb", type=str)
+
+
+def match_episodes_by_title(settings):
+    return settings.value("metadata/match_episodes", "number", type=str) == "title"
+
+
+def language_settings(settings):
+    """(metadata language, artwork language, country)."""
+    return (settings.value("metadata/language", "en", type=str), settings.value("artwork/language", "en", type=str),
+            settings.value("metadata/country", "US", type=str))
+
+
+def source_keys(settings):
+    """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
+    keys = {}
+    for source in [metadata_source(settings), "tmdb", "tvdb", "tvmaze"]:
+        if source in keys:
+            continue
+        key = "" if source == "tvmaze" else keystore.load_key(settings, source)
+        if key or source == "tvmaze":
+            keys[source] = key
+    return keys
+
+
+def open_settings():
+    identify_app()
+    return QSettings()

@@ -1,0 +1,145 @@
+"""Builds MediaFlo for Apple Silicon Macs: MediaFlo.app, with the console mediaflo-cli inside it, and
+MediaFlo-<version>-macOS.dmg. On a Mac, after packaging/macos/build_ffmpeg.sh and with MediaFlo's requirements and
+PyInstaller installed, run from anywhere:
+
+    python packaging/macos/build.py
+
+The app is signed ad hoc, which Apple Silicon requires to run it, but not with an Apple Developer certificate, so the
+first time it is opened macOS asks to confirm it. Each step is checked: the app is started in smoke-test mode, which
+must find the bundled FFmpeg and the macOS Keychain, mediaflo-cli must report the version, and the disk image must
+hold the app.
+"""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+LAUNCHERS = HERE.parent / "windows"
+BUILD = ROOT / "build" / "macos"
+DIST = ROOT / "dist"
+FFMPEG = ROOT / "mediaflo" / "vendor" / "ffprobe" / "macos-arm64"
+ICON_SIZES = (16, 32, 128, 256, 512)
+
+
+def windows_build():
+    """The Windows build script, for the version and the icon drawing it already has."""
+    spec = importlib.util.spec_from_file_location("windows_build", LAUNCHERS / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_icon(svg, target):
+    """An .icns drawn from the SVG at every size macOS uses, the larger ones twice as dense for Retina screens."""
+    render = windows_build().render
+    iconset = target.with_suffix(".iconset")
+    shutil.rmtree(iconset, ignore_errors=True)
+    iconset.mkdir(parents=True)
+    for size in ICON_SIZES:
+        render(svg, size).save(str(iconset / f"icon_{size}x{size}.png"))
+        render(svg, size * 2).save(str(iconset / f"icon_{size}x{size}@2x.png"))
+    subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(target)], check=True)
+    return target
+
+
+def bundled_data():
+    package = ROOT / "mediaflo"
+    vendor = package / "vendor" / "ffprobe"
+    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
+            (FFMPEG, "mediaflo/vendor/ffprobe/macos-arm64"), (vendor / "GPL-3.0.txt", "mediaflo/vendor/ffprobe"),
+            (vendor / "README.md", "mediaflo/vendor/ffprobe")]
+
+
+def pyinstaller_spec(icon, version):
+    """One app holding the windowed MediaFlo and the console mediaflo-cli, which share Python, Qt, and MediaFlo."""
+    data = [(str(source), target) for source, target in bundled_data()]
+    plist = {"CFBundleShortVersionString": version, "CFBundleVersion": version, "NSHighResolutionCapable": True,
+             "LSMinimumSystemVersion": "12.0", "NSHumanReadableCopyright": "MediaFlo contributors"}
+    return f"""# Made by packaging/macos/build.py; changes here are lost on the next build.
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+
+common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring"),
+              hiddenimports=collect_submodules("keyring.backends"), excludes=["tkinter"])
+app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)
+cli = Analysis([{str(LAUNCHERS / "cli.py")!r}], **common)
+app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r}, console=False,
+              target_arch="arm64", upx=False)
+cli_exe = EXE(PYZ(cli.pure), cli.scripts, [], exclude_binaries=True, name="mediaflo-cli", console=True,
+              target_arch="arm64", upx=False)
+folder = COLLECT(app_exe, app.binaries, app.datas, cli_exe, cli.binaries, cli.datas, name="MediaFlo", upx=False)
+BUNDLE(folder, name="MediaFlo.app", icon={str(icon)!r}, bundle_identifier="io.github.mjtappert.mediaflo", info_plist={plist!r})
+"""
+
+
+def smoke_test(app, version):
+    """Start the built app in smoke-test mode and run mediaflo-cli; raises if either did not work."""
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / "report.json"
+        environment = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        result = subprocess.run([str(app / "Contents" / "MacOS" / "MediaFlo"), "--smoke-test", str(report)], env=environment, timeout=180)
+        found = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+    print(f"Smoke test of {app.name}: {json.dumps(found)}")
+    if result.returncode or not found.get("frozen"):
+        raise SystemExit(f"{app} did not start correctly (exit code {result.returncode}).")
+    for tool in ("ffprobe", "ffmpeg"):
+        if "MediaFlo.app" not in (found.get(tool) or ""):
+            raise SystemExit(f"{app} did not run its own {tool}: {found.get(tool)}")
+    # keyring's macOS Keychain backend is keyring.backends.macOS.Keyring.
+    if found.get("keyring") != "Keyring":
+        raise SystemExit(f"{app} could not reach the macOS Keychain: {found.get('keyring')}")
+    output = subprocess.run([str(app / "Contents" / "MacOS" / "mediaflo-cli"), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+    print(f"mediaflo-cli --version: {output}")
+    if output != f"MediaFlo {version}":
+        raise SystemExit(f"mediaflo-cli did not report MediaFlo {version}.")
+
+
+def make_disk_image(app, version):
+    """MediaFlo-<version>-macOS.dmg, holding the app beside a link to Applications to drag it onto."""
+    staging = BUILD / "dmg"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    subprocess.run(["ditto", str(app), str(staging / app.name)], check=True)
+    (staging / "Applications").symlink_to("/Applications")
+    image = DIST / f"MediaFlo-{version}-macOS.dmg"
+    image.unlink(missing_ok=True)
+    subprocess.run(["hdiutil", "create", "-volname", "MediaFlo", "-srcfolder", str(staging), "-ov", "-format", "UDZO", str(image)], check=True)
+    with tempfile.TemporaryDirectory() as mount:
+        subprocess.run(["hdiutil", "attach", str(image), "-nobrowse", "-readonly", "-mountpoint", mount], check=True, stdout=subprocess.DEVNULL)
+        try:
+            if not (Path(mount) / "MediaFlo.app" / "Contents" / "MacOS" / "mediaflo-cli").is_file():
+                raise SystemExit(f"{image.name} does not hold MediaFlo.app with mediaflo-cli.")
+        finally:
+            subprocess.run(["hdiutil", "detach", mount], check=True, stdout=subprocess.DEVNULL)
+    print(f"Built {image} ({image.stat().st_size // 1_000_000} MB)")
+    return image
+
+
+def main():
+    if sys.platform != "darwin":
+        raise SystemExit("The macOS build runs on macOS.")
+    if not (FFMPEG / "bin" / "ffprobe").is_file():
+        raise SystemExit(f"Build FFmpeg first: sh {HERE / 'build_ffmpeg.sh'}")
+    version = windows_build().app_version()
+    BUILD.mkdir(parents=True, exist_ok=True)
+    icon = make_icon(ROOT / "mediaflo" / "assets" / "mediaflo.svg", BUILD / "MediaFlo.icns")
+    spec = BUILD / "MediaFlo.spec"
+    spec.write_text(pyinstaller_spec(icon, version), encoding="utf-8")
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(DIST),
+                    "--workpath", str(BUILD / "pyinstaller"), str(spec)], check=True)
+    app = DIST / "MediaFlo.app"
+    # Apple Silicon only runs signed code; an ad-hoc signature over the whole app, after PyInstaller has finished.
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    smoke_test(app, version)
+    make_disk_image(app, version)
+
+
+if __name__ == "__main__":
+    main()

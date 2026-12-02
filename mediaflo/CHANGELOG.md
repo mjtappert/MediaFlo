@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.4.0
+
+A command line for every platform, and MediaFlo for Apple Silicon Macs.
+
+### Changes you'll notice
+
+- **A command line.** `mediaflo-cli scan`, `match`, `rename`, and `undo` work from a terminal with the same settings, keys, and Undo history as the app. `match` lists each file's results to pick with the arrow keys, then the files to apply, ticked with Space; `--auto`, `--yes`, `--dry-run`, and `--json` are there for scripts. Linux installs it in `~/.local/bin`, and the Windows installer can add it to your PATH.
+- **MediaFlo for Apple Silicon Macs.** Download `MediaFlo-<version>-macOS.dmg` and drag MediaFlo to Applications. FFmpeg 9.1 is included; the app is not yet signed by Apple, so the first launch needs **Open Anyway** in System Settings → Privacy & Security.
+
 ## 1.3.0
 
 FFmpeg 9.1, a clearer Review changes window, regional subtitle languages, and plainer text throughout.

@@ -3,36 +3,27 @@
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import tr
-from . import keystore
-from .core import SOURCE_NAMES, fetch_candidate, proposed_filename
+from . import appsettings
+from .core import SOURCE_NAMES, fetch_candidate
 from .dialogs import MatchReviewDialog, ResultsDialog
 from .providers import make_client
-from .ui_helpers import gather_candidates, make_clients, use_candidate_identity
+from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
 
 
 class Matching:
     def metadata_source(self):
-        return self.settings.value("metadata/source", "tmdb", type=str)
+        return appsettings.metadata_source(self.settings)
 
     def match_episodes_by_title(self):
-        return self.settings.value("metadata/match_episodes", "number", type=str) == "title"
+        return appsettings.match_episodes_by_title(self.settings)
 
     def language_settings(self):
         """(metadata language, artwork language, country) from Settings → Metadata."""
-        return (self.settings.value("metadata/language", "en", type=str),
-                self.settings.value("artwork/language", "en", type=str),
-                self.settings.value("metadata/country", "US", type=str))
+        return appsettings.language_settings(self.settings)
 
     def source_keys(self):
         """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
-        keys = {}
-        for source in [self.metadata_source(), "tmdb", "tvdb", "tvmaze"]:
-            if source in keys:
-                continue
-            key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
-            if key or source == "tvmaze":
-                keys[source] = key
-        return keys
+        return appsettings.source_keys(self.settings)
 
     def find_matches(self):
         if self.busy:
@@ -200,15 +191,4 @@ class Matching:
         self.load_current()
 
     def set_match(self, item, result):
-        values, artwork, image_type, warning, item.tmdb_id = result
-        item.tmdb_artwork, item.tmdb_artwork_type = artwork, image_type
-        item.values = {**item.existing, **values}
-        item.proposed = dict(item.values)
-        try:
-            item.filename = proposed_filename(item, *self.naming())
-        except ValueError:
-            item.filename = item.path.name
-        item.matched = True
-        item.match_signature = (item.kind, item.query, item.season, item.episode)
-        item.status = "Ready for review"
-        return warning
+        return set_match(item, result, self.naming())

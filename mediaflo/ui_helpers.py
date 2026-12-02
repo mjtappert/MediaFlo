@@ -3,9 +3,9 @@
 from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
-from .core import (CONFIDENCE_ORDER, SUBTITLE_FLAGS, SOURCE_NAMES, find_candidates, sidecar_kind, subtitle_concern,
-                   subtitle_link_concern)
-from .providers import make_client
+from .core import SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
+# Kept here as well, for the parts of the window that import them from this module.
+from .matching import gather_candidates, make_clients, use_candidate_identity  # noqa: F401
 
 
 # The review tabs are narrower than Settings, so their labels take less room.
@@ -94,29 +94,6 @@ def sidecar_pill(item, entries):
 
 QUEUE_FILTERS = (("all", "All"), ("match", "Needs a match"), ("check", "Check"), ("attention", "Needs attention"),
                  ("ready", "Ready"), ("done", "Done"))
-
-
-def use_candidate_identity(item, candidate):
-    if candidate.inferred:
-        item.query, _, item.season, item.episode = candidate.inferred
-        item.kind = "tv"
-
-
-def make_clients(keys, languages=("en", "en", "US")):
-    return {source: make_client(source, key, *languages) for source, key in keys.items()}
-
-
-def gather_candidates(clients, item, match_by_title=False):
-    """Search every source for one file. Returns (item, candidates best first, error text if nothing was found)."""
-    candidates, errors = [], []
-    for index, (source, client) in enumerate(clients.items()):
-        try:
-            candidates += [(index, candidate) for candidate in find_candidates(client, item, match_by_title)]
-        except Exception as error:
-            errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[source], v1=client.redact(error)))
-    candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
-    ordered = [candidate for _, candidate in candidates]
-    return item, ordered, "" if ordered else "; ".join(errors)
 
 
 def read_image_file(filename):

@@ -1,0 +1,57 @@
+name: macOS app
+
+# Builds MediaFlo.app and MediaFlo-<version>-macOS.dmg for Apple Silicon Macs and checks that the app starts, finds its
+# own FFmpeg and the macOS Keychain, and that mediaflo-cli runs. FFmpeg 9.1 is built from source, since FFmpeg-Builds
+# publishes no macOS builds, and kept in the cache until the build script changes. Pushes to branches keep the disk
+# image as a workflow artifact for a week; published releases get it attached.
+on:
+  push:
+    branches-ignore: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read the app version
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' mediaflo/__init__.py)"
+          tag="${{ github.event.release.tag_name }}"
+          if [ -n "$tag" ] && [ "v$version" != "$tag" ]; then echo "Tag $tag does not match version $version"; exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Restore FFmpeg from the cache
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: mediaflo/vendor/ffprobe/macos-arm64
+          key: ffmpeg-macos-arm64-${{ hashFiles('packaging/macos/build_ffmpeg.sh') }}
+      - name: Build FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: sh packaging/macos/build_ffmpeg.sh
+      - name: Install Python packages
+        run: python -m pip install --disable-pip-version-check -r requirements.txt "pyinstaller>=6.10,<7"
+      - name: Build and check the app and the disk image
+        run: python packaging/macos/build.py
+      - name: Keep the disk image
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaFlo-${{ env.VERSION }}-macOS
+          path: dist/MediaFlo-${{ env.VERSION }}-macOS.dmg
+          retention-days: 7
+      - name: Attach it to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "dist/MediaFlo-${{ env.VERSION }}-macOS.dmg" --clobber

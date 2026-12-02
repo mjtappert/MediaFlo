@@ -1133,6 +1133,10 @@ FRENCH.update({
     "A subtitle listed on its own: applying it only renames it.": "Un sous-titre listé seul : l'appliquer ne fait que le renommer.",
     "An image listed on its own: applying it only renames it.": "Une image listée seule : l'appliquer ne fait que la renommer.",
     "Episode thumbnails": "Vignettes d'épisode",
+    "The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.":
+        "La nouvelle version est enregistrée ici :\n{v0}\n\nL'ouvrir maintenant ? MediaFlo se ferme d'abord ; faites glisser le nouveau MediaFlo dans Applications pour remplacer celui-ci.",
+    "Rename {v0} file?": "Renommer {v0} fichier ?",
+    "Rename {v0} files?": "Renommer {v0} fichiers ?",
     'Nothing is written until you apply.': "Rien n'est écrit avant l'application.",
     'Move': 'Déplacer',
     'Rename': 'Renommer',

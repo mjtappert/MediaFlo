@@ -1,0 +1,402 @@
+"""MediaFlo on the command line: scan, match, batch rename, and undo, with the same settings, API keys, naming, and
+Undo history as the window. In a terminal, results are picked with the arrow keys and files ticked with Space;
+--auto and --yes make the same choices without asking, for scripts."""
+
+import argparse
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from . import __version__, appsettings
+from .batch_rename import rename_entry, rename_plan
+from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collect, collect_sidecars,
+                   fetch_candidate, guess, plan_apply, proposed_filename, read_existing, unlinked_sidecars, uses_media)
+from .history import History, blocked_by, undo_steps
+from .i18n import plural
+from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
+from .providers import make_client
+
+CONFIDENCE_WORDS = {"exact": "exact title", "close": "similar title", "weak": "different title"}
+
+
+class Stop(Exception):
+    """Ends the command with a message and an exit code."""
+
+    def __init__(self, message, code=2):
+        super().__init__(message)
+        self.code = code
+
+
+def interactive():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def load_items(paths):
+    """The videos in `paths`, and the subtitles and thumbnails no video claims, read as the window reads them."""
+    missing = [str(path) for path in paths if not Path(path).exists()]
+    if missing:
+        raise Stop("Not found: " + ", ".join(missing))
+    items, problems = [], []
+    for path in collect(paths):
+        item = guess(path)
+        try:
+            read_existing(item)
+        except Exception as error:
+            problems.append(f"{path.name}: {error}")
+            continue
+        item.values = item.existing.copy()
+        items.append(item)
+    items += [guess(path) for path in unlinked_sidecars(collect_sidecars(paths), items, chosen=paths)]
+    return items, problems
+
+
+def search_text(item):
+    if item.kind == "tv":
+        return f"TV · {item.query or '?'} S{item.season:02d}E{item.episode:02d}"
+    return f"Movie · {item.query or '?'}"
+
+
+def candidate_text(item, candidate):
+    year = f" ({candidate.year})" if candidate.year else ""
+    episode = ""
+    if candidate.inferred:
+        episode = f" S{candidate.inferred[2]:02d}E{candidate.inferred[3]:02d}"
+    elif item.kind == "tv":
+        episode = f" S{item.season:02d}E{item.episode:02d}"
+    return f"{candidate.title}{year}{episode} · {SOURCE_NAMES.get(candidate.source, candidate.source)} · {CONFIDENCE_WORDS.get(candidate.confidence, '')}"
+
+
+def ask(question):
+    """Ask a questionary question; Ctrl+C stops the command instead of returning None."""
+    try:
+        return question.unsafe_ask()
+    except KeyboardInterrupt:
+        raise Stop("Stopped. Nothing more was changed.", 130) from None
+
+
+def choose_candidate(item, candidates):
+    """The result to use for `item`, "search" to search again with another title, or None to skip it."""
+    import questionary
+
+    choices = [questionary.Choice(candidate_text(item, candidate), value=candidate) for candidate in candidates]
+    choices += [questionary.Choice("Search with a different title…", value="search"), questionary.Choice("Skip this file", value=None)]
+    return ask(questionary.select(f"{item.path.name}  ({search_text(item)})", choices=choices,
+                                  instruction="(↑/↓ to move, Enter to pick)"))
+
+
+def read_details(item, naming):
+    """Read the video details a template or label asks for, and propose the name again with them."""
+    templates = list(naming[1].values())
+    if item.media is not None or not any(map(uses_media, [*templates, *item.labels])):
+        return
+    from .properties import read_media_details
+
+    item.media = read_media_details(item.path) or {}
+    try:
+        item.filename = proposed_filename(item, *naming)
+    except ValueError:
+        pass
+
+
+def match_items(items, settings, args, out):
+    """Match each file, asking which result to use or taking the top one with --auto. Returns the matched files."""
+    keys = appsettings.source_keys(settings)
+    if args.source:
+        if args.source not in keys:
+            raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Metadata first.")
+        keys = {args.source: keys[args.source]}
+    languages = appsettings.language_settings(settings)
+    clients, tvmaze = make_clients(keys, languages), make_client("tvmaze", "", *languages)
+    by_title, naming = appsettings.match_episodes_by_title(settings), appsettings.naming(settings)
+    asking = interactive() and not args.auto and not args.json
+    matched = []
+    for item in items:
+        while True:
+            _, candidates, error = gather_candidates(clients, item, by_title)
+            if not candidates:
+                out(f"✗ {item.path.name}: {error or 'No matches found'}")
+                choice = None
+                if asking:
+                    import questionary
+
+                    choice = ask(questionary.select(f"{item.path.name}: no matches", choices=[
+                        questionary.Choice("Search with a different title…", value="search"), questionary.Choice("Skip this file", value=None)]))
+            elif asking:
+                choice = choose_candidate(item, candidates)
+            elif candidates[0].confidence in ("exact", "close") or args.accept_weak:
+                choice = candidates[0]
+            else:
+                out(f"? {item.path.name}: skipped, the top result has a different title ({candidates[0].title}). Use --accept-weak to take it.")
+                choice = None
+            if choice != "search":
+                break
+            import questionary
+
+            item.query = ask(questionary.text("Title to search for:", default=item.query)).strip() or item.query
+        if choice is None:
+            continue
+        try:
+            result = fetch_candidate(clients[choice.source], item, choice, tvmaze)
+        except Exception as error:
+            out(f"✗ {item.path.name}: {clients[choice.source].redact(error)}")
+            continue
+        use_candidate_identity(item, choice)
+        item.match_source = choice.source
+        set_match(item, result, naming)
+        item.match_confidence = choice.confidence
+        read_details(item, naming)
+        matched.append(item)
+    return matched
+
+
+def apply_options(settings, args):
+    destination = settings.value("output/directory", "", type=str)
+    moving = bool(destination) and settings.value("output/move_files", True, type=bool) and not args.here
+    return {"sidecar": args.sidecar, "subtitles": settings.value("subtitles/rename", True, type=bool),
+            "subtitle_options": appsettings.subtitle_options(settings), "destination": destination if moving else "",
+            "organize_tv": moving and settings.value("output/organize_tv", False, type=bool),
+            "nfo": settings.value("output/write_nfo", False, type=bool)}
+
+
+def preview(items, peers, options, out, verbose):
+    """Print what applying will do to each file. Returns [(item, plan or None, error)]."""
+    rows, listings = [], {}
+    for item in items:
+        try:
+            plan = plan_apply(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
+                              options["destination"], options["organize_tv"], listings)
+        except (OSError, ValueError) as error:
+            rows.append((item, None, str(error)))
+            out(f"✗ {item.path.name}\n    {error}")
+            continue
+        steps = apply_steps(item, plan, options["nfo"])
+        rows.append((item, plan, ""))
+        out(f"✓ {item.path.name}\n    → {plan.target.name if plan.target.parent == item.path.parent else plan.target}\n    {change_summary(steps)}")
+        if verbose:
+            out("".join(f"      - {text}\n" for _, text, _ in steps).rstrip("\n"))
+    return rows
+
+
+def pick_files(rows, message):
+    """The files to go ahead with: all of them, or the ones left ticked in a checklist."""
+    import questionary
+
+    return ask(questionary.checkbox(message, choices=[questionary.Choice(f"{item.path.name} → {plan.target.name}", value=item, checked=True)
+                                                      for item, plan, _ in rows], instruction="(Space to tick or untick, Enter to confirm)"))
+
+
+def history(settings):
+    return History(appsettings.state_root() / "history", appsettings.undo_retention(settings))
+
+
+def command_scan(args):
+    items, problems = load_items(args.paths)
+    if args.json:
+        print(json.dumps([{"file": str(item.path), "kind": item.kind, "title": item.query, "season": item.season,
+                           "episode": item.episode} for item in items], ensure_ascii=False, indent=1))
+    else:
+        for item in items:
+            print(f"{item.path.name}\n    {search_text(item)}")
+        print(plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)))
+    for problem in problems:
+        print("Could not read " + problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+def command_match(args):
+    settings = appsettings.open_settings()
+    out = (lambda text: print(text, file=sys.stderr)) if args.json else print
+    items, problems = load_items(args.paths)
+    for problem in problems:
+        out("Could not read " + problem)
+    matched = match_items(items, settings, args, out)
+    if not matched:
+        out("Nothing was matched.")
+        return 1
+    options = apply_options(settings, args)
+    peers = [replace(item, values=item.values.copy()) for item in items]
+    out("")
+    rows = preview(matched, peers, options, out, args.verbose)
+    ready = [row for row in rows if row[1] is not None]
+    failed = len(rows) - len(ready)
+    chosen = []
+    if args.dry_run or not ready:
+        out("Nothing was changed.")
+    elif args.yes:
+        chosen = [item for item, _, _ in ready]
+    elif interactive() and not args.json:
+        chosen = pick_files(ready, "Apply which files?")
+    else:
+        out("Nothing was changed. Use --yes to apply without asking.")
+    results, logs = [], []
+    backup = appsettings.state_root() / "recovery" if settings.value("output/write_in_place", True, type=bool) else None
+    for item in chosen:
+        try:
+            warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
+                                  options["destination"], options["organize_tv"], options["nfo"], backup)
+            out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))
+            results.append((item, "done", warnings))
+            logs.append(item.undo_log)
+        except Exception as error:
+            out(f"✗ {item.path.name}: {error}")
+            results.append((item, "failed", [str(error)]))
+    if logs:
+        history(settings).record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
+    if args.json:
+        done = {id(item): (status, notes) for item, status, notes in results}
+        print(json.dumps([{"file": str(item.path), "new_name": plan.target.name if plan else None, "target": str(plan.target) if plan else None,
+                           "error": error or None, "result": done.get(id(item), ("not applied", []))[0],
+                           "warnings": done.get(id(item), ("", []))[1]} for item, plan, error in rows], ensure_ascii=False, indent=1))
+    return 1 if failed or any(status == "failed" for _, status, _ in results) else 0
+
+
+def command_rename(args):
+    settings = appsettings.open_settings()
+    items, problems = load_items(args.paths)
+    for problem in problems:
+        print("Could not read " + problem, file=sys.stderr)
+    if not items:
+        raise Stop("No files to rename.")
+    subtitles = settings.value("subtitles/rename", True, type=bool) and not args.no_subtitles
+    try:
+        plan = rename_plan(items, args.pattern, args.step, subtitles, appsettings.subtitle_options(settings), items, not args.separate_numbers)
+    except (OSError, ValueError) as error:
+        raise Stop(str(error)) from None
+    for entry in plan:
+        print(f"{entry.item.path.name}\n    → {entry.target.name}" + "".join(f"\n    subtitle {old.name} → {new.name}" for old, new in entry.subtitles))
+    if args.dry_run:
+        print("Nothing was changed.")
+        return 0
+    if not args.yes:
+        if not interactive():
+            print("Nothing was changed. Use --yes to rename without asking.")
+            return 0
+        import questionary
+
+        if not ask(questionary.confirm(plural(len(plan), "Rename {v0} file?", "Rename {v0} files?").format(v0=len(plan)), default=False)):
+            print("Nothing was changed.")
+            return 0
+    logs, failed = [], False
+    for entry in plan:
+        old = entry.item.path
+        try:
+            warnings = rename_entry(entry)
+        except OSError as error:
+            print(f"✗ {old.name}: {error}. Stopped; the files after it were not renamed.", file=sys.stderr)
+            failed = True
+            break
+        print(f"{'⚠' if warnings else '✓'} {old.name} → {entry.target.name}" + "".join(f"\n    {warning}" for warning in warnings))
+        logs.append({"original": str(old), "current": str(entry.target), "created": [], "tags": None, "had_artwork": False, "artwork": None,
+                     "renames": [(str(old), str(entry.target)), *((str(a), str(b)) for a, b in entry.subtitles)]})
+    if logs:
+        history(settings).record(plural(len(logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(logs)), logs)
+    return 1 if failed else 0
+
+
+def command_undo(args):
+    settings = appsettings.open_settings()
+    store = history(settings)
+    batches = store.batches()
+    if not batches:
+        print("There is nothing to undo.")
+        return 0
+    newest_first = list(reversed(batches))
+    if args.list or not (args.last or args.change or interactive()):
+        for batch in newest_first:
+            names = ", ".join(Path(entry["original"]).name for entry in batch["entries"][:3]) + ("…" if len(batch["entries"]) > 3 else "")
+            print(f"{batch['id'][:8]}  {batch['time'].replace('T', ' ')}  {batch['description']}  ({names})")
+        return 0
+    if args.last:
+        batch = newest_first[0]
+    elif args.change:
+        found = [batch for batch in batches if batch["id"].startswith(args.change)]
+        if len(found) != 1:
+            raise Stop(f"No single change starts with {args.change}. See mediaflo-cli undo --list.")
+        batch = found[0]
+    else:
+        import questionary
+
+        batch = ask(questionary.select("Undo which change?", choices=[
+            questionary.Choice(f"{batch['time'].replace('T', ' ')}  {batch['description']}", value=batch) for batch in newest_first],
+            instruction="(↑/↓ to move, Enter to pick)"))
+    blocker = blocked_by(batches).get(batch["id"])
+    if blocker:
+        raise Stop(f"Undo “{blocker['description']}” from {blocker['time'].replace('T', ' ')} first; it changed some of the same files.")
+    print(f"{batch['description']} · {batch['time'].replace('T', ' ')}")
+    for entry in batch["entries"]:
+        print(f"  {Path(entry.get('current') or entry['original']).name}")
+        for text, problem in undo_steps(entry):
+            print(f"    {'⚠ ' if problem else '- '}{text}")
+    if not args.yes:
+        if not interactive():
+            print("Nothing was changed. Use --yes to undo without asking.")
+            return 0
+        import questionary
+
+        if not ask(questionary.confirm("Undo this change?", default=False)):
+            print("Nothing was changed.")
+            return 0
+    description, problems = store.undo(batch["id"])
+    for problem in problems:
+        print("⚠ " + problem, file=sys.stderr)
+    print(f"Undid “{description}”.")
+    return 1 if problems else 0
+
+
+def parser():
+    main = argparse.ArgumentParser(prog="mediaflo-cli", description="Match, rename, and tag movies and TV episodes with MediaFlo's settings.")
+    main.add_argument("--version", action="version", version=f"MediaFlo {__version__}")
+    commands = main.add_subparsers(dest="command", required=True)
+    scan = commands.add_parser("scan", help="list the files MediaFlo finds and how it reads their names")
+    scan.add_argument("paths", nargs="+", help="files or folders; folders are searched with their subfolders")
+    scan.add_argument("--json", action="store_true", help="print the list as JSON")
+    scan.set_defaults(run=command_scan)
+    match = commands.add_parser("match", help="match files, preview the changes, and apply them")
+    match.add_argument("paths", nargs="+", help="files or folders; folders are searched with their subfolders")
+    match.add_argument("--auto", action="store_true", help="take each file's top result instead of asking")
+    match.add_argument("--accept-weak", action="store_true", help="with --auto, also take a top result whose title differs")
+    match.add_argument("--source", choices=sorted(SOURCE_NAMES), help="search only this source")
+    match.add_argument("--dry-run", action="store_true", help="only show what would change")
+    match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")
+    match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")
+    match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
+    match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")
+    match.add_argument("--json", action="store_true", help="print the results as JSON; implies --auto")
+    match.set_defaults(run=command_match)
+    rename = commands.add_parser("rename", help="rename files with a pattern, as Batch rename does")
+    rename.add_argument("paths", nargs="+", help="files or folders, numbered in name order")
+    rename.add_argument("--pattern", required=True, help='new name without the extension, such as "Show - S01E<Inc Nr:01>"; <Original> is the old name')
+    rename.add_argument("--step", type=int, default=1, help="how much the counter goes up per file (default 1)")
+    rename.add_argument("--no-subtitles", action="store_true", help="leave linked subtitles alone")
+    rename.add_argument("--separate-numbers", action="store_true", help="number each subtitle language on its own")
+    rename.add_argument("--dry-run", action="store_true", help="only show the new names")
+    rename.add_argument("--yes", action="store_true", help="rename without asking")
+    rename.set_defaults(run=command_rename)
+    undo = commands.add_parser("undo", help="undo a change made in MediaFlo or here")
+    undo.add_argument("change", nargs="?", help="the start of a change's ID, from --list")
+    undo.add_argument("--list", action="store_true", help="list the changes that can be undone, newest first")
+    undo.add_argument("--last", action="store_true", help="undo the most recent change")
+    undo.add_argument("--yes", action="store_true", help="undo without asking")
+    undo.set_defaults(run=command_undo)
+    return main
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        # A console that cannot show ✓ or → shows a placeholder instead of stopping the command.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    args = parser().parse_args(argv)
+    if getattr(args, "json", False):
+        args.auto = True
+    appsettings.identify_app()
+    try:
+        return args.run(args)
+    except Stop as stop:
+        print(stop, file=sys.stderr)
+        return stop.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

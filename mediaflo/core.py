@@ -12,7 +12,7 @@ from pathlib import Path
 from string import Formatter
 
 import requests
-from .i18n import tr
+from .i18n import plural, tr
 from .nfo import write_nfo
 from .fileops import add_name, claim, move_file
 from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
@@ -1369,6 +1369,25 @@ def apply_steps(item, plan, nfo=False):
         if nfo and not plan.target.with_suffix(".nfo").exists():
             steps.append(("nfo", tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name), 0))
     return steps or [("none", tr("No changes"), 0)]
+
+
+def change_summary(steps):
+    """A few words for what applying does to a file, such as Move · 8 tags · Artwork · 2 subtitles · .nfo."""
+    counts = {}
+    for kind, _, count in steps:
+        counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
+    parts = []
+    for kind, words in (("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
+                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("warning", tr("⚠ MKV tags not written")),
+                        ("none", tr("No changes"))):
+        if kind not in counts:
+            continue
+        if kind == "tags":
+            words = plural(counts[kind], "{v0} tag", "{v0} tags").format(v0=counts[kind])
+        elif kind == "subtitle":
+            words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
+        parts.append(words)
+    return " · ".join(parts)
 
 
 def tag_changer(item):

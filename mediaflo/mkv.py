@@ -6,13 +6,14 @@ MKVToolNix. Tag names follow the ones FFmpeg uses when it converts an MP4 to MKV
 
 import os
 import platform
-import shutil
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .i18n import tr
+from .tools import find_installed
 from .properties import probe_media
 
 MKV_SUFFIXES = {".mkv"}
@@ -25,13 +26,20 @@ IMAGE_TYPES = {"jpeg": ("cover.jpg", "image/jpeg"), "png": ("cover.png", "image/
 
 def tool(name):
     """The path to an MKVToolNix program, or None if it is not installed."""
-    found = shutil.which(name)
+    found = find_installed(name)
     if found:
         return found
     if platform.system() == "Windows":
         for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")):
             candidate = Path(base) / "MKVToolNix" / f"{name}.exe"
             if base and candidate.is_file():
+                return str(candidate)
+    if platform.system() == "Darwin":
+        # The MKVToolNix app keeps its programs inside it; the newest version wins.
+        version = lambda app: [int(number) for number in re.findall(r"\d+", app.name)]
+        for app in sorted(Path("/Applications").glob("MKVToolNix*.app"), key=version, reverse=True):
+            candidate = app / "Contents" / "MacOS" / name
+            if candidate.is_file():
                 return str(candidate)
     return None
 

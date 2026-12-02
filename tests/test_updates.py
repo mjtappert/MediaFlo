@@ -61,6 +61,17 @@ class FetchTests(unittest.TestCase):
         session.get.return_value = response(payload)
         self.assertEqual(fetch_latest(session)["installer_url"], "https://example/setup")
 
+    def test_a_mac_updates_with_the_disk_image(self):
+        from mediaflo.updates import installer_name
+        self.assertEqual(installer_name("9.9.9", "darwin"), "MediaFlo-9.9.9-macOS.dmg")
+        self.assertEqual(installer_name("9.9.9", "win32"), "MediaFlo-9.9.9-Setup.exe")
+        payload = {"tag_name": "v9.9.9", "assets": [{"name": "MediaFlo-9.9.9-Setup.exe", "browser_download_url": "https://example/setup"},
+                                                    {"name": "MediaFlo-9.9.9-macOS.dmg", "browser_download_url": "https://example/dmg"}]}
+        session = MagicMock()
+        session.get.return_value = response(payload)
+        with patch("mediaflo.updates.sys.platform", "darwin"):
+            self.assertEqual(fetch_latest(session)["installer_url"], "https://example/dmg")
+
     def test_download_saves_the_archive_and_removes_partial_files(self):
         folder = Path(tempfile.mkdtemp())
         session = MagicMock()

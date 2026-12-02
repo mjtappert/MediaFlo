@@ -11,12 +11,12 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
-from . import __version__, keystore
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, SubtitleOptions, collect, collect_sidecars, guess, parse_labels,
+from . import __version__, appsettings, keystore
+from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
-from .history import UNDO_LIMITS, History, Retention
+from .history import History
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout
@@ -359,8 +359,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @staticmethod
     def installed():
-        """Whether this copy was installed with the Windows installer (a packaged MediaFlo.exe) rather than run from
-        the MediaFlo folder; installed copies update with the installer."""
+        """Whether this copy is a packaged MediaFlo.exe or MediaFlo.app rather than run from the MediaFlo folder;
+        packaged copies update with the Windows installer or the Mac disk image."""
         return bool(getattr(sys, "frozen", False))
 
     def download_update(self, latest):
@@ -376,7 +376,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                         self.update_downloaded, message="Downloading the update…")
 
     def installer_downloaded(self, path):
-        """Offer to run the new installer now; MediaFlo closes so the installer can replace it."""
+        """Offer to run the new installer now; MediaFlo closes so the installer can replace it. On a Mac, the disk
+        image is opened, and the new MediaFlo is dragged over the old one."""
+        if sys.platform == "darwin":
+            if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+            return
         if QMessageBox.question(self, tr("Update downloaded"),
                                 tr("The installer for the new version is saved at:\n{v0}\n\nInstall it now? MediaFlo closes first, and your settings and file list are kept.").format(v0=path),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -462,10 +468,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.read_details_for_names(self.items)
 
     def undo_retention(self):
-        """How long Undo keeps changes, from Settings → Appearance: 30 days unless chosen otherwise."""
-        kind = self.settings.value("undo/limit", "days", type=str)
-        kind = kind if kind in UNDO_LIMITS else "days"
-        return Retention(kind, self.settings.value(f"undo/{kind}", UNDO_LIMITS[kind], type=int))
+        """How long Undo keeps changes, from Settings → Undo history: 30 days unless chosen otherwise."""
+        return appsettings.undo_retention(self.settings)
 
     def save_undo_retention(self, retention):
         """Keep changes for as long as Settings now say. Changes Undo holds now are only removed after asking."""
@@ -486,12 +490,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.statusBar().showMessage(plural(removed, "Removed {v0} older change from Undo.", "Removed {v0} older changes from Undo.").format(v0=removed), 8000)
 
     def subtitle_options(self):
-        return SubtitleOptions(
-            self.settings.value("subtitles/default_language", "", type=str),
-            self.settings.value("subtitles/rename_standard", True, type=bool),
-            self.settings.value("subtitles/rename_captions", True, type=bool),
-            self.settings.value("filenames/thumbnails", "keep", type=str),
-        )
+        return appsettings.subtitle_options(self.settings)
 
     def subtitle_rename_changed(self, enabled):
         self.settings.setValue("subtitles/rename", enabled)
@@ -1148,8 +1147,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @staticmethod
     def state_root():
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-        return Path(base or Path.home() / ".mediaflo")
+        return appsettings.state_root()
 
     @classmethod
     def history_root(cls):
