@@ -1,5 +1,11 @@
 # Change notes
 
+## Unreleased
+
+### Fixes
+
+- After a batch rename, the Match tab searches by each file's new name. A file matched before it was renamed, such as a ripped subtitle that Match all took for a movie, is set to search again with its new name, keeping its details until then; and files listed by an earlier version of MediaFlo, which read their names differently, are no longer mistaken for ones whose search was typed by hand. A search you typed yourself, and the match it found, are still kept.
+
 ## 1.2.3
 
 Subtitles named by disc rippers get their language, Batch rename numbers a title's subtitles together, and thumbnails can drop -thumb.

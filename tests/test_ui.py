@@ -918,6 +918,57 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual((self.folder / "The Flintstones - S02E01.en.srt").read_bytes(), b"subtitle")
         self.assertTrue(paths[1].exists())
 
+    def batch_rename_all(self, pattern):
+        self.window.table.selectAll()
+
+        def accept_dialog(dialog):
+            dialog.pattern.setText(pattern)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BatchRenameDialog, "exec", accept_dialog), patch.object(QMessageBox, "information"):
+            self.window.batch_rename()
+            self.wait_for_worker()
+
+    def test_batch_renamed_subtitles_are_searched_by_their_new_names(self):
+        disc = "THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3"
+        paths = [self.folder / f"{disc}.Title20{number}_eng_4608.srt" for number in (1, 2)]
+        for path in paths:
+            path.write_text("subtitle")
+        add_and_wait(self.window, paths)
+        first, second = self.window.items
+        # The first was matched to the wrong title from its old name; the second was saved by an earlier version, which
+        # read its language as part of the title.
+        first.matched, first.match_signature, first.status = True, (first.kind, first.query, 0, 0), "Ready for review"
+        second.query += " eng 4608"
+        self.window.item_baselines[id(second)] = self.window.item_state(second)
+        self.window.load_current()
+        self.batch_rename_all("The Flintstones - S03E<Inc Nr:01>")
+        self.assertEqual([item.path.name for item in self.window.items], ["The Flintstones - S03E01.en.srt", "The Flintstones - S03E02.en.srt"])
+        for item, episode in ((first, 1), (second, 2)):
+            self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "The Flintstones", 3, episode))
+        self.assertFalse(first.matched)
+        self.assertEqual(first.status, "Search again after renaming")
+        self.assertEqual(second.status, "Needs a match")
+        self.window.table.selectRow(0)
+        self.assertEqual((self.window.query.text(), self.window.kind.currentData(), self.window.season.value(), self.window.episode.value()),
+                         ("The Flintstones", "tv", 3, 1))
+
+    def test_a_search_typed_by_hand_survives_a_batch_rename(self):
+        paths = [self.folder / name for name in ("FLINTSTONES812.mp4", "FLINTSTONES813.mp4")]
+        for path in paths:
+            path.write_bytes(b"video")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, paths)
+        typed, matched = self.window.items
+        self.window.table.selectRow(0)
+        self.window.query.setText("Flintstones")
+        self.window.save_current()
+        matched.query, matched.kind, matched.season, matched.episode = "The Flintstones", "tv", 2, 9
+        matched.matched, matched.match_signature = True, ("tv", "The Flintstones", 2, 9)
+        self.batch_rename_all("Fred <Inc Nr:01>")
+        self.assertEqual((typed.query, typed.kind), ("Flintstones", "movie"))
+        self.assertEqual((matched.query, matched.season, matched.episode, matched.matched), ("The Flintstones", 2, 9, True))
+
     def test_batch_rename_updates_unchanged_baseline_and_requires_confirmation(self):
         path = self.folder / "FLINTSTONES812.mp4"
         path.write_bytes(b"video")

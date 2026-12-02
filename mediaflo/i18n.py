@@ -602,6 +602,7 @@ FRENCH.update({
     "Match failed: ": "Échec de la correspondance : ",
     "Failed: ": "Échec : ",
     "Search again after changing the match": "Recherchez à nouveau après avoir modifié la correspondance",
+    "Search again after renaming": "Recherchez à nouveau après le renommage",
     "Check match: title differs — review": "Vérifier la correspondance : le titre diffère — à relire",
     "Matched to": "Associé à",
     "Cannot identify a single language": "Impossible d'identifier une seule langue",
