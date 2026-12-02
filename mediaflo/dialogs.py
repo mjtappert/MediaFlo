@@ -23,7 +23,7 @@ from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .providers import make_client
 from .mkv import tool as mkv_tool
-from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, track_labels
+from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, tool_version, track_labels
 from .subtitle_cards import LEVEL_COLORS, tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .workers import Worker
@@ -1172,12 +1172,12 @@ class SettingsDialog(QDialog):
         """The programs MediaFlo runs, whether it can find each one, and what is missing without it."""
         card = Card(tr("Tools"), tr("Programs MediaFlo runs to read and write your videos."), label_width=110)
         vendor = Path(__file__).parent / "vendor"
-        for name, location, use, missing in (
-                ("FFprobe", ffprobe_executable(), tr("Reads each video's tracks, resolution, codecs, and languages."),
+        for name, location, flag, use, missing in (
+                ("FFprobe", ffprobe_executable(), "-version", tr("Reads each video's tracks, resolution, codecs, and languages."),
                  tr("Media properties, track comparison, and labels filled in from each video are unavailable. Restore MediaFlo's files or install FFmpeg.")),
-                ("FFmpeg", ffmpeg_executable(), tr("Takes frames from videos for Grab frame."),
+                ("FFmpeg", ffmpeg_executable(), "-version", tr("Takes frames from videos for Grab frame."),
                  tr("Grab frame is unavailable. Restore MediaFlo's files or install FFmpeg.")),
-                ("MKVToolNix", mkv_tool("mkvpropedit"), tr("Writes tags and cover art into MKV files in place, without remuxing them."),
+                ("MKVToolNix", mkv_tool("mkvpropedit"), "--version", tr("Writes tags and cover art into MKV files in place, without remuxing them."),
                  tr("MKV files are still renamed and moved, but their tags and cover art are not written. On Linux, install your distribution's mkvtoolnix package; on Windows, install MKVToolNix from mkvtoolnix.download. Then reopen MediaFlo."))):
             if location and Path(location).is_relative_to(vendor):
                 level, state = "ready", tr("Included with MediaFlo")
@@ -1185,7 +1185,13 @@ class SettingsDialog(QDialog):
                 level, state = "ready", tr("Found at {v0}").format(v0=location)
             else:
                 level, state = "red", tr("Not installed")
-            status = QLabel(f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>")
+            version, build = tool_version(location, flag)
+            details = ""
+            if version:
+                details = " · " + html.escape(tr("version {v0}").format(v0=version))
+                if build.lstrip("nv") != version:
+                    details += f" ({html.escape(build)})"
+            status = QLabel(f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>{details}")
             status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             status.setWordWrap(True)
             card.add_row(name, status, use if location else use + " " + missing)

@@ -1172,6 +1172,7 @@ FRENCH.update({
     "A subtitle listed on its own: applying it only renames it.": "Un sous-titre listé seul : l'appliquer ne fait que le renommer.",
     "An image listed on its own: applying it only renames it.": "Une image listée seule : l'appliquer ne fait que la renommer.",
     "Episode thumbnails": "Vignettes d'épisode",
+    "version {v0}": "version {v0}",
     "Give a title's subtitles in each language, and its thumbnail, one number": "Donner un seul numéro aux sous-titres de chaque langue d'un titre et à sa vignette",
     "Files in one folder whose names differ only by a subtitle language or -thumb, such as Title201_eng.srt and Title201_fra.srt, get the same number.":
         "Les fichiers d'un même dossier dont les noms ne diffèrent que par la langue d'un sous-titre ou -thumb, comme Title201_eng.srt et Title201_fra.srt, reçoivent le même numéro.",

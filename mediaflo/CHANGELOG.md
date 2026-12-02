@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes you'll notice
+
+- **Settings → About lists each tool's version.** The Tools card now shows the version of FFprobe, FFmpeg, and MKVToolNix that MediaFlo runs, whether it came with MediaFlo or was found on your system: for example, version 8.1.3 (n8.1.3-1004-g8524289d26-20261129) for the included FFmpeg.
+
 ### Fixes
 
 - After a batch rename, the Match tab searches by each file's new name. A file matched before it was renamed, such as a ripped subtitle that Match all took for a movie, is set to search again with its new name, keeping its details until then; and files listed by an earlier version of MediaFlo, which read their names differently, are no longer mistaken for ones whose search was typed by hand. A search you typed yourself, and the match it found, are still kept.

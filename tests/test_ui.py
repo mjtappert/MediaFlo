@@ -1741,6 +1741,17 @@ class BatchWorkflowTests(unittest.TestCase):
                 self.assertIn("mkvtoolnix.download", dialog.findChild(QLabel, "attribution").text())
                 dialog.deleteLater()
 
+    def test_about_shows_each_tools_version(self):
+        versions = {"-version": ("8.1.3", "n8.1.3-1004-g8524289d26-20261129"), "--version": ("103.0", "v103.0")}
+        with patch("mediaflo.dialogs.mkv_tool", return_value="/usr/bin/mkvpropedit"), \
+             patch("mediaflo.dialogs.tool_version", side_effect=lambda location, flag: versions[flag]):
+            dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+        self.assertEqual(text.count("version 8.1.3 (n8.1.3-1004-g8524289d26-20261129)"), 2)
+        self.assertIn("Found at /usr/bin/mkvpropedit</b> · version 103.0", text)
+        self.assertNotIn("(v103.0)", text)
+        dialog.deleteLater()
+
     def test_about_attribution_is_readable_at_default_size(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.tabs.setCurrentIndex(dialog.tabs.count() - 1)
