@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.2.2
+
+Subtitles and episode thumbnails can now be matched and renamed without their video.
 
 ### Changes you'll notice
 
