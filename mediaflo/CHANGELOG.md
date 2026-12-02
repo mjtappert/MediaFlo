@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.3.0
+
+FFmpeg 9.1, a clearer Review changes window, regional subtitle languages, and plainer text throughout.
 
 ### Changes you'll notice
 
