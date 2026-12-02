@@ -120,7 +120,9 @@ class SubtitleCard(QFrame):
             self.add_note("orange", tr("Linked by episode number only. Check that it belongs to this video."))
         for level, message in entry.issues:
             self.add_note(level, message)
-        guessed = [tr("CC/SDH") if name == "captions" else tr("Forced") for name in entry.guessed]
+        if "language" in entry.guessed and not override.get("language"):
+            self.add_note("yellow", tr("Its language, {v0}, was read from its text, not its name. Change it below if that is wrong.").format(v0=entry.language))
+        guessed = [tr("CC/SDH") if name == "captions" else tr("Forced") for name in entry.guessed if name != "language"]
         if guessed and not override:
             self.add_note("yellow", tr("Marked {v0} from its text, not its name. Untick it if that is wrong.").format(v0=tr(" and ").join(guessed)))
         if entry.reason:

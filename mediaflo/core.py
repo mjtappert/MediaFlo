@@ -16,7 +16,7 @@ from .i18n import tr
 from .nfo import write_nfo
 from .fileops import add_name, claim, move_file
 from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
-from .subtitle_check import check_subtitle_cached, subtitle_kind_cached
+from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
 
 SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
@@ -161,6 +161,8 @@ class SubtitleOptions:
     default_language: str = ""
     rename_standard: bool = True
     rename_captions: bool = True
+    # Whether a thumbnail's new name ends with -thumb: "keep" it as its name has it now, "add" it, or "remove" it.
+    thumbnails: str = "keep"
 
 
 @dataclass(frozen=True)
@@ -180,7 +182,7 @@ class SubtitleEntry:
     detected_captions: bool = False
     forced: bool = False
     detected_forced: bool = False
-    # What was guessed from the subtitle's text rather than read from its name: "captions", "forced", or both.
+    # What was guessed from the subtitle's text rather than read from its name: "language", "captions", "forced".
     guessed: tuple = ()
     # The words where the language would be in the subtitle's name, such as ("eng",) or ("1",).
     qualifiers: tuple = ()
@@ -188,11 +190,28 @@ class SubtitleEntry:
 
 # Words in a subtitle's name that say how it is meant to be shown rather than its language.
 SUBTITLE_FLAGS = {"cc", "sdh", "forced"}
+# Language codes read from the end of a name even when they are joined by underscores, hyphens, or spaces rather than
+# dots, as disc rippers name subtitles: DISC_3.Title201_eng_4608.srt. Only three-letter codes and names are known
+# here, so a title that ends in a short word such as Two keeps it, and codes that are also words or names, such as
+# fin, est, or dan, are known only by their names.
+KNOWN_LANGUAGE_WORDS = {
+    "eng", "english", "fra", "fre", "french", "spa", "spanish", "deu", "ger", "german", "ita", "italian", "por",
+    "portuguese", "nld", "dut", "dutch", "jpn", "japanese", "kor", "korean", "zho", "chi", "chinese", "rus", "russian",
+    "swe", "swedish", "danish", "norwegian", "finnish", "pol", "polish", "ces", "cze", "czech", "hun", "hungarian",
+    "ell", "gre", "greek", "tur", "turkish", "heb", "hebrew", "ara", "arabic", "hin", "hindi", "tha", "thai", "ukr",
+    "bul", "hrv", "srp", "slk", "slv", "lav", "glg", "isl", "fas"}
+_QUALIFIER_WORD = "|".join(sorted(KNOWN_LANGUAGE_WORDS | SUBTITLE_FLAGS, key=len, reverse=True))
+# The language and flags at the end of a name, and the track number some rippers add after them.
+JOINED_QUALIFIERS = re.compile(rf"(?i)[._\s-]+((?:(?:{_QUALIFIER_WORD})[._\s-]+)*(?:{_QUALIFIER_WORD}))(?:[._\s-]+\d{{1,6}})?$")
 
 
 def subtitle_language(value):
     value = value.strip().lower()
-    aliases = {"english": "en", "eng": "en", "french": "fr", "fra": "fr", "fre": "fr"}
+    aliases = {"english": "en", "eng": "en", "french": "fr", "fra": "fr", "fre": "fr", "spanish": "es", "german": "de",
+               "italian": "it", "portuguese": "pt", "dutch": "nl", "japanese": "ja", "korean": "ko", "chinese": "zh",
+               "russian": "ru", "swedish": "sv", "danish": "da", "norwegian": "no", "finnish": "fi", "polish": "pl",
+               "czech": "cs", "hungarian": "hu", "greek": "el", "turkish": "tr", "hebrew": "he", "arabic": "ar",
+               "hindi": "hi", "thai": "th"}
     value = aliases.get(value, value)
     if value in SUBTITLE_FLAGS or not re.fullmatch(r"[a-z]{2,3}", value):
         return ""
@@ -587,12 +606,14 @@ def proposed_filename(item, keep_tags=True, templates=None, upper=False, subtitl
 
 
 def name_ending(item, subtitle_options=None):
-    """What follows the name chosen for a file: a video's extension, an image's -thumb and extension, or a subtitle's
-    language, CC/SDH, and forced flags as its card shows them, as in .en.cc.srt. A subtitle whose language is not
-    known keeps the flags its name has."""
+    """What follows the name chosen for a file: a video's extension, an image's extension after -thumb when the
+    thumbnail setting asks for it, or a subtitle's language, CC/SDH, and forced flags as its card shows them, as in
+    .en.cc.srt. A subtitle whose language is not known keeps the flags its name has."""
     kind = sidecar_kind(item.path)
     if kind == "image":
-        return (THUMB_MARKER if item.path.stem.casefold().endswith(THUMB_MARKER) else "") + item.path.suffix
+        marked = item.path.stem.casefold().endswith(THUMB_MARKER)
+        marked = {"add": True, "remove": False}.get((subtitle_options or SubtitleOptions()).thumbnails, marked)
+        return (THUMB_MARKER if marked else "") + item.path.suffix
     if kind != "subtitle":
         return item.path.suffix
     entry = own_subtitle_entry(item, item.path.name, subtitle_options)
@@ -955,11 +976,20 @@ def subtitle_parts(candidate, item):
 
 @lru_cache(maxsize=8192)
 def split_subtitle_name(name):
+    """(the name without its language and flags, the language and flags): Movie.en.cc.srt is ("Movie", "en.cc"), and
+    DISC_3.Title201_eng_4608.srt is ("DISC_3.Title201", "eng")."""
     parts = Path(name).stem.split(".")
     qualifiers = []
     while len(parts) > 1 and (parts[-1].casefold() in SUBTITLE_FLAGS or subtitle_language(parts[-1])):
         qualifiers.insert(0, parts.pop())
-    return ".".join(parts), ".".join(qualifiers)
+    stem = ".".join(parts)
+    if not any(part.casefold() not in SUBTITLE_FLAGS for part in qualifiers):
+        joined = JOINED_QUALIFIERS.search(stem)
+        tokens = re.split(r"[._\s-]+", joined.group(1)) if joined and joined.start() else []
+        if any(token.casefold() not in SUBTITLE_FLAGS for token in tokens):
+            stem = stem[:joined.start()]
+            qualifiers = tokens + qualifiers
+    return stem, ".".join(qualifiers)
 
 
 @lru_cache(maxsize=8192)
@@ -1097,16 +1127,20 @@ def read_subtitle_name(candidate, qualifiers, override, options):
     tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
     language_tokens = [token for token in tokens if token not in SUBTITLE_FLAGS]
     detected = subtitle_language(language_tokens[0]) if len(language_tokens) == 1 else ""
+    guessed = ()
     if not language_tokens:
-        detected = subtitle_language(options.default_language)
+        # A name without a language is read from the text first, as a best guess the user can change; the default
+        # language in Settings is for text too short or unclear to tell.
+        detected = text_language_cached(candidate)
+        guessed = ("language",) if detected else ()
+        detected = detected or subtitle_language(options.default_language)
     detected_captions = any(token in {"cc", "sdh"} for token in tokens)
     detected_forced = "forced" in tokens
-    guessed = ()
     if not detected_captions and not detected_forced:
         # A name that says neither is checked against the text, as a best guess the user can undo.
         guess_captions, guess_forced = subtitle_kind_cached(candidate)
         detected_captions, detected_forced = guess_captions, guess_forced
-        guessed = tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
+        guessed += tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
     chosen = override.get("language", "")
     found = {"language": subtitle_language(chosen) if chosen else detected, "captions": override.get("captions", detected_captions),
              "detected_language": detected, "detected_captions": detected_captions, "forced": override.get("forced", detected_forced),

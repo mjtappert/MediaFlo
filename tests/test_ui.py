@@ -1310,6 +1310,27 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([item.path for item in self.window.items], [subtitle, video])
         self.assertEqual(self.window.table.item(1, 3).text(), "None")
 
+    def test_the_thumbnail_setting_is_saved_and_renames_matched_thumbnails(self):
+        thumb = self.folder / "firefly.s01e02-thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8\xff")
+        add_and_wait(self.window, [thumb])
+        item = self.window.items[0]
+        item.values = {"series": "Firefly", "title": "Safe"}
+        item.matched, item.match_signature = True, (item.kind, item.query, item.season, item.episode)
+        item.filename = self.window.proposal(item)
+        self.assertEqual(item.filename, "Firefly - S01E02 - Safe-thumb.jpg")
+        self.window.load_current()
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual(dialog.thumbnails.currentData(), "keep")
+        dialog.thumbnails.setCurrentIndex(dialog.thumbnails.findData("remove"))
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertEqual(self.window.settings.value("filenames/thumbnails", "", type=str), "remove")
+        self.assertEqual(item.filename, "Firefly - S01E02 - Safe.jpg")
+        reopened = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.assertEqual(reopened.thumbnails.currentData(), "remove")
+
     def test_episode_thumbnails_are_listed_but_posters_are_not(self):
         season = self.folder / "Firefly" / "Season 01"
         season.mkdir(parents=True)
@@ -2103,6 +2124,19 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
         self.assertEqual(linked_subtitle_labels(entries), ["en", "en SDH", "unidentified"])
         forced = SubtitleEntry(Path("/shows/Show - S01E01.es.srt"), Path("/shows/Show - S01E01.es.forced.srt"))
         self.assertEqual(linked_subtitle_labels([forced]), ["es forced"])
+
+    def test_a_language_read_from_the_text_is_noted_on_the_card(self):
+        from mediaflo.subtitle_cards import SubtitleCard
+        QApplication.instance() or QApplication([])
+        entry = SubtitleEntry(Path("/shows/Show - S01E01.srt"), Path("/shows/Show - S01E01.fr.srt"), language="fr", detected_language="fr",
+                              guessed=("language", "captions"), captions=True, detected_captions=True)
+        card = SubtitleCard(entry, {}, lambda *_args, **_changes: None)
+        self.assertIn("Its language, fr, was read from its text", card.text())
+        self.assertIn("Marked CC/SDH from its text", card.text())
+        chosen = SubtitleCard(entry, {"language": "de"}, lambda *_args, **_changes: None)
+        self.assertNotIn("Its language", chosen.text())
+        chosen.deleteLater()
+        card.deleteLater()
 
 
 class ArtworkPickerSourceTests(unittest.TestCase):
