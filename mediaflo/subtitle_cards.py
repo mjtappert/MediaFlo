@@ -161,7 +161,7 @@ class SubtitleCard(QFrame):
             self.manual.setObjectName("hint")
             controls.addWidget(self.manual)
             reset = QPushButton(tr("Use the name"))
-            reset.setToolTip(tr("Forget the language and CC/SDH set by hand and read them from the subtitle's name again"))
+            reset.setToolTip(tr("Drop the choices made by hand and read them from the name again"))
             reset.clicked.connect(lambda: on_change(entry, language="", captions=entry.detected_captions, forced=entry.detected_forced))
             controls.addWidget(reset)
         layout.addSpacing(2)

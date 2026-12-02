@@ -18,7 +18,7 @@ from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
-from mediaflo.queue_table import PILL_ROLE, QueueHeader
+from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
 
@@ -1125,7 +1125,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.label_actions("1080p")["1080p"].trigger()
         self.assertEqual((edited.filename, unmatched.filename), ("My own name.mp4", "Later.mp4"))
         self.assertEqual((edited.labels, unmatched.labels), (("1080p",), ("1080p",)))
-        self.assertIn("2 files with no match or a name edited by hand keep their names", self.window.statusBar().currentMessage())
+        self.assertIn("2 files without a match, or named by hand, keep their names", self.window.statusBar().currentMessage())
         self.window.set_match(unmatched, ({"title": "Later", "date": "2020"}, None, "", "", 43))
         self.assertEqual(unmatched.filename, "Later (2020).1080p.mp4")
 
@@ -1318,6 +1318,26 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(first.filename, "First.mp4")
         self.assertEqual(first.values, {"title": "Old"})
         self.assertEqual(first.status, "Needs a match")
+
+    def test_added_files_are_all_selected(self):
+        first = [self.folder / f"First {number}.mp4" for number in (1, 2)]
+        later = [self.folder / f"Later {number}.mp4" for number in (1, 2, 3)]
+        for path in first + later:
+            path.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, first)
+            self.assertEqual([item.path for item in self.window.target_items()], first)
+            self.assertIs(self.window.current, self.window.items[0])
+            add_and_wait(self.window, later)
+        # The files just added are selected in place of the earlier ones, and the first of them is shown.
+        self.assertEqual([item.path for item in self.window.target_items()], later)
+        self.assertEqual(self.window.current.path, later[0])
+        self.assertEqual(self.window.apply_button.text(), "Apply 3 files")
+        # Adding nothing new leaves the selection alone.
+        self.window.table.selectRow(0)
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, later)
+        self.assertEqual([item.path for item in self.window.target_items()], first[:1])
 
     def test_dropped_subtitles_are_linked_and_unlinked_ones_listed_on_their_own(self):
         video = self.folder / "Movie.mp4"
@@ -1841,7 +1861,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
             self.assertFalse(self.window.close())
             self.assertTrue(self.window.isVisible())
-            self.assertIn("not been applied", question.call_args.args[2])
+            self.assertIn("not applied yet", question.call_args.args[2])
         self.assertEqual(self.window.filename.text(), "Changed.mp4")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.assertTrue(self.window.close())
@@ -2167,20 +2187,32 @@ class ApplyPreviewTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_preview_lists_changes_marks_failures_and_exports_csv(self):
-        rows = [("Old.mp4", ["Rename to New.mp4", "Update tags: Title"], ""), ("Broken.mp4", [], "Destination already exists")]
-        dialog = ApplyPreviewDialog(rows, "Review the changes")
+    def test_preview_lists_files_with_a_summary_and_shows_the_selected_files_steps(self):
+        steps = [("move", "Move to /library/Show/Season 01/New.mp4", 0), ("tags", "Update tags: Title, Genres", 2),
+                 ("artwork", "Embed new artwork", 0), ("subtitle", "Rename subtitle Old.en.srt to New.en.srt", 0),
+                 ("subtitle", "Rename subtitle Old.fr.srt to New.fr.srt", 0), ("nfo", "Write New.nfo", 0)]
+        rows = [("Old.mp4", steps, "", Path("/library/Show/Season 01/New.mp4")), ("Same.mp4", [("none", "No changes", 0)], "", Path("/a/Same.mp4")),
+                ("Broken.mp4", [], "Destination already exists", None)]
+        dialog = ApplyPreviewDialog(rows, "Save location: /library\nTV files will be organized into show and season folders.")
         self.addCleanup(dialog.deleteLater)
-        self.assertEqual(dialog.table.item(0, 1).text(), "Rename to New.mp4\nUpdate tags: Title")
-        self.assertIn("Destination already exists", dialog.table.item(1, 1).text())
-        self.assertNotEqual(dialog.table.item(1, 0).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertEqual(dialog.apply_button.text(), "Apply 1 file")
-        self.assertEqual(dialog.export_text().splitlines(), [
-            "File,What will happen", "Old.mp4,Rename to New.mp4", "Old.mp4,Update tags: Title",
-            "Broken.mp4,Will not be applied: Destination already exists"])
+        # A file that will not be applied comes first.
+        self.assertEqual([dialog.table.item(row, 0).text() for row in range(3)], ["Broken.mp4", "New.mp4", "Same.mp4"])
+        self.assertEqual(dialog.table.item(0, 0).data(PILL_ROLE), ("red", "Not applied"))
+        self.assertEqual(dialog.table.item(0, 1).text(), "Destination already exists")
+        self.assertEqual(dialog.table.item(1, 0).data(DETAIL_ROLE), "was Old.mp4")
+        self.assertEqual(dialog.table.item(1, 1).text(), "Move · 2 tags · Artwork · 2 subtitles · .nfo")
+        self.assertEqual(dialog.table.item(2, 0).data(PILL_ROLE), ("muted", "No changes"))
+        self.assertIn("1 file cannot be applied · 2 ready</b><br>Save location: /library<br>TV files", dialog.banner.text())
+        self.assertEqual(dialog.steps.item(0).text(), "Will not be applied: Destination already exists")
+        dialog.table.selectRow(1)
+        self.assertEqual(dialog.details_title.text(), "New.mp4")
+        self.assertEqual([dialog.steps.item(index).text() for index in range(dialog.steps.count())], [text for _, text, _ in steps])
+        self.assertEqual(dialog.apply_button.text(), "Apply 2 files")
+        self.assertEqual(dialog.export_text().splitlines()[:3], [
+            "File,What will happen", "Broken.mp4,Will not be applied: Destination already exists", "Old.mp4,Move to /library/Show/Season 01/New.mp4"])
 
     def test_apply_is_disabled_when_nothing_can_be_applied(self):
-        dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match")], "Review")
+        dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match", None)], "Save location: original folders")
         self.addCleanup(dialog.deleteLater)
         self.assertFalse(dialog.apply_button.isEnabled())
 
@@ -2408,6 +2440,8 @@ class WindowTests(unittest.TestCase):
             add_and_wait(window, [path, second])
             self.app.processEvents()
             self.assertIsNotNone(window.current)
+            # Both new files are selected; this test matches only the first.
+            window.table.selectRow(0)
             results = [{"id": 123, "title": "A Movie", "release_date": "2020-01-01"}]
             with patch("mediaflo.core.TMDB.search", return_value=results), \
                  patch("mediaflo.core.TMDB.details", return_value=({"title": "A Movie", "date": "2020-01-01"}, None)), \

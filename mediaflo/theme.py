@@ -350,6 +350,8 @@ class ThemeController(QObject):
             QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}
             QTableWidget#resultsTable::item, QTreeWidget#undoTable::item, QTableWidget#trackTable::item {{ padding: 4px 8px; }}
             QTreeWidget#undoDetails::item {{ padding: 2px 4px; }}
+            QListWidget#applySteps {{ border: 1px solid {border}; border-radius: 8px; background: {panel}; padding: 4px; }}
+            QListWidget#applySteps::item {{ padding: 5px 6px; }}
             QHeaderView#queueHeader::section {{ padding-left: 22px; padding-right: 14px; }}
             QCheckBox {{ spacing: 8px; }}
             QTabWidget#settingsTabs::pane {{ border: 1px solid {border}; border-radius: 6px; background: {panel}; }}

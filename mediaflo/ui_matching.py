@@ -102,7 +102,7 @@ class Matching:
         if not items:
             if not self.items:
                 return
-            if QMessageBox.question(self, tr("Re-match all"), tr("Every file is already matched. Re-match all {v0} files? Their current matches and unapplied metadata edits will be replaced.").format(v0=len(self.items)),
+            if QMessageBox.question(self, tr("Re-match all"), tr("Every file is already matched. Match all {v0} again? Current matches and unapplied edits are replaced.").format(v0=len(self.items)),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
@@ -179,7 +179,7 @@ class Matching:
         item = self.current
         if item is None:
             return
-        if QMessageBox.question(self, tr("Unmatch file"), tr("Remove this match and restore the original filename, embedded metadata, and artwork? Unsaved edits for this file will be discarded.")) != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, tr("Unmatch file"), tr("Remove this match? The filename, tags, and artwork go back to what is in the file, and your edits are discarded.")) != QMessageBox.StandardButton.Yes:
             return
         item.matched = False
         item.match_signature = None

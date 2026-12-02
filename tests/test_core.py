@@ -119,7 +119,7 @@ class NamingTests(unittest.TestCase):
                 return {"seasons": [{"season_number": 1}]}
             return {"episodes": [{"name": "Return" if endpoint.startswith("tv/1/") else "The Return", "episode_number": 1}]}
         with patch.object(client, "search", side_effect=find), patch.object(client, "get", side_effect=get):
-            with self.assertRaisesRegex(ValueError, "More than one episode"):
+            with self.assertRaisesRegex(ValueError, "Several episodes have this title"):
                 client.episode_by_title(item)
 
     def test_file_episode_number_takes_priority_over_folder_season(self):
@@ -169,7 +169,7 @@ class NamingTests(unittest.TestCase):
                  {"episodes": [{"name": "Pilot", "episode_number": 1}]},
                  {"episodes": [{"name": "Pilot", "episode_number": 2}]},
              ]):
-            with self.assertRaisesRegex(ValueError, "More than one episode"):
+            with self.assertRaisesRegex(ValueError, "Several episodes have this title"):
                 client.episode_by_title(item)
 
     def test_episode_title_lookup_does_not_override_explicit_search(self):
@@ -326,7 +326,7 @@ class NamingTests(unittest.TestCase):
                 self.assertEqual(len(entries), 1)
                 self.assertTrue(entries[0].ambiguous)
                 self.assertTrue(entries[0].blocking)
-                with self.assertRaisesRegex(ValueError, "Ambiguous"):
+                with self.assertRaisesRegex(ValueError, "Matches more than one video"):
                     subtitle_plan(item, peers=[first, second])
 
     def test_unmatched_neighbor_with_unknown_title_is_not_guessed(self):
@@ -1099,6 +1099,31 @@ class SidecarTests(unittest.TestCase):
                  "Le_fin_2.srt": ("Le_fin_2", ""), "Movie_sdh.srt": ("Movie_sdh", ""), "eng.srt": ("eng", "")}
         self.assertEqual({name: split_subtitle_name(name) for name in names}, names)
         self.assertEqual(guess(Path(f"{disc}.Title201_fra_4608.srt")).query, "THE FLINTSTONES THE COMPLETE SERIES Title201")
+
+    def test_regional_languages_and_filler_words_are_read(self):
+        from mediaflo.core import split_subtitle_name, subtitle_language
+        show = "Heartland_S20E02_Apples Never Fall"
+        names = {f"{show}.en-us.Dialog.Subtitle.srt": (show, "en-us.Dialog.Subtitle"), f"{show}.fr-ca.Dialog.Subtitle.srt": (show, "fr-ca.Dialog.Subtitle"),
+                 "Movie.es-419.forced.srt": ("Movie", "es-419.forced"), "Movie.pt_BR.srt": ("Movie", "pt_BR"), "Movie_eng_Dialog.srt": ("Movie", "eng.Dialog"),
+                 # Filler words with no language may be part of the title.
+                 "Movie.Full.srt": ("Movie.Full", ""), "Movie.Subtitle.srt": ("Movie.Subtitle", ""), "Movie_Subtitle.srt": ("Movie_Subtitle", ""),
+                 "Show.sub.srt": ("Show.sub", "")}
+        self.assertEqual({name: split_subtitle_name(name) for name in names}, names)
+        self.assertEqual([subtitle_language(code) for code in ("en-US", "fr_ca", "es-419", "fr-cc", "subs")], ["en", "fr", "es", "", ""])
+        self.assertEqual(guess(Path(f"{show}.fr-ca.Dialog.Subtitle.srt")).query, "Heartland")
+
+    def test_regional_subtitles_link_to_their_video_by_language_alone(self):
+        show = "Heartland_S20E02_Apples Never Fall"
+        video = self.folder / f"{show}.mkv"
+        video.touch()
+        for region in ("en-us", "fr-ca"):
+            (self.folder / f"{show}.{region}.Dialog.Subtitle.srt").write_text("subtitle")
+        entries = subtitle_entries(guess(video), "Heartland - S20E02 - Apples Never Fall.mkv")
+        self.assertEqual(sorted((entry.destination.name, entry.language, entry.blocking) for entry in entries),
+                         [("Heartland - S20E02 - Apples Never Fall.en.srt", "en", False), ("Heartland - S20E02 - Apples Never Fall.fr.srt", "fr", False)])
+        row = guess(self.folder / f"{show}.fr-ca.Dialog.Subtitle.srt")
+        row.values = {"series": "Heartland", "title": "Apples Never Fall"}
+        self.assertEqual(proposed_filename(row), "Heartland - S20E02 - Apples Never Fall.fr.srt")
 
     def test_ripped_subtitles_link_to_their_video_with_their_language(self):
         disc = "THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3"

@@ -1,5 +1,17 @@
 # Change notes
 
+## Unreleased
+
+### Changes you'll notice
+
+- Shorter, plainer descriptions and messages throughout, in English and French.
+- **The Review changes window is easier to read.** Each file is one row with its new name, what it was, and a short summary such as Move · 8 tags · 2 subtitles; files that cannot be applied come first. Select a file to see every step in full.
+- **FFmpeg 9.1.** The FFprobe and FFmpeg that come with MediaFlo are now 9.1, the current release, instead of 8.1.3.
+
+### Fixes
+
+- Subtitles with a regional language and extra words, such as `Heartland_S20E02.en-us.Dialog.Subtitle.srt`, are now read as English (`.en.srt`) and link to their video. `fr-ca`, `pt-BR`, and `es-419` work the same way.
+
 ## 1.2.6
 
 Undo keeps changes for 30 days, and shows exactly what undoing a change does.

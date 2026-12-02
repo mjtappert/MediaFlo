@@ -4,7 +4,7 @@ naming, matching, and applying live in the ui_* modules it is built from."""
 import os
 import sys
 from pathlib import Path
-from PySide6.QtCore import QByteArray, QEvent, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
+from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -198,7 +198,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_button = QToolButton()
         self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.jobs_button.setMenu(self.jobs_menu)
-        self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Open to remove a waiting job or stop the running one."))
+        self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
         self.jobs_button.setVisible(False)
         # Hovering over the queue's progress shows the details of the running job and what waits.
         self.jobs_flyout = QueueFlyout(self, self.jobs_button)
@@ -226,7 +226,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.add_button = QPushButton()
         self.add_button.setObjectName("primary")
         self.add_button.setText(tr("Add ▾"))
-        self.add_button.setToolTip(tr("Add videos and subtitles (Ctrl+O), or scan a folder (Ctrl+Shift+O)"))
+        self.add_button.setToolTip(tr("Add files (Ctrl+O) or scan a folder (Ctrl+Shift+O)"))
         self.add_button.setMenu(add_menu)
         toolbar.addWidget(self.add_button)
         self.remove_button = QPushButton(tr("Remove"))
@@ -234,7 +234,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.remove_button.clicked.connect(self.remove_selected)
         more_menu = QMenu(self)
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
-        self.clear_queue_action.setToolTip(tr("Remove all files from the list without deleting or modifying them."))
+        self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
         self.clear_queue_action.setEnabled(False)
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
         self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
@@ -250,7 +250,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
         self.labels_button = QPushButton()
         self.labels_button.setText(tr("Labels ▾"))
-        self.labels_button.setToolTip(tr("Add a label such as 1080p or [H265] to the proposed names of the selected files, or take it off"))
+        self.labels_button.setToolTip(tr("Add or remove a label, such as 1080p or [H265], on the selected files' names"))
         self.labels_button.setMenu(self.labels_menu)
         toolbar.addWidget(self.labels_button)
         toolbar.addWidget(self.remove_button)
@@ -291,7 +291,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         filters.addWidget(self.sort_combo)
         layout.addLayout(filters)
         self.table = DropTable()
-        self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag a row to change its order. Space checks the selected rows."))
+        self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_queue_menu)
@@ -501,7 +501,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def refresh_key_banner(self):
         missing = not (keystore.load_key(self.settings, "tmdb") or keystore.load_key(self.settings, "tvdb"))
-        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies and more sources. TVMaze searches TV without a key."))
+        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVMaze searches TV without one."))
         self.key_banner.setVisible(missing and not self.key_banner_dismissed)
 
     def input_directory(self):
@@ -569,7 +569,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         for item in added:
             self.item_baselines[id(item)] = self.item_state(item)
         self.refresh()
-        if self.current is None and self.items:
+        if added:
+            self.select_items(added)
+        elif self.current is None and self.items:
             self.table.selectRow(0)
         self.refresh_subtitles()
         associated = {os.path.normcase(os.path.abspath(entry.path))
@@ -798,6 +800,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if hasattr(self, "apply_button"):
             self.update_summary()
 
+    def select_items(self, items):
+        """Select just these files, so the next Match, Apply, or batch change acts on them, and review the first."""
+        wanted = {id(item) for item in items}
+        rows = [row for row, item in enumerate(self.items) if id(item) in wanted]
+        if not rows:
+            return
+        model = self.table.model()
+        selection = QItemSelection()
+        for row in rows:
+            selection.select(model.index(row, 0), model.index(row, model.columnCount() - 1))
+        self.table.setCurrentCell(rows[0], 0)
+        self.table.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+
     def visible_items(self):
         return [item for row, item in enumerate(self.items) if not self.table.isRowHidden(row)]
 
@@ -970,7 +985,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         self.save_current()
         if self.has_unwritten_changes() and QMessageBox.question(
-            self, tr("Clear queue"), tr("Discard unwritten changes for all files and clear the queue? The original files will not be modified or deleted."),
+            self, tr("Clear queue"), tr("Clear the list and discard unapplied changes? Your files are not touched."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -1072,7 +1087,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if writing:
             headline = {"running": tr("Being written"), "written": tr("Written")}.get(writing, tr("Waiting to be written"))
             set_banner(self.lock_banner, "ready" if writing == "written" else "rename", headline,
-                       tr("This file can be changed again once its job has finished."))
+                       tr("You can edit this file again once its job finishes."))
 
     @Slot()
     def jobs_changed(self):
@@ -1217,7 +1232,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             if self.close_when_written:
                 return
             if QMessageBox.question(self, tr("Files are being written"),
-                                    tr("MediaFlo is still writing files. Stop after the current file, drop the jobs waiting in the queue, and close?"),
+                                    tr("MediaFlo is still writing files. Finish the current file, cancel the rest, and close?"),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
                 self.close_when_written = True
@@ -1234,7 +1249,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.queue_store.clear()
         if not self.restores_queue() and self.has_unwritten_changes():
             answer = QMessageBox.question(
-                self, tr("Unwritten changes"), tr("You have changes that have not been applied to your files. Close MediaFlo and discard them?"),
+                self, tr("Unwritten changes"), tr("Some changes are not applied yet. Close MediaFlo and discard them?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()

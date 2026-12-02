@@ -70,8 +70,8 @@ class Naming:
         message = message.format(v0=len(items), v1=label.strip())
         waiting = len(items) - renamed
         if waiting:
-            message += " " + plural(waiting, "{v0} file with no match or a name edited by hand keeps its name until it is matched.",
-                                    "{v0} files with no match or a name edited by hand keep their names until they are matched.").format(v0=waiting)
+            message += " " + plural(waiting, "{v0} file without a match, or named by hand, keeps its name.",
+                                    "{v0} files without a match, or named by hand, keep their names.").format(v0=waiting)
         self.read_details_for_names(items, message)
 
     def new_label(self):
