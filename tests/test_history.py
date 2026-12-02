@@ -6,8 +6,10 @@ from pathlib import Path
 
 from mutagen.mp4 import MP4
 
+from datetime import datetime, timedelta
+
 from mediaflo.core import apply_item, guess, read_existing
-from mediaflo.history import History
+from mediaflo.history import History, Retention, blocked_by, undo_steps
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
@@ -110,11 +112,16 @@ class UndoTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertTrue(original.exists())
 
-    def test_only_the_last_ten_batches_are_kept(self):
+    def test_changes_are_kept_for_thirty_days_by_default(self):
         for number in range(12):
             self.history.record(f"batch {number}", [{"original": "a", "current": "b", "renames": [], "created": [],
                                                     "tags": None, "had_artwork": False, "artwork": None}])
-        self.assertEqual(len(self.history.batches()), 10)
+        self.assertEqual(len(self.history.batches()), 12)
+        batches = self.history.batches()
+        for batch, days in zip(batches, (45, 31, 29)):
+            batch["time"] = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+        self.history._save(batches)
+        self.assertEqual(self.history.prune(), 2)
         self.assertEqual(self.history.batches()[0]["description"], "batch 2")
 
     def record_rename(self, old, new):
@@ -150,3 +157,79 @@ class UndoTests(unittest.TestCase):
         _, problems = self.history.undo(older)
         self.assertEqual(problems, [])
         self.assertTrue(first.exists())
+
+
+class RetentionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.history = History(self.root / "history")
+
+    def record(self, count, artwork=None):
+        for number in range(count):
+            self.history.record(f"batch {number}", [{"original": f"/a{number}", "current": f"/b{number}", "renames": [], "created": [],
+                                                    "tags": {}, "had_artwork": bool(artwork), "artwork": artwork}])
+
+    def test_a_count_keeps_the_newest_changes_and_their_artwork(self):
+        self.history.retention = Retention("count", 3)
+        self.record(5, artwork=b"x" * 1000)
+        self.assertEqual([batch["description"] for batch in self.history.batches()], ["batch 2", "batch 3", "batch 4"])
+        self.assertEqual(len(list((self.root / "history" / "artwork").glob("*.bin"))), 3)
+
+    def test_a_size_keeps_the_newest_changes_that_fit_and_always_the_latest(self):
+        self.record(4, artwork=b"x" * 400_000)
+        changes, size = self.history.storage()
+        self.assertEqual(changes, 4)
+        self.assertGreater(size, 1_600_000)
+        self.assertEqual(self.history.would_drop(Retention("size", 1)), 2)
+        self.history.retention = Retention("size", 1)
+        self.assertEqual(self.history.prune(), 2)
+        self.assertEqual([batch["description"] for batch in self.history.batches()], ["batch 2", "batch 3"])
+        self.history.retention = Retention("size", 0)
+        self.history.prune()
+        self.assertEqual([batch["description"] for batch in self.history.batches()], ["batch 3"])
+
+    def test_days_keep_the_latest_change_even_when_it_is_old(self):
+        self.record(2)
+        batches = self.history.batches()
+        for batch in batches:
+            batch["time"] = "2020-01-01T10:00:00"
+        self.history._save(batches)
+        self.assertEqual(self.history.prune(), 1)
+        self.assertEqual([batch["description"] for batch in self.history.batches()], ["batch 1"])
+
+    def test_undo_steps_say_what_undoing_puts_back(self):
+        folder = self.root / "files"
+        folder.mkdir()
+        (folder / "New.mp4").touch()
+        (folder / "Taken.mp4").touch()
+        (folder / "Old taken.mp4").touch()
+        entry = {"original": str(folder / "Old.mp4"), "current": str(folder / "New.mp4"),
+                 "renames": [[str(folder / "Old.mp4"), str(folder / "New.mp4")], [str(folder / "Old.en.srt"), str(folder / "Gone.en.srt")],
+                             [str(folder / "Old taken.mp4"), str(folder / "Taken.mp4")], [str(folder / "Old.mp4"), str(self.root / "Moved.mp4")]],
+                 "created": [str(folder / "New.nfo")], "replaced": [{"path": str(folder / "New.jpg"), "data_file": ""}],
+                 "tags": {"title": "Old title", "date": "1999"}, "had_artwork": False}
+        (self.root / "Moved.mp4").touch()
+        steps = undo_steps(entry)
+        self.assertEqual([text for text, _ in steps], [
+            "Delete New.nfo, which this change created", "Put back the earlier New.jpg",
+            "Put back its earlier tags: Title: Old title; Release date: 1999", "Remove its cover art, as it had none before",
+            f"Move Moved.mp4 back to {folder}",
+            "Rename Taken.mp4 back to Old taken.mp4 — that name is taken now, so this cannot be done",
+            "Rename Gone.en.srt back to Old.en.srt — it is no longer there, so this cannot be done",
+            "Rename New.mp4 back to Old.mp4"])
+        self.assertEqual([problem for _, problem in steps], [False, False, False, False, False, True, True, False])
+        self.assertEqual(undo_steps({"original": "/a", "renames": [], "created": [], "tags": None}), [("Nothing to put back", False)])
+
+    def test_a_change_waits_for_the_newest_later_change_to_the_same_files(self):
+        def batch(name, time, path):
+            return {"id": name, "time": time, "description": name, "entries": [{"original": path, "current": path, "renames": [], "created": [], "replaced": []}]}
+        batches = [batch("first", "2026-11-01T10:00:00", "/a"), batch("other", "2026-11-02T10:00:00", "/b"),
+                   batch("second", "2026-11-03T10:00:00", "/a"), batch("third", "2026-11-04T10:00:00", "/a")]
+        blocked = blocked_by(batches)
+        self.assertEqual({name: later["id"] for name, later in blocked.items()}, {"first": "third", "second": "third"})
+
+
+if __name__ == "__main__":
+    unittest.main()

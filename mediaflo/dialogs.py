@@ -1,18 +1,20 @@
 import csv
 import html
 import io
+import itertools
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
-    QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .i18n import plural, tr
+from .i18n import current_language, plural, tr
 from . import __version__, keystore
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan
@@ -21,6 +23,7 @@ from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, DEF
                    rank_artwork_options, subtitle_language, template_error)
 from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
 from .frames import ffmpeg_executable, grab_frame, timestamp
+from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
 from .mkv import tool as mkv_tool
 from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, tool_version, track_labels
@@ -1094,6 +1097,32 @@ class SettingsDialog(QDialog):
         keys.add_row(tr("TheTVDB"), self.tvdb_key, tr("Create a project key at thetvdb.com."))
         metadata_page, _ = page(tr("Metadata"), tr("Where titles, episode details, and artwork come from."), sources, languages, keys)
         self.tabs.addTab(metadata_page, tr("Metadata"))
+        undo = Card(tr("Retention"), tr("Changes you apply or rename can be undone from Undo… until they are removed from its history."))
+        self.undo_limit = QComboBox()
+        self.undo_limit.setAccessibleName(tr("How Undo history is limited"))
+        for label, kind in ((tr("For a number of days"), "days"), (tr("A number of changes"), "count"), (tr("Up to a storage size"), "size")):
+            self.undo_limit.addItem(label, kind)
+        self.undo_values = {kind: settings.value(f"undo/{kind}", default, type=int) for kind, default in UNDO_LIMITS.items()}
+        self.undo_value = QSpinBox()
+        self.undo_value.setAccessibleName(tr("Undo history limit"))
+        kind = settings.value("undo/limit", "days", type=str)
+        self.undo_limit.setCurrentIndex(max(self.undo_limit.findData(kind), 0))
+        self.undo_limit.currentIndexChanged.connect(self.undo_limit_changed)
+        self.undo_value.valueChanged.connect(lambda value: self.undo_values.__setitem__(self.undo_limit.currentData(), value))
+        self.undo_limit_changed()
+        history = getattr(parent, "history", None)
+        used = ""
+        if history is not None:
+            try:
+                changes, size = history.storage()
+                used = " " + plural(changes, "It holds {v0} change now, using {v1}.", "It holds {v0} changes now, using {v1}.").format(
+                    v0=changes, v1=QLocale(current_language()).formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat))
+            except (OSError, ValueError):
+                used = ""
+        undo.add_row(tr("Keep changes"), row_of(self.undo_limit, self.undo_value),
+                     tr("The most recent change is always kept. Older ones are removed when the limit is reached.") + used)
+        self.undo_page, _ = page(tr("Undo history"), tr("How long the changes you can undo are kept."), undo)
+        self.tabs.addTab(self.undo_page, tr("Undo history"))
 
         # Keyboard shortcuts
         shortcut_cards = []
@@ -1269,6 +1298,20 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose save location"), self.output_directory.text().strip())
         if directory:
             self.output_directory.setText(directory)
+
+    def undo_limit_changed(self, *_args):
+        """Show the limit for the chosen kind, with its own range and unit; each kind keeps its own value."""
+        kind = self.undo_limit.currentData()
+        ranges = {"days": (1, 3650, tr(" days")), "count": (1, 10000, tr(" changes")), "size": (10, 1024 * 1024, tr(" MB"))}
+        low, high, suffix = ranges[kind]
+        self.undo_value.blockSignals(True)
+        self.undo_value.setRange(low, high)
+        self.undo_value.setSuffix(suffix)
+        self.undo_value.setValue(min(max(self.undo_values[kind], low), high))
+        self.undo_value.blockSignals(False)
+
+    def undo_retention(self):
+        return Retention(self.undo_limit.currentData(), self.undo_value.value())
 
     def options(self):
         return SubtitleOptions(subtitle_language(self.default_language.text()),
@@ -1767,47 +1810,140 @@ class ResultsDialog(QDialog):
 
 
 class UndoDialog(QDialog):
-    """Recent changes, newest first. Choosing one sets `selected_id`."""
+    """Recent changes, newest first under the day they were made. The details list each file the selected change
+    touched and what undoing it does. Choosing one sets `selected_id`. `blocked` maps a change to the newer change
+    that has to be undone before it."""
 
-    def __init__(self, batches, parent=None):
+    def __init__(self, batches, parent=None, blocked=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Undo changes"))
-        self.resize(780, 440)
-        self.batch_ids = [batch["id"] for batch in reversed(batches)]
+        self.resize(1180, 700)
+        self.batches = {batch["id"]: batch for batch in batches}
+        self.blocked = blocked or {}
         self.selected_id = None
-        layout, bar = dialog_shell(self, tr("Undo changes"), tr("Recent changes, newest first. Choose one to undo; its names and tags are put back as they were."))
-        self.table = QTableWidget(len(batches), 3)
-        self.table.setObjectName("undoTable")
-        self.table.setShowGrid(False)
-        self.table.setHorizontalHeaderLabels([tr("When"), tr("Change"), tr("Files")])
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setStretchLastSection(True)
-        for row, batch in enumerate(reversed(batches)):
-            names = ", ".join(Path(entry["original"]).name for entry in batch["entries"])
-            for column, text in enumerate([batch["time"].replace("T", " "), batch["description"], names]):
-                cell = QTableWidgetItem(text)
-                cell.setToolTip(text)
-                self.table.setItem(row, column, cell)
-        self.table.resizeColumnsToContents()
-        self.table.selectRow(0)
-        layout.addWidget(self.table, 1)
+        layout, bar = dialog_shell(self, tr("Undo changes"), tr("Choose a change to see each file it touched and what undoing it puts back."))
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.changes = QTreeWidget()
+        self.changes.setObjectName("undoTable")
+        self.changes.setHeaderLabels([tr("Time"), tr("Change"), tr("Files")])
+        self.changes.setRootIsDecorated(False)
+        self.changes.setUniformRowHeights(True)
+        self.changes.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        day_font = self.changes.font()
+        day_font.setBold(True)
+        day_band = QColor(self.palette().color(QPalette.ColorRole.Highlight))
+        day_band.setAlphaF(0.14)
+        for day, group in itertools.groupby(reversed(batches), key=lambda batch: batch["time"][:10]):
+            # Each day is a band of its own above its changes, so the days are easy to tell apart.
+            heading = QTreeWidgetItem([day_label(day), "", ""])
+            heading.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            heading.setFont(0, day_font)
+            heading.setSizeHint(0, QSize(0, 34))
+            for column in range(3):
+                heading.setBackground(column, day_band)
+            self.changes.addTopLevelItem(heading)
+            # Spanning only takes effect once the row is in the list.
+            heading.setFirstColumnSpanned(True)
+            for batch in group:
+                count = len(batch["entries"])
+                row = QTreeWidgetItem([batch["time"][11:16], batch["description"], plural(count, "{v0} file", "{v0} files").format(v0=count)])
+                row.setData(0, Qt.ItemDataRole.UserRole, batch["id"])
+                row.setToolTip(1, ", ".join(Path(entry["original"]).name for entry in batch["entries"]))
+                heading.addChild(row)
+            heading.setExpanded(True)
+        for column in range(3):
+            self.changes.resizeColumnToContents(column)
+        self.changes.currentItemChanged.connect(self.show_details)
+        self.changes.itemDoubleClicked.connect(lambda item, _column: self.choose() if item.data(0, Qt.ItemDataRole.UserRole) else None)
+        splitter.addWidget(self.changes)
+        details = QWidget()
+        details_layout = QVBoxLayout(details)
+        details_layout.setContentsMargins(0, 0, 0, 0)
+        self.banner = banner_label()
+        details_layout.addWidget(self.banner)
+        self.details = QTreeWidget()
+        self.details.setObjectName("undoDetails")
+        self.details.setHeaderLabels([tr("What undoing it does")])
+        self.details.setWordWrap(True)
+        details_layout.addWidget(self.details, 1)
+        splitter.addWidget(details)
+        splitter.setSizes([460, 720])
+        layout.addWidget(splitter, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        undo_button = QPushButton(tr("Undo"))
-        undo_button.setObjectName("primary")
-        undo_button.clicked.connect(self.choose)
-        buttons.addButton(undo_button, QDialogButtonBox.ButtonRole.AcceptRole)
+        self.undo_button = QPushButton(tr("Undo"))
+        self.undo_button.setObjectName("primary")
+        self.undo_button.clicked.connect(self.choose)
+        buttons.addButton(self.undo_button, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.rejected.connect(self.reject)
         bar.addStretch()
         bar.addWidget(buttons)
+        first = self.changes.topLevelItem(0).child(0) if self.changes.topLevelItemCount() else None
+        if first is not None:
+            self.changes.setCurrentItem(first)
+        else:
+            self.show_details(None)
+
+    def current_id(self):
+        item = self.changes.currentItem()
+        return item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def show_details(self, item, _previous=None):
+        """List each file the chosen change touched, with what undoing it does, and say if it has to wait."""
+        self.details.clear()
+        batch = self.batches.get(item.data(0, Qt.ItemDataRole.UserRole)) if item is not None else None
+        if batch is None:
+            set_banner(self.banner, "muted", tr("Choose a change"), tr("The files it touched and what undoing it puts back are listed here."))
+            self.undo_button.setEnabled(False)
+            return
+        blocker = self.blocked.get(batch["id"])
+        problems = 0
+        for entry in batch["entries"]:
+            original, current = Path(entry["original"]), Path(entry.get("current") or entry["original"])
+            label = current.name if current == original else tr("{v0} (was {v1})").format(v0=current.name, v1=original.name)
+            node = QTreeWidgetItem([label])
+            node.setToolTip(0, str(current))
+            font = node.font(0)
+            font.setBold(True)
+            node.setFont(0, font)
+            for text, problem in undo_steps(entry):
+                step = QTreeWidgetItem([("⚠ " if problem else "") + text])
+                step.setToolTip(0, text)
+                if problem:
+                    step.setForeground(0, QColor(*LEVEL_COLORS["orange"]))
+                problems += problem
+                node.addChild(step)
+            self.details.addTopLevelItem(node)
+            node.setExpanded(True)
+        count = len(batch["entries"])
+        when = batch["time"].replace("T", " ")
+        if blocker is not None:
+            set_banner(self.banner, "orange", tr("Undo a newer change first"),
+                       tr("“{v0}” from {v1} changed some of the same files.").format(v0=blocker["description"], v1=blocker["time"].replace("T", " ")))
+        elif problems:
+            set_banner(self.banner, "orange", plural(problems, "{v0} step cannot be done as things are now", "{v0} steps cannot be done as things are now").format(v0=problems),
+                       tr("The rest is still undone; MediaFlo lists what it could not do afterwards."))
+        else:
+            set_banner(self.banner, "ready", plural(count, "{v1} · {v0} file", "{v1} · {v0} files").format(v0=count, v1=batch["description"]), when)
+        self.undo_button.setEnabled(blocker is None)
 
     def choose(self):
-        row = self.table.currentRow()
-        if row >= 0:
-            self.selected_id = self.batch_ids[row]
+        batch_id = self.current_id()
+        if batch_id and batch_id not in self.blocked:
+            self.selected_id = batch_id
             self.accept()
+
+
+def day_label(day):
+    """Today, Yesterday, or the date written out in the interface language, for a YYYY-MM-DD day."""
+    date = QDate.fromString(day, "yyyy-MM-dd")
+    if not date.isValid():
+        return day
+    today = QDate.currentDate()
+    if date == today:
+        return tr("Today")
+    if date == today.addDays(-1):
+        return tr("Yesterday")
+    return QLocale(current_language()).toString(date, QLocale.FormatType.LongFormat)
 
 
 class TrackComparisonDialog(QDialog):
