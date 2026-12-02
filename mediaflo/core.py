@@ -32,6 +32,11 @@ def tmdb_language(code, country="US"):
     return f"{code}-{country}"
 SUPPORTED = {".mp4", ".m4v", ".mkv"}
 MKV_SUFFIXES = {".mkv"}
+# Files beside a video that can also be matched and renamed on their own, when no video in the list claims them.
+SUBTITLE_SUFFIXES = {".srt"}
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+# What Kodi adds to an episode's name for its thumbnail: Firefly - S01E02 - Safe-thumb.jpg.
+THUMB_MARKER = "-thumb"
 FIELDS = {
     "title": ("Title", "\xa9nam"),
     "date": ("Release date", "\xa9day"),
@@ -239,7 +244,7 @@ def episode_after_series(stem, series):
 def episode_title_query(item):
     """Series and episode title from a filename, ignoring any SxxEyy code and the tags after the episode name:
     ('Show', 'Red Coast')."""
-    stem = item.path.stem
+    stem = sidecar_stem(item.path)
     match = EPISODE_PATTERN.search(stem)
     series = item.query or series_folder(item.path)[0]
     episode = before_tags(stem[match.end():] if match else episode_after_series(stem, series), stem)
@@ -248,7 +253,15 @@ def episode_title_query(item):
 
 
 def guess(path: Path) -> Item:
-    stem = path.stem
+    item = _guess(path)
+    if sidecar_kind(path):
+        # A subtitle or image has no video details to read for its name.
+        item.media = {}
+    return item
+
+
+def _guess(path):
+    stem = sidecar_stem(path)
     match = EPISODE_PATTERN.search(stem)
     folder, folder_season = series_folder(path)
     episode_only = EPISODE_ONLY_PATTERN.match(stem) if not match and folder_season is not None else None
@@ -304,6 +317,24 @@ def is_work_file(path):
     return name.startswith(".") and ".mediaflo-" in name
 
 
+def sidecar_kind(path):
+    """"subtitle" or "image" for a file that is renamed on its own rather than with a video, "" for a video."""
+    suffix = Path(path).suffix.lower()
+    return "subtitle" if suffix in SUBTITLE_SUFFIXES else "image" if suffix in IMAGE_SUFFIXES else ""
+
+
+def sidecar_stem(path):
+    """The part of a file's name that says what it is: without a subtitle's language and flags (Dune.2021.en.cc.srt
+    is Dune.2021) or a thumbnail's -thumb."""
+    path = Path(path)
+    kind = sidecar_kind(path)
+    if kind == "subtitle":
+        return split_subtitle_name(path.name)[0]
+    if kind == "image" and path.stem.casefold().endswith(THUMB_MARKER):
+        return path.stem[:-len(THUMB_MARKER)]
+    return path.stem
+
+
 def is_file_safely(path):
     """Path.is_file(), but False for a file Windows will not even look at. On a network share, a file another program
     is writing can refuse that check (WinError 33), and one such file must not stop the rest of its folder being read."""
@@ -313,15 +344,16 @@ def is_file_safely(path):
         return False
 
 
-def collect(paths):
-    """Video files in the given paths. Folders are searched recursively; symbolic links to folders are not followed.
-    MediaFlo's own files in progress are left out."""
+def listed_files(paths, wanted):
+    """The files in the given paths that `wanted(path, in_folder)` accepts, once each. Folders are searched
+    recursively; symbolic links to folders are not followed. MediaFlo's own files in progress are left out."""
     found = []
     seen = set()
     for path in map(Path, paths):
-        candidates = sorted(Path(root, name) for root, _, names in os.walk(path) for name in names) if path.is_dir() else [path]
+        in_folder = path.is_dir()
+        candidates = sorted(Path(root, name) for root, _, names in os.walk(path) for name in names) if in_folder else [path]
         for candidate in candidates:
-            if candidate.suffix.lower() in SUPPORTED and not is_work_file(candidate) and is_file_safely(candidate):
+            if wanted(candidate, in_folder) and not is_work_file(candidate) and is_file_safely(candidate):
                 key = os.path.normcase(os.path.abspath(candidate))
                 if key not in seen:
                     seen.add(key)
@@ -329,7 +361,55 @@ def collect(paths):
     return found
 
 
+def collect(paths):
+    """Video files in the given paths."""
+    return listed_files(paths, lambda path, _in_folder: path.suffix.lower() in SUPPORTED)
+
+
+def collect_sidecars(paths):
+    """Subtitles and images in the given paths. A folder's images count only when they are named like an episode,
+    so posters, fan art, and season images stay out."""
+    def wanted(path, in_folder):
+        kind = sidecar_kind(path)
+        return kind == "subtitle" or kind == "image" and (not in_folder or guess_cached(path).kind == "tv")
+    return listed_files(paths, wanted)
+
+
+def unlinked_sidecars(paths, videos, chosen=()):
+    """The subtitles and images in `paths` that no video in `videos` claims, so they are listed and renamed on their
+    own. A video claims a subtitle it links now or may link once it is matched. Images never follow a video, but
+    one found in a folder with a video's name, such as the artwork MediaFlo saves beside it, is left out; an image
+    among the files `chosen` one by one is always listed."""
+    chosen = {path_key(path) for path in map(Path, chosen)}
+    folders = {}
+    for video in videos:
+        folders.setdefault(path_key(video.path.parent), []).append(video)
+    unlinked = []
+    for path in paths:
+        beside = folders.get(path_key(path.parent), [])
+        if sidecar_kind(path) == "image":
+            claimed = path_key(path) not in chosen and any(video.path.stem.casefold() == sidecar_stem(path).casefold() for video in beside)
+        else:
+            claimed = any(may_claim_subtitle(path, video) for video in beside)
+        if not claimed:
+            unlinked.append(path)
+    return unlinked
+
+
+def may_claim_subtitle(path, video):
+    if subtitle_match_score(path, video) or subtitle_may_match_episode(path, video):
+        return True
+    # An unmatched video whose name gives no series, such as Red Coast.mp4, can still be matched to an episode by its
+    # title, and then link a subtitle named like one: 3 Body Problem_S01E01.en.srt.
+    if video.matched or episode_identity(video)[0]:
+        return False
+    series, title, number = episode_identity(guess_cached(Path(subtitle_parts(path, video)[0] + ".mp4")))
+    return bool(series and (title or number))
+
+
 def read_existing(item):
+    if sidecar_kind(item.path):
+        return
     if item.path.suffix.lower() in MKV_SUFFIXES:
         from .mkv import read_mkv
 
@@ -469,7 +549,7 @@ def template_error(template, kind):
     return ""
 
 
-def proposed_filename(item, keep_tags=True, templates=None, upper=False):
+def proposed_filename(item, keep_tags=True, templates=None, upper=False, subtitle_options=None):
     templates = templates or DEFAULT_TEMPLATES
     title = item.values.get("title", "").strip()
     if item.kind == "tv":
@@ -503,7 +583,23 @@ def proposed_filename(item, keep_tags=True, templates=None, upper=False):
     # Tags and labels the template does not place follow the name, except a tag the template already spells out.
     tags = [] if "tags" in placed else [tag for tag in tags if tag.strip().casefold() not in name.casefold()]
     name += joined_labels([*tags, *([] if "labels" in placed else labels)])
-    return safe_component(name) + item.path.suffix
+    return safe_component(name) + name_ending(item, subtitle_options)
+
+
+def name_ending(item, subtitle_options=None):
+    """What follows the name chosen for a file: a video's extension, an image's -thumb and extension, or a subtitle's
+    language, CC/SDH, and forced flags as its card shows them, as in .en.cc.srt. A subtitle whose language is not
+    known keeps the flags its name has."""
+    kind = sidecar_kind(item.path)
+    if kind == "image":
+        return (THUMB_MARKER if item.path.stem.casefold().endswith(THUMB_MARKER) else "") + item.path.suffix
+    if kind != "subtitle":
+        return item.path.suffix
+    entry = own_subtitle_entry(item, item.path.name, subtitle_options)
+    if entry.language:
+        return subtitle_suffix(entry.language, entry.captions, entry.forced)
+    qualifiers = split_subtitle_name(item.path.name)[1]
+    return (f".{qualifiers}" if qualifiers else "") + item.path.suffix
 
 
 PREFERRED_LANGUAGE = "en"
@@ -558,32 +654,33 @@ class TMDB:
         guessed = guess(item.path)
         if item.kind != "movie" or item.query != guessed.query or guessed.kind != "movie":
             return None
-        parts = episode_title_parts(item.path.stem)
+        stem = sidecar_stem(item.path)
+        parts = episode_title_parts(stem)
         folder, folder_season = series_folder(item.path)
         if include_folder:
-            episode_name = episode_after_series(item.path.stem, folder) if folder else ""
+            episode_name = episode_after_series(stem, folder) if folder else ""
             if not episode_name or normalized_name(episode_name) == normalized_name(folder):
                 return None
             candidates = [(folder, episode_name)]
-        elif not parts and item.path.is_file():
+        elif not parts and not sidecar_kind(item.path) and item.path.is_file():
             hints = {}
             for path in item.path.parent.iterdir():
                 if path.suffix.lower() != ".srt" or is_work_file(path) or not is_file_safely(path):
                     continue
-                stem, _, _ = subtitle_parts(path, item)
-                subtitle_parts_by_title = episode_title_parts(stem)
-                if subtitle_parts_by_title and normalized_name(subtitle_parts_by_title[1]) == normalized_name(item.path.stem):
+                subtitle_stem, _, _ = subtitle_parts(path, item)
+                subtitle_parts_by_title = episode_title_parts(subtitle_stem)
+                if subtitle_parts_by_title and normalized_name(subtitle_parts_by_title[1]) == normalized_name(stem):
                     hints[normalized_name(subtitle_parts_by_title[0])] = subtitle_parts_by_title
             if len(hints) > 1:
                 raise ValueError(tr("Subtitles suggest more than one series; select the series and episode manually."))
             parts = next(iter(hints.values()), None)
         if not include_folder:
             candidates = [parts] if parts else []
-            if not candidates and not YEAR_PATTERN.search(re.sub(r"[._]+", " ", item.path.stem)):
-                words = list(re.finditer(r"[^\W_]+", item.path.stem, flags=re.UNICODE))
+            if not candidates and not YEAR_PATTERN.search(re.sub(r"[._]+", " ", stem)):
+                words = list(re.finditer(r"[^\W_]+", stem, flags=re.UNICODE))
                 for index in range(min(len(words) - 1, 5), 0, -1):
-                    series_name = item.path.stem[:words[index - 1].end()].strip(" ._-")
-                    episode_name = item.path.stem[words[index].start():].strip(" ._-")
+                    series_name = stem[:words[index - 1].end()].strip(" ._-")
+                    episode_name = stem[words[index].start():].strip(" ._-")
                     candidates.append((re.sub(r"[._]+", " ", series_name), episode_name))
         matches = []
         for series_name, episode_name in candidates:
@@ -931,16 +1028,23 @@ def folder_videos(folder, candidates, listings=None):
 
 
 def subtitle_entries(item, filename=None, options=None, peers=None, listings=None):
+    """The subtitles that are renamed with a video, given the name it will have. A subtitle in the list as a file of
+    its own is never one of them; for that file, its one entry is itself."""
     options = options or SubtitleOptions()
     filename = item.filename if filename is None else filename
     if not filename or Path(filename).name != filename or filename in {".", ".."}:
         return []
+    kind = sidecar_kind(item.path)
+    if kind:
+        return [checked_entry(own_subtitle_entry(item, filename, options))] if kind == "subtitle" else []
     target_stem = Path(filename).stem
     entries = []
     candidates = folder_listing(item.path.parent, listings)
     videos = dict(folder_videos(item.path.parent, candidates, listings))
-    videos.update((path_key(video.path), video) for video in (peers or []) if video.path.parent == item.path.parent)
+    videos.update((path_key(video.path), video) for video in (peers or [])
+                  if video.path.parent == item.path.parent and not sidecar_kind(video.path))
     videos[path_key(item.path)] = item
+    listed = {path_key(peer.path) for peer in peers or [] if sidecar_kind(peer.path)}
     item_stem = normalized_name(item.path.stem)
     item_series, _, item_number = episode_identity(item)
     for candidate in candidates:
@@ -955,6 +1059,8 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         same_episode = series_key == item_series and (not number_key or not item_number or number_key == item_number)
         if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
             continue
+        if path_key(candidate) in listed:
+            continue
         score = subtitle_match_score(candidate, item)
         if not score:
             continue
@@ -963,26 +1069,8 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         if any(other_score > score for other_score in other_scores):
             continue
         _, qualifiers, _ = subtitle_parts(candidate, item)
-        tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
-        language_tokens = [token for token in tokens if token not in SUBTITLE_FLAGS]
-        detected = subtitle_language(language_tokens[0]) if len(language_tokens) == 1 else ""
-        if not language_tokens:
-            detected = subtitle_language(options.default_language)
-        detected_captions = any(token in {"cc", "sdh"} for token in tokens)
-        detected_forced = "forced" in tokens
-        guessed = ()
-        if not detected_captions and not detected_forced:
-            # A name that says neither is checked against the text, as a best guess the user can undo.
-            guess_captions, guess_forced = subtitle_kind_cached(candidate)
-            detected_captions, detected_forced = guess_captions, guess_forced
-            guessed = tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
-        override = item.subtitle_overrides.get(str(candidate), {})
-        chosen = override.get("language", "")
-        language = subtitle_language(chosen) if chosen else detected
-        captions = override.get("captions", detected_captions)
-        forced = override.get("forced", detected_forced)
-        found = {"language": language, "captions": captions, "detected_language": detected, "detected_captions": detected_captions,
-                 "forced": forced, "detected_forced": detected_forced, "guessed": guessed, "qualifiers": tuple(language_tokens)}
+        found, chosen, language_tokens = read_subtitle_name(candidate, qualifiers, item.subtitle_overrides.get(str(candidate), {}), options)
+        captions, language = found["captions"], found["language"]
         if (captions and not options.rename_captions) or (not captions and not options.rename_standard):
             entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings"), **found))
             continue
@@ -990,19 +1078,62 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
             entries.append(SubtitleEntry(candidate, None, tr("Ambiguous: may match more than one video; match the other videos or rename or move the subtitle"), True, True, **found))
             continue
         if not language:
-            if chosen or len(language_tokens) == 1:
-                message = tr("Unrecognized language")
-            elif language_tokens:
-                message = tr("Cannot identify a single language")
-            else:
-                message = tr("Missing language; set a default in Subtitle settings")
-            entries.append(SubtitleEntry(candidate, None, message, True, **found))
+            entries.append(SubtitleEntry(candidate, None, missing_language_message(chosen, language_tokens), True, **found))
             continue
-        new_suffix = f".{language}{'.cc' if captions else ''}{'.forced' if forced else ''}.srt"
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
-        entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + new_suffix),
+        entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + subtitle_suffix(language, captions, found["forced"])),
                                      "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90, **found))
-    return [replace(entry, issues=tuple(check_subtitle_cached(entry.path, labelled_language(entry)))) for entry in entries]
+    return [checked_entry(entry) for entry in entries]
+
+
+def checked_entry(entry):
+    """The entry with what the subtitle's text shows about it."""
+    return replace(entry, issues=tuple(check_subtitle_cached(entry.path, labelled_language(entry))))
+
+
+def read_subtitle_name(candidate, qualifiers, override, options):
+    """What a subtitle's name says about it, and what was chosen for it by hand: (the SubtitleEntry fields for its
+    language, CC/SDH, and forced flags, the language chosen by hand, the words where the language would be)."""
+    tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
+    language_tokens = [token for token in tokens if token not in SUBTITLE_FLAGS]
+    detected = subtitle_language(language_tokens[0]) if len(language_tokens) == 1 else ""
+    if not language_tokens:
+        detected = subtitle_language(options.default_language)
+    detected_captions = any(token in {"cc", "sdh"} for token in tokens)
+    detected_forced = "forced" in tokens
+    guessed = ()
+    if not detected_captions and not detected_forced:
+        # A name that says neither is checked against the text, as a best guess the user can undo.
+        guess_captions, guess_forced = subtitle_kind_cached(candidate)
+        detected_captions, detected_forced = guess_captions, guess_forced
+        guessed = tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
+    chosen = override.get("language", "")
+    found = {"language": subtitle_language(chosen) if chosen else detected, "captions": override.get("captions", detected_captions),
+             "detected_language": detected, "detected_captions": detected_captions, "forced": override.get("forced", detected_forced),
+             "detected_forced": detected_forced, "guessed": guessed, "qualifiers": tuple(language_tokens)}
+    return found, chosen, language_tokens
+
+
+def missing_language_message(chosen, language_tokens):
+    if chosen or len(language_tokens) == 1:
+        return tr("Unrecognized language")
+    if language_tokens:
+        return tr("Cannot identify a single language")
+    return tr("Missing language; set a default in Subtitle settings")
+
+
+def subtitle_suffix(language, captions=False, forced=False):
+    return f".{language}{'.cc' if captions else ''}{'.forced' if forced else ''}.srt"
+
+
+def own_subtitle_entry(item, filename, options=None):
+    """The entry for a subtitle in the list as a file of its own. Its language, CC/SDH, and forced flags are read
+    from its name as it is now, and it is renamed to `filename`, which they end when the name is proposed."""
+    found, chosen, language_tokens = read_subtitle_name(item.path, split_subtitle_name(item.path.name)[1],
+                                                        item.subtitle_overrides.get(str(item.path), {}), options or SubtitleOptions())
+    if not found["language"]:
+        return SubtitleEntry(item.path, None, missing_language_message(chosen, language_tokens), True, **found)
+    return SubtitleEntry(item.path, item.path.with_name(filename), **found)
 
 
 CONCERN_ORDER = {"": 0, "yellow": 1, "orange": 2, "red": 3}
@@ -1034,6 +1165,9 @@ def labelled_language(entry):
 
 
 def subtitle_plan(item, filename=None, options=None, peers=None):
+    """(old, new) for the subtitles renamed with a video. A subtitle or image in the list has none."""
+    if sidecar_kind(item.path):
+        return []
     entries = subtitle_entries(item, filename, options, peers)
     errors = [f"{entry.path.name}: {entry.message}" for entry in entries if entry.blocking]
     if errors:
@@ -1053,7 +1187,7 @@ def output_path(item, destination=None, organize_tv=False):
 
 
 def artwork_sidecar_path(item, destination=None, organize_tv=False):
-    if not item.artwork or item.lock_artwork or not item.filename or Path(item.filename).name != item.filename:
+    if sidecar_kind(item.path) or not item.artwork or item.lock_artwork or not item.filename or Path(item.filename).name != item.filename:
         return None
     target = output_path(item, destination, organize_tv)
     return target.with_suffix(".jpg" if item.artwork_type == "jpeg" else ".png")
@@ -1086,6 +1220,8 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
         raise ValueError(tr("Search again after changing the title, type, season, or episode."))
     if not item.filename or Path(item.filename).name != item.filename or item.filename in {".", ".."}:
         raise ValueError(tr("Enter a filename without a directory path."))
+    if sidecar_kind(source):
+        return plan_sidecar(item, subtitle_options, destination, organize_tv)
     if item.filename != safe_component(Path(item.filename).stem) + source.suffix:
         raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
     if destination and not Path(destination).is_dir():
@@ -1116,6 +1252,28 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return ApplyPlan(target, same, sidecar_path, subtitle_moves)
 
 
+def plan_sidecar(item, subtitle_options=None, destination=None, organize_tv=False):
+    """The plan for a subtitle or image in the list as a file of its own: it is only renamed, or moved to the save
+    location like a video."""
+    source = item.path
+    stem = Path(item.filename).stem
+    if Path(item.filename).suffix.lower() != source.suffix.lower() or stem != safe_component(stem):
+        raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
+    if destination and not Path(destination).is_dir():
+        raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
+    if sidecar_kind(source) == "subtitle":
+        entry = own_subtitle_entry(item, item.filename, subtitle_options)
+        if entry.blocking:
+            raise ValueError(tr("Cannot rename the subtitle: {v0}").format(v0=tr(entry.message)))
+    if source.is_symlink():
+        raise ValueError(tr("{v0} is a symbolic link; move it manually.").format(v0=source.name))
+    target = output_path(item, destination, organize_tv)
+    same = target == source
+    if not same and (target.exists() or target.is_symlink()):
+        raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
+    return ApplyPlan(target, same, None, [])
+
+
 def describe_apply(item, plan, nfo=False):
     """Plain lines describing what applying will change for one file, for the preview before anything is written."""
     changes = []
@@ -1124,6 +1282,8 @@ def describe_apply(item, plan, nfo=False):
             changes.append(tr("Move to {v0}").format(v0=plan.target))
         else:
             changes.append(tr("Rename to {v0}").format(v0=plan.target.name))
+    if sidecar_kind(item.path):
+        return changes or [tr("No changes")]
     fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
               and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
     if fields:
@@ -1350,6 +1510,8 @@ def finish_apply(item, plan, staged, nfo=False):
 
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False,
                backup_folder=None):
+    if sidecar_kind(item.path):
+        return apply_sidecar(item, subtitle_options, destination, organize_tv)
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
@@ -1373,3 +1535,18 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
                      "replaced": replaced, "tags": original["tags"], "had_artwork": original["had_artwork"],
                      "artwork": original["artwork"]}
     return warnings
+
+
+def apply_sidecar(item, subtitle_options=None, destination=None, organize_tv=False):
+    """Rename or move a subtitle or image in the list as a file of its own. It has no tags or artwork to write."""
+    original = item.path
+    plan = plan_sidecar(item, subtitle_options, destination, organize_tv)
+    if not plan.same:
+        plan.target.parent.mkdir(parents=True, exist_ok=True)
+        move_file(original, plan.target)
+    item.path = plan.target
+    item.status = "Done"
+    item.selected = False
+    item.undo_log = {"original": str(original), "current": str(item.path), "renames": [(str(original), str(plan.target))] if not plan.same else [],
+                     "created": [], "replaced": [], "tags": None, "had_artwork": False, "artwork": None}
+    return []

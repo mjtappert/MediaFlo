@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from mediaflo.core import (DEFAULT_TAG_DELIMITERS, TMDB, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options,
-                           read_existing, safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply)
+                           read_existing, safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply, plan_apply)
 
 
 class NamingTests(unittest.TestCase):
@@ -979,6 +979,115 @@ class WorkFileTests(unittest.TestCase):
             found = collect([self.folder])
         self.assertEqual([entry.path.name for entry in entries], ["24 - S03E14 - Day 3 200 AM.en.srt"])
         self.assertEqual(found, [self.video])
+
+
+
+class SidecarTests(unittest.TestCase):
+    """Subtitles and episode thumbnails that no video in the list claims are listed, matched, and renamed on their own."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    def movie(self, name, **values):
+        path = self.folder / name
+        if not path.exists():
+            path.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there, how are you today?\n")
+        item = guess(path)
+        item.values = {"title": "Dune", "date": "2021-09-15", **values}
+        item.matched, item.match_signature = True, (item.kind, item.query, item.season, item.episode)
+        return item
+
+    def test_names_are_read_without_their_language_or_thumbnail_marker(self):
+        subtitle = guess(Path("Dune.2021.1080p.en.sdh.srt"))
+        self.assertEqual((subtitle.kind, subtitle.query, subtitle.release_tags, subtitle.media), ("movie", "Dune", ("1080p",), {}))
+        thumb = guess(Path("Firefly - S01E02 - Safe-thumb.jpg"))
+        self.assertEqual((thumb.kind, thumb.query, thumb.season, thumb.episode), ("tv", "Firefly", 1, 2))
+        self.assertEqual(episode_title_query(guess(Path("Firefly - S01E02 Safe.fr.srt"))), ("Firefly", "Safe"))
+        self.assertIsNone(guess(Path("Dune.mkv")).media)
+
+    def test_folder_scans_find_subtitles_and_episode_images_only(self):
+        from mediaflo.core import collect_sidecars
+        for name in ("Show S01E01.mkv", "Show S01E01.en.srt", "Show S01E01-thumb.jpg", "poster.jpg", "Season 01.png", "fanart.jpeg"):
+            (self.folder / name).touch()
+        (self.folder / ".mediaflo-x.srt").touch()
+        self.assertEqual([path.name for path in collect_sidecars([self.folder])], ["Show S01E01-thumb.jpg", "Show S01E01.en.srt"])
+        self.assertEqual(collect_sidecars([self.folder / "poster.jpg"]), [self.folder / "poster.jpg"])
+        self.assertEqual(collect([self.folder]), [self.folder / "Show S01E01.mkv"])
+
+    def test_only_files_no_listed_video_claims_are_listed(self):
+        from mediaflo.core import unlinked_sidecars
+        video = self.folder / "Movie.mp4"
+        names = ["Movie.en.srt", "Other.en.srt", "Movie.jpg", "Movie-thumb.png"]
+        paths = [self.folder / name for name in names]
+        elsewhere = self.folder / "Elsewhere"
+        elsewhere.mkdir()
+        lone = elsewhere / "Movie.fr.srt"
+        self.assertEqual(unlinked_sidecars([*paths, lone], [guess(video)]), [paths[1], lone])
+        # An image chosen by itself is listed even with a video's name.
+        self.assertEqual(unlinked_sidecars(paths[2:], [guess(video)], chosen=[paths[3]]), [paths[3]])
+        # A video named by its episode title alone may still link an episode's subtitle once it is matched.
+        title_only = guess(self.folder / "Red Coast.mp4")
+        self.assertEqual(unlinked_sidecars([self.folder / "3 Body Problem_S01E01.en.srt", self.folder / "Notes.en.srt"], [title_only]),
+                         [self.folder / "Notes.en.srt"])
+
+    def test_proposed_names_keep_the_subtitle_language_and_thumbnail_marker(self):
+        self.assertEqual(proposed_filename(self.movie("dune.2021.en.SDH.srt")), "Dune (2021).en.cc.srt")
+        self.assertEqual(proposed_filename(self.movie("dune.2021.forced.fre.srt")), "Dune (2021).fr.forced.srt")
+        unlabelled = self.movie("dune.2021.srt")
+        self.assertEqual(proposed_filename(unlabelled), "Dune (2021).srt")
+        self.assertEqual(proposed_filename(unlabelled, subtitle_options=SubtitleOptions(default_language="de")), "Dune (2021).de.srt")
+        unlabelled.subtitle_overrides[str(unlabelled.path)] = {"language": "es", "captions": True}
+        self.assertEqual(proposed_filename(unlabelled), "Dune (2021).es.cc.srt")
+        thumb = guess(Path("firefly.s01e02-thumb.JPG"))
+        thumb.values = {"series": "Firefly", "title": "Safe"}
+        self.assertEqual(proposed_filename(thumb), "Firefly - S01E02 - Safe-thumb.JPG")
+
+    def test_a_listed_subtitle_is_not_renamed_with_its_video(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        subtitle = self.folder / "Movie.en.srt"
+        subtitle.write_text("subtitle")
+        item = Item(video, filename="New (2020).mp4")
+        self.assertEqual(subtitle_plan(item), [(subtitle, self.folder / "New (2020).en.srt")])
+        listed = guess(subtitle)
+        self.assertEqual(subtitle_plan(item, peers=[item, listed]), [])
+        self.assertEqual(subtitle_plan(listed, "Dune (2021).en.srt"), [])
+        self.assertEqual([entry.destination for entry in subtitle_entries(listed, "Dune (2021).en.srt")], [self.folder / "Dune (2021).en.srt"])
+
+    def test_applying_a_subtitle_only_renames_it_and_can_move_it_to_the_save_location(self):
+        item = self.movie("dune.2021.en.srt", series="Dune", series_year="2021")
+        item.kind, item.season, item.match_signature = "tv", 1, ("tv", item.query, 1, 0)
+        item.filename = "Dune - S01E00 - Dune.en.srt"
+        target = self.folder / "Library"
+        target.mkdir()
+        plan = plan_apply(item, destination=target, organize_tv=True)
+        self.assertEqual(describe_apply(item, plan, nfo=True), ["Move to " + str(target / "Dune (2021)" / "Season 01" / item.filename)])
+        original = item.path
+        self.assertEqual(apply_item(item, sidecar=True, nfo=True, destination=target, organize_tv=True), [])
+        self.assertEqual(item.path, target / "Dune (2021)" / "Season 01" / "Dune - S01E00 - Dune.en.srt")
+        self.assertTrue(item.path.exists())
+        self.assertFalse(original.exists())
+        self.assertEqual(sorted(path.name for path in item.path.parent.iterdir()), [item.path.name])
+        self.assertEqual(item.undo_log["renames"], [(str(original), str(item.path))])
+        self.assertIsNone(item.undo_log["tags"])
+
+    def test_a_subtitle_without_a_language_or_the_right_extension_is_not_applied(self):
+        unlabelled = self.movie("dune.2021.srt")
+        unlabelled.filename = "Dune (2021).srt"
+        with self.assertRaisesRegex(ValueError, "Missing language"):
+            plan_apply(unlabelled)
+        self.assertEqual(plan_apply(unlabelled, subtitle_options=SubtitleOptions(default_language="en")).target.name, "Dune (2021).srt")
+        wrong = self.movie("dune.2021.en.srt")
+        wrong.filename = "Dune (2021).en.txt"
+        with self.assertRaisesRegex(ValueError, "different extension"):
+            plan_apply(wrong)
+
+    def test_batch_rename_keeps_the_subtitle_language_and_thumbnail_marker(self):
+        from mediaflo.batch_rename import pattern_names
+        items = [guess(self.folder / "show.s01e01.en.sdh.srt"), guess(self.folder / "show.s01e02-thumb.jpg")]
+        self.assertEqual(pattern_names(items, "Show <Original>"), ["Show show.s01e01.en.cc.srt", "Show show.s01e02-thumb.jpg"])
 
 
 if __name__ == "__main__":

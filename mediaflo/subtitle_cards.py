@@ -67,6 +67,16 @@ def summary_state(entries):
     return "ready", plural(total, "The linked subtitle is ready.", "All {v0} linked subtitles are ready.").format(v0=total), counts
 
 
+def own_summary_state(entry):
+    """(level, headline, details) for the banner above the card of a subtitle listed on its own."""
+    if entry.blocking:
+        return "red", tr("This subtitle is not applied until its language is set."), ""
+    level = card_state(entry)[0]
+    if entry.destination == entry.path:
+        return level, tr("This subtitle's name is already right."), ""
+    return level, tr("This subtitle is renamed on its own, not with a video."), "→ " + entry.destination.name
+
+
 class SubtitleCard(QFrame):
     def __init__(self, entry, override, on_change, parent=None):
         super().__init__(parent)

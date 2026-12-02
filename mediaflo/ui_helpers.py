@@ -3,7 +3,7 @@
 from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
-from .core import (CONFIDENCE_ORDER, SUBTITLE_FLAGS, SOURCE_NAMES, find_candidates, subtitle_concern,
+from .core import (CONFIDENCE_ORDER, SUBTITLE_FLAGS, SOURCE_NAMES, find_candidates, sidecar_kind, subtitle_concern,
                    subtitle_link_concern)
 from .providers import make_client
 
@@ -78,6 +78,18 @@ def subtitle_pill(entries):
     if concern:
         return concern, tr("{v0} · check").format(v0=len(entries))
     return "ready", plural(len(entries), "{v0} subtitle", "{v0} subtitles").format(v0=len(entries))
+
+
+def sidecar_pill(item, entries):
+    """(level, text) for the Subtitles cell of a subtitle or image listed on its own: what it is, and for a
+    subtitle, the language its name will end with."""
+    if sidecar_kind(item.path) == "image":
+        return "muted", tr("Image file")
+    if not entries or entries[0].blocking:
+        return "red", tr("This subtitle · set its language")
+    entry = entries[0]
+    code = entry.language + (" SDH" if entry.captions else "") + (" forced" if entry.forced else "")
+    return subtitle_concern(entries) or "ready", tr("This subtitle · {v0}").format(v0=code)
 
 
 QUEUE_FILTERS = (("all", "All"), ("match", "Needs a match"), ("check", "Check"), ("attention", "Needs attention"),

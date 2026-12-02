@@ -10,10 +10,10 @@ from .properties import read_media_details
 
 class Naming:
     def naming(self):
-        """How names are proposed: whether release tags are kept, the name templates, and whether details read from
-        the video are in upper case."""
+        """How names are proposed: whether release tags are kept, the name templates, whether details read from
+        the video are in upper case, and the subtitle settings that end a subtitle's name with its language."""
         return (self.settings.value("filenames/keep_tags", False, type=bool), self.name_templates(),
-                self.settings.value("filenames/upper_case_details", False, type=bool))
+                self.settings.value("filenames/upper_case_details", False, type=bool), self.subtitle_options())
 
     def name_templates(self):
         return {"movie": self.settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
