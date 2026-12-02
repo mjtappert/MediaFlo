@@ -105,13 +105,7 @@ class Applying:
                 baseline[4] = item.path.name
             if item.filename == old_path.name:
                 item.filename = item.path.name
-            old_search = (old_guess.query, old_guess.kind, old_guess.season, old_guess.episode)
-            if not item.matched and (item.query, item.kind, item.season, item.episode) == old_search:
-                new_guess = guess(item.path)
-                new_search = (new_guess.query, new_guess.kind, new_guess.season, new_guess.episode)
-                if tuple(baseline[:4]) == old_search:
-                    baseline[:4] = new_search
-                item.query, item.kind, item.season, item.episode = new_search
+            self.reread_search(item, old_guess, baseline)
             self.item_baselines[id(item)] = tuple(baseline)
         if cancelled and len(done) < len(plan) and not any(error for *_, error in done):
             rows.extend((later.item.path.name, tr("Not renamed"), tr("Cancelled before this file was renamed.")) for later in plan[len(done):])
@@ -123,6 +117,25 @@ class Applying:
             self.show_results("Batch rename results", summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)
+
+    @staticmethod
+    def reread_search(item, old_guess, baseline):
+        """Read a renamed file's search from its new name, unless the search was typed rather than read from a name:
+        it is read again when it is what the old name gives, or what the file had when it was added (an earlier
+        version of MediaFlo may have read the same name differently). A match made from such a search no longer fits
+        the new name, so the file is searched again; its details and proposed name are kept until then."""
+        search = (item.query, item.kind, item.season, item.episode)
+        old_search = (old_guess.query, old_guess.kind, old_guess.season, old_guess.episode)
+        new_guess = guess(item.path)
+        new_search = (new_guess.query, new_guess.kind, new_guess.season, new_guess.episode)
+        if search not in (old_search, tuple(baseline[:4])) or new_search == search:
+            return
+        if tuple(baseline[:4]) == search:
+            baseline[:4] = new_search
+        item.query, item.kind, item.season, item.episode = new_search
+        if item.matched:
+            item.matched = False
+            item.status = "Search again after renaming"
 
     def apply_checked(self):
         if self.busy:

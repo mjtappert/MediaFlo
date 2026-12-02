@@ -8,10 +8,37 @@ from unittest.mock import Mock, patch
 
 from mediaflo.core import MEDIA_FIELDS
 from mediaflo.properties import (bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_details, media_property_sections, probe_media,
-                                 read_media_details, read_track_languages, track_labels, track_languages)
+                                 read_media_details, read_track_languages, tool_version, track_labels, track_languages)
 
 
 NO_DETAILS = dict.fromkeys(MEDIA_FIELDS, "")
+
+
+class ToolVersionTests(unittest.TestCase):
+    def setUp(self):
+        tool_version.cache_clear()
+        self.addCleanup(tool_version.cache_clear)
+
+    def test_versions_are_read_from_what_each_tool_reports(self):
+        reports = {"ffprobe": "ffprobe version n8.1.3-1004-g8524289d26-20261129 Copyright (c) 2007-2026 the FFmpeg developers\nbuilt with gcc",
+                   "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+                   "mkvpropedit": "mkvpropedit v103.0 ('The Darkness') 64-bit"}
+        expected = {"ffprobe": ("8.1.3", "n8.1.3-1004-g8524289d26-20261129"), "ffmpeg": ("6.1.1", "6.1.1-3ubuntu5"),
+                    "mkvpropedit": ("103.0", "v103.0")}
+        for name, report in reports.items():
+            with self.subTest(name=name), patch("mediaflo.properties.subprocess.run", return_value=Mock(stdout=report, stderr="")):
+                self.assertEqual(tool_version(f"/usr/bin/{name}"), expected[name])
+
+    def test_a_missing_or_silent_tool_has_no_version(self):
+        self.assertEqual(tool_version(None), ("", ""))
+        with patch("mediaflo.properties.subprocess.run", side_effect=OSError("missing")):
+            self.assertEqual(tool_version("/nowhere/ffprobe"), ("", ""))
+        with patch("mediaflo.properties.subprocess.run", return_value=Mock(stdout="", stderr="")):
+            self.assertEqual(tool_version("/usr/bin/quiet"), ("", ""))
+
+    @unittest.skipUnless(ffprobe_executable(), "FFprobe is needed")
+    def test_the_ffprobe_mediaflo_uses_reports_a_version(self):
+        self.assertRegex(tool_version(ffprobe_executable())[0], r"^\d+\.\d+")
 
 
 class MediaDetailsTests(unittest.TestCase):

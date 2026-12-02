@@ -1,10 +1,12 @@
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 from collections import Counter
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 
 from .core import MEDIA_FIELDS, subtitle_language
@@ -20,6 +22,22 @@ def ffprobe_executable():
         if bundled.is_file():
             return str(bundled)
     return shutil.which("ffprobe")
+
+
+@lru_cache(maxsize=16)
+def tool_version(executable, flag="-version"):
+    """(version, build) a program reports, such as ("8.1.3", "n8.1.3-1004-g8524289d26-20261129") for FFprobe or
+    ("103.0", "v103.0") for mkvpropedit, or ("", "") when it cannot say."""
+    if not executable:
+        return "", ""
+    try:
+        result = subprocess.run([executable, flag], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
+    except (OSError, subprocess.TimeoutExpired):
+        return "", ""
+    first = (result.stdout or result.stderr).strip().splitlines()[:1]
+    match = re.search(r"(?:\bversion\s+|\s)(n?v?(\d+(?:\.\d+)+)\S*)", first[0]) if first else None
+    return (match.group(2), match.group(1)) if match else ("", "")
 
 
 def probe_media(path):

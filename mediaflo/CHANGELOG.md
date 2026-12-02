@@ -1,5 +1,17 @@
 # Change notes
 
+## 1.2.4
+
+Settings → About shows the version of each tool MediaFlo runs, and the Match tab searches by a file's new name after a batch rename.
+
+### Changes you'll notice
+
+- **Settings → About lists each tool's version.** The Tools card now shows the version of FFprobe, FFmpeg, and MKVToolNix that MediaFlo runs, whether it came with MediaFlo or was found on your system: for example, version 8.1.3 (n8.1.3-1004-g8524289d26-20261129) for the included FFmpeg.
+
+### Fixes
+
+- After a batch rename, the Match tab searches by each file's new name. A file matched before it was renamed, such as a ripped subtitle that Match all took for a movie, is set to search again with its new name, keeping its details until then; and files listed by an earlier version of MediaFlo, which read their names differently, are no longer mistaken for ones whose search was typed by hand. A search you typed yourself, and the match it found, are still kept.
+
 ## 1.2.3
 
 Subtitles named by disc rippers get their language, Batch rename numbers a title's subtitles together, and thumbnails can drop -thumb.
