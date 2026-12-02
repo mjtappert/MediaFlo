@@ -23,7 +23,7 @@ fi
 cd "$WORK/source"
 # The libraries are found through the programs' rpath, ../lib beside bin, so the folder works wherever it is copied.
 ./configure --prefix="$WORK/install" --arch=arm64 --enable-shared --disable-static --disable-doc --disable-debug \
-    --disable-ffplay --disable-autodetect --enable-zlib --enable-bzlib --enable-iconv --enable-videotoolbox \
+    --disable-ffplay --disable-autodetect --enable-zlib --enable-bzlib --enable-videotoolbox \
     --enable-audiotoolbox --install-name-dir=@rpath --extra-ldflags="-Wl,-rpath,@loader_path/../lib"
 make -j"$(sysctl -n hw.ncpu)"
 make install
