@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.2.3
+
+Subtitles named by disc rippers get their language, Batch rename numbers a title's subtitles together, and thumbnails can drop -thumb.
 
 ### Changes you'll notice
 
