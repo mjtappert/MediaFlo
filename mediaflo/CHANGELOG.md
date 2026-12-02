@@ -1,6 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.4.0
+
+A command line for every platform, and MediaFlo for Apple Silicon Macs.
 
 ### Changes you'll notice
 
