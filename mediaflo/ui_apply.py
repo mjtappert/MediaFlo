@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
 from .batch_rename import rename_entry
-from .core import apply_item, artwork_sidecar_path, guess, describe_apply, plan_apply, sidecar_kind
+from .core import apply_item, apply_steps, artwork_sidecar_path, guess, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .history import blocked_by
 from .providers import make_client
@@ -211,21 +211,19 @@ class Applying:
         for item in selected:
             try:
                 plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv, listings)
-                rows.append((item.path.name, describe_apply(item, plan, nfo), ""))
+                rows.append((item.path.name, apply_steps(item, plan, nfo), "", plan.target))
             except (OSError, ValueError) as error:
-                rows.append((item.path.name, [], str(error)))
-        lines = [plural(len(selected), "Review the changes to {v0} selected file before applying.",
-                        "Review the changes to {v0} selected files before applying.").format(v0=len(selected))]
-        lines.append(tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders"))
+                rows.append((item.path.name, [], str(error), None))
+        location = tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders")
         if organize_tv:
-            lines.append(tr("TV files will be organized into show and season folders."))
-        return ApplyPreviewDialog(rows, "\n".join(lines), self).exec() == QDialog.DialogCode.Accepted
+            location += "\n" + tr("TV files will be organized into show and season folders.")
+        return ApplyPreviewDialog(rows, location, self).exec() == QDialog.DialogCode.Accepted
 
     def undo_changes(self):
         if self.busy:
             return
         if self.jobs.active:
-            QMessageBox.information(self, tr("Undo"), tr("Undo is available once the files waiting in the write queue have been written."))
+            QMessageBox.information(self, tr("Undo"), tr("Undo is available once the write queue is empty."))
             return
         batches = self.history.batches()
         if not batches:

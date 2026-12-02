@@ -190,6 +190,11 @@ class SubtitleEntry:
 
 # Words in a subtitle's name that say how it is meant to be shown rather than its language.
 SUBTITLE_FLAGS = {"cc", "sdh", "forced"}
+# Words some tools add after a subtitle's language that say nothing about it, as in Show.en-us.Dialog.Subtitle.srt.
+# They are only left out beside a language; on their own they may be part of the title.
+SUBTITLE_NOISE = {"dialog", "dialogue", "subtitle", "subtitles", "sub", "subs", "full", "default", "normal", "text"}
+# A language with its region, such as en-us, fr-CA, pt_BR, or es-419. The region is left out of new names.
+REGION_TAG = re.compile(r"(?i)(?<![a-z0-9])[a-z]{2,3}[-_](?:[a-z]{2}|\d{3})(?![a-z0-9])")
 # Language codes read from the end of a name even when they are joined by underscores, hyphens, or spaces rather than
 # dots, as disc rippers name subtitles: DISC_3.Title201_eng_4608.srt. Only three-letter codes and names are known
 # here, so a title that ends in a short word such as Two keeps it, and codes that are also words or names, such as
@@ -200,20 +205,25 @@ KNOWN_LANGUAGE_WORDS = {
     "swe", "swedish", "danish", "norwegian", "finnish", "pol", "polish", "ces", "cze", "czech", "hun", "hungarian",
     "ell", "gre", "greek", "tur", "turkish", "heb", "hebrew", "ara", "arabic", "hin", "hindi", "tha", "thai", "ukr",
     "bul", "hrv", "srp", "slk", "slv", "lav", "glg", "isl", "fas"}
-_QUALIFIER_WORD = "|".join(sorted(KNOWN_LANGUAGE_WORDS | SUBTITLE_FLAGS, key=len, reverse=True))
+_QUALIFIER_WORD = "|".join(sorted(KNOWN_LANGUAGE_WORDS | SUBTITLE_FLAGS | SUBTITLE_NOISE, key=len, reverse=True))
 # The language and flags at the end of a name, and the track number some rippers add after them.
 JOINED_QUALIFIERS = re.compile(rf"(?i)[._\s-]+((?:(?:{_QUALIFIER_WORD})[._\s-]+)*(?:{_QUALIFIER_WORD}))(?:[._\s-]+\d{{1,6}})?$")
 
 
 def subtitle_language(value):
+    """The language code a word in a subtitle's name gives, or "": en, EN, eng, and English are all "en", and a
+    language with its region, such as en-us or fr-CA, is its language alone."""
     value = value.strip().lower()
+    region = re.fullmatch(r"([a-z]{2,3})[-_]([a-z]{2}|\d{3})", value)
+    if region and region.group(2) not in SUBTITLE_FLAGS:
+        value = region.group(1)
     aliases = {"english": "en", "eng": "en", "french": "fr", "fra": "fr", "fre": "fr", "spanish": "es", "german": "de",
                "italian": "it", "portuguese": "pt", "dutch": "nl", "japanese": "ja", "korean": "ko", "chinese": "zh",
                "russian": "ru", "swedish": "sv", "danish": "da", "norwegian": "no", "finnish": "fi", "polish": "pl",
                "czech": "cs", "hungarian": "hu", "greek": "el", "turkish": "tr", "hebrew": "he", "arabic": "ar",
                "hindi": "hi", "thai": "th"}
     value = aliases.get(value, value)
-    if value in SUBTITLE_FLAGS or not re.fullmatch(r"[a-z]{2,3}", value):
+    if value in SUBTITLE_FLAGS or value in SUBTITLE_NOISE or not re.fullmatch(r"[a-z]{2,3}", value):
         return ""
     return value
 
@@ -693,7 +703,7 @@ class TMDB:
                 if subtitle_parts_by_title and normalized_name(subtitle_parts_by_title[1]) == normalized_name(stem):
                     hints[normalized_name(subtitle_parts_by_title[0])] = subtitle_parts_by_title
             if len(hints) > 1:
-                raise ValueError(tr("Subtitles suggest more than one series; select the series and episode manually."))
+                raise ValueError(tr("Subtitles point to more than one series; set the series and episode yourself."))
             parts = next(iter(hints.values()), None)
         if not include_folder:
             candidates = [parts] if parts else []
@@ -708,7 +718,7 @@ class TMDB:
             season_hint = folder_season if normalized_name(series_name) == normalized_name(folder) else None
             matches.extend((series_name, *match) for match in self.episodes_named(series_name, episode_name, season_hint))
         if len(matches) > 1:
-            raise ValueError(tr("More than one episode has this title; select the season and episode manually."))
+            raise ValueError(tr("Several episodes have this title; set the season and episode yourself."))
         return matches[0] if matches else None
 
     def episode_by_name(self, item):
@@ -718,7 +728,7 @@ class TMDB:
             return None
         matches = self.episodes_named(series_name, episode_name)
         if len(matches) > 1:
-            raise ValueError(tr("More than one episode has this title; select the season and episode manually."))
+            raise ValueError(tr("Several episodes have this title; set the season and episode yourself."))
         return (series_name, *matches[0]) if matches else None
 
     def episodes_named(self, series_name, episode_name, season_hint=None):
@@ -729,7 +739,7 @@ class TMDB:
         series_results = [result for result in results if normalized_name(result.get("name", "")) == normalized_name(series_name)
                           or normalized_name(result.get("original_name", "")) == normalized_name(series_name)]
         if len(series_results) > 5:
-            raise ValueError(tr("Too many series match this title; select a series and episode manually."))
+            raise ValueError(tr("Too many series match this title; set the series and episode yourself."))
         matches = []
         for result in series_results:
             identifier = result["id"]
@@ -738,7 +748,7 @@ class TMDB:
             series = self.episode_series_cache[identifier]
             seasons = series.get("seasons", [])
             if len(seasons) > 30:
-                raise ValueError(tr("Too many seasons to identify an episode by title; select it manually."))
+                raise ValueError(tr("Too many seasons to find the episode by title; set it yourself."))
             for season in seasons:
                 number = season.get("season_number")
                 if not isinstance(number, int) or not 0 <= number <= 999:
@@ -976,17 +986,24 @@ def subtitle_parts(candidate, item):
 
 @lru_cache(maxsize=8192)
 def split_subtitle_name(name):
-    """(the name without its language and flags, the language and flags): Movie.en.cc.srt is ("Movie", "en.cc"), and
-    DISC_3.Title201_eng_4608.srt is ("DISC_3.Title201", "eng")."""
+    """(the name without its language and flags, the language and flags): Movie.en.cc.srt is ("Movie", "en.cc"),
+    DISC_3.Title201_eng_4608.srt is ("DISC_3.Title201", "eng"), and Show.en-us.Dialog.Subtitle.srt is
+    ("Show", "en-us.Dialog.Subtitle")."""
     parts = Path(name).stem.split(".")
     qualifiers = []
-    while len(parts) > 1 and (parts[-1].casefold() in SUBTITLE_FLAGS or subtitle_language(parts[-1])):
+    while len(parts) > 1 and (parts[-1].casefold() in SUBTITLE_FLAGS | SUBTITLE_NOISE or subtitle_language(parts[-1])):
         qualifiers.insert(0, parts.pop())
+    if not any(subtitle_language(part) for part in qualifiers):
+        # Without a language only the flags at the very end count, so a title that ends in a word such as Full keeps it.
+        parts += qualifiers
+        qualifiers = []
+        while len(parts) > 1 and parts[-1].casefold() in SUBTITLE_FLAGS:
+            qualifiers.insert(0, parts.pop())
     stem = ".".join(parts)
     if not any(part.casefold() not in SUBTITLE_FLAGS for part in qualifiers):
         joined = JOINED_QUALIFIERS.search(stem)
         tokens = re.split(r"[._\s-]+", joined.group(1)) if joined and joined.start() else []
-        if any(token.casefold() not in SUBTITLE_FLAGS for token in tokens):
+        if any(token.casefold() in KNOWN_LANGUAGE_WORDS for token in tokens):
             stem = stem[:joined.start()]
             qualifiers = tokens + qualifiers
     return stem, ".".join(qualifiers)
@@ -1107,7 +1124,7 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
             entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings"), **found))
             continue
         if score in other_scores or (score == 80 and any(subtitle_may_match_episode(candidate, video) for video in other_videos)):
-            entries.append(SubtitleEntry(candidate, None, tr("Ambiguous: may match more than one video; match the other videos or rename or move the subtitle"), True, True, **found))
+            entries.append(SubtitleEntry(candidate, None, tr("Matches more than one video. Match the others, or rename or move the subtitle"), True, True, **found))
             continue
         if not language:
             entries.append(SubtitleEntry(candidate, None, missing_language_message(chosen, language_tokens), True, **found))
@@ -1126,7 +1143,7 @@ def checked_entry(entry):
 def read_subtitle_name(candidate, qualifiers, override, options):
     """What a subtitle's name says about it, and what was chosen for it by hand: (the SubtitleEntry fields for its
     language, CC/SDH, and forced flags, the language chosen by hand, the words where the language would be)."""
-    tokens = [token.lower() for token in re.split(r"[.\s_-]+", qualifiers) if token]
+    tokens = subtitle_name_words(qualifiers)
     language_tokens = [token for token in tokens if token not in SUBTITLE_FLAGS]
     detected = subtitle_language(language_tokens[0]) if len(language_tokens) == 1 else ""
     guessed = ()
@@ -1148,6 +1165,13 @@ def read_subtitle_name(candidate, qualifiers, override, options):
              "detected_language": detected, "detected_captions": detected_captions, "forced": override.get("forced", detected_forced),
              "detected_forced": detected_forced, "guessed": guessed, "qualifiers": tuple(language_tokens)}
     return found, chosen, language_tokens
+
+
+def subtitle_name_words(text):
+    """The words in the language part of a subtitle's name, in lower case: a language with its region becomes its
+    language alone, and words that say nothing about the subtitle, such as Dialog or Subtitle, are left out."""
+    text = REGION_TAG.sub(lambda tag: subtitle_language(tag.group()) or tag.group(), text)
+    return [word.lower() for word in re.split(r"[.\s_-]+", text) if word and word.lower() not in SUBTITLE_NOISE]
 
 
 def missing_language_message(chosen, language_tokens):
@@ -1193,7 +1217,7 @@ def subtitle_concern(entries):
 def labelled_language(entry):
     """The language code in a subtitle's name, preferring the name it will be renamed to."""
     name = (entry.destination or entry.path).name
-    for token in reversed(re.split(r"[.\s_-]+", name[:-4] if name.lower().endswith(".srt") else name)):
+    for token in reversed(subtitle_name_words(name[:-4] if name.lower().endswith(".srt") else name)):
         if token.lower() in SUBTITLE_FLAGS:
             continue
         return subtitle_language(token)
@@ -1314,32 +1338,37 @@ def plan_sidecar(item, subtitle_options=None, destination=None, organize_tv=Fals
 
 def describe_apply(item, plan, nfo=False):
     """Plain lines describing what applying will change for one file, for the preview before anything is written."""
-    changes = []
+    return [text for _, text, _ in apply_steps(item, plan, nfo)]
+
+
+def apply_steps(item, plan, nfo=False):
+    """What applying will change for one file, as (kind, line, count): kind is "move", "rename", "tags", "warning",
+    "artwork", "sidecar", "subtitle", "nfo", or "none", and count is how many tags a "tags" step writes."""
+    steps = []
     if not plan.same:
         if plan.target.parent != item.path.parent:
-            changes.append(tr("Move to {v0}").format(v0=plan.target))
+            steps.append(("move", tr("Move to {v0}").format(v0=plan.target), 0))
         else:
-            changes.append(tr("Rename to {v0}").format(v0=plan.target.name))
-    if sidecar_kind(item.path):
-        return changes or [tr("No changes")]
-    fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
-              and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
-    if fields:
-        changes.append(tr("Update tags: {v0}").format(v0=", ".join(fields)))
-    if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
-        changes.append(tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"))
-    if not item.lock_artwork:
-        if item.artwork_choice == "remove" and item.existing_artwork:
-            changes.append(tr("Remove the embedded artwork"))
-        elif item.artwork and item.artwork != item.existing_artwork_data:
-            changes.append(tr("Embed new artwork"))
-    if plan.sidecar_path:
-        message = "Replace the artwork file {v0}" if plan.sidecar_path.exists() else "Write the artwork file {v0}"
-        changes.append(tr(message).format(v0=plan.sidecar_path.name))
-    changes.extend(tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name) for old, new in plan.subtitle_moves)
-    if nfo and not plan.target.with_suffix(".nfo").exists():
-        changes.append(tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name))
-    return changes or [tr("No changes")]
+            steps.append(("rename", tr("Rename to {v0}").format(v0=plan.target.name), 0))
+    if not sidecar_kind(item.path):
+        fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
+                  and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
+        if fields:
+            steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
+        if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
+            steps.append(("warning", tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"), 0))
+        if not item.lock_artwork:
+            if item.artwork_choice == "remove" and item.existing_artwork:
+                steps.append(("artwork", tr("Remove the embedded artwork"), 0))
+            elif item.artwork and item.artwork != item.existing_artwork_data:
+                steps.append(("artwork", tr("Embed new artwork"), 0))
+        if plan.sidecar_path:
+            message = "Replace the artwork file {v0}" if plan.sidecar_path.exists() else "Write the artwork file {v0}"
+            steps.append(("sidecar", tr(message).format(v0=plan.sidecar_path.name), 0))
+        steps.extend(("subtitle", tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name), 0) for old, new in plan.subtitle_moves)
+        if nfo and not plan.target.with_suffix(".nfo").exists():
+            steps.append(("nfo", tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name), 0))
+    return steps or [("none", tr("No changes"), 0)]
 
 
 def tag_changer(item):

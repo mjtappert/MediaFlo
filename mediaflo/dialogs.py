@@ -155,9 +155,8 @@ class AudioTracksDialog(QDialog):
         self.trash.setChecked(True)
         self.trash.setToolTip(tr("Keep the originals in the trash until you empty it. Turn this off to replace them for good."))
         options.add_wide(self.trash)
-        options.add_wide(hint(tr("Video, subtitles, chapters, tags, and artwork are copied as they are; nothing is re-encoded. "
-                                 "A new copy is written beside each file and checked, then takes its place, so each file needs that much free space. "
-                                 "MP4 files are copied with FFmpeg and MKV files with mkvmerge from MKVToolNix.")))
+        options.add_wide(hint(tr("Nothing is re-encoded: video, subtitles, chapters, tags, and artwork are copied as is. "
+                                 "Each new copy is checked before it replaces the original, so you need room for one copy at a time.")))
         layout.addWidget(options)
         self.summary = hint("")
         layout.addWidget(self.summary)
@@ -252,7 +251,7 @@ class AudioTracksDialog(QDialog):
                                      self.confirmation_text(), tr("Continue…")):
             return
         if self.trash.isChecked():
-            warning = tr("The new files have only the tracks you kept. The originals go to the trash; they are gone once the trash is emptied.")
+            warning = tr("The new files keep only the tracks you chose. The originals go to the trash.")
         else:
             warning = tr("The new files have only the tracks you kept. The originals are replaced and cannot be recovered.")
         if not self.ask(tr("Are you really sure?"), tr("ARE YOU REALLY SURE?"), warning + "\n\n" + self.confirmation_text(),
@@ -300,7 +299,7 @@ class FrameGrabDialog(QDialog):
         self.requested = None
         self.alive = True
         self.workers = set()
-        layout, bar = dialog_shell(self, tr("Grab a frame"), tr("Choose a moment in {v0}. The frame is taken at the video's full resolution.").format(v0=Path(path).name))
+        layout, bar = dialog_shell(self, tr("Grab a frame"), tr("Choose a moment in {v0}. The frame is taken at full resolution.").format(v0=Path(path).name))
         self.preview = QLabel(tr("Loading preview…"))
         self.preview.setObjectName("artworkPreview")
         self.preview.setFixedSize(self.PREVIEW_WIDTH, self.PREVIEW_WIDTH * 9 // 16)
@@ -328,7 +327,7 @@ class FrameGrabDialog(QDialog):
             self.scope_choice.addItem(tr("Selected files ({v0})").format(v0=selected), "selected")
         if total > 1:
             self.scope_choice.addItem(tr("All files in the list ({v0})").format(v0=total), "all")
-        self.scope_choice.setToolTip(tr("Take the frame at the same time from each file, for example the same moment in every episode. Files shorter than that time use their last second."))
+        self.scope_choice.setToolTip(tr("Uses the same moment in each file. Shorter files use their last second."))
         scope_row.addWidget(scope_label)
         scope_row.addWidget(self.scope_choice)
         scope_row.addStretch()
@@ -430,7 +429,7 @@ class ArtworkPicker(QDialog):
         self.alive = True
         self.entries = {}
         self.thumbnail_requests = set()
-        layout, bar = dialog_shell(self, tr("Choose artwork"), tr("Pick an image; it is downloaded at full resolution for the preview."))
+        layout, bar = dialog_shell(self, tr("Choose artwork"), tr("Pick an image to preview it at full size."))
         body = QHBoxLayout()
         body.setSpacing(18)
         left = QVBoxLayout()
@@ -641,7 +640,7 @@ class WelcomeDialog(QDialog):
         disclaimer.setWordWrap(True)
         before.add_wide(disclaimer)
         layout.addWidget(before)
-        keys = Card(tr("Metadata keys"), tr("A TMDB or TheTVDB key is needed to search movies; add one or both. TVMaze searches TV without a key. You can change these later in Settings → Metadata."), label_width=130)
+        keys = Card(tr("Metadata keys"), tr("Movies need a TMDB or TheTVDB key. TVMaze searches TV without one. You can change this later in Settings → Metadata."), label_width=130)
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
@@ -719,7 +718,7 @@ class BatchRenameDialog(QDialog):
         self.plan = []
         self.setWindowTitle(tr("Batch rename files"))
         self.resize(820, 570)
-        layout, bar = dialog_shell(self, tr("Rename selected files"), tr("Files are numbered in the order shown. Names exclude the extension; original extensions are kept. Metadata is not changed."))
+        layout, bar = dialog_shell(self, tr("Rename selected files"), tr("Files are numbered in the order shown. Leave out the extension; each file keeps its own. Tags are not changed."))
         pattern_card = Card(tr("Pattern"), label_width=0)
         self.pattern = QLineEdit()
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
@@ -749,9 +748,9 @@ class BatchRenameDialog(QDialog):
         counter_row.setLayout(counters)
         counters.setContentsMargins(0, 0, 0, 0)
         pattern_card.add_wide(counter_row)
-        pattern_card.add_wide(hint(tr("The inserted counter contains its start and padding; Step controls how much it increases per file.")))
+        pattern_card.add_wide(hint(tr("The counter holds its start and padding; Step sets how much it goes up per file.")))
         self.share_numbers = QCheckBox(tr("Give a title's subtitles in each language, and its thumbnail, one number"))
-        self.share_numbers.setToolTip(tr("Files in one folder whose names differ only by a subtitle language or -thumb, such as Title201_eng.srt and Title201_fra.srt, get the same number."))
+        self.share_numbers.setToolTip(tr("So Title201_eng.srt and Title201_fra.srt get the same number."))
         self.share_numbers.setChecked(True)
         self.share_numbers.toggled.connect(self.update_preview)
         pattern_card.add_wide(self.share_numbers)
@@ -768,7 +767,7 @@ class BatchRenameDialog(QDialog):
         layout.addWidget(self.order_controls)
         self.preview = ReorderableTable(3)
         self.preview.setObjectName("reviewTable")
-        self.preview.setToolTip(tr("Drag rows or use Move up/down to change their order. New-name sorting uses the current preview; counters then update."))
+        self.preview.setToolTip(tr("Drag rows or use Move up/down to reorder. Counters follow the new order."))
         self.preview.rowMoveRequested.connect(self.move_row)
         self.preview.setHorizontalHeaderLabels([tr("Original"), tr("New name"), tr("Subtitles")])
         self.preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -835,7 +834,7 @@ class BatchRenameDialog(QDialog):
             self.message.setText(str(error))
         else:
             subtitle_names = [", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in entry.subtitles) or "None" for entry in self.plan]
-            self.message.setText(plural(len(self.plan), "Previewing {v0} selected file. No files have been changed yet.", "Previewing {v0} selected files. No files have been changed yet.").format(v0=len(self.plan)))
+            self.message.setText(plural(len(self.plan), "Previewing {v0} selected file. Nothing is renamed yet.", "Previewing {v0} selected files. Nothing is renamed yet.").format(v0=len(self.plan)))
         self.preview.setRowCount(0)
         self.preview.setRowCount(len(self.items))
         for row, item in enumerate(self.items):
@@ -852,7 +851,7 @@ class BatchRenameDialog(QDialog):
         self.update_preview()
         if not self.plan:
             return
-        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} selected file and the subtitles shown in the preview? Metadata will not be changed.", "Rename {v0} selected files and the subtitles shown in the preview? Metadata will not be changed.").format(v0=len(self.plan)),
+        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} selected file and the subtitles shown? Tags are not changed.", "Rename {v0} selected files and the subtitles shown? Tags are not changed.").format(v0=len(self.plan)),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             super().accept()
@@ -919,11 +918,11 @@ class SettingsDialog(QDialog):
         for label, value in ((tr("Follow the system"), "system"), ("English", "en"), ("Français", "fr")):
             self.interface_language.addItem(label, value)
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
-        theme.add_row(tr("Interface language"), self.interface_language, tr("MediaFlo restarts its menus and messages in the chosen language the next time you open it."))
+        theme.add_row(tr("Interface language"), self.interface_language, tr("Takes effect the next time MediaFlo opens."))
         session = Card(tr("File list"))
         self.restore_queue = QCheckBox(tr("Restore the file list when MediaFlo starts"))
         self.restore_queue.setChecked(settings.value("session/restore_queue", True, type=bool))
-        session.add_row("", self.restore_queue, tr("Files, matches, and edits are kept when MediaFlo closes. Files that were moved or deleted are left out."))
+        session.add_row("", self.restore_queue, tr("Keeps files, matches, and edits between sessions. Moved or deleted files are dropped."))
         self.remove_finished = QCheckBox(tr("Remove files from the list once they are applied without problems"))
         self.remove_finished.setChecked(settings.value("queue/remove_finished", True, type=bool))
         self.remove_finished.setToolTip(tr("Files with warnings or failures stay in the list. Undo adds files back."))
@@ -939,24 +938,24 @@ class SettingsDialog(QDialog):
         browse_output.clicked.connect(self.browse_output_directory)
         folder_row = row_of(self.output_directory, browse_output, stretch=False)
         folder_row.layout().setStretch(0, 1)
-        location.add_row(tr("Save location"), folder_row, tr("Leave blank to save beside the original. Movies go directly in the save location. Batch rename stays in the original folder."))
+        location.add_row(tr("Save location"), folder_row, tr("Leave blank to keep files where they are. Batch rename always stays in the original folder."))
         self.organize_tv = QCheckBox(tr("Organize TV into show and season folders"))
         self.organize_tv.setChecked(settings.value("output/organize_tv", False, type=bool))
-        location.add_row("", self.organize_tv, tr("Show Name (Year) / Season 01, or without the year when it is unknown. Needs a save location."))
+        location.add_row("", self.organize_tv, tr("Show Name (Year) / Season 01. Needs a save location."))
         writing = Card(tr("What is written"))
         self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
-        self.write_in_place.setToolTip(tr("Faster, and needs no extra disk space. MediaFlo backs up the part of the file it changes while writing. Files that are renamed are moved afterwards; moving to another drive copies the tagged file."))
-        writing.add_row("", self.write_in_place, tr("Faster, and needs no extra disk space. The part of the file being changed is backed up while writing."))
+        self.write_in_place.setToolTip(tr("Faster and needs no extra disk space. The changed part is backed up while writing; moving to another drive copies the file."))
+        writing.add_row("", self.write_in_place, tr("Faster and needs no extra disk space. The changed part is backed up while writing."))
         self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
         self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
-        self.write_nfo.setToolTip(tr("Writes a small XML file beside each applied video with its title, plot, and TMDB or TheTVDB ID. Off by default."))
+        self.write_nfo.setToolTip(tr("Saves the title, plot, and ID in an XML file beside each video."))
         writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
         self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
         self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
-        self.write_posters.setToolTip(tr("Saves posters in the show folder when it is known: when TV is organized, or when the episode is in a Season folder. Existing posters are kept unless you choose one in the Artwork tab."))
-        writing.add_row("", self.write_posters, tr("Saved in the show folder when it is known. Existing posters are kept unless you choose one in the Artwork tab."))
-        self.output_page, _ = page(tr("Save location"), tr("Where applied files are saved, and what is written alongside them."), location, writing)
+        self.write_posters.setToolTip(tr("Saved in the show folder when TV is organized or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
+        writing.add_row("", self.write_posters, tr("Saved in the show folder when known. Existing posters are kept unless you pick one in the Artwork tab."))
+        self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, writing)
         self.tabs.addTab(self.output_page, tr("Save location"))
 
         # Filenames
@@ -990,11 +989,11 @@ class SettingsDialog(QDialog):
             box.installEventFilter(self)
             box.textChanged.connect(self.update_template_example)
 
-        labels = Card(tr("Labels"), tr("Quick additions to filenames, turned on for the selected files with Labels ▾ above the file list."))
+        labels = Card(tr("Labels"), tr("Extra text for filenames. Turn them on for selected files with Labels ▾."))
         self.labels = QPlainTextEdit(settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str))
         self.labels.setAccessibleName(tr("Labels, one on each line"))
         self.labels.setFixedHeight(104)
-        labels.add_row(tr("Labels"), self.labels, tr("One per line. A label that starts with a letter or digit is joined with a dot (Dune (2021).4K); any other is added exactly as written. A detail the video lacks is left out."))
+        labels.add_row(tr("Labels"), self.labels, tr("One per line. Labels starting with a letter or digit are joined with a dot (Dune (2021).4K); others are added as written."))
         detail_menu = QMenu(self)
         for field, name in MEDIA_FIELD_NAMES.items():
             detail_menu.addAction(tr(name) + "\t" + MEDIA_SAMPLES[field], lambda field=field: self.insert_detail(field))
@@ -1002,7 +1001,7 @@ class SettingsDialog(QDialog):
         for field, name in ID_FIELD_NAMES.items():
             detail_menu.addAction(tr(name) + "\t" + ID_SAMPLES[field].strip(), lambda field=field: self.insert_detail(field))
         self.detail_button = QPushButton(tr("Insert detail ▾"))
-        self.detail_button.setToolTip(tr("Add a detail read from each video, such as its resolution or audio language, to the label being typed"))
+        self.detail_button.setToolTip(tr("Insert a video detail, like resolution or audio language, into the label"))
         self.detail_button.setMenu(detail_menu)
         labels.add_row("", row_of(self.detail_button))
         self.detail_case = QComboBox()
@@ -1016,18 +1015,18 @@ class SettingsDialog(QDialog):
         tags = Card(tr("Release tags"), tr("Tags such as 1080p, WEB-DL, or [H265] in the original name are always left out of searches."))
         self.keep_release_tags = QCheckBox(tr("Keep release tags such as 1080p, 4K, or pt1 in new filenames"))
         self.keep_release_tags.setChecked(settings.value("filenames/keep_tags", False, type=bool))
-        tags.add_row("", self.keep_release_tags, tr("Off: new names follow your templates exactly, and Labels adds back what you want."))
+        tags.add_row("", self.keep_release_tags, tr("When off, new names follow your templates exactly."))
         self.tag_delimiters = QLineEdit(settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
         self.tag_delimiters.setMaximumWidth(240)
-        tags.add_row(tr("Episode names end at"), self.tag_delimiters, tr("Separated by spaces. A hyphen counts only with a space on each side and a dot only between two characters, so Spider-Man and Mr. Robot are safe. A resolution such as 1080p always ends the name; in a movie's name, everything after the year is ignored."))
-        thumbnails = Card(tr("Episode thumbnails"), tr("Images listed on their own, such as an episode's JPG or PNG thumbnail."))
+        tags.add_row(tr("Episode names end at"), self.tag_delimiters, tr("Separate with spaces. Hyphens need a space on each side and dots must sit between characters, so Spider-Man and Mr. Robot are safe. A resolution like 1080p always ends the name."))
+        thumbnails = Card(tr("Episode thumbnails"), tr("JPG or PNG episode thumbnails listed on their own."))
         self.thumbnails = QComboBox()
         self.thumbnails.setAccessibleName(tr("How a thumbnail's new name ends"))
         self.thumbnails.addItem(tr("Keep -thumb when the image's name has it"), "keep")
         self.thumbnails.addItem(tr("Always end with -thumb, as Kodi names them"), "add")
         self.thumbnails.addItem(tr("Never add -thumb, as Plex names them"), "remove")
         self.thumbnails.setCurrentIndex(max(self.thumbnails.findData(settings.value("filenames/thumbnails", "keep", type=str)), 0))
-        thumbnails.add_row(tr("-thumb"), self.thumbnails, tr("Used for matched names and Batch rename: Firefly - S01E02 - Safe-thumb.jpg or Firefly - S01E02 - Safe.jpg."))
+        thumbnails.add_row(tr("-thumb"), self.thumbnails, tr("Applies to matched names and Batch rename."))
         self.filenames_page, _ = page(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags, thumbnails)
         self.tabs.addTab(self.filenames_page, tr("Filenames"))
         self.update_template_example()
@@ -1036,9 +1035,9 @@ class SettingsDialog(QDialog):
         renaming = Card(tr("Subtitle renaming"), tr("Subtitle files are renamed, not tagged. CC and SDH are normalized to .cc after the language code."))
         self.default_language = QLineEdit(options.default_language)
         self.default_language.setPlaceholderText(tr("None (require a language in each filename)"))
-        self.default_language.setToolTip(tr("Optional two- or three-letter language code, such as en or fr, for filenames without one."))
+        self.default_language.setToolTip(tr("A code such as en or fr, for subtitles with no language in their name or text."))
         self.default_language.setMaximumWidth(320)
-        renaming.add_row(tr("Default language"), self.default_language, tr("Without a default language, a subtitle missing its language prevents that video from being changed. You can also set it per subtitle in the Subtitles tab."))
+        renaming.add_row(tr("Default language"), self.default_language, tr("Used when neither a subtitle's name nor its text shows its language. Without it, that video is not applied. Each subtitle's card can also set it."))
         self.rename_standard = QCheckBox(tr("Rename regular subtitles"))
         self.rename_standard.setChecked(options.rename_standard)
         renaming.add_row("", self.rename_standard)
@@ -1049,7 +1048,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.subtitle_page, tr("Subtitles"))
 
         # Artwork
-        sidecars = Card(tr("Sidecar artwork"), tr("When sidecar artwork is enabled, an existing image with the same destination name is replaced."))
+        sidecars = Card(tr("Sidecar artwork"), tr("An existing image with the same name is replaced."))
         self.warn_overwrite = QCheckBox(tr("Warn before overwriting existing artwork sidecars"))
         self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
@@ -1057,7 +1056,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(artwork_page, tr("Artwork"))
 
         # Metadata
-        sources = Card(tr("Metadata sources"), tr("Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and wins ties."))
+        sources = Card(tr("Metadata sources"), tr("All sources with a key are searched, plus TVMaze. The preferred one is listed first and wins ties."))
         self.metadata_source = QComboBox()
         for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVMaze (TV only, no key needed)", "tvmaze"),
                              ("TheTVDB (movies and TV, needs a key)", "tvdb")):
@@ -1085,7 +1084,7 @@ class SettingsDialog(QDialog):
         for code, name in LANGUAGES:
             self.artwork_language.addItem(tr(name), code)
         self.artwork_language.setCurrentIndex(max(0, self.artwork_language.findData(settings.value("artwork/language", "en", type=str))))
-        languages.add_row(tr("Artwork"), self.artwork_language, tr("Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins."))
+        languages.add_row(tr("Artwork"), self.artwork_language, tr("Prefers this language, then images without text, then the rest; the largest wins within each."))
         keys = Card(tr("API keys"), tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -1097,7 +1096,7 @@ class SettingsDialog(QDialog):
         keys.add_row(tr("TheTVDB"), self.tvdb_key, tr("Create a project key at thetvdb.com."))
         metadata_page, _ = page(tr("Metadata"), tr("Where titles, episode details, and artwork come from."), sources, languages, keys)
         self.tabs.addTab(metadata_page, tr("Metadata"))
-        undo = Card(tr("Retention"), tr("Changes you apply or rename can be undone from Undo… until they are removed from its history."))
+        undo = Card(tr("Retention"), tr("Applied changes and renames can be undone until they are removed from this history."))
         self.undo_limit = QComboBox()
         self.undo_limit.setAccessibleName(tr("How Undo history is limited"))
         for label, kind in ((tr("For a number of days"), "days"), (tr("A number of changes"), "count"), (tr("Up to a storage size"), "size")):
@@ -1203,11 +1202,11 @@ class SettingsDialog(QDialog):
         vendor = Path(__file__).parent / "vendor"
         for name, location, flag, use, missing in (
                 ("FFprobe", ffprobe_executable(), "-version", tr("Reads each video's tracks, resolution, codecs, and languages."),
-                 tr("Media properties, track comparison, and labels filled in from each video are unavailable. Restore MediaFlo's files or install FFmpeg.")),
+                 tr("Media properties, track comparison, and video-detail labels won't work. Restore MediaFlo's files or install FFmpeg.")),
                 ("FFmpeg", ffmpeg_executable(), "-version", tr("Takes frames from videos for Grab frame."),
                  tr("Grab frame is unavailable. Restore MediaFlo's files or install FFmpeg.")),
                 ("MKVToolNix", mkv_tool("mkvpropedit"), "--version", tr("Writes tags and cover art into MKV files in place, without remuxing them."),
-                 tr("MKV files are still renamed and moved, but their tags and cover art are not written. On Linux, install your distribution's mkvtoolnix package; on Windows, install MKVToolNix from mkvtoolnix.download. Then reopen MediaFlo."))):
+                 tr("MKV files are renamed and moved, but their tags and cover art are not written. Install MKVToolNix (the mkvtoolnix package on Linux, mkvtoolnix.download on Windows), then reopen MediaFlo."))):
             if location and Path(location).is_relative_to(vendor):
                 level, state = "ready", tr("Included with MediaFlo")
             elif location:
@@ -1270,7 +1269,7 @@ class SettingsDialog(QDialog):
         if (directory and (not Path(directory).is_absolute() or not Path(directory).is_dir())) or (self.organize_tv.isChecked() and not directory):
             self.tabs.setCurrentWidget(self.output_page)
             self.output_directory.setFocus()
-            QMessageBox.warning(self, tr("Invalid save location"), tr("Choose an existing folder using an absolute path. A save location is required to organize TV folders."))
+            QMessageBox.warning(self, tr("Invalid save location"), tr("Choose an existing folder by its full path. Organizing TV needs a save location."))
             return
         value = self.default_language.text().strip()
         if value and not subtitle_language(value):
@@ -1354,7 +1353,7 @@ class MatchReviewDialog(QDialog):
         self.alive = True
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
         layout, bar = dialog_shell(self, plural(len(self.rows), "Choose matches for {v0} file", "Choose matches for {v0} files").format(v0=len(self.rows)),
-                                   tr("Results from {v0}. Pick one for each file, or leave it unchanged. Nothing is written until you apply the files.").format(v0=sources))
+                                   tr("Results from {v0}. Pick one for each file, or leave it as is. Nothing is written until you apply.").format(v0=sources))
         body = QHBoxLayout()
         body.setSpacing(14)
         left = QVBoxLayout()
@@ -1688,49 +1687,74 @@ class BatchEditDialog(QDialog):
 
 
 class ApplyPreviewDialog(QDialog):
-    """What applying will do to each checked file, shown before anything is written. `rows` holds
-    (file name, change lines, error); a file with an error will not be applied."""
+    """What applying will do to each selected file, before anything is written. Each row of `rows` is (current name,
+    steps, error, new path): `steps` holds core.apply_steps() for the file, and a file with an error is not applied.
+    The list shows each file's new name and a short summary; the pane below lists the selected file's steps in full.
+    `location` says where the files are saved."""
 
-    def __init__(self, rows, summary, parent=None):
+    def __init__(self, rows, location, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Review changes"))
-        self.resize(900, 520)
-        self.rows = rows
-        layout, bar = dialog_shell(self, tr("Review changes"), tr("Nothing has been written yet. Check what will happen to each file, then apply."))
-        blocked = sum(1 for _, _, error in rows if error)
+        self.resize(1040, 760)
+        # Files that will not be applied come first, so they are not missed.
+        self.rows = sorted(rows, key=lambda row: not row[2])
+        layout, bar = dialog_shell(self, tr("Review changes"), tr("Nothing is written until you apply."))
+        blocked = sum(1 for row in self.rows if row[2])
+        ready = len(self.rows) - blocked
         self.banner = banner_label()
         if blocked:
-            set_banner(self.banner, "red", summary, plural(blocked, "{v0} file has a problem and will not be applied.", "{v0} files have problems and will not be applied.").format(v0=blocked))
+            set_banner(self.banner, "red", plural(blocked, "{v0} file cannot be applied", "{v0} files cannot be applied").format(v0=blocked)
+                       + " · " + tr("{v0} ready").format(v0=ready), location)
         else:
-            set_banner(self.banner, "ready", summary)
+            set_banner(self.banner, "ready", plural(ready, "{v0} file ready to apply", "{v0} files ready to apply").format(v0=ready), location)
         layout.addWidget(self.banner)
-        self.table = QTableWidget(len(rows), 2)
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        self.table = QTableWidget(len(self.rows), 2)
         self.table.setObjectName("applyPreview")
         self.table.setItemDelegate(QueueDelegate(self.table))
         self.table.setShowGrid(False)
-        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.table.setHorizontalHeaderLabels([tr("File"), tr("What will happen")])
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("Changes")])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setStretchLastSection(True)
-        failing = QColor(214, 69, 65, 40)
-        for row, (name, changes, error) in enumerate(rows):
-            text = tr("Will not be applied: {v0}").format(v0=error) if error else "\n".join(changes)
-            for column, value in enumerate((name, text)):
-                cell = QTableWidgetItem(value)
-                cell.setToolTip(value)
-                if error:
-                    cell.setBackground(failing)
-                if column == 0:
-                    cell.setData(DETAIL_ROLE, "")
-                    cell.setData(PILL_ROLE, ("red", tr("Not applied")) if error else ("rename", tr("Will apply")))
-                self.table.setItem(row, column, cell)
-        self.table.resizeColumnToContents(0)
-        self.table.setColumnWidth(0, self.table.columnWidth(0) + 140)
-        self.table.resizeRowsToContents()
-        layout.addWidget(self.table, 1)
-        ready = sum(1 for _, _, error in rows if not error)
+        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(1, 330)
+        for row, (name, steps, error, target) in enumerate(self.rows):
+            new_name = target.name if target is not None else name
+            cell = QTableWidgetItem(new_name)
+            cell.setData(DETAIL_ROLE, "" if error else tr("was {v0}").format(v0=name) if new_name != name else tr("Name unchanged"))
+            cell.setToolTip(str(target) if target is not None else name)
+            if error:
+                cell.setData(PILL_ROLE, ("red", tr("Not applied")))
+            elif steps and steps[0][0] == "none":
+                cell.setData(PILL_ROLE, ("muted", tr("No changes")))
+            else:
+                cell.setData(PILL_ROLE, ("orange", tr("Check")) if any(kind == "warning" for kind, _, _ in steps) else ("rename", tr("Will apply")))
+            self.table.setItem(row, 0, cell)
+            summary = QTableWidgetItem(error if error else change_summary(steps))
+            summary.setToolTip(summary.text())
+            if error:
+                summary.setForeground(QColor(*LEVEL_COLORS["red"]))
+            self.table.setItem(row, 1, summary)
+        self.table.currentCellChanged.connect(lambda row, *_args: self.show_steps(row))
+        splitter.addWidget(self.table)
+        details = QWidget()
+        details_layout = QVBoxLayout(details)
+        details_layout.setContentsMargins(0, 6, 0, 0)
+        self.details_title = QLabel()
+        self.details_title.setObjectName("sectionTitle")
+        self.details_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        details_layout.addWidget(self.details_title)
+        self.steps = QListWidget()
+        self.steps.setObjectName("applySteps")
+        self.steps.setWordWrap(True)
+        details_layout.addWidget(self.steps, 1)
+        splitter.addWidget(details)
+        splitter.setSizes([360, 290])
+        layout.addWidget(splitter, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         export = buttons.addButton(tr("Export…"), QDialogButtonBox.ButtonRole.ActionRole)
         export.clicked.connect(self.export)
@@ -1741,14 +1765,37 @@ class ApplyPreviewDialog(QDialog):
         buttons.rejected.connect(self.reject)
         bar.addStretch()
         bar.addWidget(buttons)
+        if self.rows:
+            self.table.selectRow(0)
+            self.show_steps(0)
+
+    def show_steps(self, row):
+        """List everything applying does to the file in `row`, or why it cannot be applied."""
+        self.steps.clear()
+        if not 0 <= row < len(self.rows):
+            self.details_title.clear()
+            return
+        name, steps, error, target = self.rows[row]
+        self.details_title.setText(target.name if target is not None else name)
+        if error:
+            item = QListWidgetItem(tr("Will not be applied: {v0}").format(v0=error))
+            item.setForeground(QColor(*LEVEL_COLORS["red"]))
+            self.steps.addItem(item)
+            return
+        for kind, text, _ in steps:
+            item = QListWidgetItem(("⚠ " if kind == "warning" else "") + text)
+            item.setToolTip(text)
+            if kind == "warning":
+                item.setForeground(QColor(*LEVEL_COLORS["orange"]))
+            self.steps.addItem(item)
 
     def export_text(self):
         """The preview as CSV, one line per change."""
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow([tr("File"), tr("What will happen")])
-        for name, changes, error in self.rows:
-            for change in ([tr("Will not be applied: {v0}").format(v0=error)] if error else changes):
+        for name, steps, error, _ in self.rows:
+            for change in ([tr("Will not be applied: {v0}").format(v0=error)] if error else [text for _, text, _ in steps]):
                 writer.writerow([name, change])
         return output.getvalue()
 
@@ -1760,6 +1807,25 @@ class ApplyPreviewDialog(QDialog):
             Path(path).write_text(self.export_text(), encoding="utf-8-sig")
         except OSError as error:
             QMessageBox.warning(self, tr("Export"), tr("The changes could not be exported: {v0}").format(v0=error))
+
+
+def change_summary(steps):
+    """A few words for what applying does to a file, such as Move · 8 tags · Artwork · 2 subtitles · .nfo."""
+    counts = {}
+    for kind, _, count in steps:
+        counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
+    parts = []
+    for kind, words in (("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
+                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("warning", tr("⚠ MKV tags not written")),
+                        ("none", tr("No changes"))):
+        if kind not in counts:
+            continue
+        if kind == "tags":
+            words = plural(counts[kind], "{v0} tag", "{v0} tags").format(v0=counts[kind])
+        elif kind == "subtitle":
+            words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
+        parts.append(words)
+    return " · ".join(parts)
 
 
 def result_level(text):
