@@ -12,8 +12,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 from .i18n import plural, tr
 from . import __version__, keystore
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, SubtitleOptions, collect, guess, parse_labels,
-                   set_tag_delimiters, read_existing, subtitle_concern, subtitle_entries)
+from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, SubtitleOptions, collect, collect_sidecars, guess, parse_labels,
+                   set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
 from .history import History
@@ -28,8 +28,8 @@ from .theme import ThemeController
 from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
-                         display_status, gather_candidates, linked_subtitle_labels, queue_state, subtitle_pill,
-                         subtitle_problem_lines)
+                         display_status, gather_candidates, linked_subtitle_labels, queue_state, sidecar_pill,
+                         subtitle_pill, subtitle_problem_lines)
 from .ui_matching import Matching
 from .ui_naming import Naming
 from .ui_review import ReviewTabs
@@ -286,7 +286,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         filters.addWidget(self.sort_combo)
         layout.addLayout(filters)
         self.table = DropTable()
-        self.table.setToolTip(tr("Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows."))
+        self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag a row to change its order. Space checks the selected rows."))
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_queue_menu)
@@ -482,7 +482,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         return str(Path.home())
 
     def add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Video and subtitles (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)"))
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)"))
         if paths:
             self.settings.setValue("input/last_directory", str(Path(paths[0]).absolute().parent))
             self.settings.sync()
@@ -499,9 +499,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if self.busy:
             return
         known = {str(item.path.absolute()) for item in self.items}
+        listed_videos = [item for item in self.items if not sidecar_kind(item.path)]
 
         def scan(control):
             found = collect(paths)
+            sidecars = collect_sidecars(paths)
             loaded, errors = [], []
             for number, path in enumerate(found, 1):
                 if control.cancelled:
@@ -517,7 +519,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     continue
                 item.values = item.existing.copy()
                 loaded.append(item)
-            return found, loaded, errors
+            # Subtitles and thumbnails no video in the list claims are listed as files of their own.
+            if not control.cancelled:
+                videos = listed_videos + [item for item in loaded if not sidecar_kind(item.path)]
+                new = [path for path in sidecars if str(path.absolute()) not in known]
+                loaded += [guess(path) for path in unlinked_sidecars(new, videos, chosen=paths)]
+            return found + sidecars, loaded, errors
 
         message = tr("Scanning {v0}…").format(v0=Path(paths[0]).name) if len(paths) == 1 else tr("Scanning…")
         self.run_worker(scan, lambda result: self.paths_added(paths, *result), message=message, progress=True)
@@ -535,6 +542,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.refresh_subtitles()
         associated = {os.path.normcase(os.path.abspath(entry.path))
                       for entries in self.subtitle_cache.values() for entry in entries if not entry.ambiguous}
+        associated |= {os.path.normcase(os.path.abspath(item.path)) for item in self.items if sidecar_kind(item.path)}
         unmatched_subtitles = [Path(path).name for path in paths if Path(path).suffix.lower() == ".srt"
                                and os.path.normcase(os.path.abspath(path)) not in associated]
         if unmatched_subtitles:
@@ -543,7 +551,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             QMessageBox.warning(self, tr("Could not read some files"), "\n".join(errors))
         folders = [Path(path).name for path in paths if Path(path).is_dir()]
         if not found and folders:
-            QMessageBox.information(self, tr("No videos found"), tr("No MP4 or M4V files were found in {v0} or its subfolders.").format(v0=folders[0]))
+            QMessageBox.information(self, tr("No videos found"), tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]))
         if self.last_cancelled:
             self.statusBar().showMessage(plural(len(added), "Scan cancelled. Added {v0} file.", "Scan cancelled. Added {v0} files.").format(v0=len(added)), 8000)
         else:
@@ -555,22 +563,29 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         listings = {}
         self.subtitle_cache = {}
         self.queue_groups = {}
+        options = self.subtitle_options()
         for row, item in enumerate(self.items):
             check = QTableWidgetItem()
             self.table.setItem(row, 0, check)
             concern = ""
             try:
-                entries = subtitle_entries(item, item.path.name, peers=self.items, listings=listings)
+                if sidecar_kind(item.path):
+                    # A subtitle listed on its own shows its own language, and an image what it is.
+                    entries = subtitle_entries(item, item.filename or item.path.name, options)
+                    pill = sidecar_pill(item, entries)
+                    subtitles, subtitle_names = pill[1], []
+                else:
+                    entries = subtitle_entries(item, item.path.name, peers=self.items, listings=listings)
+                    pill = subtitle_pill(entries)
+                    subtitle_names = [entry.path.name for entry in entries]
+                    if not entries:
+                        subtitles = "None"
+                    elif any(entry.blocking for entry in entries):
+                        subtitles = tr("⚠ {v0} linked, needs attention").format(v0=len(entries))
+                    else:
+                        subtitles = tr("✓ {v0} linked").format(v0=len(entries))
                 self.subtitle_cache[id(item)] = entries
                 concern = subtitle_concern(entries)
-                pill = subtitle_pill(entries)
-                subtitle_names = [entry.path.name for entry in entries]
-                if not entries:
-                    subtitles = "None"
-                elif any(entry.blocking for entry in entries):
-                    subtitles = tr("⚠ {v0} linked, needs attention").format(v0=len(entries))
-                else:
-                    subtitles = tr("✓ {v0} linked").format(v0=len(entries))
             except OSError:
                 entries, subtitle_names = [], []
                 subtitles = "Could not inspect"

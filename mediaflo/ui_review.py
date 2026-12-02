@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QMenu
 
 from .i18n import plural, tr
 from . import keystore
-from .core import FIELDS, SOURCE_NAMES, subtitle_entries, tvmaze_still_option
+from .core import FIELDS, SOURCE_NAMES, sidecar_kind, subtitle_entries, tvmaze_still_option
 from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks
 from .dialogs import ArtworkPicker, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
 from .properties import probe_media, read_media_details, read_track_languages
@@ -19,7 +19,7 @@ from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .posters import poster_options
 from .cards import Card, banner_label, hint, row_of, set_banner
-from .subtitle_cards import SubtitleList, summary_state
+from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, linked_subtitle_labels, match_url,
                          read_image_file, subtitle_kind)
@@ -305,7 +305,7 @@ class ReviewTabs:
 
     def update_poster_controls(self):
         item = self.current
-        visible = item is not None and item.matched and item.kind == "tv" and item.tmdb_id is not None
+        visible = item is not None and item.matched and item.kind == "tv" and item.tmdb_id is not None and not sidecar_kind(item.path)
         self.poster_group.setVisible(visible)
         if not visible:
             return
@@ -436,6 +436,13 @@ class ReviewTabs:
         item = self.current
         if item is None:
             return
+        kind = sidecar_kind(item.path)
+        self.properties_button.setEnabled(not kind)
+        self.audio_tracks_button.setEnabled(not kind)
+        if kind:
+            self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
+                                      else tr("An image listed on its own: applying it only renames it."))
+            return
         if item.media is None:
             self.file_summary.setText(tr("Reading video details…"))
             self.read_file_details(item)
@@ -472,6 +479,8 @@ class ReviewTabs:
         item = self.current
         if item is None:
             return
+        # A subtitle or image has no tags, so its fields only show what it was matched to.
+        sidecar = bool(sidecar_kind(item.path))
         changed = []
         for name, editor in self.editors.items():
             value = self.current_value(name)
@@ -480,11 +489,12 @@ class ReviewTabs:
             editor.setProperty("changed", not locked and value != existing)
             editor.style().unpolish(editor)
             editor.style().polish(editor)
-            if not locked and value != existing:
+            if not locked and value != existing and not sidecar:
                 changed.append(tr(FIELDS[name][0]))
             proposed = item.proposed.get(name, "")
-            self.reset_buttons[name].setEnabled(item.matched and value != proposed)
-            editor.setEnabled(not locked)
+            self.reset_buttons[name].setEnabled(item.matched and value != proposed and not sidecar)
+            self.locks[name].setEnabled(not sidecar)
+            editor.setEnabled(not locked and not sidecar)
             note = self.field_notes[name]
             # Only say what is in the file when it differs from what will be written.
             if locked:
@@ -500,7 +510,10 @@ class ReviewTabs:
         self.filename_note.setText(tr("Now: {v0}").format(v0=item.path.name) if renamed else "")
         self.filename_note.setVisible(bool(renamed))
         self.episode_card.setVisible(item.kind == "tv" or any(self.current_value(name) for name in ("series", "season", "episode", "episode_id", "network")))
-        if changed:
+        if sidecar:
+            set_banner(self.metadata_banner, "muted", tr("Only the name changes"),
+                       tr("Subtitles and images have no tags. Matching proposes their name from these details."))
+        elif changed:
             set_banner(self.metadata_banner, "rename", plural(len(changed), "{v0} field will change when you apply", "{v0} fields will change when you apply").format(v0=len(changed)),
                        ", ".join(changed) + ". " + tr("Keep leaves a field as it is in the file."))
         else:
@@ -559,6 +572,18 @@ class ReviewTabs:
         self.update_poster_controls()
         self.update_artwork_scope()
         if item is None:
+            return
+        sidecar = bool(sidecar_kind(item.path))
+        self.artwork_lock.setEnabled(not sidecar)
+        if sidecar:
+            for control in (self.artwork_mode, self.artwork_tmdb, self.artwork_local, self.artwork_frame):
+                control.setEnabled(False)
+            self.artwork_label.clear()
+            self.artwork_label.setText(tr("No artwork"))
+            self.artwork_info.setText("")
+            self.artwork_hint.setText("")
+            set_banner(self.artwork_banner, "muted", tr("No artwork for this file"),
+                       tr("Subtitles and images listed on their own are only renamed."))
             return
         locked = self.artwork_lock.isChecked()
         choice = item.artwork_choice
@@ -633,14 +658,14 @@ class ReviewTabs:
         """Take a frame from the current video, or from every selected video at the same time, as artwork."""
         self.save_current()
         item = self.current
-        if item is None or self.busy or item.lock_artwork:
+        if item is None or self.busy or item.lock_artwork or sidecar_kind(item.path):
             return
         path = item.path
         self.run_worker(lambda: video_info(path), lambda info: self.show_frame_grab(item, info), message="Reading the video…")
 
     def show_frame_grab(self, item, info):
-        selected = [target for target in self.target_items() if not target.lock_artwork]
-        everything = [target for target in self.items if not target.lock_artwork and not self.jobs.locked(target)]
+        selected = [target for target in self.target_items() if not target.lock_artwork and not sidecar_kind(target.path)]
+        everything = [target for target in self.items if not target.lock_artwork and not self.jobs.locked(target) and not sidecar_kind(target.path)]
         dialog = FrameGrabDialog(item.path, info, len(selected), len(everything), self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -731,10 +756,16 @@ class ReviewTabs:
         self.subtitle_list.set_entries([], {})
         self.details.setTabText(self.details.indexOf(self.subtitle_tab), tr("Subtitles"))
         self.subtitle_hint.clear()
+        # Renaming subtitles with videos is a batch choice that does not apply to a subtitle or image listed on its own.
+        self.subtitles.setVisible(self.current is None or not sidecar_kind(self.current.path))
         if self.current is None:
             self.show_subtitle_banner("muted", tr("Select a file to see its subtitles."))
             return
-        if not self.subtitles.isChecked():
+        kind = sidecar_kind(self.current.path)
+        if kind == "image":
+            self.show_subtitle_banner("muted", tr("This image is listed on its own and has no subtitles."))
+            return
+        if not kind and not self.subtitles.isChecked():
             self.show_subtitle_banner("muted", tr("Subtitle renaming is off for this batch. Turn it on above to rename matching subtitles."))
             return
         try:
@@ -745,7 +776,7 @@ class ReviewTabs:
         if not entries:
             self.show_subtitle_banner("muted", tr("No subtitles are linked to this file. Subtitles must be in the same folder and match this video's name or episode."))
             return
-        self.show_subtitle_banner(*summary_state(entries))
+        self.show_subtitle_banner(*(own_summary_state(entries[0]) if kind else summary_state(entries)))
         blocked = sum(entry.blocking for entry in entries)
         self.details.setTabText(self.details.indexOf(self.subtitle_tab), tr("Subtitles") + (f"  ⚠ {blocked}" if blocked else ""))
         selected = len(self.target_items())
@@ -780,6 +811,7 @@ class ReviewTabs:
         item = self.current
         if item is None or self.busy:
             return
+        self.save_current()
         targets = [(item, entry)]
         others = [other for other in self.target_items() if other is not item]
         kind = subtitle_kind(entry)
@@ -802,7 +834,17 @@ class ReviewTabs:
                 targets.append((other, matching[alike.index(entry.path)]))
             elif matching:
                 unclear += 1
+        # A subtitle listed on its own ends its name with its language, so a proposed name follows the change.
+        proposals = {id(target): self.proposal(target) for target, _ in targets if sidecar_kind(target.path)}
         changed = [target for target, found in targets if self.set_subtitle_override(target, found, changes)]
+        for target in changed:
+            old = proposals.get(id(target))
+            if target.matched and old is not None and target.filename == old:
+                target.filename = self.proposal(target) or target.filename
+        if any(target is item for target in changed) and sidecar_kind(item.path):
+            self.filename.setText(item.filename)
+            self.update_inspector_header()
+            self.update_field_states()
         if unclear:
             self.statusBar().showMessage(plural(unclear, "{v0} selected file has a different number of subtitles named this way, so it was left alone.",
                                                 "{v0} selected files have a different number of subtitles named this way, so they were left alone.").format(v0=unclear), 10000)
@@ -842,7 +884,7 @@ class ReviewTabs:
         self.refresh_subtitles()
 
     def show_media_properties(self):
-        if self.busy or self.current is None:
+        if self.busy or self.current is None or sidecar_kind(self.current.path):
             return
         path = self.current.path
         self.run_worker(lambda: probe_media(path), lambda data: MediaPropertiesDialog(path, data, self).exec(),
@@ -851,7 +893,9 @@ class ReviewTabs:
     def show_track_comparison(self):
         if self.busy or not self.items:
             return
-        files = [(item.path, linked_subtitle_labels(self.subtitle_cache.get(id(item), []))) for item in self.items]
+        files = [(item.path, linked_subtitle_labels(self.subtitle_cache.get(id(item), []))) for item in self.items if not sidecar_kind(item.path)]
+        if not files:
+            return
         self.run_worker(lambda: read_track_languages(files), lambda results: TrackComparisonDialog(results, self).exec(),
                         message="Comparing audio and subtitle tracks…")
 
@@ -859,6 +903,7 @@ class ReviewTabs:
         """Remove audio tracks from the selected files, or choose their default track; every file gets the same choice."""
         self.save_current()
         targets = self.target_items() or ([self.current] if self.current is not None else [])
+        targets = [target for target in targets if not sidecar_kind(target.path)]
         if self.busy or not targets:
             return
 

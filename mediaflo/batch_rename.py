@@ -4,7 +4,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from .core import safe_component, subtitle_plan
+from .core import name_ending, safe_component, sidecar_kind, sidecar_stem, subtitle_plan
 from .fileops import exists_error, same_drive, taken
 from .i18n import tr
 
@@ -19,7 +19,7 @@ class RenameEntry:
     subtitles: tuple
 
 
-def pattern_names(items, pattern, step=1):
+def pattern_names(items, pattern, step=1, options=None):
     if not pattern.strip():
         raise ValueError(tr("Enter a filename pattern."))
     if step < 1:
@@ -28,7 +28,7 @@ def pattern_names(items, pattern, step=1):
     for index, item in enumerate(items):
         def replace_token(match):
             if match.group(1).lower() == "original":
-                return item.path.stem
+                return sidecar_stem(item.path)
             start = match.group(2)
             return str(int(start) + index * step).zfill(len(start))
 
@@ -37,7 +37,8 @@ def pattern_names(items, pattern, step=1):
             raise ValueError(tr("Unknown or incomplete token. Use <Original> or <Inc Nr:01>."))
         if stem != safe_component(stem):
             raise ValueError(tr("The pattern produces an invalid filename. Avoid unsupported characters and leading or trailing spaces or dots."))
-        names.append(stem + item.path.suffix)
+        # A subtitle keeps its language and a thumbnail its -thumb after the new name.
+        names.append(stem + name_ending(item, options))
     return names
 
 
@@ -45,10 +46,11 @@ def rename_plan(items, pattern, step, include_subtitles, options, peers):
     entries = []
     destinations = set()
     sources = set()
-    for item, name in zip(items, pattern_names(items, pattern, step)):
+    for item, name in zip(items, pattern_names(items, pattern, step, options)):
         source = item.path
         if source.is_symlink() or not source.is_file():
-            raise ValueError(tr("Not a regular video file: {v0}").format(v0=source))
+            message = "Not a regular file: {v0}" if sidecar_kind(source) else "Not a regular video file: {v0}"
+            raise ValueError(tr(message).format(v0=source))
         target = source.with_name(name)
         subtitles = tuple((old, new) for old, new in subtitle_plan(item, name, options, peers) if old != new) if include_subtitles else ()
         moves = ([(source, target)] if source != target else []) + list(subtitles)

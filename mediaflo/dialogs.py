@@ -806,7 +806,7 @@ class BatchRenameDialog(QDialog):
             self.items.sort(key=lambda item: natural_filename_key(item.path.name), reverse=choice.endswith("desc"))
         else:
             try:
-                names = pattern_names(self.items, self.pattern.text(), self.step.value())
+                names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options)
             except ValueError:
                 self.message.setText(tr("Enter a valid pattern before sorting by new name."))
                 return
@@ -820,7 +820,7 @@ class BatchRenameDialog(QDialog):
         names = ["" for item in self.items]
         subtitle_names = ["" for item in self.items]
         try:
-            names = pattern_names(self.items, self.pattern.text(), self.step.value())
+            names = pattern_names(self.items, self.pattern.text(), self.step.value(), self.options)
             self.plan = rename_plan(self.items, self.pattern.text(), self.step.value(), self.include_subtitles, self.options, self.peers)
         except (ValueError, OSError) as error:
             self.message.setText(str(error))

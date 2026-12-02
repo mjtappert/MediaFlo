@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.2.2
+
+Subtitles and episode thumbnails can now be matched and renamed without their video.
+
+### Changes you'll notice
+
+- **Subtitles and episode thumbnails can be renamed on their own.** A subtitle (`.srt`) that no video in the list links to, such as one downloaded after its video was renamed or a folder of subtitles alone, now gets a row of its own. Match it like a video and it is named with your movie or TV template, ending in the language, CC/SDH, and forced flags set on its card in the Subtitles tab: `Dune (2021).en.cc.srt`. Episode thumbnails (`.jpg`, `.jpeg`, `.png`) work the same way and keep a Kodi-style `-thumb`. Applying one only renames it, or moves it to the save location; it has no tags, artwork, or .nfo. A subtitle with its own row is never renamed with a video as well.
+
 ## 1.2.1
 
 This release fixes subtitle checking on Windows network drives while audio tracks are being removed.

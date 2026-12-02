@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
 from .batch_rename import rename_entry
-from .core import apply_item, artwork_sidecar_path, guess, describe_apply, plan_apply
+from .core import apply_item, artwork_sidecar_path, guess, describe_apply, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .providers import make_client
 from .posters import best_poster, existing_posters, poster_jobs, write_poster
@@ -178,7 +178,7 @@ class Applying:
                     item.status = "Failed: " + str(error)
                     outcomes.append((item, str(error), []))
             if write_posters and not control.cancelled:
-                applied = [item for item, error, _ in outcomes if error is None]
+                applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
                 poster_warnings = self.write_show_posters(applied, organize_tv, keys, languages, choices)
                 outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             control.report(len(selected), len(selected))

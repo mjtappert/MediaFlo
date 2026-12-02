@@ -65,8 +65,8 @@ FRENCH.update({
     "More ▾": "Plus ▾",
     "Clear the queue or batch rename the checked files": "Vider la liste ou renommer en lot les fichiers cochés",
     "Sort the list. Drag a row or use the row menu to move it.": "Trier la liste. Faites glisser une ligne ou utilisez son menu pour la déplacer.",
-    "Drop videos, matching SRTs, or folders here. Drag a row to change its order. Space checks the selected rows.":
-        "Déposez ici des vidéos, des SRT correspondants ou des dossiers. Faites glisser une ligne pour changer son ordre. Espace coche les lignes sélectionnées.",
+    "Drop videos, subtitles, thumbnails, or folders here. Drag a row to change its order. Space checks the selected rows.":
+        "Déposez ici des vidéos, des sous-titres, des vignettes ou des dossiers. Faites glisser une ligne pour changer son ordre. Espace coche les lignes sélectionnées.",
     "Match": "Correspondance",
     "Metadata": "Métadonnées",
     "Artwork": "Images",
@@ -705,7 +705,8 @@ FRENCH.update({
     "Unknown or incomplete token. Use <Original> or <Inc Nr:01>.":
         "Jeton inconnu ou incomplet. Utilisez <Original> ou <Inc Nr:01>.",
     "Unrecognized language": "Langue non reconnue",
-    "Video and subtitles (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)": "Vidéos et sous-titres (*.mp4 *.m4v *.mkv *.srt *.MP4 *.M4V *.MKV *.SRT)",
+    "Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)":
+        "Vidéos, sous-titres et vignettes (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)",
     "Will be renamed to": "Sera renommé en",
     "local settings (no keyring available)": "paramètres locaux (aucun trousseau disponible)",
     "system keyring": "trousseau du système",
@@ -752,7 +753,8 @@ FRENCH.update({
 FRENCH.update({
     "Scanning {v0}…": "Analyse de {v0}…",
     "Scanning…": "Analyse…",
-    "No MP4 or M4V files were found in {v0} or its subfolders.": "Aucun fichier MP4 ou M4V trouvé dans {v0} ni dans ses sous-dossiers.",
+    "No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.":
+        "Aucune vidéo, aucun sous-titre ni aucune vignette d'épisode trouvé dans {v0} ni dans ses sous-dossiers.",
 })
 
 FRENCH.update({
@@ -1152,4 +1154,20 @@ FRENCH.update({
     "and {v0} more jobs": "et {v0} autres tâches",
     "The video details could not be read. Open Media properties for its tracks.":
         "Les détails de la vidéo n'ont pas pu être lus. Ouvrez Propriétés du média pour voir ses pistes.",
+    "{v0} is a symbolic link; move it manually.": "{v0} est un lien symbolique ; déplacez-le manuellement.",
+    "Cannot rename the subtitle: {v0}": "Impossible de renommer le sous-titre : {v0}",
+    "This subtitle is renamed on its own, not with a video.": "Ce sous-titre est renommé seul, et non avec une vidéo.",
+    "This subtitle is not applied until its language is set.": "Ce sous-titre n'est pas appliqué tant que sa langue n'est pas définie.",
+    "This subtitle's name is already right.": "Le nom de ce sous-titre est déjà correct.",
+    "Image file": "Fichier image",
+    "This subtitle · set its language": "Ce sous-titre · définir sa langue",
+    "This subtitle · {v0}": "Ce sous-titre · {v0}",
+    "Only the name changes": "Seul le nom change",
+    "Subtitles and images have no tags. Matching proposes their name from these details.":
+        "Les sous-titres et les images n'ont pas de balises. La correspondance propose leur nom à partir de ces détails.",
+    "No artwork for this file": "Pas d'illustration pour ce fichier",
+    "Subtitles and images listed on their own are only renamed.": "Les sous-titres et les images listés seuls sont seulement renommés.",
+    "This image is listed on its own and has no subtitles.": "Cette image est listée seule et n'a pas de sous-titres.",
+    "A subtitle listed on its own: applying it only renames it.": "Un sous-titre listé seul : l'appliquer ne fait que le renommer.",
+    "An image listed on its own: applying it only renames it.": "Une image listée seule : l'appliquer ne fait que la renommer.",
 })

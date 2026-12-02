@@ -1244,7 +1244,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(first.values, {"title": "Old"})
         self.assertEqual(first.status, "Needs a match")
 
-    def test_dropped_subtitles_are_linked_and_unmatched_reported(self):
+    def test_dropped_subtitles_are_linked_and_unlinked_ones_listed_on_their_own(self):
         video = self.folder / "Movie.mp4"
         video.touch()
         english = self.folder / "Movie.en.cc.srt"
@@ -1255,13 +1255,85 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"), patch.object(QMessageBox, "information") as information:
             self.window.table.dropped.emit([str(english), str(video), str(french), str(unrelated)])
             wait_for_scan(self.window)
-            self.assertEqual(len(self.window.items), 1)
+            self.assertEqual([item.path for item in self.window.items], [video, unrelated])
             self.assertEqual(self.window.table.item(0, 3).text(), "✓ 2 linked")
             self.assertIn(english.name, self.window.table.item(0, 3).toolTip())
             self.assertIn(french.name, self.window.table.item(0, 3).toolTip())
+            self.assertNotIn(unrelated.name, self.window.table.item(0, 3).toolTip())
             self.assertEqual(self.window.subtitle_list.rowCount(), 2)
-            self.assertIn(unrelated.name, information.call_args.args[2])
-            self.assertNotIn(english.name, information.call_args.args[2])
+            self.assertEqual(self.window.table.item(1, 3).text(), "This subtitle · en")
+            information.assert_not_called()
+
+    def match_movie(self, title="Dune", date="2021-09-15"):
+        with patch("mediaflo.core.TMDB.search", return_value=[{"id": 1, "title": title, "release_date": date}]), \
+             patch("mediaflo.core.TMDB.details", return_value=({"title": title, "date": date}, None)), \
+             patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
+             patch("mediaflo.core.TMDB.artwork", return_value=(None, "")):
+            self.window.match_all()
+            self.wait_for_worker()
+
+    def test_a_subtitle_without_its_video_is_matched_and_renamed_on_its_own(self):
+        subtitle = self.folder / "dune.2021.1080p.en.sdh.srt"
+        text = "1\n00:00:01,000 --> 00:00:02,000\nHello there, how are you today?\n"
+        subtitle.write_text(text)
+        add_and_wait(self.window, [subtitle])
+        item = self.window.items[0]
+        self.assertEqual((item.path, item.query, item.media), (subtitle, "dune", {}))
+        self.assertFalse(self.window.properties_button.isEnabled())
+        self.match_movie()
+        self.assertEqual(item.filename, "Dune (2021).en.cc.srt")
+        self.assertEqual(self.window.table.item(0, 2).text(), "Dune (2021).en.cc.srt")
+        self.assertEqual(self.window.table.item(0, 3).text(), "This subtitle · en SDH")
+        self.assertFalse(self.window.editors["title"].isEnabled())
+        self.assertFalse(self.window.artwork_local.isEnabled())
+        self.assertEqual(self.window.subtitle_list.rowCount(), 1)
+        # Its card sets the language its name ends with.
+        self.window.override_subtitle(self.window.subtitle_list.cards[0].entry, language="fr", captions=False)
+        self.app.processEvents()
+        self.assertEqual(item.filename, "Dune (2021).fr.srt")
+        self.assertEqual(self.window.filename.text(), "Dune (2021).fr.srt")
+        self.window.table.selectRow(0)
+        self.window.apply_checked()
+        self.wait_for_worker()
+        self.assertEqual((self.folder / "Dune (2021).fr.srt").read_text(), text)
+        self.assertFalse(subtitle.exists())
+        self.assertEqual(self.window.history.batches()[-1]["entries"][0]["renames"], [[str(subtitle), str(self.folder / "Dune (2021).fr.srt")]])
+
+    def test_a_subtitle_listed_on_its_own_does_not_follow_a_video_added_later(self):
+        subtitle = self.folder / "Movie.en.srt"
+        subtitle.write_text("subtitle")
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        add_and_wait(self.window, [subtitle])
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.assertEqual([item.path for item in self.window.items], [subtitle, video])
+        self.assertEqual(self.window.table.item(1, 3).text(), "None")
+
+    def test_episode_thumbnails_are_listed_but_posters_are_not(self):
+        season = self.folder / "Firefly" / "Season 01"
+        season.mkdir(parents=True)
+        thumb = season / "firefly.s01e02-thumb.jpg"
+        for name in (thumb.name, "poster.jpg", "fanart.jpg", "Season 01.png"):
+            (season / name).write_bytes(b"\xff\xd8\xff")
+        add_and_wait(self.window, [self.folder])
+        self.assertEqual([item.path for item in self.window.items], [thumb])
+        item = self.window.items[0]
+        self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "firefly", 1, 2))
+        self.assertEqual(self.window.table.item(0, 3).text(), "Image file")
+        series = {"id": 7, "name": "Firefly", "first_air_date": "2002-09-20"}
+        data = {"tv/7/season/1/episode/2": {"name": "The Train Job", "air_date": "2002-09-20"}, "tv/7": {"name": "Firefly"}}
+        with patch("mediaflo.core.TMDB.search", return_value=[series]), \
+             patch("mediaflo.core.TMDB.get", side_effect=lambda endpoint, **kwargs: data[endpoint]), \
+             patch("mediaflo.core.TMDB.best_artwork", return_value=(None, "")):
+            self.window.match_all()
+            self.wait_for_worker()
+        self.assertEqual(item.filename, "Firefly - S01E02 - The Train Job-thumb.jpg")
+        self.window.table.selectRow(0)
+        self.window.apply_checked()
+        self.wait_for_worker()
+        self.assertTrue((season / "Firefly - S01E02 - The Train Job-thumb.jpg").exists())
+        self.assertFalse(thumb.exists())
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_title_only_episode_matches_and_renames_differently_named_subtitles(self):
