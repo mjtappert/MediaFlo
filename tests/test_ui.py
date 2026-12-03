@@ -11,10 +11,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
 from mediaflo import __version__
-from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, TMDB, Candidate, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
+from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
@@ -431,10 +431,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.refresh_move_option()
         self.assertFalse(self.window.move_files.isHidden())
         self.assertEqual(self.window.move_files.text(), "Move to Library")
-        self.assertIn("organize TV", self.window.move_files.toolTip())
-        self.assertEqual(self.window.output_location(), (str(library), True))
+        self.assertIn("into the folders set in Settings", self.window.move_files.toolTip())
+        self.assertEqual(self.window.output_location(), (str(library), FolderLayout(tv=ORGANIZED_TV_FOLDERS)))
         self.window.move_files.setChecked(False)
-        self.assertEqual(self.window.output_location(), ("", False))
+        self.assertEqual(self.window.output_location(), ("", None))
         self.assertFalse(self.window.settings.value("output/move_files", True, type=bool))
         video = self.folder / "Show - S01E01.mp4"
         video.touch()
@@ -447,8 +447,43 @@ class BatchWorkflowTests(unittest.TestCase):
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertIn("original folders", preview.call_args.args[1])
-        destination, organize_tv = apply.call_args.args[5:7]
-        self.assertEqual((destination, organize_tv), ("", False))
+        destination, layout = apply.call_args.args[5:7]
+        self.assertEqual((destination, layout), ("", None))
+
+    def test_collection_menu_puts_the_selected_files_in_a_collection(self):
+        self.assertTrue(self.window.collection_button.isHidden())
+        library = self.folder / "Library"
+        library.mkdir()
+        self.window.settings.setValue("output/directory", str(library))
+        self.window.settings.setValue("output/movie_folders", "movies/{collection}/{title} ({year})")
+        self.window.settings.setValue("output/collections", "General\nAdditional")
+        self.window.refresh_collection_option()
+        self.assertFalse(self.window.collection_button.isHidden())
+        videos = [self.folder / "Dune.2021.mp4", self.folder / "Heat.1995.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        self.window.table.selectAll()
+        menu = QMenu()
+        self.window.fill_collection_menu(menu)
+        actions = {action.text(): action for action in menu.actions() if action.isCheckable()}
+        self.assertEqual(list(actions), ["General", "Additional"])
+        self.assertTrue(actions["General"].isChecked())
+        self.assertEqual(self.window.collection_button.text(), "Into General ▾")
+        actions["Additional"].trigger()
+        self.assertEqual(self.window.collection_button.text(), "Into Additional ▾")
+        self.assertEqual([item.collection for item in self.window.items], ["Additional", "Additional"])
+        self.assertTrue(self.window.table.item(0, 2).data(DETAIL_ROLE).startswith("Additional · "))
+        self.assertIn("Put 2 files in Additional", self.window.statusBar().currentMessage())
+        self.window.table.selectRow(0)
+        self.window.fill_collection_menu(menu)
+        self.assertTrue(next(action for action in menu.actions() if action.text() == "Additional").isChecked())
+        self.window.items[1].collection = "General"
+        self.window.table.selectAll()
+        self.assertEqual(self.window.collection_button.text(), "Into several collections ▾")
+        self.window.move_files.setChecked(False)
+        self.assertFalse(self.window.collection_button.isEnabled())
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
@@ -479,20 +514,35 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("Took frames from 2 files", self.window.statusBar().currentMessage())
 
     def test_save_location_settings_validate_and_persist(self):
+        self.window.settings.setValue("output/organize_tv", True)
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
-        dialog.organize_tv.setChecked(True)
+        self.assertEqual(dialog.tv_folders.text(), ORGANIZED_TV_FOLDERS)
+        dialog.output_directory.setText(str(self.folder / "missing"))
         with patch.object(QMessageBox, "warning") as warning:
             dialog.accept()
         warning.assert_called_once()
         self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
         dialog.output_directory.setText(str(self.folder))
+        dialog.movie_folders.setText("movies/{collection}/{name}")
+        with patch.object(QMessageBox, "warning") as warning:
+            dialog.accept()
+        self.assertIn("{collection}", warning.call_args.args[2])
+        dialog.movie_folders.setText("movies/{collection}/{title} ({year})")
+        dialog.tv_folders.setText("tvshows/{collection}/" + ORGANIZED_TV_FOLDERS)
+        dialog.collections.setPlainText("General\nKids/General\n")
+        self.assertEqual(dialog.folder_example.text().splitlines(), [
+            str(self.folder / "movies" / "General" / "Dune (2021)" / "Dune (2021).mkv"),
+            str(self.folder / "tvshows" / "General" / "3 Body Problem (2024)" / "Season 01" / "3 Body Problem - S01E02 - Red Coast.mkv")])
         dialog.accept()
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
             self.window.configure()
         restored = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual(restored.output_directory.text(), str(self.folder))
-        self.assertTrue(restored.organize_tv.isChecked())
+        self.assertEqual(restored.folder_layout(), FolderLayout("movies/{collection}/{title} ({year})",
+                                                                "tvshows/{collection}/" + ORGANIZED_TV_FOLDERS, ("General", "Kids/General")))
+        self.assertFalse(self.window.settings.contains("output/organize_tv"))
+        self.assertFalse(self.window.collection_button.isHidden())
 
     def test_apply_confirmation_and_artwork_warning_use_destination(self):
         destination = self.folder / "Library"
@@ -702,11 +752,11 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
+                         ["Appearance", "File list", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
-        toolbar = [self.window.add_button, self.window.search_button, self.window.match_all_button, self.window.labels_button, self.window.remove_button]
+        toolbar = [self.window.add_button, self.window.search_button, self.window.match_all_button, self.window.remove_button]
         self.assertEqual(len({button.height() or button.minimumHeight() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")
         self.assertEqual(dialog.tmdb_key.echoMode(), QLineEdit.EchoMode.Password)
@@ -1269,14 +1319,19 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(dialog.warn_overwrite.isChecked())
+        self.assertFalse(dialog.save_sidecar.isChecked())
+        self.assertFalse(self.window.sidecar.isChecked())
         dialog.warn_overwrite.setChecked(False)
+        dialog.save_sidecar.setChecked(True)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
             self.window.configure()
+        self.assertTrue(self.window.sidecar.isChecked())
         with patch("mediaflo.ui.QSettings", return_value=self.window.settings):
             reopened = MainWindow()
         try:
             self.assertFalse(reopened.settings.value("artwork/warn_overwrite", True, type=bool))
+            self.assertTrue(reopened.sidecar.isChecked())
         finally:
             reopened.close()
             reopened.deleteLater()
@@ -2277,6 +2332,25 @@ class SessionRestoreTests(unittest.TestCase):
         self.assertEqual(window.items, [])
         self.close_window(window)
         self.assertFalse((self.folder / "state" / "queue" / "queue.json").exists())
+
+    def test_the_folder_chosen_to_scan_on_start_is_added_after_the_restored_list(self):
+        library = self.folder / "Library"
+        (library / "Season 01").mkdir(parents=True)
+        restored, found = library / "Movie.mp4", library / "Season 01" / "Show - S01E01.mp4"
+        restored.touch()
+        window = self.open_window()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(window, [restored])
+        self.close_window(window)
+        found.touch()
+        self.settings.setValue("session/scan_folder", str(library))
+        with patch("mediaflo.ui.read_existing"):
+            window = self.open_window()
+        self.addCleanup(dispose_window, window)
+        self.assertEqual(sorted(item.path for item in window.items), sorted([restored, found]))
+        self.settings.setValue("session/scan_folder", str(self.folder / "Unplugged"))
+        window.scan_startup_folder()
+        self.assertIn("could not be found", window.statusBar().currentMessage())
 
 
 class LinkedSubtitleLabelTests(unittest.TestCase):

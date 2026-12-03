@@ -155,7 +155,7 @@ def apply_options(settings, args):
     moving = bool(destination) and settings.value("output/move_files", True, type=bool) and not args.here
     return {"sidecar": args.sidecar, "subtitles": settings.value("subtitles/rename", True, type=bool),
             "subtitle_options": appsettings.subtitle_options(settings), "destination": destination if moving else "",
-            "organize_tv": moving and settings.value("output/organize_tv", False, type=bool),
+            "layout": appsettings.folder_layout(settings) if moving else None,
             "nfo": settings.value("output/write_nfo", False, type=bool)}
 
 
@@ -165,7 +165,7 @@ def preview(items, peers, options, out, verbose):
     for item in items:
         try:
             plan = plan_apply(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
-                              options["destination"], options["organize_tv"], listings)
+                              options["destination"], options["layout"], listings)
         except (OSError, ValueError) as error:
             rows.append((item, None, str(error)))
             out(f"✗ {item.path.name}\n    {error}")
@@ -214,6 +214,8 @@ def command_match(args):
     if not matched:
         out("Nothing was matched.")
         return 1
+    for item in matched:
+        item.collection = args.collection or item.collection
     options = apply_options(settings, args)
     peers = [replace(item, values=item.values.copy()) for item in items]
     out("")
@@ -234,7 +236,7 @@ def command_match(args):
     for item in chosen:
         try:
             warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
-                                  options["destination"], options["organize_tv"], options["nfo"], backup)
+                                  options["destination"], options["layout"], options["nfo"], backup)
             out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))
             results.append((item, "done", warnings))
             logs.append(item.undo_log)
@@ -360,6 +362,7 @@ def parser():
     match.add_argument("--dry-run", action="store_true", help="only show what would change")
     match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")
     match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")
+    match.add_argument("--collection", help="the collection to move the files into, such as Kids/General (see Settings → Save location)")
     match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
     match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")
     match.add_argument("--json", action="store_true", help="print the results as JSON; implies --auto")

@@ -135,6 +135,8 @@ class Item:
     match_signature: tuple | None = None
     match_confidence: str = ""
     match_source: str = ""
+    # The collection chosen for the file, such as Kids/General; "" when none was chosen (see item_collection).
+    collection: str = ""
     undo_log: dict = field(default_factory=dict)
     proposed: dict = field(default_factory=dict)
     status: str = "Needs a match"
@@ -189,7 +191,9 @@ class SubtitleEntry:
 
 
 # Words in a subtitle's name that say how it is meant to be shown rather than its language.
-SUBTITLE_FLAGS = {"cc", "sdh", "forced"}
+SUBTITLE_FLAGS = {"cc", "sdh", "closedcaptions", "closedcaption", "forced"}
+# The flags that mark closed captions or SDH; new names use .cc for all of them.
+CAPTION_FLAGS = SUBTITLE_FLAGS - {"forced"}
 # Words some tools add after a subtitle's language that say nothing about it, as in Show.en-us.Dialog.Subtitle.srt.
 # They are only left out beside a language; on their own they may be part of the title.
 SUBTITLE_NOISE = {"dialog", "dialogue", "subtitle", "subtitles", "sub", "subs", "full", "default", "normal", "text"}
@@ -1153,7 +1157,7 @@ def read_subtitle_name(candidate, qualifiers, override, options):
         detected = text_language_cached(candidate)
         guessed = ("language",) if detected else ()
         detected = detected or subtitle_language(options.default_language)
-    detected_captions = any(token in {"cc", "sdh"} for token in tokens)
+    detected_captions = any(token in CAPTION_FLAGS for token in tokens)
     detected_forced = "forced" in tokens
     if not detected_captions and not detected_forced:
         # A name that says neither is checked against the text, as a best guess the user can undo.
@@ -1235,21 +1239,90 @@ def subtitle_plan(item, filename=None, options=None, peers=None, listings=None):
     return [(entry.path, entry.destination) for entry in entries if entry.destination is not None]
 
 
-def output_path(item, destination=None, organize_tv=False):
+@dataclass(frozen=True)
+class FolderLayout:
+    """Where files moved to the save location go inside it: a folder template for movies and one for TV, in which each
+    / starts a folder, and the collections a file can be put in, such as General or Kids/General. The first collection
+    is for files not put in one."""
+    movie: str = ""
+    tv: str = ""
+    collections: tuple = ()
+
+    def __bool__(self):
+        return bool(self.movie.strip() or self.tv.strip())
+
+
+# What "Organize TV into show and season folders" did before folder templates: Show (2005)/Season 01.
+ORGANIZED_TV_FOLDERS = "{series} ({year})/Season {season:02d}"
+FOLDER_FIELDS = ("collection", "title", "year", "series", "season")
+
+
+def item_collection(item, layout):
+    """The collection a file goes in: the one chosen for it, or else the one its folders are already named after, so a
+    file in Kids/General stays there, or else the first collection."""
+    if item.collection:
+        return item.collection
+    folders = [part.casefold() for part in item.path.parent.parts]
+    for collection in sorted(layout.collections, key=lambda name: -len(collection_steps(name))):
+        steps = [step.casefold() for step in collection_steps(collection)]
+        if any(folders[index:index + len(steps)] == steps for index in range(len(folders) - len(steps) + 1)):
+            return collection
+    return layout.collections[0] if layout.collections else ""
+
+
+def collection_steps(collection):
+    return [step.strip() for step in re.split(r"[/\\]", collection) if step.strip()]
+
+
+def layout_folders(item, layout):
+    """The folders a file goes in inside the save location, from the folder template for its kind. A folder left empty,
+    such as {collection} with no collections, is skipped, and so are brackets left empty, as in Show ()."""
+    template = (layout.tv if item.kind == "tv" else layout.movie).strip()
+    if not template:
+        return []
+    plain = lambda value: re.sub(r"[/\\]", " ", value or "").strip()
+    year = item.values.get("series_year", "") if item.kind == "tv" else (re.match(r"\d{4}", item.values.get("date", "")) or [""])[0]
+    fields = {"collection": "/".join(collection_steps(item_collection(item, layout))), "title": plain(item.values.get("title", "")),
+              "year": year if re.fullmatch(r"\d{4}", year or "") else "", "series": plain(item.values.get("series", "")),
+              "season": item.season}
+    try:
+        text = template.format(**fields)
+    except (KeyError, IndexError, ValueError, TypeError) as error:
+        raise ValueError(tr("The folder template could not be used: {v0}").format(v0=error)) from error
+    folders = []
+    for step in re.split(r"[/\\]", text):
+        step = re.sub(r"\s+", " ", EMPTY_BRACKETS.sub("", step)).strip(" .")
+        if step:
+            folders.append(safe_component(step))
+    return folders
+
+
+def folder_template_error(template):
+    """Why a folder template cannot be used, or "" when it can."""
+    sample = {"collection": "General", "title": "Title", "year": "2000", "series": "Series", "season": 1}
+    try:
+        text = template.format(**sample)
+    except (KeyError, IndexError):
+        return tr("Use only these fields: {v0}").format(v0=", ".join("{" + field + "}" for field in FOLDER_FIELDS))
+    except (ValueError, TypeError):
+        return tr("The template has an unmatched brace or an invalid format.")
+    if re.search(r'[<>:"|?*\x00-\x1f]', text) or any(step.strip() in {".", ".."} for step in re.split(r"[/\\]", text)):
+        return tr("The template produces an invalid folder name.")
+    return ""
+
+
+def output_path(item, destination=None, layout=None):
+    """Where a file goes: its own folder, or the save location and the folders `layout` sets out inside it."""
     folder = Path(destination) if destination else item.path.parent
-    if organize_tv and item.kind == "tv":
-        series = safe_component(item.values.get("series", ""))
-        year = item.values.get("series_year", "")
-        if re.fullmatch(r"(?:19|20)\d{2}", year):
-            series += f" ({year})"
-        folder = folder / series / f"Season {item.season:02d}"
+    if destination and layout:
+        folder = folder.joinpath(*layout_folders(item, layout))
     return folder / item.filename
 
 
-def artwork_sidecar_path(item, destination=None, organize_tv=False):
+def artwork_sidecar_path(item, destination=None, layout=None):
     if sidecar_kind(item.path) or not item.artwork or item.lock_artwork or not item.filename or Path(item.filename).name != item.filename:
         return None
-    target = output_path(item, destination, organize_tv)
+    target = output_path(item, destination, layout)
     return target.with_suffix(".jpg" if item.artwork_type == "jpeg" else ".png")
 
 
@@ -1272,7 +1345,7 @@ class StagedApply:
     subtitle_stats: dict = field(default_factory=dict)
 
 
-def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, listings=None):
+def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None):
     """What applying will do to a file. `listings` shares folder listings between files planned together, so only
     pass it when nothing is changed between them, as in the preview before applying."""
     source = item.path
@@ -1283,16 +1356,16 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     if not item.filename or Path(item.filename).name != item.filename or item.filename in {".", ".."}:
         raise ValueError(tr("Enter a filename without a directory path."))
     if sidecar_kind(source):
-        return plan_sidecar(item, subtitle_options, destination, organize_tv)
+        return plan_sidecar(item, subtitle_options, destination, layout)
     if item.filename != safe_component(Path(item.filename).stem) + source.suffix:
         raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
     if destination and not Path(destination).is_dir():
         raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
-    target = output_path(item, destination, organize_tv)
+    target = output_path(item, destination, layout)
     same = target == source
     if not same and (target.exists() or target.is_symlink()):
         raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
-    sidecar_path = artwork_sidecar_path(item, destination, organize_tv) if sidecar else None
+    sidecar_path = artwork_sidecar_path(item, destination, layout) if sidecar else None
     if sidecar_path and (sidecar_path.is_symlink() or (sidecar_path.exists() and not sidecar_path.is_file())):
         raise ValueError(tr("Artwork sidecar is not a regular file: {v0}").format(v0=sidecar_path.name))
     subtitle_moves = [(old, target.parent / new.name) for old, new in subtitle_plan(item, options=subtitle_options, peers=peers, listings=listings)
@@ -1314,7 +1387,7 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return ApplyPlan(target, same, sidecar_path, subtitle_moves)
 
 
-def plan_sidecar(item, subtitle_options=None, destination=None, organize_tv=False):
+def plan_sidecar(item, subtitle_options=None, destination=None, layout=None):
     """The plan for a subtitle or image in the list as a file of its own: it is only renamed, or moved to the save
     location like a video."""
     source = item.path
@@ -1329,7 +1402,7 @@ def plan_sidecar(item, subtitle_options=None, destination=None, organize_tv=Fals
             raise ValueError(tr("Cannot rename the subtitle: {v0}").format(v0=tr(entry.message)))
     if source.is_symlink():
         raise ValueError(tr("{v0} is a symbolic link; move it manually.").format(v0=source.name))
-    target = output_path(item, destination, organize_tv)
+    target = output_path(item, destination, layout)
     same = target == source
     if not same and (target.exists() or target.is_symlink()):
         raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
@@ -1594,14 +1667,14 @@ def finish_apply(item, plan, staged, nfo=False):
     return warnings
 
 
-def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, organize_tv=False, nfo=False,
+def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
                backup_folder=None):
     if sidecar_kind(item.path):
-        return apply_sidecar(item, subtitle_options, destination, organize_tv)
+        return apply_sidecar(item, subtitle_options, destination, layout)
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
-    plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv)
+    plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():
@@ -1623,10 +1696,10 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return warnings
 
 
-def apply_sidecar(item, subtitle_options=None, destination=None, organize_tv=False):
+def apply_sidecar(item, subtitle_options=None, destination=None, layout=None):
     """Rename or move a subtitle or image in the list as a file of its own. It has no tags or artwork to write."""
     original = item.path
-    plan = plan_sidecar(item, subtitle_options, destination, organize_tv)
+    plan = plan_sidecar(item, subtitle_options, destination, layout)
     if not plan.same:
         plan.target.parent.mkdir(parents=True, exist_ok=True)
         move_file(original, plan.target)
