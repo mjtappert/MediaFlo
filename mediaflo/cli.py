@@ -362,7 +362,7 @@ def parser():
     match.add_argument("--dry-run", action="store_true", help="only show what would change")
     match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")
     match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")
-    match.add_argument("--collection", help="the collection to move the files into, such as Kids/General (see Settings → Save location)")
+    match.add_argument("--collection", help="the collection to move the files into, such as Main, Kids, or Anime (see Settings → Save location)")
     match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
     match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")
     match.add_argument("--json", action="store_true", help="print the results as JSON; implies --auto")

@@ -135,7 +135,7 @@ class Item:
     match_signature: tuple | None = None
     match_confidence: str = ""
     match_source: str = ""
-    # The collection chosen for the file, such as Kids/General; "" when none was chosen (see item_collection).
+    # The collection chosen for the file, such as Kids; "" when none was chosen (see item_collection).
     collection: str = ""
     undo_log: dict = field(default_factory=dict)
     proposed: dict = field(default_factory=dict)
@@ -1242,7 +1242,7 @@ def subtitle_plan(item, filename=None, options=None, peers=None, listings=None):
 @dataclass(frozen=True)
 class FolderLayout:
     """Where files moved to the save location go inside it: a folder template for movies and one for TV, in which each
-    / starts a folder, and the collections a file can be put in, such as General or Kids/General. The first collection
+    / starts a folder, and the collections a file can be put in, such as Main, Kids, or Anime. The first collection
     is for files not put in one."""
     movie: str = ""
     tv: str = ""
@@ -1259,7 +1259,7 @@ FOLDER_FIELDS = ("collection", "title", "year", "series", "season")
 
 def item_collection(item, layout):
     """The collection a file goes in: the one chosen for it, or else the one its folders are already named after, so a
-    file in Kids/General stays there, or else the first collection."""
+    file in Kids stays there, or else the first collection."""
     if item.collection:
         return item.collection
     folders = [part.casefold() for part in item.path.parent.parts]
@@ -1299,7 +1299,7 @@ def layout_folders(item, layout):
 
 def folder_template_error(template):
     """Why a folder template cannot be used, or "" when it can."""
-    sample = {"collection": "General", "title": "Title", "year": "2000", "series": "Series", "season": 1}
+    sample = {"collection": "Main", "title": "Title", "year": "2000", "series": "Series", "season": 1}
     try:
         text = template.format(**sample)
     except (KeyError, IndexError):
