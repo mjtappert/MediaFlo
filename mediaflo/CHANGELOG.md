@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.5.1
+
+Clearer example collections.
+
+### Fixes
+
+- The example collections in **Settings → Save location**, the README, and `mediaflo-cli match --help` are now Main, Kids, and Anime.
+
 ## 1.5.0
 
 Folders and collections for your library, a folder to scan when MediaFlo opens, and a tidier toolbar.
