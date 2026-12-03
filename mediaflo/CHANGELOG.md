@@ -1,5 +1,20 @@
 # Change notes
 
+## 1.5.0
+
+Folders and collections for your library, a folder to scan when MediaFlo opens, and a tidier toolbar.
+
+### Changes you'll notice
+
+- **Folders and collections.** **Settings → Save location** now sets the folders movies and TV go in beneath the save location, such as `movies/{collection}/{title} ({year})` and `tvshows/{collection}/{series} ({year})/Season {season:02d}`. Folders that do not exist yet are created. Collections are your own list, such as General, Additional, Kids/General, or Anime. Choose one for the selected files with the **Into … ▾** button beside **Move to …**, or from the right-click menu. A file already in a collection's folder stays in that collection, and others go in the first. `mediaflo-cli match --collection` does the same. **Organize TV into show and season folders** becomes the TV template `{series} ({year})/Season {season:02d}`.
+- **Scan a folder when MediaFlo opens.** Choose it under **Settings → File list**; new videos in it and its subfolders are added after your saved list is restored.
+- **Save artwork as a sidecar image by default.** A new switch under **Settings → Artwork**, off unless you turn it on.
+- The file list settings have their own **File list** tab, and **Labels** moved into **More ▾**.
+
+### Fixes
+
+- Subtitles named `.closedcaptions` or `.closedcaption`, such as `Show_S02E01.en.closedcaptions.srt`, are now read as English CC and renamed to `.en.cc.srt`.
+
 ## 1.4.0
 
 A command line for every platform, and MediaFlo for Apple Silicon Macs.
