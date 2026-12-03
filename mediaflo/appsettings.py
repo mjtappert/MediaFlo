@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths
 
 from . import keystore
-from .core import DEFAULT_TEMPLATES, SubtitleOptions
+from .core import DEFAULT_TEMPLATES, ORGANIZED_TV_FOLDERS, FolderLayout, SubtitleOptions, parse_labels
 from .history import UNDO_LIMITS, Retention
 
 
@@ -38,6 +38,13 @@ def naming(settings):
     details read from the video are in upper case, and the subtitle settings."""
     return (settings.value("filenames/keep_tags", False, type=bool), name_templates(settings),
             settings.value("filenames/upper_case_details", False, type=bool), subtitle_options(settings))
+
+
+def folder_layout(settings):
+    """The folders files moved to the save location go in. Before folder templates, Organize TV set the TV one."""
+    tv = ORGANIZED_TV_FOLDERS if settings.value("output/organize_tv", False, type=bool) else ""
+    return FolderLayout(settings.value("output/movie_folders", "", type=str), settings.value("output/tv_folders", tv, type=str),
+                        tuple(parse_labels(settings.value("output/collections", "", type=str))))
 
 
 def undo_retention(settings):

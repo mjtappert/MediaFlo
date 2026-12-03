@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from mediaflo.core import Item
+from mediaflo.core import ORGANIZED_TV_FOLDERS, FolderLayout, Item
 from mediaflo.posters import best_poster, poster_jobs, poster_options, poster_stem, show_folder, write_poster
 
 
@@ -58,9 +58,9 @@ class PosterFileTests(unittest.TestCase):
 
     def test_names_and_show_folder_rules(self):
         self.assertEqual((poster_stem(), poster_stem(1), poster_stem(0)), ("Poster", "Season 01", "Season 00"))
-        self.assertEqual(show_folder(self.folder / "Show" / "Season 01" / "e.mp4", False), self.folder / "Show")
-        self.assertEqual(show_folder(self.folder / "Out" / "Show (2020)" / "Season 02" / "e.mp4", True), self.folder / "Out" / "Show (2020)")
-        self.assertIsNone(show_folder(self.folder / "Downloads" / "e.mp4", False))
+        self.assertEqual(show_folder(self.folder / "Show" / "Season 01" / "e.mp4"), self.folder / "Show")
+        self.assertEqual(show_folder(self.folder / "Out" / "Show (2020)" / "Season 02" / "e.mp4", FolderLayout(tv=ORGANIZED_TV_FOLDERS)), self.folder / "Out" / "Show (2020)")
+        self.assertIsNone(show_folder(self.folder / "Downloads" / "e.mp4"))
 
     def test_the_best_poster_never_replaces_an_existing_one(self):
         existing = self.folder / "Poster.jpg"
@@ -85,7 +85,7 @@ class PosterFileTests(unittest.TestCase):
         second = Item(path=season / "e2.mp4", kind="tv", season=1, tmdb_id=5, match_source="tmdb")
         loose = Item(path=self.folder / "e3.mp4", kind="tv", season=1, tmdb_id=5, match_source="tmdb")
         movie = Item(path=season / "m.mp4", kind="movie", tmdb_id=9)
-        jobs = poster_jobs([first, second, loose, movie], organize_tv=False)
+        jobs = poster_jobs([first, second, loose, movie], )
         self.assertEqual([(job[0], job[1], job[2], job[3], job[4]) for job in jobs],
                          [(self.folder / "Show", "Poster", ("tmdb", 5), None, first), (self.folder / "Show", "Season 01", ("tmdb", 5), 1, first)])
 

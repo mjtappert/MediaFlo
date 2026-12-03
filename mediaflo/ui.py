@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 from .i18n import plural, tr
 from . import __version__, appsettings, keystore
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, parse_labels,
+from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
@@ -160,9 +160,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         footer = QHBoxLayout()
         self.move_files = QCheckBox()
         self.move_files.setChecked(self.settings.value("output/move_files", True, type=bool))
-        self.move_files.toggled.connect(lambda checked: self.settings.setValue("output/move_files", checked))
+        self.move_files.toggled.connect(lambda checked: (self.settings.setValue("output/move_files", checked), self.refresh()))
         footer.addWidget(self.move_files)
+        # Where moved files go inside the save location, so it sits beside the switch that moves them.
+        self.collection_menu = QMenu(self)
+        self.collection_menu.aboutToShow.connect(lambda: self.fill_collection_menu(self.collection_menu))
+        self.collection_button = QPushButton()
+        self.collection_button.setToolTip(tr("Choose the collection folder the selected files are moved into"))
+        self.collection_button.setMenu(self.collection_menu)
+        self.move_files.toggled.connect(self.collection_button.setEnabled)
+        self.collection_button.setEnabled(self.move_files.isChecked())
+        footer.addWidget(self.collection_button)
         self.refresh_move_option()
+        self.refresh_collection_option()
         footer.addStretch()
         self.apply_warning = QLabel()
         self.apply_warning.setStyleSheet(f"color: {tint('red', 1)};")
@@ -233,6 +243,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.remove_button.setToolTip(tr("Remove the selected files from the list (Delete). Files on disk are not changed."))
         self.remove_button.clicked.connect(self.remove_selected)
         more_menu = QMenu(self)
+        self.labels_menu = more_menu.addMenu(tr("Labels"))
+        self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
+        more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
         self.clear_queue_action.setEnabled(False)
@@ -244,15 +257,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.batch_rename_action.setEnabled(False)
         more = QPushButton()
         more.setText(tr("More ▾"))
-        more.setToolTip(tr("Clear the queue, edit fields, or batch rename the selected files"))
+        more.setToolTip(tr("Add labels, edit fields, or batch rename the selected files, or clear the queue"))
         more.setMenu(more_menu)
-        self.labels_menu = QMenu(self)
-        self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
-        self.labels_button = QPushButton()
-        self.labels_button.setText(tr("Labels ▾"))
-        self.labels_button.setToolTip(tr("Add or remove a label, such as 1080p or [H265], on the selected files' names"))
-        self.labels_button.setMenu(self.labels_menu)
-        toolbar.addWidget(self.labels_button)
         toolbar.addWidget(self.remove_button)
         # The overflow menu comes last.
         toolbar.addWidget(more)
@@ -419,8 +425,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def configure(self, _checked=False, page=""):
         dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
-        if page == "filenames":
-            dialog.tabs.setCurrentWidget(dialog.filenames_page)
+        pages = {"filenames": dialog.filenames_page, "output": dialog.output_page}
+        if page in pages:
+            dialog.tabs.setCurrentWidget(pages[page])
         if dialog.exec() == QDialog.DialogCode.Accepted:
             options = dialog.options()
             previous = self.naming()
@@ -434,18 +441,31 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("filenames/upper_case_details", dialog.detail_case.currentData())
             self.settings.setValue("filenames/labels", "\n".join(parse_labels(dialog.labels.toPlainText())))
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
+            if dialog.save_sidecar.isChecked() != self.settings.value("artwork/save_sidecar", False, type=bool):
+                # A changed default takes effect now; otherwise the choice made on the Artwork tab is kept.
+                self.settings.setValue("artwork/save_sidecar", dialog.save_sidecar.isChecked())
+                self.sidecar.setChecked(dialog.save_sidecar.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
-            self.settings.setValue("output/organize_tv", dialog.organize_tv.isChecked())
+            layout = dialog.folder_layout()
+            self.settings.setValue("output/movie_folders", layout.movie)
+            self.settings.setValue("output/tv_folders", layout.tv)
+            self.settings.setValue("output/collections", "\n".join(layout.collections))
+            # Replaced by the TV folder template, which starts out as what it did.
+            self.settings.remove("output/organize_tv")
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/write_posters", dialog.write_posters.isChecked())
             self.refresh_move_option()
+            self.refresh_collection_option()
             self.settings.setValue("subtitles/default_language", options.default_language)
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
             self.settings.setValue("filenames/thumbnails", options.thumbnails)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
+            scan_folder = dialog.scan_folder.text().strip()
+            scan_now = scan_folder and scan_folder != self.settings.value("session/scan_folder", "", type=str)
+            self.settings.setValue("session/scan_folder", scan_folder)
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
             self.save_undo_retention(dialog.undo_retention())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
@@ -466,6 +486,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.refresh_subtitles()
             self.refresh_key_banner()
             self.read_details_for_names(self.items)
+            if scan_now:
+                # A newly chosen folder is scanned now rather than at the next start.
+                self.scan_startup_folder()
 
     def undo_retention(self):
         """How long Undo keeps changes, from Settings → Undo history: 30 days unless chosen otherwise."""
@@ -526,7 +549,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.sync()
             self.add_paths([path])
 
-    def add_paths(self, paths):
+    def add_paths(self, paths, startup=False):
         if self.busy:
             return
         known = {str(item.path.absolute()) for item in self.items}
@@ -558,9 +581,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return found + sidecars, loaded, errors
 
         message = tr("Scanning {v0}…").format(v0=Path(paths[0]).name) if len(paths) == 1 else tr("Scanning…")
-        self.run_worker(scan, lambda result: self.paths_added(paths, *result), message=message, progress=True)
+        self.run_worker(scan, lambda result: self.paths_added(paths, *result, startup=startup), message=message, progress=True)
 
-    def paths_added(self, paths, found, loaded, errors):
+    def paths_added(self, paths, found, loaded, errors, startup=False):
         known = {str(item.path.absolute()) for item in self.items}
         added = [item for item in loaded if str(item.path.absolute()) not in known]
         self.items.extend(added)
@@ -583,6 +606,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if errors:
             QMessageBox.warning(self, tr("Could not read some files"), "\n".join(errors))
         folders = [Path(path).name for path in paths if Path(path).is_dir()]
+        if not found and folders and startup:
+            self.statusBar().showMessage(tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]), 8000)
+            return
         if not found and folders:
             QMessageBox.information(self, tr("No videos found"), tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]))
         if self.last_cancelled:
@@ -597,6 +623,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.subtitle_cache = {}
         self.queue_groups = {}
         options = self.subtitle_options()
+        # Where each file goes is shown beside its new name while files are moved into collections.
+        destination, layout = self.output_location()
+        collections = layout if layout and layout.collections else None
         for row, item in enumerate(self.items):
             check = QTableWidgetItem()
             self.table.setItem(row, 0, check)
@@ -659,6 +688,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                         detail = tr("Match it to propose a new name")
                     else:
                         detail = tr("was {v0}").format(v0=item.path.name) if text != item.path.name else tr("Name unchanged")
+                    if collections:
+                        detail = item_collection(item, collections) + " · " + detail
                     cell.setData(DETAIL_ROLE, detail)
                 if column == 3:
                     cell.setData(PILL_ROLE, pill)
@@ -783,6 +814,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
+        if not self.collection_button.isHidden():
+            self.fill_collection_menu(menu.addMenu(tr("Collection")))
         menu.addSeparator()
         menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
         menu.addAction(tr("Move down"), lambda: self.move_queue_selected(1))
@@ -798,6 +831,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.update_artwork_scope()
         if hasattr(self, "apply_button"):
             self.update_summary()
+            self.update_collection_button()
 
     def select_items(self, items):
         """Select just these files, so the next Match, Apply, or batch change acts on them, and review the first."""
@@ -886,7 +920,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         values = tuple(sorted((name, value.strip()) for name, value in item.values.items() if value.strip()))
         return (item.query, item.kind, item.season, item.episode, item.filename.strip(), values,
                 frozenset(item.locks), item.lock_artwork, item.artwork, item.artwork_type, item.artwork_choice,
-                item.artwork_source, item.tmdb_id, item.selected, item.matched, item.match_signature, tuple(item.labels),
+                item.artwork_source, item.tmdb_id, item.selected, item.matched, item.match_signature, tuple(item.labels), item.collection,
                 tuple(sorted((path, tuple(sorted(choice.items()))) for path, choice in item.subtitle_overrides.items())))
 
     def has_unwritten_changes(self):
@@ -1170,7 +1204,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         return self.keeps_queue and self.settings.value("session/restore_queue", True, type=bool)
 
     def restore_saved_queue(self):
-        if self.busy or not self.restores_queue():
+        if self.busy:
+            return
+        if not self.restores_queue():
+            self.scan_startup_folder()
             return
         self.run_worker(self.queue_store.load, self.queue_restored, message="Restoring the file list…")
 
@@ -1190,6 +1227,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             message += " " + plural(len(missing), "{v0} file was moved or deleted and was left out.", "{v0} files were moved or deleted and were left out.").format(v0=len(missing))
         if restored or missing:
             self.statusBar().showMessage(message, 10000)
+        self.scan_startup_folder()
+
+    def scan_startup_folder(self):
+        """Add the videos in the folder chosen in Settings to scan on start; files already in the list are skipped."""
+        folder = self.settings.value("session/scan_folder", "", type=str)
+        if not folder:
+            return
+        if not Path(folder).is_dir():
+            self.statusBar().showMessage(tr("{v0} could not be found, so it was not scanned.").format(v0=folder), 10000)
+            return
+        self.add_paths([folder], startup=True)
 
     def match_toolbar_heights(self):
         """Give every button and the filter box above the file list the same height, whatever their borders."""

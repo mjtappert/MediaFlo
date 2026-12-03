@@ -3,7 +3,7 @@
 from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
-from .core import SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
+from .core import CAPTION_FLAGS, SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
 # Kept here as well, for the parts of the window that import them from this module.
 from .matching import gather_candidates, make_clients, use_candidate_identity  # noqa: F401
 
@@ -140,6 +140,6 @@ def linked_subtitle_labels(entries):
             flags = []
             while len(tokens) > 1 and tokens[-1].casefold() in SUBTITLE_FLAGS:
                 flags.insert(0, tokens.pop().casefold())
-            code = tokens[-1] + (" SDH" if {"cc", "sdh"} & set(flags) else "") + (" forced" if "forced" in flags else "")
+            code = tokens[-1] + (" SDH" if CAPTION_FLAGS & set(flags) else "") + (" forced" if "forced" in flags else "")
         labels.append(code)
     return labels

@@ -15,13 +15,13 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, keystore
+from . import __version__, appsettings, keystore
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, subtitle_language, template_error)
-from .core import COUNTRIES, LANGUAGES, SOURCE_NAMES
+from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, FolderLayout, folder_template_error, output_path
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
@@ -919,16 +919,28 @@ class SettingsDialog(QDialog):
             self.interface_language.addItem(label, value)
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, tr("Takes effect the next time MediaFlo opens."))
-        session = Card(tr("File list"))
+        appearance_page, _ = page(tr("Appearance"), tr("How MediaFlo looks."), theme)
+        self.tabs.addTab(appearance_page, tr("Appearance"))
+
+        # File list
+        opening = Card(tr("When MediaFlo opens"))
         self.restore_queue = QCheckBox(tr("Restore the file list when MediaFlo starts"))
         self.restore_queue.setChecked(settings.value("session/restore_queue", True, type=bool))
-        session.add_row("", self.restore_queue, tr("Keeps files, matches, and edits between sessions. Moved or deleted files are dropped."))
+        opening.add_row("", self.restore_queue, tr("Keeps files, matches, and edits between sessions. Moved or deleted files are dropped."))
+        self.scan_folder = QLineEdit(settings.value("session/scan_folder", "", type=str))
+        self.scan_folder.setPlaceholderText(tr("None (default)"))
+        browse_scan = QPushButton(tr("Browse…"))
+        browse_scan.clicked.connect(self.browse_scan_folder)
+        scan_row = row_of(self.scan_folder, browse_scan, stretch=False)
+        scan_row.layout().setStretch(0, 1)
+        opening.add_row(tr("Scan on start"), scan_row, tr("Scanned with its subfolders each time MediaFlo opens; new videos are added to the list. Leave blank to skip."))
+        finished = Card(tr("After applying"))
         self.remove_finished = QCheckBox(tr("Remove files from the list once they are applied without problems"))
         self.remove_finished.setChecked(settings.value("queue/remove_finished", True, type=bool))
         self.remove_finished.setToolTip(tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        session.add_row("", self.remove_finished, tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        appearance_page, _ = page(tr("Appearance"), tr("How MediaFlo looks, and what it remembers between sessions."), theme, session)
-        self.tabs.addTab(appearance_page, tr("Appearance"))
+        finished.add_row("", self.remove_finished, tr("Files with warnings or failures stay in the list. Undo adds files back."))
+        self.file_list_page, _ = page(tr("File list"), tr("What the list holds when MediaFlo opens, and after files are applied."), opening, finished)
+        self.tabs.addTab(self.file_list_page, tr("File list"))
 
         # Save location
         location = Card(tr("Where files go"))
@@ -939,9 +951,28 @@ class SettingsDialog(QDialog):
         folder_row = row_of(self.output_directory, browse_output, stretch=False)
         folder_row.layout().setStretch(0, 1)
         location.add_row(tr("Save location"), folder_row, tr("Leave blank to keep files where they are. Batch rename always stays in the original folder."))
-        self.organize_tv = QCheckBox(tr("Organize TV into show and season folders"))
-        self.organize_tv.setChecked(settings.value("output/organize_tv", False, type=bool))
-        location.add_row("", self.organize_tv, tr("Show Name (Year) / Season 01. Needs a save location."))
+        layout = appsettings.folder_layout(settings)
+        folders = Card(tr("Folders in the save location"), tr("Each / starts a folder. Folders that do not exist yet are created."))
+        self.movie_folders = QLineEdit(layout.movie)
+        self.movie_folders.setPlaceholderText(tr("None: movies go straight into the save location"))
+        folders.add_row(tr("Movies"), self.movie_folders)
+        self.tv_folders = QLineEdit(layout.tv)
+        self.tv_folders.setPlaceholderText(tr("None: episodes go straight into the save location"))
+        self.tv_folders.setToolTip(tr("For show and season folders, use {v0}").format(v0=ORGANIZED_TV_FOLDERS))
+        folders.add_row(tr("TV"), self.tv_folders, tr("Fields: {v0}. Empty brackets are left out, as in Show () for a show with no year.").format(
+            v0=", ".join("{" + field + "}" for field in FOLDER_FIELDS)))
+        self.collections = QPlainTextEdit("\n".join(layout.collections))
+        self.collections.setAccessibleName(tr("Collections, one on each line"))
+        self.collections.setPlaceholderText("General\nAdditional\nKids/General")
+        self.collections.setFixedHeight(104)
+        folders.add_row(tr("Collections"), self.collections, tr("One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first."))
+        self.folder_example = QLabel()
+        self.folder_example.setObjectName("example")
+        self.folder_example.setWordWrap(True)
+        self.folder_example.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        folders.add_row(tr("Example"), self.folder_example)
+        for box in (self.movie_folders, self.tv_folders, self.collections, self.output_directory):
+            box.textChanged.connect(self.update_folder_example)
         writing = Card(tr("What is written"))
         self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
@@ -953,9 +984,10 @@ class SettingsDialog(QDialog):
         writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
         self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
         self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
-        self.write_posters.setToolTip(tr("Saved in the show folder when TV is organized or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
+        self.write_posters.setToolTip(tr("Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
         writing.add_row("", self.write_posters, tr("Saved in the show folder when known. Existing posters are kept unless you pick one in the Artwork tab."))
-        self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, writing)
+        self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, folders, writing)
+        self.update_folder_example()
         self.tabs.addTab(self.output_page, tr("Save location"))
 
         # Filenames
@@ -989,7 +1021,7 @@ class SettingsDialog(QDialog):
             box.installEventFilter(self)
             box.textChanged.connect(self.update_template_example)
 
-        labels = Card(tr("Labels"), tr("Extra text for filenames. Turn them on for selected files with Labels ▾."))
+        labels = Card(tr("Labels"), tr("Extra text for filenames. Turn them on for selected files with More ▾ → Labels."))
         self.labels = QPlainTextEdit(settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str))
         self.labels.setAccessibleName(tr("Labels, one on each line"))
         self.labels.setFixedHeight(104)
@@ -1049,6 +1081,9 @@ class SettingsDialog(QDialog):
 
         # Artwork
         sidecars = Card(tr("Sidecar artwork"), tr("An existing image with the same name is replaced."))
+        self.save_sidecar = QCheckBox(tr("Save artwork as an image file beside each video by default"))
+        self.save_sidecar.setChecked(settings.value("artwork/save_sidecar", False, type=bool))
+        sidecars.add_row("", self.save_sidecar, tr("Turns on Sidecar image on the Artwork tab when MediaFlo opens. You can still turn it off there."))
         self.warn_overwrite = QCheckBox(tr("Warn before overwriting existing artwork sidecars"))
         self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
@@ -1235,6 +1270,27 @@ class SettingsDialog(QDialog):
         self.template_target.insert(field)
         self.template_target.setFocus()
 
+    def folder_layout(self):
+        return FolderLayout(self.movie_folders.text().strip(), self.tv_folders.text().strip(),
+                            tuple(parse_labels(self.collections.toPlainText())))
+
+    def update_folder_example(self, *_args):
+        """Show where a sample movie and episode would go, or why the folder templates cannot be used."""
+        layout = self.folder_layout()
+        problem = folder_template_error(layout.movie) or folder_template_error(layout.tv)
+        root = Path(self.output_directory.text().strip() or tr("Save location"))
+        movie = Item(path=Path("Dune.2021.mkv"), filename="Dune (2021).mkv", values={"title": "Dune", "date": "2021-10-22"})
+        episode = Item(path=Path("Show.S01E02.mkv"), kind="tv", season=1, episode=2, filename="3 Body Problem - S01E02 - Red Coast.mkv",
+                       values={"title": "Red Coast", "series": "3 Body Problem", "series_year": "2024"})
+        try:
+            text = "⚠ " + problem if problem else "\n".join(str(output_path(sample, root, layout)) for sample in (movie, episode))
+        except ValueError as error:
+            problem, text = True, "⚠ " + str(error)
+        self.folder_example.setText(text)
+        self.folder_example.setProperty("problem", bool(problem))
+        self.folder_example.style().unpolish(self.folder_example)
+        self.folder_example.style().polish(self.folder_example)
+
     def update_template_example(self, *_args):
         """Show what the templates make of a sample movie and episode, or why they cannot be used."""
         templates = {"movie": self.movie_template.text().strip() or DEFAULT_TEMPLATES["movie"],
@@ -1266,10 +1322,23 @@ class SettingsDialog(QDialog):
 
     def accept(self):
         directory = self.output_directory.text().strip()
-        if (directory and (not Path(directory).is_absolute() or not Path(directory).is_dir())) or (self.organize_tv.isChecked() and not directory):
+        if directory and (not Path(directory).is_absolute() or not Path(directory).is_dir()):
             self.tabs.setCurrentWidget(self.output_page)
             self.output_directory.setFocus()
-            QMessageBox.warning(self, tr("Invalid save location"), tr("Choose an existing folder by its full path. Organizing TV needs a save location."))
+            QMessageBox.warning(self, tr("Invalid save location"), tr("Choose an existing folder by its full path."))
+            return
+        for box in (self.movie_folders, self.tv_folders):
+            problem = folder_template_error(box.text().strip())
+            if problem:
+                self.tabs.setCurrentWidget(self.output_page)
+                box.setFocus()
+                QMessageBox.warning(self, tr("Invalid folder template"), problem)
+                return
+        folder = self.scan_folder.text().strip()
+        if folder and (not Path(folder).is_absolute() or not Path(folder).is_dir()):
+            self.tabs.setCurrentWidget(self.file_list_page)
+            self.scan_folder.setFocus()
+            QMessageBox.warning(self, tr("Invalid folder to scan"), tr("Choose an existing folder by its full path, or leave it blank."))
             return
         value = self.default_language.text().strip()
         if value and not subtitle_language(value):
@@ -1297,6 +1366,11 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose save location"), self.output_directory.text().strip())
         if directory:
             self.output_directory.setText(directory)
+
+    def browse_scan_folder(self):
+        directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
+        if directory:
+            self.scan_folder.setText(directory)
 
     def undo_limit_changed(self, *_args):
         """Show the limit for the chosen kind, with its own range and unit; each kind keeps its own value."""

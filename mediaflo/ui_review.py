@@ -271,6 +271,7 @@ class ReviewTabs:
         sidecar = Card(tr("Sidecar image"), label_width=0)
         self.sidecar = QCheckBox(tr("Save artwork as an image file beside each video you apply"))
         self.sidecar.setToolTip(tr("Also save the image beside the file, replacing any sidecar with the same name."))
+        self.sidecar.setChecked(self.settings.value("artwork/save_sidecar", False, type=bool))
         sidecar.add_wide(self.sidecar)
         return self.inspector_page(self.artwork_banner, cover, sidecar, self.build_poster_group())
 

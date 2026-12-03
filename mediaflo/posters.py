@@ -1,12 +1,14 @@
 """Show and season posters, saved in the show folder as Poster and Season 01, Season 02, and so on.
 
-Posters come from the source an episode was matched with. They are only written when the show folder is known: when TV
-organization is on, or when the episode is in a Season NN folder. Existing posters are kept unless one was chosen.
+Posters come from the source an episode was matched with. They are only written when the show folder is known: when the
+TV folder template names a folder after the show, or when the episode is in a Season NN folder. Existing posters are
+kept unless one was chosen.
 """
 
 from pathlib import Path
+import re
 
-from .core import SEASON_FOLDER_PATTERN, rank_artwork_options
+from .core import SEASON_FOLDER_PATTERN, rank_artwork_options, template_fields
 
 POSTER_SUFFIXES = (".jpg", ".jpeg", ".png")
 
@@ -60,9 +62,14 @@ def best_poster(client, series_id, season=None):
     return client.artwork(options[0]["file_path"]) if options else (None, "")
 
 
-def show_folder(target, organize_tv):
-    """The show folder for an episode saved at `target`, or None when it cannot be told safely."""
-    if organize_tv or SEASON_FOLDER_PATTERN.fullmatch(target.parent.name):
+def show_folder(target, layout=None):
+    """The show folder for an episode saved at `target`, or None when it cannot be told safely. With `layout`, the
+    episode was moved into the folders its TV template sets out, so the show folder is the one named after {series}."""
+    steps = [step for step in re.split(r"[/\\]", layout.tv if layout else "") if step.strip()]
+    for depth, step in enumerate(reversed(steps[-2:])):
+        if "series" in template_fields(step):
+            return target.parents[depth]
+    if SEASON_FOLDER_PATTERN.fullmatch(target.parent.name):
         return target.parent.parent
     return None
 
@@ -87,13 +94,13 @@ def write_poster(folder, stem, data, image_type, chosen):
     return ([] if target in existing else [str(target)]), replaced
 
 
-def poster_jobs(items, organize_tv):
+def poster_jobs(items, layout=None):
     """The posters applied episodes need: (folder, stem, show key, season or None, item to credit for undo)."""
     jobs, seen = [], set()
     for item in items:
         if item.kind != "tv" or item.tmdb_id is None:
             continue
-        folder = show_folder(Path(item.path), organize_tv)
+        folder = show_folder(Path(item.path), layout)
         if folder is None:
             continue
         for season in (None, item.season):

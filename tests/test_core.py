@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mediaflo.core import (DEFAULT_TAG_DELIMITERS, TMDB, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options,
+from mediaflo.core import (DEFAULT_TAG_DELIMITERS, ORGANIZED_TV_FOLDERS, TMDB, FolderLayout, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options,
                            read_existing, safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply, plan_apply)
 
 
@@ -399,7 +399,7 @@ class TaggingTests(unittest.TestCase):
                 raise OSError("cross-device link")
             return actual_link(source, target, **kwargs)
         with patch("mediaflo.core.os.link", side_effect=link_on_one_filesystem):
-            warnings = apply_item(self.item, sidecar=True, destination=destination, organize_tv=True)
+            warnings = apply_item(self.item, sidecar=True, destination=destination, layout=FolderLayout(tv=ORGANIZED_TV_FOLDERS))
         target_dir = destination / "A Show (2001)" / "Season 02"
         self.assertEqual(warnings, [])
         self.assertEqual(self.item.path, target_dir / "New title (2020).mp4")
@@ -416,11 +416,42 @@ class TaggingTests(unittest.TestCase):
         self.item.kind = "tv"
         self.item.season = 1
         self.item.values.update(series="A Show", series_year="")
-        self.assertEqual(output_path(self.item, destination, True).parent, destination / "A Show" / "Season 01")
+        self.assertEqual(output_path(self.item, destination, FolderLayout(tv=ORGANIZED_TV_FOLDERS)).parent, destination / "A Show" / "Season 01")
         self.item.kind = "movie"
         self.item.match_signature = (self.item.kind, self.item.query, self.item.season, self.item.episode)
-        apply_item(self.item, destination=destination, organize_tv=True)
+        apply_item(self.item, destination=destination, layout=FolderLayout(tv=ORGANIZED_TV_FOLDERS))
         self.assertEqual(self.item.path.parent, destination)
+
+    def test_collections_choose_the_folder_inside_the_save_location(self):
+        from mediaflo.core import item_collection, output_path
+        library = self.source.parent / "Videos"
+        library.mkdir()
+        layout = FolderLayout("movies/{collection}/{title} ({year})", "tvshows/{collection}/" + ORGANIZED_TV_FOLDERS,
+                              ("General", "Additional", "Kids/General", "Kids/Additional"))
+        episode = Item(path=library / "tvshows" / "Kids" / "General" / "Bluey (2018)" / "Season 01" / "e.mp4", kind="tv", season=1,
+                       filename="Bluey - S01E01 - Magic Xylophone.mp4", values={"series": "Bluey", "series_year": "2018"})
+        # A file already in a collection's folders stays in that collection, the longest one that fits.
+        self.assertEqual(item_collection(episode, layout), "Kids/General")
+        self.assertEqual(output_path(episode, library, layout), episode.path.with_name(episode.filename))
+        episode.values["series"] = "AC/DC: Live"
+        self.assertEqual(output_path(episode, library, layout).parent.parent.name, "AC DC Live (2018)")
+        self.assertEqual(item_collection(self.item, layout), "General")
+        self.item.collection = "Additional"
+        apply_item(self.item, destination=library, layout=layout)
+        self.assertEqual(self.item.path, library / "movies" / "Additional" / "New title (2020)" / "New title (2020).mp4")
+        self.assertTrue(self.item.path.exists())
+        # Without collections, {collection} is left out rather than leaving an empty folder name.
+        self.item.collection = ""
+        self.assertEqual(output_path(self.item, library, FolderLayout("movies/{collection}/{title}")).parent, library / "movies" / "New title")
+
+    def test_folder_templates_are_checked(self):
+        from mediaflo.core import folder_template_error
+        self.assertEqual(folder_template_error(""), "")
+        self.assertEqual(folder_template_error("tvshows/{collection}/{series} ({year})/Season {season:02d}"), "")
+        self.assertIn("{collection}", folder_template_error("{name}"))
+        self.assertTrue(folder_template_error("movies/{title"))
+        self.assertTrue(folder_template_error("movies/../{title}"))
+        self.assertTrue(folder_template_error("movies:{title}"))
 
     def test_destination_collision_and_failed_commit_keep_originals(self):
         destination = self.source.parent / "Library"
@@ -596,11 +627,11 @@ class TaggingTests(unittest.TestCase):
     def test_subtitles_follow_renamed_video_with_normalized_language_and_captions(self):
         names = {"original.en.srt": ".en.srt", "original.EN.SDH.SRT": ".en.cc.srt",
                  "original.fr.srt": ".fr.srt", "original.fr-cc.srt": ".fr.cc.srt",
-                 "original.es.srt": ".es.srt"}
+                 "original.es.srt": ".es.srt", "original.de.closedcaptions.srt": ".de.cc.srt"}
         for name in names:
             self.source.with_name(name).write_text(name)
         self.source.with_name("other.en.srt").write_text("leave this too")
-        self.assertEqual(len(subtitle_plan(self.item)), 5)
+        self.assertEqual(len(subtitle_plan(self.item)), 6)
         apply_item(self.item)
         for name, suffix in names.items():
             self.assertFalse(self.source.with_name(name).exists())
@@ -1062,10 +1093,10 @@ class SidecarTests(unittest.TestCase):
         item.filename = "Dune - S01E00 - Dune.en.srt"
         target = self.folder / "Library"
         target.mkdir()
-        plan = plan_apply(item, destination=target, organize_tv=True)
+        plan = plan_apply(item, destination=target, layout=FolderLayout(tv=ORGANIZED_TV_FOLDERS))
         self.assertEqual(describe_apply(item, plan, nfo=True), ["Move to " + str(target / "Dune (2021)" / "Season 01" / item.filename)])
         original = item.path
-        self.assertEqual(apply_item(item, sidecar=True, nfo=True, destination=target, organize_tv=True), [])
+        self.assertEqual(apply_item(item, sidecar=True, nfo=True, destination=target, layout=FolderLayout(tv=ORGANIZED_TV_FOLDERS)), [])
         self.assertEqual(item.path, target / "Dune (2021)" / "Season 01" / "Dune - S01E00 - Dune.en.srt")
         self.assertTrue(item.path.exists())
         self.assertFalse(original.exists())
@@ -1096,7 +1127,8 @@ class SidecarTests(unittest.TestCase):
         names = {f"{disc}.Title201_eng_4608.srt": (f"{disc}.Title201", "eng"), "Movie_fra.srt": ("Movie", "fra"),
                  "Movie - English SDH.srt": ("Movie", "English.SDH"), "Movie_eng.sdh.srt": ("Movie", "eng.sdh"),
                  "Movie.spa.forced.srt": ("Movie", "spa.forced"), "Show_S01E01_Part_Two.srt": ("Show_S01E01_Part_Two", ""),
-                 "Le_fin_2.srt": ("Le_fin_2", ""), "Movie_sdh.srt": ("Movie_sdh", ""), "eng.srt": ("eng", "")}
+                 "Le_fin_2.srt": ("Le_fin_2", ""), "Movie_sdh.srt": ("Movie_sdh", ""), "eng.srt": ("eng", ""),
+                 "Show_S02E01_Lord Baltimore (No_ 104).en.closedcaptions.srt": ("Show_S02E01_Lord Baltimore (No_ 104)", "en.closedcaptions")}
         self.assertEqual({name: split_subtitle_name(name) for name in names}, names)
         self.assertEqual(guess(Path(f"{disc}.Title201_fra_4608.srt")).query, "THE FLINTSTONES THE COMPLETE SERIES Title201")
 

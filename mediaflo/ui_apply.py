@@ -6,8 +6,9 @@ from pathlib import Path
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
+from . import appsettings
 from .batch_rename import rename_entry
-from .core import apply_item, apply_steps, artwork_sidecar_path, guess, plan_apply, sidecar_kind
+from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .history import blocked_by
 from .providers import make_client
@@ -21,21 +22,68 @@ class Applying:
         self.move_files.setVisible(bool(destination))
         if destination:
             self.move_files.setText(tr("Move to {v0}").format(v0=Path(destination).name or destination))
-            organize = tr(" and organize TV into show and season folders") if self.settings.value("output/organize_tv", False, type=bool) else ""
+            organize = tr(", into the folders set in Settings") if appsettings.folder_layout(self.settings) else ""
             self.move_files.setToolTip(tr("Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.").format(
                 v0=destination, v1=organize))
 
+    def refresh_collection_option(self):
+        """Show Collection ▾ only when files can be moved to the save location and collections are set."""
+        destination = self.settings.value("output/directory", "", type=str)
+        self.collection_button.setVisible(bool(destination and appsettings.folder_layout(self.settings).collections))
+        self.update_collection_button()
+
+    def update_collection_button(self):
+        """Name the collection the selected files go into, or say they go into more than one."""
+        if self.collection_button.isHidden():
+            return
+        layout = appsettings.folder_layout(self.settings)
+        chosen = {item_collection(item, layout) for item in self.target_items()}
+        name = next(iter(chosen)) if len(chosen) == 1 else ""
+        self.collection_button.setText(tr("Into {v0} ▾").format(v0=name.replace("&", "&&")) if name else
+                                       tr("Into several collections ▾") if chosen else tr("Collection ▾"))
+
+    def fill_collection_menu(self, menu):
+        """List the collections, the one every selected file is going into checked. A collection removed from Settings
+        stays listed for the files still put in it."""
+        menu.clear()
+        layout = appsettings.folder_layout(self.settings)
+        items = [item for item in self.target_items() if not self.jobs.locked(item)]
+        chosen = {item_collection(item, layout) for item in items}
+        collections = [*layout.collections, *sorted(name for name in chosen if name and name not in layout.collections)]
+        for collection in collections:
+            action = menu.addAction(collection.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(chosen == {collection})
+            action.setEnabled(bool(items) and not self.busy)
+            action.triggered.connect(lambda _checked, collection=collection: self.set_collection(collection))
+        if collections:
+            menu.addSeparator()
+        menu.addAction(tr("Edit collections…"), lambda: self.configure(page="output"))
+
+    def set_collection(self, collection):
+        """Put the selected files in a collection, so Apply moves them into its folder."""
+        if self.busy:
+            return
+        self.save_current()
+        items = [item for item in self.target_items() if not self.jobs.locked(item)]
+        for item in items:
+            item.collection = collection
+        self.refresh()
+        self.load_current()
+        self.update_collection_button()
+        self.statusBar().showMessage(plural(len(items), "Put {v0} file in {v1}.", "Put {v0} files in {v1}.").format(v0=len(items), v1=collection), 8000)
+
     def output_location(self):
-        """(save location, organize TV) for Apply. Both are off when files are to stay in their current folders."""
+        """(save location, folder layout) for Apply. Both are off when files are to stay in their current folders."""
         destination = self.settings.value("output/directory", "", type=str)
         if not destination or not self.move_files.isChecked():
-            return "", False
-        return destination, self.settings.value("output/organize_tv", False, type=bool)
+            return "", None
+        return destination, appsettings.folder_layout(self.settings) or None
 
-    def write_show_posters(self, applied, organize_tv, keys, languages, choices):
+    def write_show_posters(self, applied, layout, keys, languages, choices):
         """Write show and season posters for applied episodes. Runs in the apply worker. Returns {id(item): warnings}."""
         warnings, clients = {}, {}
-        for folder, stem, (source, series_id), season, item in poster_jobs(applied, organize_tv):
+        for folder, stem, (source, series_id), season, item in poster_jobs(applied, layout):
             choice = choices.get((source, series_id, season))
             try:
                 if choice:
@@ -146,16 +194,16 @@ class Applying:
         if not selected:
             QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to apply."))
             return
-        destination, organize_tv = self.output_location()
+        destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
-        if not self.confirm_apply(selected, sidecar, destination, organize_tv):
+        if not self.confirm_apply(selected, sidecar, destination, layout):
             return
         if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
             seen = set()
             overwritten = []
             for item in selected:
                 try:
-                    path = artwork_sidecar_path(item, destination, organize_tv)
+                    path = artwork_sidecar_path(item, destination, layout)
                 except ValueError:
                     continue
                 if path is None:
@@ -185,7 +233,7 @@ class Applying:
                 control.report(index, len(selected))
                 control.describe(file=item.path.name, index=index, count=len(selected))
                 try:
-                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, organize_tv, write_nfo_files,
+                    warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
                                           backup_folder)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
@@ -193,7 +241,7 @@ class Applying:
                     outcomes.append((item, str(error), []))
             if write_posters and not control.cancelled:
                 applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
-                poster_warnings = self.write_show_posters(applied, organize_tv, keys, languages, choices)
+                poster_warnings = self.write_show_posters(applied, layout, keys, languages, choices)
                 outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             control.report(len(selected), len(selected))
             return outcomes
@@ -201,7 +249,7 @@ class Applying:
         self.run_job(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)), selected, apply_all,
                      lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled))
 
-    def confirm_apply(self, selected, sidecar, destination, organize_tv):
+    def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file. Returns True if the user chooses Apply."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
@@ -210,13 +258,14 @@ class Applying:
         listings = {}
         for item in selected:
             try:
-                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, organize_tv, listings)
+                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout, listings)
                 rows.append((item.path.name, apply_steps(item, plan, nfo), "", plan.target))
             except (OSError, ValueError) as error:
                 rows.append((item.path.name, [], str(error), None))
         location = tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders")
-        if organize_tv:
-            location += "\n" + tr("TV files will be organized into show and season folders.")
+        for kind, template in ((tr("Movies"), layout.movie if layout else ""), (tr("TV"), layout.tv if layout else "")):
+            if template.strip():
+                location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
         return ApplyPreviewDialog(rows, location, self).exec() == QDialog.DialogCode.Accepted
 
     def undo_changes(self):

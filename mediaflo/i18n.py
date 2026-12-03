@@ -278,7 +278,11 @@ FRENCH.update({
     "was {v0}": "avant : {v0}",
     "All": "Tous",
     "Checked files are written when you press Apply. Drag the heading to reorder columns; drag its edge to change the width.": "Les fichiers cochés sont écrits quand vous appuyez sur Appliquer. Faites glisser l'en-tête pour réordonner les colonnes ; faites glisser son bord pour changer la largeur.",
-    "How MediaFlo looks, and what it remembers between sessions.": "L'apparence de MediaFlo, et ce qu'il retient d'une session à l'autre.",
+    "How MediaFlo looks.": "L'apparence de MediaFlo.",
+    "When MediaFlo opens": "À l'ouverture de MediaFlo",
+    "After applying": "Après l'application",
+    "What the list holds when MediaFlo opens, and after files are applied.":
+        "Ce que contient la liste à l'ouverture de MediaFlo, et une fois les fichiers appliqués.",
     "Where files go": "Destination des fichiers",
     'Leave blank to keep files where they are. Batch rename always stays in the original folder.': "Laissez vide pour garder les fichiers où ils sont. Le renommage par lot reste toujours dans le dossier d'origine.",
     'Show Name (Year) / Season 01. Needs a save location.': "Nom de la série (Année) / Season 01. Demande un emplacement d'enregistrement.",
@@ -292,7 +296,7 @@ FRENCH.update({
     "Insert field ▾": "Insérer un champ ▾",
     "Add a field to the template you were editing": "Ajouter un champ au modèle en cours de modification",
     "{tags} and {labels} choose where release tags and labels go; without them, they follow the name.": "{tags} et {labels} choisissent l'emplacement des étiquettes de version et des libellés ; sans eux, ils suivent le nom.",
-    'Extra text for filenames. Turn them on for selected files with Labels ▾.': 'Texte ajouté aux noms de fichiers. Activez-les pour les fichiers sélectionnés avec Étiquettes ▾.',
+    'Extra text for filenames. Turn them on for selected files with More ▾ → Labels.': 'Texte ajouté aux noms de fichiers. Activez-les pour les fichiers sélectionnés avec Plus ▾ → Libellés.',
     'One per line. Labels starting with a letter or digit are joined with a dot (Dune (2021).4K); others are added as written.': 'Une par ligne. Les étiquettes commençant par une lettre ou un chiffre sont jointes par un point (Dune (2021).4K) ; les autres sont ajoutées telles quelles.',
     "Detail case": "Casse des détails",
     "Tags such as 1080p, WEB-DL, or [H265] in the original name are always left out of searches.": "Les étiquettes comme 1080p, WEB-DL ou [H265] du nom d'origine sont toujours exclues des recherches.",
@@ -422,7 +426,7 @@ FRENCH.update({
     "Most common audio: {v0}. Most common subtitles: {v1}.": "Audio le plus courant : {v0}. Sous-titres les plus courants : {v1}.",
     "Apply selected files": "Appliquer les fichiers sélectionnés",
     "Write the selected files (Ctrl+Return)": "Écrire les fichiers sélectionnés (Ctrl+Entrée)",
-    "Clear the queue, edit fields, or batch rename the selected files": "Vider la liste, modifier les champs ou renommer par lot les fichiers sélectionnés",
+    "Add labels, edit fields, or batch rename the selected files, or clear the queue": "Ajouter des libellés, modifier les champs ou renommer par lot les fichiers sélectionnés, ou vider la liste",
     "⚠ {v0} selected file has subtitles that need attention": "⚠ {v0} fichier sélectionné a des sous-titres à vérifier",
     "⚠ {v0} selected files have subtitles that need attention": "⚠ {v0} fichiers sélectionnés ont des sous-titres à vérifier",
     "{v0} of {v1} selected · Ctrl+A selects all": "{v0} sur {v1} sélectionnés · Ctrl+A sélectionne tout",
@@ -472,6 +476,9 @@ FRENCH.update({
         "Sans langue par défaut, un sous-titre sans langue empêche la modification de cette vidéo. Vous pouvez aussi désactiver le renommage des sous-titres pour le lot.",
     "Sidecar artwork": "Images d'accompagnement",
     'An existing image with the same name is replaced.': 'Une image existante du même nom est remplacée.',
+    "Save artwork as an image file beside each video by default": "Enregistrer par défaut l'illustration comme fichier image à côté de chaque vidéo",
+    "Turns on Sidecar image on the Artwork tab when MediaFlo opens. You can still turn it off there.":
+        "Active Image annexe dans l'onglet Images à l'ouverture de MediaFlo. Vous pouvez toujours la désactiver à cet endroit.",
     "Warn before overwriting existing artwork sidecars": "Avertir avant de remplacer les images d'accompagnement existantes",
     "Metadata sources": "Sources de métadonnées",
     "Preferred source": "Source préférée",
@@ -790,6 +797,42 @@ FRENCH.update({
     "Startup": "Démarrage",
     "Restore the file list when MediaFlo starts": "Restaurer la liste des fichiers au démarrage de MediaFlo",
     'Keeps files, matches, and edits between sessions. Moved or deleted files are dropped.': "Garde les fichiers, correspondances et modifications d'une session à l'autre. Les fichiers déplacés ou supprimés sont retirés.",
+    "None (default)": "Aucun (par défaut)",
+    "Scan on start": "Analyser au démarrage",
+    "Scanned with its subfolders each time MediaFlo opens; new videos are added to the list. Leave blank to skip.":
+        "Analysé avec ses sous-dossiers à chaque ouverture de MediaFlo ; les nouvelles vidéos sont ajoutées à la liste. Laissez vide pour ne rien analyser.",
+    "Choose folder to scan on start": "Choisir le dossier à analyser au démarrage",
+    "Invalid folder to scan": "Dossier à analyser non valide",
+    "Choose an existing folder by its full path, or leave it blank.": "Choisissez un dossier existant par son chemin complet, ou laissez vide.",
+    "{v0} could not be found, so it was not scanned.": "{v0} est introuvable, il n'a donc pas été analysé.",
+    ", into the folders set in Settings": ", dans les dossiers définis dans les Paramètres",
+    "Choose an existing folder by its full path.": "Choisissez un dossier existant par son chemin complet.",
+    "Choose the collection folder the selected files are moved into": "Choisir le dossier de collection où déplacer les fichiers sélectionnés",
+    "Collection": "Collection",
+    "Collection ▾": "Collection ▾",
+    "Collections": "Collections",
+    "Collections, one on each line": "Collections, une par ligne",
+    "Each / starts a folder. Folders that do not exist yet are created.": "Chaque / commence un dossier. Les dossiers qui n'existent pas encore sont créés.",
+    "Edit collections…": "Modifier les collections…",
+    "Fields: {v0}. Empty brackets are left out, as in Show () for a show with no year.":
+        "Champs : {v0}. Les parenthèses vides sont retirées, comme dans Série () pour une série sans année.",
+    "Folders in the save location": "Dossiers dans le dossier d'enregistrement",
+    "For show and season folders, use {v0}": "Pour des dossiers de série et de saison, utilisez {v0}",
+    "Invalid folder template": "Modèle de dossier non valide",
+    "None: episodes go straight into the save location": "Aucun : les épisodes vont directement dans le dossier d'enregistrement",
+    "None: movies go straight into the save location": "Aucun : les films vont directement dans le dossier d'enregistrement",
+    "One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first.":
+        "Une par ligne, utilisée pour {collection} ; utilisez / pour un dossier dans un autre. Choisissez-en une pour les fichiers sélectionnés à côté de Déplacer vers, sous la liste. Un fichier déjà dans le dossier d'une collection y reste ; les autres vont dans la première.",
+    "Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab.":
+        "Enregistrées dans le dossier de la série quand les dossiers TV en nomment un ou que les épisodes sont dans des dossiers Season. Les affiches existantes sont conservées, sauf si vous en choisissez une dans l'onglet Images.",
+    "TV": "Séries",
+    "The folder template could not be used: {v0}": "Le modèle de dossier n'a pas pu être utilisé : {v0}",
+    "The template produces an invalid folder name.": "Le modèle produit un nom de dossier non valide.",
+    "{v0} go into {v1}": "{v0} vont dans {v1}",
+    "Put {v0} file in {v1}.": "{v0} fichier placé dans {v1}.",
+    "Put {v0} files in {v1}.": "{v0} fichiers placés dans {v1}.",
+    "Into {v0} ▾": "Dans {v0} ▾",
+    "Into several collections ▾": "Dans plusieurs collections ▾",
 })
 
 FRENCH.update({
@@ -952,7 +995,6 @@ FRENCH.update({
 
 FRENCH.update({
     "Labels": "Libellés",
-    "Labels ▾": "Libellés ▾",
     "Labels, one on each line": "Libellés, un par ligne",
     "One label on each line. Turn them on for the selected files with Labels above the file list. A label can be plain text, such as 4K or [Remux], or use details read from each video, which Insert detail adds: [{codec}][{resolution}][{hdr}] becomes [H265][2160p][HDR10], and a detail the video lacks is left out. A label that starts with a letter or digit is joined with a dot, as in Dune (2021).1080p.mp4; any other is added exactly as written, so start it with a space if you want one.":
         "Un libellé par ligne. Activez-les pour les fichiers sélectionnés avec Libellés au-dessus de la liste des fichiers. Un libellé peut être du texte simple, comme 4K ou [Remux], ou utiliser des détails lus dans chaque vidéo, ajoutés par Insérer un détail : [{codec}][{resolution}][{hdr}] devient [H265][2160p][HDR10], et un détail absent de la vidéo est omis. Un libellé qui commence par une lettre ou un chiffre est relié par un point, comme dans Dune (2021).1080p.mp4 ; tout autre est ajouté tel quel, commencez-le donc par une espace si vous en voulez une.",
