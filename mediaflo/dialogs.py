@@ -963,7 +963,7 @@ class SettingsDialog(QDialog):
             v0=", ".join("{" + field + "}" for field in FOLDER_FIELDS)))
         self.collections = QPlainTextEdit("\n".join(layout.collections))
         self.collections.setAccessibleName(tr("Collections, one on each line"))
-        self.collections.setPlaceholderText("General\nAdditional\nKids/General")
+        self.collections.setPlaceholderText("Main\nKids\nAnime")
         self.collections.setFixedHeight(104)
         folders.add_row(tr("Collections"), self.collections, tr("One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first."))
         self.folder_example = QLabel()
