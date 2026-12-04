@@ -60,6 +60,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs = JobQueue(self.pool, self)
         self.close_when_written = False
         self.details_reading = set()
+        # Each show's own episode orders, by core.order_key(), looked up once a session, and the Episode order menu
+        # open while they are.
+        self.show_orders = {}
+        self.show_orders_loading = set()
+        self.open_order_menu = None
         self.result_windows = []
         self.editors = {}
         self.locks = {}
@@ -245,6 +250,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         more_menu = QMenu(self)
         self.labels_menu = more_menu.addMenu(tr("Labels"))
         self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
+        self.episode_order_menu = more_menu.addMenu(tr("Episode order"))
+        self.episode_order_menu.aboutToShow.connect(lambda: self.fill_episode_order_menu(self.episode_order_menu))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
@@ -435,6 +442,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             keystore.save_key(self.settings, dialog.tvdb_key.text().strip(), "tvdb")
             self.settings.setValue("metadata/source", dialog.metadata_source.currentData())
             self.settings.setValue("metadata/match_episodes", dialog.match_episodes.currentData())
+            self.settings.setValue("metadata/episode_order", dialog.episode_order_kind.currentData())
             self.settings.setValue("filenames/keep_tags", dialog.keep_release_tags.isChecked())
             self.settings.setValue("filenames/tag_delimiters", " ".join(dialog.tag_delimiters.text().split()))
             set_tag_delimiters(dialog.tag_delimiters.text())
@@ -523,7 +531,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def refresh_key_banner(self):
         missing = not (keystore.load_key(self.settings, "tmdb") or keystore.load_key(self.settings, "tvdb"))
-        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVMaze searches TV without one."))
+        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVmaze searches TV without one."))
         self.key_banner.setVisible(missing and not self.key_banner_dismissed)
 
     def input_directory(self):
@@ -814,6 +822,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
+        self.fill_episode_order_menu(menu.addMenu(tr("Episode order")))
         if not self.collection_button.isHidden():
             self.fill_collection_menu(menu.addMenu(tr("Collection")))
         menu.addSeparator()
@@ -920,7 +929,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         values = tuple(sorted((name, value.strip()) for name, value in item.values.items() if value.strip()))
         return (item.query, item.kind, item.season, item.episode, item.filename.strip(), values,
                 frozenset(item.locks), item.lock_artwork, item.artwork, item.artwork_type, item.artwork_choice,
-                item.artwork_source, item.tmdb_id, item.selected, item.matched, item.match_signature, tuple(item.labels), item.collection,
+                item.artwork_source, item.tmdb_id, item.selected, item.matched, item.match_signature, tuple(item.labels), item.collection, item.episode_order,
                 tuple(sorted((path, tuple(sorted(choice.items()))) for path, choice in item.subtitle_overrides.items())))
 
     def has_unwritten_changes(self):

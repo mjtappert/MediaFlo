@@ -38,6 +38,16 @@ def download_image(session, url):
     raise ValueError(tr("The downloaded artwork is not a JPEG or PNG image."))
 
 
+def alternate_list_name(found):
+    """What kind of TVmaze alternate list this is, from the flags it has: DVD release, Streaming premiere, …"""
+    kinds = (("dvd_release", "DVD release"), ("verbatim_order", "Verbatim order"), ("country_premiere", "Country premiere"),
+             ("streaming_premiere", "Streaming premiere"), ("broadcast_premiere", "Broadcast premiere"),
+             ("language_premiere", "Language premiere"))
+    name = next((tr(words) for flag, words in kinds if found.get(flag)), tr("Alternate order"))
+    where = (found.get("network") or found.get("webChannel") or {}).get("name") or found.get("language")
+    return f"{name} ({where})" if where else name
+
+
 def plain_text(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html or "")).strip()
 
@@ -55,6 +65,7 @@ class TVMaze:
     def __init__(self, artwork_language="en"):
         self.session = requests.Session()
         self.artwork_language = artwork_language
+        self.list_cache = {}
 
     def get(self, endpoint, **params):
         response = self.session.get("https://api.tvmaze.com/" + endpoint, params=params, timeout=20)
@@ -71,7 +82,7 @@ class TVMaze:
         if not query.strip():
             raise ValueError(tr("Enter a search term."))
         if kind != "tv":
-            raise ValueError(tr("TVMaze covers TV shows only. Match movies with TMDB or TheTVDB."))
+            raise ValueError(tr("TVmaze covers TV shows only. Match movies with TMDB or TheTVDB."))
         results = self.get("search/shows", q=query.strip())
         return [{"id": found["show"]["id"], "name": found["show"]["name"],
                  "first_air_date": found["show"].get("premiered") or "",
@@ -79,14 +90,45 @@ class TVMaze:
                  "poster_path": ((found["show"].get("image") or {}).get("medium") or "")}
                 for found in results]
 
+    def episode_orders(self, identifier):
+        """The other orders the show's episodes come in, as [(order, name, kind)]: its TVmaze alternate lists, with a
+        DVD release marked as a DVD order."""
+        return [(str(found["id"]), alternate_list_name(found), "dvd" if found.get("dvd_release") else "")
+                for found in self.get(f"shows/{identifier}/alternatelists") if found.get("id")]
+
+    def ordered_episode(self, item):
+        """The episode that is `item`'s season and episode in its alternate list."""
+        if item.episode_order not in self.list_cache:
+            self.list_cache[item.episode_order] = self.get(f"alternatelists/{item.episode_order}/alternateepisodes", embed="episodes")
+        for entry in self.list_cache[item.episode_order]:
+            episodes = (entry.get("_embedded") or {}).get("episodes") or []
+            if entry.get("season") == item.season and entry.get("number") == item.episode and episodes:
+                return episodes[0]
+        raise ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=item.season, v1=item.episode))
+
+    def aired_episode(self, identifier, item):
+        """(season, episode) in the usual order for the episode that is `item`'s season and episode in its order."""
+        if not item.episode_order:
+            return item.season, item.episode
+        episode = self.ordered_episode(item)
+        return episode.get("season"), episode.get("number")
+
     def details(self, item, result):
         show = self.get(f"shows/{result['id']}")
+        if item.episode_order:
+            episode = self.ordered_episode(item)
+            values, image = self.episode_values(item, show, episode)
+            return values, image
         try:
             episode = self.get(f"shows/{result['id']}/episodebynumber", season=item.season, number=item.episode)
         except requests.HTTPError as error:
             if error.response is not None and error.response.status_code == 404:
-                raise ValueError(tr("TVMaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=show['name'])) from error
+                raise ValueError(tr("TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=show['name'])) from error
             raise
+        return self.episode_values(item, show, episode)
+
+    @staticmethod
+    def episode_values(item, show, episode):
         values = {"title": episode.get("name"), "date": episode.get("airdate"),
                   "description": plain_text(episode.get("summary")), "series": show.get("name"),
                   "series_year": year_of(show.get("premiered")), "season": str(item.season), "episode": str(item.episode),
@@ -173,10 +215,14 @@ class TVDB:
                       "genre": ", ".join(genre["name"] for genre in movie.get("genres") or [])}
             return {key: value for key, value in values.items() if value}, movie.get("image")
         series = self.get(f"series/{identifier}/extended") or {}
-        episodes = self.get(f"series/{identifier}/episodes/default/{self.language}", season=item.season, episodeNumber=item.episode) or {}
+        # Episodes are numbered by the series' order of that name: default, or another such as dvd or absolute.
+        order = item.episode_order or "default"
+        episodes = self.get(f"series/{identifier}/episodes/{order}/{self.language}", season=item.season, episodeNumber=item.episode) or {}
         matches = [episode for episode in episodes.get("episodes", [])
                    if episode.get("seasonNumber") == item.season and episode.get("number") == item.episode]
         if not matches:
+            if item.episode_order:
+                raise ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=item.season, v1=item.episode))
             raise ValueError(tr("TheTVDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=series.get('name', 'this series')))
         episode = matches[0]
         values = {"title": episode.get("name"), "date": episode.get("aired"), "description": episode.get("overview"),
@@ -186,6 +232,21 @@ class TVDB:
                   "genre": ", ".join(genre["name"] for genre in series.get("genres") or []),
                   "network": (series.get("originalNetwork") or {}).get("name") or ""}
         return {key: value for key, value in values.items() if value}, episode.get("image")
+
+    def episode_orders(self, identifier):
+        """The other orders the series' episodes come in, as [(order, name, kind)]: its season types other than the
+        aired one, such as dvd or absolute, which are also those kinds of order."""
+        series = self.get(f"series/{identifier}/extended", short="true") or {}
+        orders = {}
+        for season in series.get("seasons") or []:
+            kind = season.get("type") or {}
+            if kind.get("type") and kind["type"] not in ("official", "default"):
+                orders.setdefault(kind["type"], kind.get("name") or kind["type"])
+        return [(order, name, order if order in ("dvd", "absolute") else "") for order, name in orders.items()]
+
+    def aired_episode(self, identifier, item):
+        """(season, episode) in the aired order, or None for another order, which TheTVDB does not translate."""
+        return None if item.episode_order else (item.season, item.episode)
 
     def artwork_options(self, kind, identifier, season=0, episode=0):
         if kind == "tv":

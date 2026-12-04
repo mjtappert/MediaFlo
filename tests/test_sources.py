@@ -42,7 +42,7 @@ class GatherCandidatesTests(unittest.TestCase):
         item = Item(path=Path("/tmp/Dune.mp4"), kind="movie", query="Dune", filename="Dune.mp4")
         _, candidates, error = gather_candidates(clients, item)
         self.assertEqual(candidates, [])
-        self.assertIn("TVMaze covers TV shows only", error)
+        self.assertIn("TVmaze covers TV shows only", error)
 
 
 class MatchReviewSourceTests(unittest.TestCase):
@@ -68,7 +68,7 @@ class MatchReviewSourceTests(unittest.TestCase):
         labels = [dialog.candidates.item(index).text() + " " + str(dialog.candidates.item(index).data(Qt.ItemDataRole.UserRole + 2))
                   for index in range(dialog.candidates.count())]
         self.assertTrue(any("TMDB" in label for label in labels))
-        self.assertTrue(any("TVMaze" in label for label in labels))
+        self.assertTrue(any("TVmaze" in label for label in labels))
 
 
 if __name__ == "__main__":

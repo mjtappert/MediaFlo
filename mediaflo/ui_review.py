@@ -10,8 +10,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QMenu
                                QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
-from . import keystore
-from .core import FIELDS, SOURCE_NAMES, sidecar_kind, subtitle_entries, tvmaze_still_option
+from . import appsettings, keystore
+from .core import FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, sidecar_kind, subtitle_entries, tvmaze_still_option
 from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks
 from .dialogs import ArtworkPicker, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
 from .properties import probe_media, read_media_details, read_track_languages
@@ -19,6 +19,7 @@ from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .posters import poster_options
 from .cards import Card, banner_label, hint, row_of, set_banner
+from .source_logos import LOGOS, SourceLogo
 from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, linked_subtitle_labels, match_url,
@@ -109,8 +110,15 @@ class ReviewTabs:
         self.match_overview = hint("")
         self.match_link = QLabel()
         self.match_link.setOpenExternalLinks(True)
-        for widget in (self.match_title, self.match_meta, self.match_overview, self.match_link):
+        # The source's logo beside the link credits where the match's details come from.
+        self.match_source_logo = SourceLogo(height=14)
+        for widget in (self.match_title, self.match_meta, self.match_overview):
             info.addWidget(widget)
+        info.addWidget(row_of(self.match_source_logo, self.match_link))
+        # The order the show's season and episode numbers count in, when it is not the usual one.
+        self.episode_order_label = hint("")
+        self.episode_order_label.setToolTip(tr("Change it for the selected files with More ▾ → Episode order."))
+        info.addWidget(self.episode_order_label)
         info.addStretch()
         result_layout.addLayout(info, 1)
         self.match_card.add_wide(result)
@@ -155,6 +163,10 @@ class ReviewTabs:
         match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None))
         for source in ("tmdb", "tvdb", "tvmaze"):
             match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]), lambda _checked=False, name=source: self.match_all(name))
+        match_all_menu.addSeparator()
+        # The kind of episode order TV files are matched in; the same choice as in Settings → Metadata.
+        order_menu = match_all_menu.addMenu(tr("TV episode order"))
+        order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
         self.match_all_button = QPushButton()
         self.match_all_button.setText(tr("Match all ▾"))
         self.match_all_button.setToolTip(tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."))
@@ -422,6 +434,8 @@ class ReviewTabs:
             url = match_url(item)
             self.match_link.setText(f"<a href='{url}'>{html.escape(tr('Open on {v0}').format(v0=source))} ↗</a>" if url else "")
             self.match_link.setToolTip(tr("{v0} ID {v1}").format(v0=source, v1=item.tmdb_id))
+            # A source with no logo is already named by the link beside it.
+            self.match_source_logo.set_source(item.match_source or "tmdb" if (item.match_source or "tmdb") in LOGOS else "", url)
             pixmap = QPixmap()
             data = item.tmdb_artwork or item.existing_artwork_data
             if data and pixmap.loadFromData(data):
@@ -429,7 +443,157 @@ class ReviewTabs:
             else:
                 self.match_poster.clear()
                 self.match_poster.setText(tr("No image"))
+        ordered = item.matched and item.kind == "tv" and bool(item.episode_order)
+        self.episode_order_label.setText(tr("Episode order: {v0}").format(v0=item.episode_order_name or tr("Chosen order")) if ordered else "")
+        self.episode_order_label.setVisible(ordered)
         self.update_file_summary()
+
+    def fill_episode_order_menu(self, menu):
+        """The kinds of episode order, for numbering the selected TV files' shows in one of them, and, when the
+        selected files are all one show's, every order that show has."""
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        self.open_order_menu = menu
+        for kind, name in ORDER_KINDS.items():
+            action = menu.addAction(tr(name), lambda kind=kind: self.set_episode_order(kind))
+            action.setToolTip(tr("Look the selected episodes up in each show's own order of this kind, and keep it for the show."))
+        show = self.selected_show()
+        if show is None:
+            return
+        key, series, source = show
+        menu.addSeparator()
+        menu.addAction(tr("{v0} on {v1}").format(v0=series, v1=SOURCE_NAMES.get(source, source))).setEnabled(False)
+        orders = self.show_orders.get(key)
+        if orders is None:
+            menu.addAction(tr("Looking for other orders…")).setEnabled(False)
+            self.load_show_orders()
+            return
+        if not orders:
+            menu.addAction(tr("No other orders")).setEnabled(False)
+        current = {item.episode_order for item in self.target_items()}
+        for order, name, _ in orders:
+            action = menu.addAction(name, lambda order=order, name=name: self.set_episode_order(chosen=(order, name)))
+            action.setCheckable(True)
+            action.setChecked(current == {order})
+
+    def selected_show(self):
+        """(order_key(), series name, source) when the selected files are matched episodes of one show, else None."""
+        shows = {(item.match_source or "tmdb", item.tmdb_id) for item in self.target_items()
+                 if item.matched and item.kind == "tv" and item.tmdb_id is not None}
+        items = self.target_items()
+        if len(shows) != 1 or len(items) != sum(1 for item in items if item.matched and item.kind == "tv"):
+            return None
+        source, identifier = next(iter(shows))
+        return order_key(source, identifier), items[0].values.get("series") or items[0].query, source
+
+    def load_show_orders(self):
+        """Look up the selected show's own episode orders in the background; the open Episode order menu shows them
+        when they arrive."""
+        show = self.selected_show()
+        if show is None or show[0] in self.show_orders or show[0] in self.show_orders_loading:
+            return
+        key, _, source = show
+        secret = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        if source != "tvmaze" and not secret:
+            self.show_orders[key] = []
+            return
+        identifier = self.target_items()[0].tmdb_id
+        languages = self.language_settings()
+        self.show_orders_loading.add(key)
+        worker = Worker(lambda: make_client(source, secret, *languages).episode_orders(identifier), secret)
+        worker.signals.finished.connect(lambda orders, key=key: self.show_orders_loaded(key, orders))
+        worker.signals.failed.connect(lambda _error, key=key: self.show_orders_loaded(key, []))
+        worker.start(self.pool)
+
+    def show_orders_loaded(self, key, orders):
+        self.show_orders_loading.discard(key)
+        self.show_orders[key] = orders
+        menu = self.open_order_menu
+        if menu is not None and shiboken6.isValid(menu) and menu.isVisible():
+            self.fill_episode_order_menu(menu)
+
+    def fill_match_order_menu(self, menu):
+        """The kind of episode order Match all and Match selected start from, with the one in use ticked."""
+        menu.clear()
+        current = appsettings.episode_order_kind(self.settings)
+        for kind, name in ORDER_KINDS.items():
+            action = menu.addAction(tr(name), lambda kind=kind: self.settings.setValue("metadata/episode_order", kind))
+            action.setCheckable(True)
+            action.setChecked(kind == current)
+
+    def set_episode_order(self, kind="aired", chosen=None):
+        """Number the selected TV files' shows in their own order of `kind`, from ORDER_KINDS, or in the `chosen`
+        (order, name) of their one show, and keep it for each show. A show without an order of that kind keeps its
+        usual order, and its files are marked to check."""
+        if self.busy:
+            return
+        self.save_current()
+        items = [item for item in self.target_items() if item.matched and item.kind == "tv" and item.tmdb_id is not None
+                 and not sidecar_kind(item.path)]
+        if not items:
+            QMessageBox.information(self, tr("Episode order"), tr("Select matched TV episodes first."))
+            return
+        shows = {}
+        for item in items:
+            shows.setdefault((item.match_source or "tmdb", item.tmdb_id), []).append(item)
+        secrets = {source: "" if source == "tvmaze" else keystore.load_key(self.settings, source) for source, _ in shows}
+        languages = self.language_settings()
+
+        def refetch(control):
+            tvmaze = make_client("tvmaze", "", *languages)
+            outcomes, done = [], 0
+            for (source, identifier), files in shows.items():
+                client = make_client(source, secrets[source], *languages)
+                key = order_key(source, identifier)
+                try:
+                    found = chosen if chosen is not None else order_of_kind(client.episode_orders(identifier), kind)
+                except Exception as error:
+                    outcomes += [(item, key, None, client.redact(error)) for item in files]
+                    continue
+                for item in files:
+                    if control.cancelled:
+                        return outcomes
+                    control.report(done, len(items))
+                    done += 1
+                    series = item.values.get("series") or item.query
+                    candidate = Candidate({"id": identifier, "name": series}, item.match_confidence or "exact", source=source)
+                    try:
+                        result = fetch_candidate(client, item, candidate, tvmaze, {key: found or ("", "")})
+                        outcomes.append((item, key, found, result))
+                    except Exception as error:
+                        outcomes.append((item, key, found, client.redact(error)))
+            control.report(len(items), len(items))
+            return outcomes
+
+        self.run_worker(refetch, lambda outcomes: self.episode_order_fetched(outcomes, kind, chosen), "", "Fetching episodes in the chosen order…",
+                        progress=True)
+
+    def episode_order_fetched(self, outcomes, kind, chosen=None):
+        rows, changed, missing = [], [], set()
+        for item, key, found, outcome in outcomes:
+            if isinstance(outcome, str):
+                rows.append((item.path.name, tr("Kept previous match"), outcome))
+                continue
+            if found is not None:
+                appsettings.remember_episode_order(self.settings, key, *found)
+            confidence = item.match_confidence
+            self.set_match(item, outcome)
+            item.match_confidence = confidence
+            if found is None:
+                item.status = "Check match: episode order — review"
+                missing.add(key)
+                rows.append((item.path.name, tr("Check match"), tr("{v0} has no {v1} for this show, so its usual order was used.").format(
+                    v0=SOURCE_NAMES.get(item.match_source, item.match_source), v1=order_kind_words(kind))))
+            elif confidence not in ("", "exact"):
+                item.status = "Check match: title differs — review"
+            changed.append(item)
+        self.refresh()
+        self.load_current()
+        message = plural(len(changed), "{v0} episode now uses {v1}.", "{v0} episodes now use {v1}.").format(
+            v0=len(changed), v1=chosen[1] if chosen and chosen[0] else order_kind_words(kind))
+        if rows:
+            ResultsDialog("Episode order", message, rows, self).exec()
+        self.read_details_for_names(changed, "" if rows else message)
 
     def update_file_summary(self):
         """The File card's line about the video: 1080p · H264 · AC3 5.1 · ENG. Details not read yet are read in the
@@ -730,9 +894,12 @@ class ReviewTabs:
         series = item.values.get("series") or item.query
 
         def load_options():
-            options = make_client(source, key, *languages).artwork_options(*signature)
-            if signature[0] == "tv" and source != "tvmaze":
-                still = tvmaze_still_option(make_client("tvmaze", "", *languages), series, signature[2], signature[3])
+            client = make_client(source, key, *languages)
+            # Stills are found by the episode's usual numbers, which differ from the file's in another episode order.
+            aired = client.aired_episode(item.tmdb_id, item) if signature[0] == "tv" else signature[2:]
+            options = client.artwork_options(signature[0], signature[1], *(aired or signature[2:]))
+            if signature[0] == "tv" and source != "tvmaze" and aired is not None:
+                still = tvmaze_still_option(make_client("tvmaze", "", *languages), series, *aired)
                 options = [*options, still] if still else options
             return options
 

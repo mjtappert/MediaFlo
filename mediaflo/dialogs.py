@@ -18,15 +18,16 @@ from .i18n import current_language, plural, tr
 from . import __version__, appsettings, keystore
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan
-from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner
+from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, subtitle_language, template_error)
-from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, FolderLayout, folder_template_error, output_path
+from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
 from .mkv import tool as mkv_tool
 from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, tool_version, track_labels
+from .source_logos import SourceLogo, title_url
 from .subtitle_cards import LEVEL_COLORS, tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .workers import Worker
@@ -278,7 +279,7 @@ def loading_icon(size=150):
 
 
 ID_FIELD_NAMES = {"plex_id": "Match ID for Plex", "jellyfin_id": "Match ID for Jellyfin", "match_id": "Match ID, source and number",
-                  "tmdb_id": "TMDB ID", "tvdb_id": "TheTVDB ID", "tvmaze_id": "TVMaze ID"}
+                  "tmdb_id": "TMDB ID", "tvdb_id": "TheTVDB ID", "tvmaze_id": "TVmaze ID"}
 MEDIA_FIELD_NAMES = {"resolution": "Resolution", "quality": "Resolution, with 4K and 8K", "codec": "Video codec", "hdr": "Dynamic range",
                      "audio": "Audio codec", "channels": "Audio channels", "language": "Audio language", "languages": "All audio languages"}
 LANGUAGE_NAMES = {"en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian", "ja": "Japanese"}
@@ -411,7 +412,7 @@ class FrameGrabDialog(QDialog):
 
 
 class ArtworkPicker(QDialog):
-    """Browse artwork from the matched source (and TVMaze for TV) as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
+    """Browse artwork from the matched source (and TVmaze for TV) as a thumbnail grid; the selected image is downloaded at full resolution for the preview."""
 
     def __init__(self, options, client, parent=None):
         super().__init__(parent)
@@ -605,16 +606,56 @@ def release_notes():
 
 
 # The services and programs MediaFlo uses or links to, with their websites.
-SERVICE_SITES = (("TMDB", "https://www.themoviedb.org"), ("TheTVDB", "https://thetvdb.com"), ("TVMaze", "https://www.tvmaze.com"),
-                 ("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"), ("MKVToolNix", "https://mkvtoolnix.download"))
+SERVICE_SITES = (("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"), ("MKVToolNix", "https://mkvtoolnix.download"))
+
+
+def source_credit_lines():
+    """(source, the credit each metadata source asks for), with links. TMDB's notice is the one its API terms require
+    word for word, and TheTVDB's is the one it suggests."""
+    link = lambda url, text: f"<a href='{url}'>{html.escape(text)}</a>"
+    return (("tmdb", tr("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.")
+             + " " + link("https://www.themoviedb.org", "themoviedb.org")),
+            ("tvdb", tr("Metadata provided by TheTVDB. Please consider {v0} or {v1}.").format(
+                v0=link("https://thetvdb.com", tr("adding missing information")), v1=link("https://thetvdb.com/subscribe", tr("subscribing")))
+             + " " + tr("MediaFlo is not affiliated with or endorsed by TheTVDB.")),
+            ("tvmaze", tr("TV information provided by {v0}, licensed under {v1}.").format(
+                v0=link("https://www.tvmaze.com", "TVmaze"), v1=link("https://creativecommons.org/licenses/by-sa/4.0/", "CC BY-SA 4.0"))
+             + " " + tr("MediaFlo is not affiliated with or endorsed by TVmaze.")))
+
+
+def source_credits_card():
+    """Each metadata source's logo, or TVmaze's name, beside the credit it asks for. The logos are kept smaller than
+    MediaFlo's own, as TMDB's terms require."""
+    card = Card(tr("Metadata sources"), tr("Titles, details, and artwork come from these services, depending on the sources you use."), label_width=90)
+    for source, text in source_credit_lines():
+        logo = SourceLogo(source, height=18)
+        card.grid.addWidget(logo, card.next_row, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        credit = QLabel(text)
+        credit.setObjectName("sourceCredit")
+        credit.setWordWrap(True)
+        credit.setTextFormat(Qt.TextFormat.RichText)
+        credit.setOpenExternalLinks(True)
+        card.grid.addWidget(credit, card.next_row, 1)
+        card.next_row += 1
+    note = hint(tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
+                          "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."))
+    card.add_wide(note)
+    return card
+
+
+def app_logo(size=56):
+    """MediaFlo's logo, for a window that also shows the metadata sources' smaller logos."""
+    logo = QLabel()
+    logo.setPixmap(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")).pixmap(size, size))
+    logo.setAccessibleName(tr("MediaFlo logo"))
+    logo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    return logo
 
 
 def attribution_html():
-    """Credits for each service, with a link to its website."""
+    """Credits for the other services and programs MediaFlo uses or links to, with a link to each website."""
     links = {name: f"<a href='{url}'>{url.split('//', 1)[1]}</a>" for name, url in SERVICE_SITES}
-    lines = (tr("Metadata and artwork come from these services, depending on the sources you enable."),
-             tr("TMDB ({v0}): This product uses the TMDB API but is not endorsed or certified by TMDB.").format(v0=links["TMDB"]),
-             tr("TheTVDB ({v0}) and TVMaze ({v1}) are not endorsed by this product.").format(v0=links["TheTVDB"], v1=links["TVMaze"]),
+    lines = (tr("MediaFlo also uses or links to:"),
              tr("ThePosterDB ({v0}): MediaFlo only opens it in your browser. It is not affiliated with or endorsed by ThePosterDB, and posters you download there remain subject to their creators' terms.").format(v0=links["ThePosterDB"]),
              tr("Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.").format(v0=links["FFmpeg"]),
              tr("MKV tags and cover art are written with mkvpropedit from MKVToolNix ({v0}) by Moritz Bunkus, free software under the GNU GPL. It is installed separately and is not included with MediaFlo.").format(v0=links["MKVToolNix"]))
@@ -635,28 +676,43 @@ class WelcomeDialog(QDialog):
         self.setWindowTitle(tr("Welcome to MediaFlo"))
         self.setMinimumWidth(580)
         layout, bar = dialog_shell(self, tr("Welcome to MediaFlo"))
+        # MediaFlo's logo beside the title, larger than the metadata sources' logos below.
+        heading = layout.takeAt(0).widget()
+        title = QWidget()
+        title_layout = QHBoxLayout(title)
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(12)
+        title_layout.addWidget(app_logo(48))
+        title_layout.addWidget(heading, 1)
+        layout.insertWidget(0, title)
         before = Card(tr("Before you start"), label_width=0)
         disclaimer = QLabel(disclaimer_text())
         disclaimer.setWordWrap(True)
         before.add_wide(disclaimer)
         layout.addWidget(before)
-        keys = Card(tr("Metadata keys"), tr("Movies need a TMDB or TheTVDB key. TVMaze searches TV without one. You can change this later in Settings → Metadata."), label_width=130)
+        keys = Card(tr("Metadata keys"), tr("Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Metadata."), label_width=130)
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
-        keys.add_row(tr("TMDB API key"), self.tmdb_key)
+        self.tmdb_key.setAccessibleName(tr("TMDB API key"))
+        keys.add_row(SourceLogo("tmdb", height=18), self.tmdb_key)
         self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
         self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
-        keys.add_row(tr("TheTVDB API key"), self.tvdb_key)
+        self.tvdb_key.setAccessibleName(tr("TheTVDB API key"))
+        keys.add_row(SourceLogo("tvdb", height=18), self.tvdb_key)
         layout.addWidget(keys)
+        layout.addWidget(source_credits_card())
         buttons = QDialogButtonBox()
         start = buttons.addButton(tr("Get started"), QDialogButtonBox.ButtonRole.AcceptRole)
         start.setObjectName("primary")
         buttons.accepted.connect(self.accept)
         bar.addStretch()
         bar.addWidget(buttons)
-        self.adjustSize()
+        layout.addStretch()
+        # The wrapped text decides the height, so the window is made as tall as it needs at its width.
+        self.layout().activate()
+        self.resize(self.minimumWidth(), self.layout().totalHeightForWidth(self.minimumWidth()))
 
     def accept(self):
         """Save any keys that were entered. Empty fields leave a saved key alone."""
@@ -1091,9 +1147,11 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(artwork_page, tr("Artwork"))
 
         # Metadata
-        sources = Card(tr("Metadata sources"), tr("All sources with a key are searched, plus TVMaze. The preferred one is listed first and wins ties."))
+        sources = Card(tr("Metadata sources"), tr("All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties."))
+        sources.add_row(tr("Data from"), row_of(*(SourceLogo(source, height=16) for source in ("tmdb", "tvdb", "tvmaze"))),
+                        tr("Not affiliated with, endorsed, certified, or otherwise approved by these services. See About for each one's credit."))
         self.metadata_source = QComboBox()
-        for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVMaze (TV only, no key needed)", "tvmaze"),
+        for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVmaze (TV only, no key needed)", "tvmaze"),
                              ("TheTVDB (movies and TV, needs a key)", "tvdb")):
             self.metadata_source.addItem(tr(label), value)
         self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
@@ -1103,6 +1161,12 @@ class SettingsDialog(QDialog):
         self.match_episodes.addItem(tr("Episode title (TMDB only)"), "title")
         self.match_episodes.setCurrentIndex(self.match_episodes.findData(settings.value("metadata/match_episodes", "number", type=str)))
         sources.add_row(tr("Match episodes by"), self.match_episodes, tr("TMDB can also find an episode from its title; the others match by season and episode number."))
+        self.episode_order_kind = QComboBox()
+        for value, name in ORDER_KINDS.items():
+            self.episode_order_kind.addItem(tr(name), value)
+        self.episode_order_kind.setCurrentIndex(max(self.episode_order_kind.findData(appsettings.episode_order_kind(settings)), 0))
+        sources.add_row(tr("TV episode order"), self.episode_order_kind,
+                        tr("For files numbered in a DVD or absolute order. Each show uses its own order of that kind; a show without one uses its usual order, and its files are marked to check. A show's own choice in the Match window or More ▾ → Episode order is kept for it."))
         languages = Card(tr("Languages"))
         self.metadata_language = QComboBox()
         for code, name in LANGUAGES:
@@ -1113,7 +1177,7 @@ class SettingsDialog(QDialog):
         for code, name in COUNTRIES:
             self.metadata_country.addItem(tr(name), code)
         self.metadata_country.setCurrentIndex(max(0, self.metadata_country.findData(settings.value("metadata/country", "US", type=str))))
-        languages.add_row(tr("Country"), self.metadata_country, tr("Country affects TMDB only; TVMaze and TheTVDB do not offer languages or countries."))
+        languages.add_row(tr("Country"), self.metadata_country, tr("Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries."))
         self.artwork_language = QComboBox()
         self.artwork_language.addItem(tr("Any language"), "")
         for code, name in LANGUAGES:
@@ -1124,11 +1188,13 @@ class SettingsDialog(QDialog):
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
-        keys.add_row(tr("TMDB"), self.tmdb_key, tr("Use your API key, not the API Read Access Token."))
+        self.tmdb_key.setAccessibleName(tr("TMDB API key"))
+        keys.add_row(SourceLogo("tmdb", height=18), self.tmdb_key, tr("Use your API key, not the API Read Access Token."))
         self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
         self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
-        keys.add_row(tr("TheTVDB"), self.tvdb_key, tr("Create a project key at thetvdb.com."))
+        self.tvdb_key.setAccessibleName(tr("TheTVDB API key"))
+        keys.add_row(SourceLogo("tvdb", height=18), self.tvdb_key, tr("Create a project key at thetvdb.com."))
         metadata_page, _ = page(tr("Metadata"), tr("Where titles, episode details, and artwork come from."), sources, languages, keys)
         self.tabs.addTab(metadata_page, tr("Metadata"))
         undo = Card(tr("Retention"), tr("Applied changes and renames can be undone until they are removed from this history."))
@@ -1174,14 +1240,28 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.shortcuts_page, tr("Keyboard shortcuts"))
 
         # About
-        about = Card(tr("MediaFlo {v0}").format(v0=__version__))
+        # MediaFlo's logo beside its name and the update options. It stays the most prominent logo on this page, as
+        # TMDB's terms ask of its own.
+        about = Card(label_width=0)
         self.check_updates_on_start = QCheckBox(tr("Check for updates when MediaFlo starts"))
         self.check_updates_on_start.setChecked(settings.value("updates/check_on_start", True, type=bool))
-        about.add_row("", self.check_updates_on_start)
         check_now = QPushButton(tr("Check for updates now"))
         check_now.setToolTip(tr("Look for a newer MediaFlo release on GitHub."))
         check_now.clicked.connect(lambda: self.parent().start_update_check(manual=True) if hasattr(self.parent(), "start_update_check") else None)
-        about.add_row("", row_of(check_now))
+        name = QLabel(tr("MediaFlo {v0}").format(v0=__version__))
+        name.setObjectName("cardTitle")
+        details = QVBoxLayout()
+        details.setSpacing(8)
+        details.addWidget(name)
+        details.addWidget(wrapping_switch(self.check_updates_on_start))
+        details.addWidget(row_of(check_now))
+        header = QWidget()
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(16)
+        header_layout.addWidget(app_logo(), 0, Qt.AlignmentFlag.AlignTop)
+        header_layout.addLayout(details, 1)
+        about.add_wide(header)
         notes = QTextEdit()
         notes.setReadOnly(True)
         notes.setMinimumHeight(180)
@@ -1202,7 +1282,7 @@ class SettingsDialog(QDialog):
         disclaimer.setWordWrap(True)
         disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         credits.add_wide(disclaimer)
-        about_page, _ = page(tr("About"), "", about, tools, whats_new, credits)
+        about_page, _ = page(tr("About"), "", about, source_credits_card(), tools, whats_new, credits)
         self.tabs.addTab(about_page, tr("About"))
 
         # Each entry is as tall as its text plus the padding the theme gives it, so entries never overlap.
@@ -1414,10 +1494,17 @@ def confidence_reason(confidence):
 class MatchReviewDialog(QDialog):
     """Pick a match for each file from every available source; nothing is downloaded until the choices are accepted."""
 
-    def __init__(self, rows, keys, parent=None, languages=("en", "en", "US")):
+    def __init__(self, rows, keys, parent=None, languages=("en", "en", "US"), remembered=None, kind="aired"):
         super().__init__(parent)
         self.setWindowTitle(tr("Choose matches"))
         self.languages = languages
+        # Episode orders: the one kept for each show, the kind asked for across the window, each show's orders once
+        # looked up, and the orders picked for single shows here.
+        self.remembered = dict(remembered or {})
+        self.kind = kind
+        self.show_orders = {}
+        self.order_requests = set()
+        self.picked = {}
         self.resize(1040, 660)
         self.rows = [(item, list(candidates)) for item, candidates in rows]
         self.keys = dict(keys)
@@ -1479,6 +1566,25 @@ class MatchReviewDialog(QDialog):
         card.add_wide(self.detail_title)
         self.detail_meta = hint("")
         card.add_wide(self.detail_meta)
+        # The source's logo, linking to the result on its website, credits where the details come from.
+        self.detail_source = SourceLogo(height=14)
+        card.add_wide(row_of(hint(tr("Data from")), self.detail_source))
+        # Which of the show's orders its files are numbered in; it starts from the kind chosen below.
+        self.order_box = QComboBox()
+        self.order_box.setAccessibleName(tr("Episode order"))
+        self.order_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.order_box.setMinimumContentsLength(12)
+        self.order_box.activated.connect(self.order_picked)
+        # The label sits above the list, since this panel is narrow.
+        self.order_row = QWidget()
+        order_layout = QVBoxLayout(self.order_row)
+        order_layout.setContentsMargins(0, 0, 0, 0)
+        order_layout.setSpacing(4)
+        order_layout.addWidget(hint(tr("Episode order")))
+        order_layout.addWidget(self.order_box)
+        card.add_wide(self.order_row)
+        self.order_note = hint("")
+        card.add_wide(self.order_note)
         self.overview = hint("")
         self.overview.setAlignment(Qt.AlignmentFlag.AlignTop)
         overview_scroll = QScrollArea()
@@ -1504,6 +1610,15 @@ class MatchReviewDialog(QDialog):
         bar.addWidget(top)
         bar.addWidget(leave)
         bar.addStretch()
+        self.kind_box = QComboBox()
+        self.kind_box.setAccessibleName(tr("TV episode order"))
+        self.kind_box.setToolTip(tr("The order TV files in this window are numbered in. Each show uses its own order of this kind; pick a show's order under Selected to change just that show."))
+        for value, name in ORDER_KINDS.items():
+            self.kind_box.addItem(tr(name), value)
+        self.kind_box.setCurrentIndex(max(self.kind_box.findData(kind), 0))
+        self.kind_box.currentIndexChanged.connect(self.kind_changed)
+        bar.addWidget(hint(tr("TV episode order")))
+        bar.addWidget(self.kind_box)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
         self.buttons.accepted.connect(self.accept)
@@ -1604,12 +1719,17 @@ class MatchReviewDialog(QDialog):
             self.poster.setText(tr("No poster"))
             self.detail_title.setText("Leave unchanged" if 0 <= row < len(self.rows) and self.rows[row][1] else "No match found")
             self.detail_meta.setText("")
+            self.detail_source.set_source("")
+            self.show_orders_for(-1)
             set_banner(self.detail_reason, "muted", tr("Left unchanged"), tr("Search for another title above.") if 0 <= row < len(self.rows) and not self.rows[row][1]
                        else tr("This file will be left unchanged."))
             self.overview.setText("")
             return
         self.detail_title.setText(choice.title)
         self.detail_meta.setText(tr("{v0} · {v1} {v2}").format(v0=choice.year or 'Year unknown', v1=SOURCE_NAMES[choice.source], v2=choice.result.get('id')))
+        kind = "tv" if choice.inferred else self.rows[row][0].kind
+        self.detail_source.set_source(choice.source, title_url(choice.source, kind, choice.result.get("id")))
+        self.show_orders_for(row)
         set_banner(self.detail_reason, "ready" if choice.inferred else CONFIDENCE_LEVELS[choice.confidence],
                    confidence_label(choice.confidence), self.episode_note(choice))
         self.overview.setText(choice.result.get("overview") or "No overview available.")
@@ -1715,6 +1835,93 @@ class MatchReviewDialog(QDialog):
 
     def selected(self):
         return [(item, choice) for (item, _), choice in zip(self.rows, self.choices) if choice is not None]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.show_orders_for(self.files.currentRow())
+
+    def order_kind(self):
+        """The kind of episode order chosen for the window, from ORDER_KINDS."""
+        return self.kind
+
+    def chosen_orders(self):
+        """The episode orders picked for single shows, as (order, name) by order_key()."""
+        return dict(self.picked)
+
+    def order_for(self, key):
+        """The order a show will use, as (order, name): one picked here, else the one kept for it, else its own order
+        of the kind chosen, else its usual order. None while its orders are being looked up."""
+        if key in self.picked:
+            return self.picked[key]
+        if key in self.remembered:
+            return self.remembered[key]
+        orders = self.show_orders.get(key)
+        if orders is None:
+            return None
+        return order_of_kind(orders, self.kind) or ("", "")
+
+    def show_orders_for(self, row):
+        """List the episode orders of the show chosen for `row`, the one it will use selected."""
+        choice = self.choices[row] if 0 <= row < len(self.rows) else None
+        tv = choice is not None and (self.rows[row][0].kind == "tv" or bool(choice.inferred))
+        self.order_row.setVisible(tv)
+        self.order_note.setVisible(False)
+        if not tv:
+            return
+        key = order_key(choice.source, choice.result.get("id"))
+        box = self.order_box
+        box.clear()
+        orders = self.show_orders.get(key)
+        if orders is None:
+            box.addItem(tr("Looking for other orders…"), None)
+            box.setEnabled(False)
+            # Only looked up once the window is on screen; showEvent() asks again.
+            if self.isVisible():
+                self.request_orders(choice.source, choice.result.get("id"))
+            return
+        box.setEnabled(True)
+        box.addItem(tr(ORDER_KINDS["aired"]), ("", ""))
+        for order, name, _ in orders:
+            box.addItem(name, (order, name))
+        current = self.order_for(key)
+        index = next((index for index in range(box.count()) if box.itemData(index) and box.itemData(index)[0] == current[0]), -1)
+        if index < 0:
+            box.addItem(current[1] or tr("Chosen order"), current)
+            index = box.count() - 1
+        box.setCurrentIndex(index)
+        if key not in self.picked and key not in self.remembered and self.kind != "aired" and order_of_kind(orders, self.kind) is None:
+            self.order_note.setText(tr("{v0} has no {v1} for this show, so its usual order will be used.").format(
+                v0=SOURCE_NAMES.get(choice.source, choice.source), v1=order_kind_words(self.kind)))
+            self.order_note.setVisible(True)
+
+    def request_orders(self, source, identifier):
+        key = order_key(source, identifier)
+        if key in self.order_requests:
+            return
+        self.order_requests.add(key)
+        worker = Worker(lambda: self.client(source).episode_orders(identifier), self.keys.get(source, ""))
+        worker.signals.finished.connect(lambda orders, key=key: self.orders_loaded(key, orders))
+        worker.signals.failed.connect(lambda _error, key=key: self.orders_loaded(key, []))
+        worker.start()
+
+    def orders_loaded(self, key, orders):
+        if not self.alive:
+            return
+        self.show_orders[key] = orders
+        self.show_orders_for(self.files.currentRow())
+
+    def order_picked(self, index):
+        """Use the order picked for the selected show, for every file of that show in this window."""
+        data = self.order_box.itemData(index)
+        choice = self.choices[self.files.currentRow()] if 0 <= self.files.currentRow() < len(self.rows) else None
+        if data is None or choice is None:
+            return
+        self.picked[order_key(choice.source, choice.result.get("id"))] = tuple(data)
+        self.show_orders_for(self.files.currentRow())
+
+    def kind_changed(self, _index):
+        self.kind = self.kind_box.currentData()
+        self.show_orders_for(self.files.currentRow())
 
     def done(self, result):
         self.alive = False

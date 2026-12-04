@@ -13,7 +13,7 @@ from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeDa
 from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
 
-from mediaflo import __version__
+from mediaflo import __version__, appsettings
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
@@ -484,6 +484,75 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.collection_button.text(), "Into several collections ▾")
         self.window.move_files.setChecked(False)
         self.assertFalse(self.window.collection_button.isEnabled())
+
+    def tv_episode(self, show, number, source="tvmaze", identifier=180):
+        path = self.folder / f"{show} - S01E{number:02d}.mp4"
+        path.touch()
+        return Item(path=path, kind="tv", query=show, season=1, episode=number, filename=path.name, matched=True,
+                    match_signature=("tv", show, 1, number), match_source=source, tmdb_id=identifier, match_confidence="exact",
+                    values={"series": show, "title": f"aired {number}"})
+
+    def test_an_episode_order_kind_is_applied_to_the_selected_files_show_by_show(self):
+        firefly = [self.tv_episode("Firefly", number) for number in (1, 2)]
+        other = self.tv_episode("Other", 1, identifier=99)
+        self.window.items = [*firefly, other]
+        # Known already, so selecting a show does not look its orders up online.
+        self.window.show_orders.update({"tvmaze-180": [("1", "DVD release", "dvd"), ("2", "Streaming premiere", "")], "tvmaze-99": []})
+        self.window.refresh()
+        self.window.table.selectAll()
+
+        class Client:
+            def episode_orders(self, identifier):
+                return [("1", "DVD release", "dvd")] if identifier == 180 else [("7", "Streaming premiere", "")]
+
+            def redact(self, text):
+                return str(text)
+
+        def fetched(client, item, candidate, tvmaze=None, orders=None, kind="aired"):
+            order, name = orders[f"tvmaze-{candidate.result['id']}"]
+            return ({"series": item.query, "title": f"{name or 'aired'} {item.episode}"}, None, "", "", candidate.result["id"], order, name, "")
+
+        with patch("mediaflo.ui_review.make_client", return_value=Client()), patch("mediaflo.ui_review.fetch_candidate", side_effect=fetched), \
+             patch("mediaflo.ui_review.ResultsDialog") as results:
+            self.window.set_episode_order("dvd")
+            self.wait_for_worker()
+        self.assertEqual([(item.episode_order, item.values["title"]) for item in firefly], [("1", "DVD release 1"), ("1", "DVD release 2")])
+        self.assertEqual(appsettings.episode_orders(self.window.settings), {"tvmaze-180": ("1", "DVD release")})
+        # The other show has no DVD order, so it keeps its usual one and is marked to check.
+        self.assertEqual((other.episode_order, other.status), ("", "Check match: episode order — review"))
+        self.assertIn("has no DVD order for this show", results.call_args.args[2][0][2])
+        self.window.table.selectRow(0)
+        self.assertEqual(self.window.episode_order_label.text(), "Episode order: DVD release")
+        self.assertTrue(self.window.episode_order_label.isVisibleTo(self.window))
+        # With one show's files selected, the menu also lists every order that show has.
+        menu = QMenu()
+        self.window.fill_episode_order_menu(menu)
+        texts = [action.text() for action in menu.actions() if not action.isSeparator()]
+        self.assertEqual(texts, ["Usual order (as aired)", "DVD order", "Absolute order", "Firefly on TVmaze", "DVD release", "Streaming premiere"])
+        self.assertTrue(next(action for action in menu.actions() if action.text() == "DVD release").isChecked())
+        with patch("mediaflo.ui_review.make_client", return_value=Client()), patch("mediaflo.ui_review.fetch_candidate", side_effect=fetched):
+            next(action for action in menu.actions() if action.text() == "Streaming premiere").trigger()
+            self.wait_for_worker()
+        self.assertEqual((firefly[0].episode_order, firefly[0].values["title"]), ("2", "Streaming premiere 1"))
+        self.assertEqual(appsettings.episode_orders(self.window.settings)["tvmaze-180"], ("2", "Streaming premiere"))
+        self.assertIn("now uses Streaming premiere", self.window.statusBar().currentMessage())
+
+    def test_the_match_window_starts_each_show_from_the_kind_and_keeps_a_shows_own_pick(self):
+        episode = self.tv_episode("Firefly", 1)
+        candidate = Candidate({"id": 180, "name": "Firefly"}, "exact", source="tvmaze")
+        with patch.object(MatchReviewDialog, "request_orders"):
+            dialog = MatchReviewDialog([(episode, [candidate])], {"tvmaze": ""}, self.window, kind="dvd")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.kind_box.currentData(), "dvd")
+        dialog.orders_loaded("tvmaze-180", [("1", "DVD release", "dvd"), ("2", "Streaming premiere", "")])
+        self.assertEqual(dialog.order_box.currentText(), "DVD release")
+        dialog.kind_box.setCurrentIndex(dialog.kind_box.findData("absolute"))
+        self.assertEqual(dialog.order_box.currentText(), "Usual order (as aired)")
+        self.assertIn("no absolute order", dialog.order_note.text())
+        dialog.order_box.setCurrentIndex(2)
+        dialog.order_picked(2)
+        self.assertEqual((dialog.order_kind(), dialog.chosen_orders()), ("absolute", {"tvmaze-180": ("2", "Streaming premiere")}))
+        self.assertFalse(dialog.order_note.isVisibleTo(dialog))
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
@@ -1109,6 +1178,7 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.default_language.setText("fr")
         dialog.rename_standard.setChecked(False)
         dialog.warn_overwrite.setChecked(False)
+        dialog.episode_order_kind.setCurrentIndex(dialog.episode_order_kind.findData("dvd"))
         dialog.tmdb_key.setText("new-key")
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Rejected):
@@ -1124,6 +1194,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.settings.value("tmdb_key"), "new-key")
         self.assertEqual(self.window.subtitle_options(), SubtitleOptions(default_language="fr", rename_standard=False))
         self.assertFalse(self.window.settings.value("artwork/warn_overwrite", True, type=bool))
+        self.assertEqual(appsettings.episode_order_kind(self.window.settings), "dvd")
         restored = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual(restored.appearance.currentData(), "dark")
         self.assertEqual(restored.tmdb_key.text(), "new-key")
@@ -1862,11 +1933,34 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
         attribution = dialog.findChild(QLabel, "attribution")
         self.assertIsNotNone(attribution)
-        self.assertIn("not endorsed or certified by TMDB", attribution.text())
         self.assertIn("FFprobe", attribution.text())
         self.assertIn("FFmpeg", attribution.text())
         self.assertTrue(attribution.wordWrap())
         self.assertIs(dialog.tabs.widget(dialog.tabs.count() - 1).findChild(QLabel, "attribution"), attribution)
+
+    def test_about_credits_each_metadata_source_with_its_logo_and_notice(self):
+        from mediaflo.source_logos import SourceLogo
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        about = dialog.tabs.widget(dialog.tabs.count() - 1)
+        credits = [label.text() for label in about.findChildren(QLabel, "sourceCredit")]
+        self.assertEqual(len(credits), 3)
+        self.assertIn("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", credits[0])
+        self.assertIn("Metadata provided by TheTVDB. Please consider", credits[1])
+        self.assertIn("https://thetvdb.com/subscribe", credits[1])
+        self.assertIn("not affiliated with or endorsed by TheTVDB", credits[1])
+        self.assertIn("https://www.tvmaze.com", credits[2])
+        self.assertIn("CC BY-SA 4.0", credits[2])
+        self.assertIn("not affiliated with or endorsed by TVmaze", credits[2])
+        logos = {logo.source: logo for logo in about.findChildren(SourceLogo)}
+        self.assertEqual(set(logos), {"tmdb", "tvdb", "tvmaze"})
+        self.assertFalse(logos["tmdb"].pixmap().isNull())
+        self.assertFalse(logos["tvdb"].pixmap().isNull())
+        self.assertEqual(logos["tvmaze"].text(), "<a href='https://www.tvmaze.com'>TVmaze</a>")
+        # TMDB's terms ask that its logo be less prominent than MediaFlo's own.
+        app_logo = next(label for label in about.findChildren(QLabel) if label.accessibleName() == "MediaFlo logo")
+        tmdb = logos["tmdb"].pixmap()
+        self.assertLess(tmdb.height() / tmdb.devicePixelRatio(), app_logo.pixmap().height() / app_logo.pixmap().devicePixelRatio())
 
     def test_about_lists_the_tools_and_explains_a_missing_mkvtoolnix(self):
         for found in ("/usr/bin/mkvpropedit", None):

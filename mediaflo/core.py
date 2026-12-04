@@ -18,7 +18,7 @@ from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
 from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
 
-SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVMaze", "tvdb": "TheTVDB"}
+SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVmaze", "tvdb": "TheTVDB"}
 LANGUAGES = [("en", "English"), ("fr", "French"), ("de", "German"), ("es", "Spanish"), ("it", "Italian"),
              ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese")]
 
@@ -134,6 +134,10 @@ class Item:
     match_signature: tuple | None = None
     match_confidence: str = ""
     match_source: str = ""
+    # The order a TV episode's season and episode numbers count in, from its source, such as a DVD order; "" for the
+    # source's usual order. See the sources' episode_orders().
+    episode_order: str = ""
+    episode_order_name: str = ""
     # The collection chosen for the file, such as Kids; "" when none was chosen (see item_collection).
     collection: str = ""
     undo_log: dict = field(default_factory=dict)
@@ -658,6 +662,39 @@ def rank_artwork_options(options, preferred_path=None, preferred_language=PREFER
     return sorted((option for option in options if option.get("file_path")), key=rank, reverse=True)
 
 
+# The kinds of TMDB episode group, which is how TMDB offers other episode orders.
+EPISODE_GROUP_TYPES = {1: "Original air date", 2: "Absolute", 3: "DVD", 4: "Digital", 5: "Story arc", 6: "Production", 7: "TV"}
+# The kinds of episode order that can be asked for across many shows at once. Each source says which of its orders
+# are of which kind; a show's own order of the kind is then used.
+ORDER_KINDS = {"aired": "Usual order (as aired)", "dvd": "DVD order", "absolute": "Absolute order"}
+
+
+def order_kind_words(kind):
+    """A kind of episode order as it reads mid-sentence: absolute order, DVD order."""
+    name = tr(ORDER_KINDS[kind])
+    return name if name[1:2].isupper() else name[:1].lower() + name[1:]
+
+
+def order_of_kind(orders, kind):
+    """The first of a show's orders, from a source's episode_orders(), that is of `kind`, as (order, name); ("", "")
+    for the usual order; or None when the show has no order of that kind."""
+    if kind == "aired":
+        return "", ""
+    return next(((order, name) for order, name, found in orders if found == kind), None)
+
+
+def order_name(name, kind):
+    """How an episode order is listed: its name, and what kind of order it is when the name does not say."""
+    name, kind = (name or "").strip(), (kind or "").strip()
+    if not name:
+        return kind
+    return name if not kind or kind.casefold() in name.casefold() else f"{name} ({kind})"
+
+
+def missing_in_order(season, episode):
+    return ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=season, v1=episode))
+
+
 class TMDB:
     source = "tmdb"
 
@@ -672,6 +709,7 @@ class TMDB:
         self.episode_search_cache = {}
         self.episode_series_cache = {}
         self.episode_season_cache = {}
+        self.episode_group_cache = {}
 
     def get(self, endpoint, **params):
         response = self.session.get("https://api.themoviedb.org/3/" + endpoint,
@@ -769,6 +807,32 @@ class TMDB:
                         matches.append((result, number, episode_number))
         return matches
 
+    def episode_orders(self, identifier):
+        """The other orders the show's episodes come in, as [(order, name, kind)]: its TMDB episode groups, with the
+        DVD and Absolute ones marked as those kinds of ORDER_KINDS."""
+        groups = self.get(f"tv/{identifier}/episode_groups").get("results", [])
+        return [(group["id"], order_name(group.get("name"), EPISODE_GROUP_TYPES.get(group.get("type"), "")),
+                 {3: "dvd", 2: "absolute"}.get(group.get("type"), ""))
+                for group in groups if group.get("id")]
+
+    def aired_episode(self, identifier, item):
+        """(season, episode) as TMDB usually numbers the episode that is `item`'s season and episode in its order.
+        In an episode group, each group is a season, numbered by its order, and episodes count from 1 within it."""
+        if not item.episode_order:
+            return item.season, item.episode
+        if item.episode_order not in self.episode_group_cache:
+            self.episode_group_cache[item.episode_order] = self.get(f"tv/episode_group/{item.episode_order}")
+        for group in self.episode_group_cache[item.episode_order].get("groups", []):
+            if group.get("order") != item.season:
+                continue
+            episodes = sorted(group.get("episodes", []), key=lambda episode: episode.get("order", 0))
+            found = [episode for episode in episodes if episode.get("order") == item.episode - 1]
+            if not found and 0 < item.episode <= len(episodes):
+                found = [episodes[item.episode - 1]]
+            if found:
+                return found[0]["season_number"], found[0]["episode_number"]
+        raise missing_in_order(item.season, item.episode)
+
     def details(self, item, result):
         identifier = result["id"]
         if item.kind == "movie":
@@ -779,7 +843,8 @@ class TMDB:
             image = data.get("poster_path")
         else:
             series = self.get(f"tv/{identifier}")
-            data = self.get(f"tv/{identifier}/season/{item.season}/episode/{item.episode}")
+            season, episode = self.aired_episode(identifier, item)
+            data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}")
             values = {"title": data.get("name"), "date": data.get("air_date"),
                       "description": data.get("overview"), "series": series.get("name"),
                       "series_year": (series.get("first_air_date") or result.get("first_air_date") or "")[:4],
@@ -820,7 +885,8 @@ class TMDB:
         return self.get(f"tv/{identifier}/season/{season}/episode/{episode}/images").get("stills", [])
 
     def best_artwork(self, item, identifier, preferred_path=None):
-        options = rank_artwork_options(self.artwork_options(item.kind, identifier, item.season, item.episode), preferred_path,
+        season, episode = self.aired_episode(identifier, item) if item.kind == "tv" else (item.season, item.episode)
+        options = rank_artwork_options(self.artwork_options(item.kind, identifier, season, episode), preferred_path,
                                        self.artwork_language)
         return self.artwork(options[0]["file_path"] if options else preferred_path)
 
@@ -894,7 +960,7 @@ def image_area(data):
 
 
 def tvmaze_still_url(tvmaze, series, season, episode):
-    """URL of the TVMaze episode still for an episode, or None if TVMaze has none or cannot be reached."""
+    """URL of the TVmaze episode still for an episode, or None if TVmaze has none or cannot be reached."""
     try:
         shows = [show for show in tvmaze.search("tv", series) if normalized_name(show["name"]) == normalized_name(series)]
         if not shows:
@@ -906,7 +972,7 @@ def tvmaze_still_url(tvmaze, series, season, episode):
 
 
 def tvmaze_still(tvmaze, series, season, episode):
-    """The TVMaze episode still as (bytes, type); (None, "") if there is none or it cannot be downloaded."""
+    """The TVmaze episode still as (bytes, type); (None, "") if there is none or it cannot be downloaded."""
     url = tvmaze_still_url(tvmaze, series, season, episode)
     try:
         return tvmaze.artwork(url) if url else (None, "")
@@ -915,7 +981,7 @@ def tvmaze_still(tvmaze, series, season, episode):
 
 
 def tvmaze_still_option(tvmaze, series, season, episode):
-    """The TVMaze episode still as an artwork option, sized from its header, or None."""
+    """The TVmaze episode still as an artwork option, sized from its header, or None."""
     url = tvmaze_still_url(tvmaze, series, season, episode)
     if not url:
         return None
@@ -924,15 +990,32 @@ def tvmaze_still_option(tvmaze, series, season, episode):
     except Exception:
         return None
     width, height = image_size(data) or (None, None)
-    return {"file_path": url, "width": width, "height": height, "iso_639_1": None, "label": "TVMaze episode still", "source": "tvmaze"}
+    return {"file_path": url, "width": width, "height": height, "iso_639_1": None, "label": "TVmaze episode still", "source": "tvmaze"}
 
 
-def fetch_candidate(client, item, candidate, tvmaze=None):
-    """Return (values, artwork, image_type, warning, tmdb_id) for a chosen candidate.
+def fetch_candidate(client, item, candidate, tvmaze=None, orders=None, kind="aired"):
+    """Return (values, artwork, image_type, warning, tmdb_id, episode order, its name, order note) for a chosen
+    candidate.
 
     For a TV episode from another source, `tvmaze` supplies the episode still as well, and the larger image is used.
+    `orders` holds the episode order chosen for each show, as (order, name) by order_key(); any other show uses its
+    own order of `kind`, one of ORDER_KINDS. A show with no order of that kind uses its usual order, and the order note
+    says so, so the file can be checked.
     """
     target = inferred_item(item, candidate.inferred)
+    order, order_name_, note = "", "", ""
+    if target.kind == "tv":
+        key = order_key(candidate.source, candidate.result["id"])
+        if orders and key in orders:
+            order, order_name_ = orders[key]
+        elif kind != "aired":
+            found = order_of_kind(client.episode_orders(candidate.result["id"]), kind)
+            if found is None:
+                note = tr("{v0} has no {v1} for this show, so its usual order was used.").format(
+                    v0=SOURCE_NAMES.get(candidate.source, candidate.source), v1=order_kind_words(kind))
+            else:
+                order, order_name_ = found
+    target = replace(target, episode_order=order)
     values, image = client.details(target, candidate.result)
     try:
         artwork, image_type = client.best_artwork(target, candidate.result["id"], image)
@@ -940,10 +1023,18 @@ def fetch_candidate(client, item, candidate, tvmaze=None):
     except Exception as error:
         artwork, image_type, warning = None, "", client.redact(error)
     if tvmaze is not None and target.kind == "tv" and client.source != tvmaze.source:
-        still, still_type = tvmaze_still(tvmaze, values.get("series") or target.query, target.season, target.episode)
-        if still and image_area(still) > image_area(artwork):
-            artwork, image_type, warning = still, still_type, ""
-    return values, artwork, image_type, warning, candidate.result["id"]
+        # TVmaze numbers episodes in their usual order, so the still is looked up by those numbers.
+        aired = client.aired_episode(candidate.result["id"], target) if hasattr(client, "aired_episode") else None
+        if aired is not None:
+            still, still_type = tvmaze_still(tvmaze, values.get("series") or target.query, *aired)
+            if still and image_area(still) > image_area(artwork):
+                artwork, image_type, warning = still, still_type, ""
+    return values, artwork, image_type, warning, candidate.result["id"], order, order_name_, note
+
+
+def order_key(source, identifier):
+    """How the episode order chosen for a show is remembered: tmdb-1437."""
+    return f"{source}-{identifier}"
 
 
 def episode_identity(item):

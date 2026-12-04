@@ -97,7 +97,7 @@ class TVMazeStillOptionTests(unittest.TestCase):
              patch.object(tvmaze, "artwork", return_value=(still, "png")):
             option = tvmaze_still_option(tvmaze, "Show", 1, 2)
         self.assertEqual(option, {"file_path": "http://example/still.png", "width": 640, "height": 360, "iso_639_1": None,
-                                  "label": "TVMaze episode still", "source": "tvmaze"})
+                                  "label": "TVmaze episode still", "source": "tvmaze"})
 
 
 class TVMazeArtworkFallbackTests(unittest.TestCase):
@@ -117,19 +117,103 @@ class TVMazeArtworkFallbackTests(unittest.TestCase):
 
     def test_larger_tvmaze_still_is_the_default(self):
         small, large = png_header(320, 180), png_header(1280, 720)
-        _, artwork, image_type, warning, _ = self.run_fetch(small, still=large)
+        _, artwork, image_type, warning, *_ = self.run_fetch(small, still=large)
         self.assertEqual(artwork, large)
         self.assertEqual((image_type, warning), ("png", ""))
 
     def test_primary_artwork_is_kept_when_it_is_at_least_as_large(self):
         large, small = png_header(1280, 720), png_header(320, 180)
-        _, artwork, _, _, _ = self.run_fetch(large, still=small)
+        _, artwork, *_ = self.run_fetch(large, still=small)
         self.assertEqual(artwork, large)
 
     def test_tvmaze_failure_keeps_the_primary_artwork(self):
         primary = png_header(320, 180)
-        _, artwork, _, _, _ = self.run_fetch(primary, tvmaze_error=ConnectionError("offline"))
+        _, artwork, *_ = self.run_fetch(primary, tvmaze_error=ConnectionError("offline"))
         self.assertEqual(artwork, primary)
+
+
+class EpisodeOrderTests(unittest.TestCase):
+    # TMDB's episode group details, as its API reference shows them: each group is a season in this order, and episode
+    # positions count from 0 within it.
+    GROUP = {"id": "dvd", "type": 3, "groups": [
+        {"order": 1, "name": "Season 1", "episodes": [{"order": 0, "season_number": 1, "episode_number": 11, "name": "Serenity"},
+                                                      {"order": 1, "season_number": 1, "episode_number": 1, "name": "The Train Job"}]}]}
+
+    def setUp(self):
+        self.item = Item(path=Path("/tmp/none/Firefly - S01E01.mkv"), kind="tv", query="Firefly", season=1, episode=1)
+
+    def tmdb(self):
+        client = TMDB("key")
+        def get(endpoint, **params):
+            if endpoint == "tv/1437/episode_groups":
+                return {"results": [{"id": "dvd", "name": "DVD Order", "type": 3}, {"id": "arc", "name": "Story", "type": 5}]}
+            if endpoint == "tv/episode_group/dvd":
+                return self.GROUP
+            if endpoint == "tv/1437":
+                return {"name": "Firefly", "first_air_date": "2002-09-20"}
+            if endpoint.startswith("tv/1437/season/"):
+                season, episode = endpoint.split("/")[3], endpoint.split("/")[5]
+                return {"name": f"aired S{season}E{episode}", "still_path": f"/{season}x{episode}.jpg"}
+            if endpoint.endswith("/images"):
+                return {"stills": []}
+            raise AssertionError(endpoint)
+        client.get = get
+        return client
+
+    def test_tmdb_episode_groups_are_the_other_orders_and_map_to_the_usual_numbers(self):
+        client = self.tmdb()
+        self.assertEqual(client.episode_orders(1437), [("dvd", "DVD Order", "dvd"), ("arc", "Story (Story arc)", "")])
+        values, image = client.details(Item(**{**self.item.__dict__, "episode_order": "dvd"}), {"id": 1437})
+        self.assertEqual((values["title"], image), ("aired S1E11", "/1x11.jpg"))
+        # The file's own numbers are written, in the order it uses.
+        self.assertEqual((values["season"], values["episode"], values["episode_id"]), ("1", "1", "S01E01"))
+        with self.assertRaises(ValueError):
+            client.details(Item(**{**self.item.__dict__, "episode": 9, "episode_order": "dvd"}), {"id": 1437})
+
+    def test_a_kind_of_order_uses_each_shows_own_order_of_that_kind_unless_the_show_has_one_chosen(self):
+        client = self.tmdb()
+        candidate = Candidate({"id": 1437, "name": "Firefly"}, "exact", source="tmdb")
+        with patch.object(client, "best_artwork", return_value=(None, "")):
+            usual = fetch_candidate(client, self.item, candidate)
+            dvd = fetch_candidate(client, self.item, candidate, kind="dvd")
+            absolute = fetch_candidate(client, self.item, candidate, kind="absolute")
+            chosen = fetch_candidate(client, self.item, candidate, orders={"tmdb-1437": ("", "")}, kind="dvd")
+        self.assertEqual((usual[0]["title"], usual[5:]), ("aired S1E1", ("", "", "")))
+        self.assertEqual((dvd[0]["title"], dvd[5:]), ("aired S1E11", ("dvd", "DVD Order", "")))
+        # A show without an order of the kind asked for keeps its usual order, and says so.
+        self.assertEqual((absolute[0]["title"], absolute[5:7]), ("aired S1E1", ("", "")))
+        self.assertEqual(absolute[7], "TMDB has no absolute order for this show, so its usual order was used.")
+        # A show whose order was chosen keeps it, whatever kind is asked for.
+        self.assertEqual((chosen[0]["title"], chosen[5]), ("aired S1E1", ""))
+        from mediaflo.matching import set_match
+        set_match(self.item, dvd, (False, {"movie": "{title} ({year})", "tv": "{series} - S{season:02d}E{episode:02d} - {title}"}, False, None))
+        self.assertEqual((self.item.episode_order, self.item.episode_order_name), ("dvd", "DVD Order"))
+
+    def test_thetvdb_and_tvmaze_look_episodes_up_in_the_chosen_order(self):
+        from mediaflo.providers import TVDB
+        tvdb = TVDB("key")
+        asked = []
+        def get(endpoint, **params):
+            asked.append(endpoint)
+            if endpoint == "series/7/extended":
+                return {"name": "Firefly", "seasons": [{"type": {"type": "official", "name": "Aired Order"}},
+                                                       {"type": {"type": "dvd", "name": "DVD Order"}}, {"type": {"type": "dvd", "name": "DVD Order"}},
+                                                       {"type": {"type": "alternate", "name": "Alternate Order"}}]}
+            return {"episodes": [{"seasonNumber": 1, "number": 1, "name": "Serenity", "image": "/s.jpg"}]}
+        tvdb.get = get
+        self.assertEqual(tvdb.episode_orders(7), [("dvd", "DVD Order", "dvd"), ("alternate", "Alternate Order", "")])
+        values, _ = tvdb.details(Item(**{**self.item.__dict__, "episode_order": "dvd"}), {"id": 7})
+        self.assertEqual(values["title"], "Serenity")
+        self.assertEqual(asked[-1], "series/7/episodes/dvd/eng")
+        tvmaze = TVMaze()
+        lists = [{"id": 1, "dvd_release": True}, {"id": 2, "streaming_premiere": True, "webChannel": {"name": "Netflix"}}]
+        alternate = [{"season": 1, "number": 1, "_embedded": {"episodes": [{"season": 1, "number": 11, "name": "Serenity"}]}}]
+        answers = {"shows/180": {"name": "Firefly"}, "shows/180/alternatelists": lists}
+        with patch.object(tvmaze, "get", side_effect=lambda endpoint, **params: answers.get(endpoint, alternate)):
+            self.assertEqual(tvmaze.episode_orders(180), [("1", "DVD release", "dvd"), ("2", "Streaming premiere (Netflix)", "")])
+            item = Item(**{**self.item.__dict__, "episode_order": "1"})
+            self.assertEqual(tvmaze.details(item, {"id": 180})[0]["title"], "Serenity")
+            self.assertEqual(tvmaze.aired_episode(180, item), (1, 11))
 
 
 class SubtitleConcernTests(unittest.TestCase):
