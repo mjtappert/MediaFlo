@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mediaflo.fileops import add_name, move_file
+from mediaflo.fileops import add_name, copy_file, move_file
 
 
 class MoveTests(unittest.TestCase):
@@ -44,6 +44,37 @@ class MoveTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(target.read_bytes(), b"video")
         self.assertEqual([path.name for path in target.parent.iterdir()], ["target.mp4"])
+
+    def test_a_move_to_another_drive_reports_its_progress_but_one_on_the_same_drive_does_not(self):
+        self.source.write_bytes(os.urandom(5 * 1024 * 1024))
+        data = self.source.read_bytes()
+        target = self.folder / "Other" / "target.mp4"
+        target.parent.mkdir()
+        reports = []
+        with patch("mediaflo.fileops.os.link", side_effect=OSError("cross-device link")), \
+             patch("mediaflo.fileops.same_drive", return_value=False), patch("mediaflo.fileops.CHUNK", 2 * 1024 * 1024):
+            move_file(self.source, target, lambda copied, size: reports.append((copied, size)))
+        size = len(data)
+        self.assertEqual((reports[0], reports[-1]), ((0, size), (size, size)))
+        self.assertGreaterEqual(len(reports), 4)
+        self.assertEqual(reports, sorted(reports))
+        self.assertEqual(target.read_bytes(), data)
+        self.assertFalse(self.source.exists())
+        reports.clear()
+        moved = self.folder / "moved.mp4"
+        move_file(target, moved, lambda copied, size: reports.append((copied, size)))
+        self.assertEqual(reports, [])
+
+    def test_a_copy_reads_and_writes_where_the_system_cannot_copy_it_directly(self):
+        self.source.write_bytes(b"video" * 1000)
+        os.utime(self.source, (1_000_000_000, 1_000_000_000))
+        target = self.folder / "copy.mp4"
+        reports = []
+        with patch("mediaflo.fileops.os.copy_file_range", side_effect=OSError("cross-device"), create=True):
+            copy_file(self.source, target, lambda copied, size: reports.append(copied))
+        self.assertEqual(target.read_bytes(), b"video" * 1000)
+        self.assertEqual(reports[-1], 5000)
+        self.assertEqual(target.stat().st_mtime, 1_000_000_000)
 
     def test_nothing_is_replaced_and_the_source_is_kept(self):
         target = self.folder / "target.mp4"

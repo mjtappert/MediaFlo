@@ -1775,8 +1775,14 @@ class ApplyPreviewDialog(QDialog):
         layout, bar = dialog_shell(self, tr("Review changes"), tr("Nothing is written until you apply."))
         blocked = sum(1 for row in self.rows if row[2])
         ready = len(self.rows) - blocked
+        replacing = sum(1 for row in self.rows if not row[2] and any(kind == "replace" for kind, _, _ in row[1]))
         self.banner = banner_label()
-        if blocked:
+        if replacing:
+            set_banner(self.banner, "red", plural(replacing, "{v0} file will permanently delete a file already at its destination",
+                                                  "{v0} files will permanently delete files already at their destination").format(v0=replacing)
+                       + (" · " + plural(blocked, "{v0} cannot be applied", "{v0} cannot be applied").format(v0=blocked) if blocked else ""),
+                       tr("The deleted files cannot be recovered, and Undo cannot bring them back.") + "\n" + location)
+        elif blocked:
             set_banner(self.banner, "red", plural(blocked, "{v0} file cannot be applied", "{v0} files cannot be applied").format(v0=blocked)
                        + " · " + tr("{v0} ready").format(v0=ready), location)
         else:
@@ -1803,6 +1809,8 @@ class ApplyPreviewDialog(QDialog):
             cell.setToolTip(str(target) if target is not None else name)
             if error:
                 cell.setData(PILL_ROLE, ("red", tr("Not applied")))
+            elif any(kind == "replace" for kind, _, _ in steps):
+                cell.setData(PILL_ROLE, ("red", tr("Replaces a file")))
             elif steps and steps[0][0] == "none":
                 cell.setData(PILL_ROLE, ("muted", tr("No changes")))
             else:
@@ -1810,7 +1818,7 @@ class ApplyPreviewDialog(QDialog):
             self.table.setItem(row, 0, cell)
             summary = QTableWidgetItem(error if error else change_summary(steps))
             summary.setToolTip(summary.text())
-            if error:
+            if error or any(kind == "replace" for kind, _, _ in steps):
                 summary.setForeground(QColor(*LEVEL_COLORS["red"]))
             self.table.setItem(row, 1, summary)
         self.table.currentCellChanged.connect(lambda row, *_args: self.show_steps(row))
@@ -1857,10 +1865,15 @@ class ApplyPreviewDialog(QDialog):
             self.steps.addItem(item)
             return
         for kind, text, _ in steps:
-            item = QListWidgetItem(("⚠ " if kind == "warning" else "") + text)
+            item = QListWidgetItem(("⚠ " if kind in ("warning", "replace") else "") + text)
             item.setToolTip(text)
             if kind == "warning":
                 item.setForeground(QColor(*LEVEL_COLORS["orange"]))
+            elif kind == "replace":
+                item.setForeground(QColor(*LEVEL_COLORS["red"]))
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
             self.steps.addItem(item)
 
     def export_text(self):

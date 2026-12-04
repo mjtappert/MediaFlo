@@ -1,6 +1,7 @@
 """Writing the selected files: the review before applying, batch rename, posters, undo, and what happens after. Part of MainWindow."""
 
 import os
+import time
 from dataclasses import replace
 from pathlib import Path
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -8,11 +9,29 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from .i18n import plural, tr
 from . import appsettings
 from .batch_rename import rename_entry
-from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, plan_apply, sidecar_kind
+from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .history import blocked_by
 from .providers import make_client
 from .posters import best_poster, existing_posters, poster_jobs, write_poster
+
+
+def transfer_reporter(control, **where):
+    """A progress callback for a copy to another drive, which tells the write queue how much of the file is copied, and
+    how fast, a few times a second. `where` says which file it is, as for TaskControl.describe()."""
+    started, shown = time.monotonic(), [0.0]
+
+    def report(copied, size):
+        now = time.monotonic()
+        if 0 < copied < size and now - shown[0] < 0.25:
+            return
+        shown[0] = now
+        elapsed = now - started
+        # The first moments say little about the speed, so none is shown until a second has gone by.
+        speed = copied / elapsed if elapsed >= 1 and copied else None
+        control.describe(**where, percent=int(copied * 100 / size) if size else 100, copied=copied, size=size, speed=speed)
+
+    return report
 
 
 class Applying:
@@ -196,7 +215,8 @@ class Applying:
             return
         destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
-        if not self.confirm_apply(selected, sidecar, destination, layout):
+        replacing = self.confirm_apply(selected, sidecar, destination, layout)
+        if replacing is None:
             return
         if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
             seen = set()
@@ -233,8 +253,9 @@ class Applying:
                 control.report(index, len(selected))
                 control.describe(file=item.path.name, index=index, count=len(selected))
                 try:
+                    where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
-                                          backup_folder)
+                                          backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where))
                     outcomes.append((item, None, warnings))
                 except Exception as error:
                     item.status = "Failed: " + str(error)
@@ -250,23 +271,53 @@ class Applying:
                      lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled))
 
     def confirm_apply(self, selected, sidecar, destination, layout):
-        """Show what applying will do to each selected file. Returns True if the user chooses Apply."""
+        """Show what applying will do to each selected file, and ask again before deleting files already at the
+        destination. Returns None if the user does not go ahead, or else {id(item): the existing files it may replace}."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
         rows = []
         # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
         listings = {}
+        replacing, claimed = {}, set()
         for item in selected:
             try:
-                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout, listings)
+                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout, listings,
+                                  replace=True)
+                # Two selected files going to one place would otherwise have the second replace the first.
+                keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
+                if keys & claimed:
+                    raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
+                claimed |= keys
                 rows.append((item.path.name, apply_steps(item, plan, nfo), "", plan.target))
+                if plan.replaces:
+                    replacing[id(item)] = tuple(plan.replaces)
             except (OSError, ValueError) as error:
                 rows.append((item.path.name, [], str(error), None))
         location = tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders")
         for kind, template in ((tr("Movies"), layout.movie if layout else ""), (tr("TV"), layout.tv if layout else "")):
             if template.strip():
                 location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
-        return ApplyPreviewDialog(rows, location, self).exec() == QDialog.DialogCode.Accepted
+        if ApplyPreviewDialog(rows, location, self).exec() != QDialog.DialogCode.Accepted:
+            return None
+        return replacing if not replacing or self.confirm_replacing(replacing) else None
+
+    def confirm_replacing(self, replacing):
+        """Ask once more before files already at the destination are deleted, since nothing can bring them back."""
+        paths = [str(path) for paths in replacing.values() for path in paths]
+        shown = paths[:12] + ([tr("…and {v0} more").format(v0=len(paths) - 12)] if len(paths) > 12 else [])
+        box = QMessageBox(QMessageBox.Icon.Warning, tr("Permanently replace existing files?"), plural(
+            len(paths), "{v0} file already at the destination will be permanently deleted and replaced.",
+            "{v0} files already at the destination will be permanently deleted and replaced.").format(v0=len(paths)), parent=self)
+        box.setInformativeText(tr("This cannot be undone. The deleted files do not go to the trash, and Undo cannot bring them back."))
+        if len(paths) > 12:
+            box.setDetailedText("\n".join(paths))
+        box.setText(box.text() + "\n\n" + "\n".join(shown))
+        replace_button = box.addButton(tr("Delete and replace permanently"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is replace_button
 
     def undo_changes(self):
         if self.busy:

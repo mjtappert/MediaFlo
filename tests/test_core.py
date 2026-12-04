@@ -422,6 +422,41 @@ class TaggingTests(unittest.TestCase):
         apply_item(self.item, destination=destination, layout=FolderLayout(tv=ORGANIZED_TV_FOLDERS))
         self.assertEqual(self.item.path.parent, destination)
 
+    def test_an_existing_destination_is_replaced_only_when_agreed_to(self):
+        from mediaflo.core import plan_apply
+        library = self.source.parent / "Library"
+        library.mkdir()
+        existing = library / "New title (2020).mp4"
+        existing.write_bytes(b"old copy")
+        (self.source.parent / "original.en.srt").write_text("new subtitle")
+        old_subtitle = library / "New title (2020).en.srt"
+        old_subtitle.write_text("old subtitle")
+        with self.assertRaises(FileExistsError):
+            plan_apply(self.item, destination=library)
+        plan = plan_apply(self.item, destination=library, replace=True)
+        self.assertEqual(plan.replaces, [existing, old_subtitle])
+        self.assertEqual(describe_apply(self.item, plan)[:2], [
+            "Permanently delete the existing New title (2020).mp4 and put this file in its place",
+            "Permanently delete the existing New title (2020).en.srt and put this file in its place"])
+        # A file that was not agreed to, such as one that appeared after the preview, is never deleted.
+        with self.assertRaises(FileExistsError):
+            apply_item(self.item, destination=library, replace=[existing])
+        self.assertEqual(existing.read_bytes(), b"old copy")
+        self.assertTrue(self.source.exists())
+        self.assertEqual(apply_item(self.item, destination=library, replace=plan.replaces), [])
+        self.assertEqual(self.item.path, existing)
+        self.assertNotEqual(existing.read_bytes(), b"old copy")
+        self.assertEqual(old_subtitle.read_text(), "new subtitle")
+        self.assertFalse(self.source.exists())
+        self.assertEqual(self.item.undo_log["deleted"], [str(existing), str(old_subtitle)])
+
+    def test_the_file_being_moved_is_never_replaced(self):
+        from mediaflo.core import plan_apply
+        # Another name for the same file, as a name differing only in case is on Windows and macOS.
+        os.link(self.source, self.source.with_name(self.item.filename))
+        with self.assertRaises(FileExistsError):
+            plan_apply(self.item, replace=True)
+
     def test_collections_choose_the_folder_inside_the_save_location(self):
         from mediaflo.core import item_collection, output_path
         library = self.source.parent / "Videos"
@@ -507,7 +542,7 @@ class TaggingTests(unittest.TestCase):
                 raise OSError("another drive")
             return real_link(source, target, **kwargs)
 
-        with patch("mediaflo.core.shutil.copy2", side_effect=copy_then_change), patch("mediaflo.fileops.os.link", side_effect=link_in_one_folder):
+        with patch("mediaflo.fileops.shutil.copy2", side_effect=copy_then_change), patch("mediaflo.fileops.os.link", side_effect=link_in_one_folder):
             warnings = apply_item(self.item, destination=destination)
         self.assertIn("changed during processing", warnings[0])
         self.assertEqual(subtitle.read_text(), "changed during processing")

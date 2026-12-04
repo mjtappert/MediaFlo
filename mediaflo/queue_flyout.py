@@ -22,6 +22,24 @@ def duration_words(seconds):
     return tr("{v0} h {v1:02d} min").format(v0=seconds // 3600, v1=seconds % 3600 // 60)
 
 
+def size_words(count):
+    """A number of bytes as people read it: 850 MB or 4.5 GB."""
+    for words, scale, digits in (("{v0} GB", 1e9, 1), ("{v0} MB", 1e6, 0), ("{v0} KB", 1e3, 0)):
+        if count >= scale:
+            return tr(words).format(v0=f"{count / scale:.{digits}f}")
+    return tr("{v0} bytes").format(v0=int(count))
+
+
+def transfer_words(detail):
+    """How far a copy to another drive has got, from TaskControl.describe(): 1.2 GB of 4.5 GB · 85 MB/s · 40 s left."""
+    words = tr("{v0} of {v1}").format(v0=size_words(detail["copied"]), v1=size_words(detail["size"]))
+    speed = detail.get("speed")
+    if speed:
+        words += " · " + tr("{v0}/s").format(v0=size_words(speed))
+        words += " · " + tr("{v0} left").format(v0=duration_words((detail["size"] - detail["copied"]) / speed))
+    return words
+
+
 def label(name="", text=""):
     widget = QLabel(text)
     widget.setTextFormat(Qt.TextFormat.PlainText)
@@ -187,8 +205,11 @@ class QueueFlyout(QWidget):
             self.file.setToolTip(name)
             self.file_count.setText(tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1, v1=detail.get("count", 1)))
             percent = detail.get("percent")
-            self.file_state.setText("" if percent is None else tr("Checking the copy") if percent == 99
-                                    else tr("{v0}% copied").format(v0=percent))
+            if detail.get("size"):
+                self.file_state.setText(transfer_words(detail))
+            else:
+                self.file_state.setText("" if percent is None else tr("Checking the copy") if percent == 99
+                                        else tr("{v0}% copied").format(v0=percent))
             self.file_bar.setValue(percent or 0)
             for widget in (self.file, self.file_count, self.file_state):
                 widget.setVisible(bool(name))

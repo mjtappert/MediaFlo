@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__, appsettings
 from .batch_rename import rename_entry, rename_plan
 from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collect, collect_sidecars,
-                   fetch_candidate, guess, plan_apply, proposed_filename, read_existing, unlinked_sidecars, uses_media)
+                   fetch_candidate, guess, path_key, plan_apply, proposed_filename, read_existing, unlinked_sidecars, uses_media)
 from .history import History, blocked_by, undo_steps
 from .i18n import plural
 from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
@@ -156,23 +156,29 @@ def apply_options(settings, args):
     return {"sidecar": args.sidecar, "subtitles": settings.value("subtitles/rename", True, type=bool),
             "subtitle_options": appsettings.subtitle_options(settings), "destination": destination if moving else "",
             "layout": appsettings.folder_layout(settings) if moving else None,
-            "nfo": settings.value("output/write_nfo", False, type=bool)}
+            "nfo": settings.value("output/write_nfo", False, type=bool), "replace": args.replace}
 
 
 def preview(items, peers, options, out, verbose):
     """Print what applying will do to each file. Returns [(item, plan or None, error)]."""
-    rows, listings = [], {}
+    rows, listings, claimed = [], {}, set()
     for item in items:
         try:
             plan = plan_apply(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
-                              options["destination"], options["layout"], listings)
+                              options["destination"], options["layout"], listings, replace=options["replace"])
+            # Two files going to one place would otherwise have the second replace the first.
+            keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
+            if keys & claimed:
+                raise FileExistsError(f"Another file goes to the same place: {plan.target.name}")
+            claimed |= keys
         except (OSError, ValueError) as error:
             rows.append((item, None, str(error)))
             out(f"✗ {item.path.name}\n    {error}")
             continue
         steps = apply_steps(item, plan, options["nfo"])
         rows.append((item, plan, ""))
-        out(f"✓ {item.path.name}\n    → {plan.target.name if plan.target.parent == item.path.parent else plan.target}\n    {change_summary(steps)}")
+        out(f"✓ {item.path.name}\n    → {plan.target.name if plan.target.parent == item.path.parent else plan.target}\n    {change_summary(steps)}"
+            + "".join(f"\n    ⚠ PERMANENTLY DELETES {path} (cannot be undone)" for path in plan.replaces))
         if verbose:
             out("".join(f"      - {text}\n" for _, text, _ in steps).rstrip("\n"))
     return rows
@@ -229,14 +235,25 @@ def command_match(args):
         chosen = [item for item, _, _ in ready]
     elif interactive() and not args.json:
         chosen = pick_files(ready, "Apply which files?")
+        picked = {id(item) for item in chosen}
+        deleting = [path for item, plan, _ in ready if id(item) in picked for path in plan.replaces]
+        if deleting:
+            import questionary
+
+            prompt = plural(len(deleting), "Permanently delete {v0} existing file at the destination? This cannot be undone.",
+                            "Permanently delete {v0} existing files at the destination? This cannot be undone.").format(v0=len(deleting))
+            if not ask(questionary.confirm(prompt, default=False)):
+                chosen = []
+                out("Nothing was changed.")
     else:
         out("Nothing was changed. Use --yes to apply without asking.")
     results, logs = [], []
     backup = appsettings.state_root() / "recovery" if settings.value("output/write_in_place", True, type=bool) else None
+    plans = {id(item): plan for item, plan, _ in ready}
     for item in chosen:
         try:
             warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
-                                  options["destination"], options["layout"], options["nfo"], backup)
+                                  options["destination"], options["layout"], options["nfo"], backup, plans[id(item)].replaces)
             out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))
             results.append((item, "done", warnings))
             logs.append(item.undo_log)
@@ -362,6 +379,8 @@ def parser():
     match.add_argument("--dry-run", action="store_true", help="only show what would change")
     match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")
     match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")
+    match.add_argument("--replace", action="store_true",
+                       help="permanently delete files already at the destination and put the new ones in their place; this cannot be undone")
     match.add_argument("--collection", help="the collection to move the files into, such as Main, Kids, or Anime (see Settings → Save location)")
     match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
     match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")

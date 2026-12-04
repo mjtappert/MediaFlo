@@ -149,7 +149,7 @@ class InPlaceTests(unittest.TestCase):
         item.values = {"title": "Movie"}
         item.matched = True
         item.match_signature = (item.kind, item.query, item.season, item.episode)
-        with patch("mediaflo.core.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")):
             apply_item(item, backup_folder=self.recovery)
         target = self.folder / "Movie (2021).mp4"
         self.assertFalse(video.exists())

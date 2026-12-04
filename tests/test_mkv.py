@@ -133,7 +133,7 @@ class MkvToolNixTests(unittest.TestCase):
         video = make_mkv(self.folder / "show.mkv")
         item = matched_item(video, "Show.mkv", "Pilot")
         history = History(self.folder / "history")
-        with patch("mediaflo.core.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")):
             self.assertEqual(apply_item(item, backup_folder=self.folder / "recovery"), [])
         history.record("Applied 1 file", [item.undo_log])
         self.assertEqual(mkv.read_mkv(self.folder / "Show.mkv")[0]["title"], "Pilot")
