@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
 from .core import CAPTION_FLAGS, SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
+from .source_logos import title_url
 # Kept here as well, for the parts of the window that import them from this module.
 from .matching import gather_candidates, make_clients, use_candidate_identity  # noqa: F401
 
@@ -14,16 +15,9 @@ INSPECTOR_LABEL_WIDTH = 92
 
 def match_url(item):
     """The page for a file's match on its source's website, or "" when there is none."""
-    if not item.matched or item.tmdb_id in (None, ""):
+    if not item.matched:
         return ""
-    source = item.match_source or "tmdb"
-    if source == "tmdb":
-        return f"https://www.themoviedb.org/{'tv' if item.kind == 'tv' else 'movie'}/{item.tmdb_id}"
-    if source == "tvdb":
-        return f"https://thetvdb.com/dereferrer/{'series' if item.kind == 'tv' else 'movie'}/{item.tmdb_id}"
-    if source == "tvmaze":
-        return f"https://www.tvmaze.com/shows/{item.tmdb_id}"
-    return ""
+    return title_url(item.match_source or "tmdb", item.kind, item.tmdb_id)
 
 
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}

@@ -10,7 +10,7 @@ from .core import guess, read_existing
 
 SAVED_FIELDS = ("kind", "query", "season", "episode", "filename", "labels", "media", "subtitle_overrides", "values", "proposed", "locks", "tmdb_artwork_type",
                 "custom_artwork_type", "custom_artwork_source", "artwork_choice", "lock_artwork", "tmdb_id", "selected",
-                "matched", "match_signature", "match_confidence", "match_source", "collection", "status")
+                "matched", "match_signature", "match_confidence", "match_source", "episode_order", "episode_order_name", "collection", "status")
 ARTWORK_FIELDS = ("tmdb_artwork", "custom_artwork")
 
 

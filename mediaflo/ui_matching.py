@@ -22,7 +22,7 @@ class Matching:
         return appsettings.language_settings(self.settings)
 
     def source_keys(self):
-        """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
+        """Keys for each source that can search, preferred source first. TVmaze needs no key and is always included."""
         return appsettings.source_keys(self.settings)
 
     def find_matches(self):
@@ -59,12 +59,19 @@ class Matching:
         self.refresh()
         self.load_current()
         languages = self.language_settings()
-        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], keys, self, languages)
+        remembered = appsettings.episode_orders(self.settings)
+        dialog = MatchReviewDialog([(item, candidates) for item, candidates, _ in rows], keys, self, languages,
+                                   remembered, appsettings.episode_order_kind(self.settings))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         chosen = dialog.selected()
         if not chosen:
             return
+        # An order picked for one show in the window is kept for the show; the rest follow the kind chosen there.
+        for key, order in dialog.chosen_orders().items():
+            appsettings.remember_episode_order(self.settings, key, *order)
+        orders = {**remembered, **dialog.chosen_orders()}
+        kind = dialog.order_kind()
 
         def fetch_chosen(control):
             clients = make_clients(keys, languages)
@@ -76,7 +83,7 @@ class Matching:
                 control.report(index, len(chosen))
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze, orders, kind)))
                 except Exception as error:
                     outcomes.append((item, candidate, client.redact(error)))
             control.report(len(chosen), len(chosen))
@@ -107,6 +114,9 @@ class Matching:
                 return
             keys = {only: keys[only]}
 
+        orders = appsettings.episode_orders(self.settings)
+        kind = appsettings.episode_order_kind(self.settings)
+
         def match_everything(control):
             clients = make_clients(keys, languages)
             tvmaze = make_client("tvmaze", "", *languages)
@@ -122,7 +132,7 @@ class Matching:
                 candidate = candidates[0]
                 client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze)))
+                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze, orders, kind)))
                 except Exception as error:
                     outcomes.append((item, None, client.redact(error)))
             control.report(len(items), len(items))
@@ -149,7 +159,12 @@ class Matching:
             item.match_source = candidate.source
             warning = self.set_match(item, outcome)
             item.match_confidence = candidate.confidence
-            if candidate.confidence == "exact":
+            # A show without the episode order asked for was matched in its usual order, which needs checking.
+            order_note = outcome[7] if len(outcome) > 7 else ""
+            if order_note:
+                item.status = "Check match: episode order — review"
+                rows.append((item.path.name, tr("Check match"), order_note))
+            elif candidate.confidence == "exact":
                 item.status = "Ready for review"
             else:
                 item.status = "Check match: title differs — review"

@@ -31,7 +31,8 @@ def gather_candidates(clients, item, match_by_title=False):
 def set_match(item, result, naming):
     """Use what fetch_candidate() found for a file: its details, artwork, and the name the templates give it.
     Returns a warning about missing artwork, or ""."""
-    values, artwork, image_type, warning, item.tmdb_id = result
+    values, artwork, image_type, warning, item.tmdb_id, *order = result
+    item.episode_order, item.episode_order_name = (order + ["", ""])[:2]
     item.tmdb_artwork, item.tmdb_artwork_type = artwork, image_type
     item.values = {**item.existing, **values}
     item.proposed = dict(item.values)

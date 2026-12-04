@@ -137,13 +137,16 @@ def match_items(items, settings, args, out):
         if choice is None:
             continue
         try:
-            result = fetch_candidate(clients[choice.source], item, choice, tvmaze)
+            result = fetch_candidate(clients[choice.source], item, choice, tvmaze, appsettings.episode_orders(settings),
+                                     args.episode_order or appsettings.episode_order_kind(settings))
         except Exception as error:
             out(f"✗ {item.path.name}: {clients[choice.source].redact(error)}")
             continue
         use_candidate_identity(item, choice)
         item.match_source = choice.source
         set_match(item, result, naming)
+        if result[7]:
+            out(f"⚠ {item.path.name}: {result[7]}")
         item.match_confidence = choice.confidence
         read_details(item, naming)
         matched.append(item)
@@ -381,6 +384,8 @@ def parser():
     match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")
     match.add_argument("--replace", action="store_true",
                        help="permanently delete files already at the destination and put the new ones in their place; this cannot be undone")
+    match.add_argument("--episode-order", choices=["aired", "dvd", "absolute"],
+                       help="the kind of episode order TV files are numbered in (default: Settings → Metadata); a show with an order chosen in MediaFlo keeps it")
     match.add_argument("--collection", help="the collection to move the files into, such as Main, Kids, or Anime (see Settings → Save location)")
     match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
     match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")

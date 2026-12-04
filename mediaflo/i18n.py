@@ -101,7 +101,7 @@ FRENCH.update({
     "Release page": "Page de la version",
     "Later": "Plus tard",
     "Update downloaded": "Mise à jour téléchargée",
-    'Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVMaze searches TV without one.': 'Ajoutez une clé TMDB ou TheTVDB dans Paramètres → Métadonnées pour chercher des films. TVMaze cherche les séries sans clé.',
+    'Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVmaze searches TV without one.': 'Ajoutez une clé TMDB ou TheTVDB dans Paramètres → Métadonnées pour chercher des films. TVmaze cherche les séries sans clé.',
     "Check or uncheck": "Cocher ou décocher",
     "Move up": "Monter",
     "Move down": "Descendre",
@@ -306,9 +306,9 @@ FRENCH.update({
     "Used when neither a subtitle's name nor its text shows its language. Without it, that video is not applied. Each subtitle's card can also set it.": "Utilisée quand ni le nom ni le texte d'un sous-titre n'indiquent sa langue. Sans elle, la vidéo n'est pas appliquée. La fiche de chaque sous-titre peut aussi la définir.",
     "How subtitles linked to each video are renamed with it.": "Comment les sous-titres associés à chaque vidéo sont renommés avec elle.",
     "How cover images are saved beside your videos.": "Comment les illustrations sont enregistrées à côté de vos vidéos.",
-    'All sources with a key are searched, plus TVMaze. The preferred one is listed first and wins ties.': "Toutes les sources avec une clé sont interrogées, plus TVMaze. La source préférée apparaît en premier et l'emporte en cas d'égalité.",
+    'All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties.': "Toutes les sources avec une clé sont interrogées, plus TVmaze. La source préférée apparaît en premier et l'emporte en cas d'égalité.",
     "TMDB can also find an episode from its title; the others match by season and episode number.": "TMDB peut aussi trouver un épisode par son titre ; les autres associent par numéro de saison et d'épisode.",
-    "Country affects TMDB only; TVMaze and TheTVDB do not offer languages or countries.": "Le pays ne concerne que TMDB ; TVMaze et TheTVDB ne proposent ni langues ni pays.",
+    "Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries.": "Le pays ne concerne que TMDB ; TVmaze et TheTVDB ne proposent ni langues ni pays.",
     'Prefers this language, then images without text, then the rest; the largest wins within each.': "Préfère cette langue, puis les images sans texte, puis le reste ; la plus grande l'emporte dans chaque groupe.",
     "API keys": "Clés d'API",
     "Use your API key, not the API Read Access Token.": "Utilisez votre clé d'API, pas le jeton d'accès en lecture.",
@@ -327,10 +327,7 @@ FRENCH.update({
     "Match ID, source and number": "Identifiant, source et numéro",
     "TMDB ID": "Identifiant TMDB",
     "TheTVDB ID": "Identifiant TheTVDB",
-    "TVMaze ID": "Identifiant TVMaze",
-    "Metadata and artwork come from these services, depending on the sources you enable.": "Les métadonnées et les illustrations proviennent de ces services, selon les sources que vous activez.",
-    "TMDB ({v0}): This product uses the TMDB API but is not endorsed or certified by TMDB.": "TMDB ({v0}) : ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.",
-    "TheTVDB ({v0}) and TVMaze ({v1}) are not endorsed by this product.": "TheTVDB ({v0}) et TVMaze ({v1}) ne sont pas approuvés par ce produit.",
+    "TVmaze ID": "Identifiant TVmaze",
     "ThePosterDB ({v0}): MediaFlo only opens it in your browser. It is not affiliated with or endorsed by ThePosterDB, and posters you download there remain subject to their creators' terms.": "ThePosterDB ({v0}) : MediaFlo l'ouvre seulement dans votre navigateur. Il n'est ni affilié à ThePosterDB ni approuvé par lui, et les affiches que vous y téléchargez restent soumises aux conditions de leurs auteurs.",
     "Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.": "Les propriétés des médias et les captures d'image utilisent FFprobe et FFmpeg du projet FFmpeg ({v0}), distribués sous licence GNU LGPL version 3. Consultez les avis tiers fournis pour les sources et les licences.",
     "Change these and search again if the match is wrong.": "Modifiez-les et relancez la recherche si l'association est fausse.",
@@ -482,14 +479,14 @@ FRENCH.update({
     "Warn before overwriting existing artwork sidecars": "Avertir avant de remplacer les images d'accompagnement existantes",
     "Metadata sources": "Sources de métadonnées",
     "Preferred source": "Source préférée",
-    "Every source with a key is searched, and TVMaze is always included. The preferred source is listed first and wins ties. TMDB can also find an episode from its title; the others match by season and episode number.":
-        "Chaque source avec une clé est interrogée, et TVMaze est toujours incluse. La source préférée est affichée en premier et l'emporte à égalité. TMDB peut aussi trouver un épisode à partir de son titre ; les autres correspondent par saison et numéro d'épisode.",
+    "Every source with a key is searched, and TVmaze is always included. The preferred source is listed first and wins ties. TMDB can also find an episode from its title; the others match by season and episode number.":
+        "Chaque source avec une clé est interrogée, et TVmaze est toujours incluse. La source préférée est affichée en premier et l'emporte à égalité. TMDB peut aussi trouver un épisode à partir de son titre ; les autres correspondent par saison et numéro d'épisode.",
     "Languages": "Langues",
     "Titles and episode details": "Titres et détails des épisodes",
     "Country": "Pays",
     "Any language": "Toutes les langues",
-    "Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins. Country affects TMDB only; TVMaze and TheTVDB do not offer languages or countries.":
-        "Les images dans la langue choisie sont préférées, puis les images sans langue, puis les autres ; dans chaque groupe, la plus grande image l'emporte. Le pays n'affecte que TMDB ; TVMaze et TheTVDB ne proposent ni langues ni pays.",
+    "Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins. Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries.":
+        "Les images dans la langue choisie sont préférées, puis les images sans langue, puis les autres ; dans chaque groupe, la plus grande image l'emporte. Le pays n'affecte que TMDB ; TVmaze et TheTVDB ne proposent ni langues ni pays.",
     "TMDB": "TMDB",
     "Enter your TMDB API key": "Saisissez votre clé API TMDB",
     "API key": "Clé API",
@@ -499,8 +496,8 @@ FRENCH.update({
     "Check for updates when MediaFlo starts": "Rechercher les mises à jour au démarrage de MediaFlo",
     "Check for updates now": "Rechercher les mises à jour maintenant",
     "Look for a newer MediaFlo release on GitHub.": "Rechercher une version plus récente de MediaFlo sur GitHub.",
-    "Metadata and artwork provided by TMDB, TheTVDB, and TVMaze, depending on the sources you enable. This product uses the TMDB API but is not endorsed or certified by TMDB. TheTVDB and TVMaze are not endorsed by this product.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.":
-        "Métadonnées et images fournies par TMDB, TheTVDB et TVMaze, selon les sources activées. Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. TheTVDB et TVMaze ne sont pas approuvés par ce produit.\n\nLes propriétés du média utilisent FFprobe du projet FFmpeg, distribué sous GNU LGPL version 3. Consultez les notices tierces incluses pour la source et la licence.",
+    "Metadata and artwork provided by TMDB, TheTVDB, and TVmaze, depending on the sources you enable. This product uses the TMDB API but is not endorsed or certified by TMDB. TheTVDB and TVmaze are not endorsed by this product.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.":
+        "Métadonnées et images fournies par TMDB, TheTVDB et TVmaze, selon les sources activées. Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. TheTVDB et TVmaze ne sont pas approuvés par ce produit.\n\nLes propriétés du média utilisent FFprobe du projet FFmpeg, distribué sous GNU LGPL version 3. Consultez les notices tierces incluses pour la source et la licence.",
     "About": "À propos",
     "Choose matches": "Choisir les correspondances",
     "Search another title…": "Rechercher un autre titre…",
@@ -668,9 +665,9 @@ FRENCH.update({
     "Subtitle file": "Fichier de sous-titres",
     "Subtitle is a symbolic link; move it manually: {v0}": "Le sous-titre est un lien symbolique ; déplacez-le manuellement : {v0}",
     'Subtitles point to more than one series; set the series and episode yourself.': "Les sous-titres désignent plusieurs séries ; indiquez vous-même la série et l'épisode.",
-    "TVMaze covers TV shows only. Match movies with TMDB or TheTVDB.":
-        "TVMaze ne couvre que les séries TV. Associez les films avec TMDB ou TheTVDB.",
-    "TVMaze has no episode S{v0:02d}E{v1:02d} for {v2}.": "TVMaze n'a pas l'épisode S{v0:02d}E{v1:02d} pour {v2}.",
+    "TVmaze covers TV shows only. Match movies with TMDB or TheTVDB.":
+        "TVmaze ne couvre que les séries TV. Associez les films avec TMDB ou TheTVDB.",
+    "TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.": "TVmaze n'a pas l'épisode S{v0:02d}E{v1:02d} pour {v2}.",
     "The counter step must be at least 1.": "Le pas du compteur doit être au moins 1.",
     "The downloaded artwork is not a JPEG or PNG image.": "L'image téléchargée n'est pas une image JPEG ou PNG.",
     "The filename contains unsupported characters or has a different extension.":
@@ -783,7 +780,7 @@ FRENCH.update({
     "Metadata keys": "Clés des métadonnées",
     "TMDB API key": "Clé d'API TMDB",
     "TheTVDB API key": "Clé d'API TheTVDB",
-    'Movies need a TMDB or TheTVDB key. TVMaze searches TV without one. You can change this later in Settings → Metadata.': 'Les films demandent une clé TMDB ou TheTVDB. TVMaze cherche les séries sans clé. Modifiable plus tard dans Paramètres → Métadonnées.',
+    'Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Metadata.': 'Les films demandent une clé TMDB ou TheTVDB. TVmaze cherche les séries sans clé. Modifiable plus tard dans Paramètres → Métadonnées.',
     "Get started": "Commencer",
 })
 
@@ -867,6 +864,53 @@ FRENCH.update({
     "{v0} GB": "{v0} Go",
     "{v0} MB": "{v0} Mo",
     "{v0} KB": "{v0} ko",
+    "Titles, details, and artwork come from these services, depending on the sources you use.":
+        "Les titres, les détails et les illustrations proviennent de ces services, selon les sources que vous utilisez.",
+    "MediaFlo also uses or links to:": "MediaFlo utilise aussi, ou renvoie vers :",
+    "These names and logos belong to their owners and are shown only to credit where the data comes from. Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo.":
+        "Ces noms et logos appartiennent à leurs propriétaires et ne sont affichés que pour indiquer la provenance des données. Leur présence ne signifie pas que l'un de ces services approuve, certifie ou cautionne MediaFlo.",
+    "Data from": "Données de",
+    "Not affiliated with, endorsed, certified, or otherwise approved by these services. See About for each one's credit.":
+        "Sans lien avec ces services, ni approuvé, certifié ou autrement cautionné par eux. Voir À propos pour la mention de chacun.",
+    "MediaFlo is not affiliated with or endorsed by TheTVDB.": "MediaFlo n'est ni affilié à TheTVDB ni approuvé par TheTVDB.",
+    "MediaFlo is not affiliated with or endorsed by TVmaze.": "MediaFlo n'est ni affilié à TVmaze ni approuvé par TVmaze.",
+    "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.":
+        "Cette application utilise TMDB et les API de TMDB, mais n'est ni approuvée, ni certifiée, ni autrement cautionnée par TMDB.",
+    "Metadata provided by TheTVDB. Please consider {v0} or {v1}.": "Métadonnées fournies par TheTVDB. Pensez à {v0} ou à {v1}.",
+    "TV information provided by {v0}, licensed under {v1}.": "Informations TV fournies par {v0}, sous licence {v1}.",
+    "adding missing information": "ajouter les informations manquantes",
+    "subscribing": "vous abonner",
+    "Alternate order": "Ordre alternatif",
+    "Chosen order": "Ordre choisi",
+    "Episode order": "Ordre des épisodes",
+    "Looking for other orders…": "Recherche d'autres ordres…",
+    "This episode order has no episode S{v0:02d}E{v1:02d}.": "Cet ordre d'épisodes n'a pas d'épisode S{v0:02d}E{v1:02d}.",
+    "Usual order (as aired)": "Ordre habituel (diffusion)",
+    "DVD release": "Sortie DVD",
+    "Verbatim order": "Ordre littéral",
+    "Country premiere": "Première diffusion du pays",
+    "Streaming premiere": "Première diffusion en streaming",
+    "Broadcast premiere": "Première diffusion télévisée",
+    "Language premiere": "Première diffusion de la langue",
+    "For files numbered in a DVD or absolute order. Each show uses its own order of that kind; a show without one uses its usual order, and its files are marked to check. A show's own choice in the Match window or More ▾ → Episode order is kept for it.":
+        "Pour les fichiers numérotés dans l'ordre DVD ou absolu. Chaque série utilise son propre ordre de ce type ; une série qui n'en a pas garde son ordre habituel, et ses fichiers sont marqués à vérifier. Le choix fait pour une série dans la fenêtre de correspondance ou avec Plus ▾ → Ordre des épisodes lui est conservé.",
+    "Look the selected episodes up in each show's own order of this kind, and keep it for the show.":
+        "Chercher les épisodes sélectionnés dans l'ordre de ce type propre à chaque série, et le conserver pour la série.",
+    "The order TV files in this window are numbered in. Each show uses its own order of this kind; pick a show's order under Selected to change just that show.":
+        "L'ordre dans lequel sont numérotés les fichiers TV de cette fenêtre. Chaque série utilise son propre ordre de ce type ; choisissez l'ordre d'une série sous Sélection pour ne changer que celle-ci.",
+    "Change it for the selected files with More ▾ → Episode order.": "Modifiez-le pour les fichiers sélectionnés avec Plus ▾ → Ordre des épisodes.",
+    "Episode order: {v0}": "Ordre des épisodes : {v0}",
+    "Select matched TV episodes first.": "Sélectionnez d'abord des épisodes TV associés.",
+    "TV episode order": "Ordre des épisodes TV",
+    "No other orders": "Aucun autre ordre",
+    "{v0} on {v1}": "{v0} sur {v1}",
+    "{v0} episode now uses {v1}.": "{v0} épisode utilise maintenant l'{v1}.",
+    "{v0} episodes now use {v1}.": "{v0} épisodes utilisent maintenant l'{v1}.",
+    "{v0} has no {v1} for this show, so its usual order was used.": "{v0} n'a pas d'{v1} pour cette série ; son ordre habituel a été utilisé.",
+    "{v0} has no {v1} for this show, so its usual order will be used.": "{v0} n'a pas d'{v1} pour cette série ; son ordre habituel sera utilisé.",
+    "DVD order": "Ordre DVD",
+    "Absolute order": "Ordre absolu",
+    "Check match: episode order — review": "Vérifier la correspondance : ordre des épisodes — à relire",
 })
 
 FRENCH.update({

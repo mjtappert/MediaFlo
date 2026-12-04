@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths
 
 from . import keystore
-from .core import DEFAULT_TEMPLATES, ORGANIZED_TV_FOLDERS, FolderLayout, SubtitleOptions, parse_labels
+from .core import DEFAULT_TEMPLATES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, FolderLayout, SubtitleOptions, parse_labels
 from .history import UNDO_LIMITS, Retention
 
 
@@ -47,6 +47,29 @@ def folder_layout(settings):
                         tuple(parse_labels(settings.value("output/collections", "", type=str))))
 
 
+def episode_order_kind(settings):
+    """The kind of episode order TV files are matched in unless a show has its own, from core.ORDER_KINDS."""
+    kind = settings.value("metadata/episode_order", "aired", type=str)
+    return kind if kind in ORDER_KINDS else "aired"
+
+
+def episode_orders(settings):
+    """The episode order chosen for each show, as (order, name) by core.order_key(): {"tmdb-1437": ("5b11…", "DVD")}.
+    The usual order is ("", "")."""
+    settings.beginGroup("episode_orders")
+    try:
+        return {key: (settings.value(f"{key}/order", "", type=str), settings.value(f"{key}/name", "", type=str))
+                for key in settings.childGroups()}
+    finally:
+        settings.endGroup()
+
+
+def remember_episode_order(settings, key, order, name=""):
+    """Keep the episode order chosen for a show, the usual one included, so the show's files keep using it."""
+    settings.setValue(f"episode_orders/{key}/order", order)
+    settings.setValue(f"episode_orders/{key}/name", name)
+
+
 def undo_retention(settings):
     """How long Undo keeps changes: 30 days unless chosen otherwise."""
     kind = settings.value("undo/limit", "days", type=str)
@@ -69,7 +92,7 @@ def language_settings(settings):
 
 
 def source_keys(settings):
-    """Keys for each source that can search, preferred source first. TVMaze needs no key and is always included."""
+    """Keys for each source that can search, preferred source first. TVmaze needs no key and is always included."""
     keys = {}
     for source in [metadata_source(settings), "tmdb", "tvdb", "tvmaze"]:
         if source in keys:

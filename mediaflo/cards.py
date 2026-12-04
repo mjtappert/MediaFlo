@@ -107,7 +107,8 @@ class Card(QFrame):
         self.label_width = label_width
 
     def add_row(self, label, widget, note=""):
-        """A labelled control. With an empty label the control lines up with the others; returns the note label."""
+        """A labelled control. With an empty label the control lines up with the others; `label` can also be a widget,
+        such as a logo. Returns the note label."""
         if isinstance(widget, QCheckBox) and widget.text():
             widget = wrapping_switch(widget)
         for box in [widget, *widget.findChildren(QComboBox)]:
@@ -116,7 +117,9 @@ class Card(QFrame):
                 box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                 box.setMinimumContentsLength(12)
                 box.view().setMinimumWidth(box.view().sizeHintForColumn(0) + 24)
-        if label:
+        if isinstance(label, QWidget):
+            self.grid.addWidget(label, self.next_row, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        elif label:
             name = QLabel(label)
             name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             name.setWordWrap(True)
