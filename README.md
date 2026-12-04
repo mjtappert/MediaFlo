@@ -6,6 +6,8 @@ MediaFlo is a desktop app for reviewing, renaming, and tagging MP4, M4V, and MKV
 - **Subtitles that follow:** linked subtitles are renamed with their video, with language, CC/SDH, and forced flags you can check and correct, one file or a whole season at a time. Subtitles and episode thumbnails without their video can be matched and renamed on their own.
 - **Artwork and metadata:** posters, episode stills, or a frame grabbed from the video; tags written in place where possible, and show and season posters for media servers.
 - **Every file at a glance:** each file shows whether it needs a match, a check, or attention, and what it will be called.
+- **Your library's layout:** files move into folders built from templates, such as `movies/{collection}/{title} ({year})`, sorted into collections you choose, such as Main, Kids, or Anime.
+- **Any episode order:** TV files numbered in a DVD or absolute order, or in any other order a show has on TMDB, TheTVDB, or TVmaze, get the right titles and details.
 
 MKV files can be added, matched, and renamed as they are. Writing their tags and cover art needs [MKVToolNix](https://mkvtoolnix.download/), which is installed separately; **Settings → About → Tools** shows whether MediaFlo can find it: on Linux install your distribution's `mkvtoolnix` (or `mkvtoolnix-cli`) package; on Windows use the installer from the MKVToolNix website. Without it, MediaFlo renames MKV files and says that their tags were not written. MKV tags are written in place by `mkvpropedit`; if a later step fails, MediaFlo writes the earlier tags back.
 
@@ -13,17 +15,21 @@ MKV files can be added, matched, and renamed as they are. Writing their tags and
 
 MediaFlo follows your desktop's light or dark theme, and on Omarchy its colour palette; it can also be set to light or dark in Settings.
 
-| Your system's theme | Light |
+| Dark | Light |
 | --- | --- |
-| ![The file list with each file's status, new name, and subtitles, beside the Match tab, in the system theme](docs/screenshots/main-window-system.png) | ![The file list with each file's status, new name, and subtitles, beside the Match tab, in the light theme](docs/screenshots/main-window-light.png) |
+| ![The file list with each file's status, new name, and subtitles, beside the Match tab, in the dark theme](docs/screenshots/main-window-dark.png) | ![The file list with each file's status, new name, and subtitles, beside the Match tab, in the light theme](docs/screenshots/main-window-light.png) |
 | The file list with each file's status, new name, and subtitles, beside the Match tab. | |
-| ![The Subtitles tab: one card per subtitle, with what will happen to it and its language, CC/SDH, and forced switches, in the system theme](docs/screenshots/subtitles-tab-system.png) | ![The Subtitles tab: one card per subtitle, with what will happen to it and its language, CC/SDH, and forced switches, in the light theme](docs/screenshots/subtitles-tab-light.png) |
+| ![The Subtitles tab: one card per subtitle, with what will happen to it and its language, CC/SDH, and forced switches, in the dark theme](docs/screenshots/subtitles-tab-dark.png) | ![The Subtitles tab: one card per subtitle, with what will happen to it and its language, CC/SDH, and forced switches, in the light theme](docs/screenshots/subtitles-tab-light.png) |
 | The Subtitles tab: one card per subtitle, with what will happen to it and its language, CC/SDH, and forced switches. | |
-| ![Choosing matches, with each result's poster, overview, and how well its title matches, in the system theme](docs/screenshots/match-review-system.png) | ![Choosing matches, with each result's poster, overview, and how well its title matches, in the light theme](docs/screenshots/match-review-light.png) |
-| Choosing matches, with each result's poster, overview, and how well its title matches. | |
-| ![Settings: name templates with a live example, and labels filled in from each video, in the system theme](docs/screenshots/settings-system.png) | ![Settings: name templates with a live example, and labels filled in from each video, in the light theme](docs/screenshots/settings-light.png) |
+| ![Choosing matches, with each result's poster, overview, how well its title matches, and the source it comes from, in the dark theme](docs/screenshots/match-review-dark.png) | ![Choosing matches, with each result's poster, overview, how well its title matches, and the source it comes from, in the light theme](docs/screenshots/match-review-light.png) |
+| Choosing matches, with each result's poster, overview, how well its title matches, and the source it comes from. | |
+| ![Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected, in the dark theme](docs/screenshots/episode-order-dark.png) | ![Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected, in the light theme](docs/screenshots/episode-order-light.png) |
+| Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected. | |
+| ![Settings: name templates with a live example, and labels filled in from each video, in the dark theme](docs/screenshots/settings-dark.png) | ![Settings: name templates with a live example, and labels filled in from each video, in the light theme](docs/screenshots/settings-light.png) |
 | Settings: name templates with a live example, and labels filled in from each video. | |
-| ![Compare tracks, with the files that differ from the rest listed first, in the system theme](docs/screenshots/compare-tracks-system.png) | ![Compare tracks, with the files that differ from the rest listed first, in the light theme](docs/screenshots/compare-tracks-light.png) |
+| ![About: the credit each metadata source asks for, with its logo, in the dark theme](docs/screenshots/about-dark.png) | ![About: the credit each metadata source asks for, with its logo, in the light theme](docs/screenshots/about-light.png) |
+| About: the credit each metadata source asks for, with its logo. | |
+| ![Compare tracks, with the files that differ from the rest listed first, in the dark theme](docs/screenshots/compare-tracks-dark.png) | ![Compare tracks, with the files that differ from the rest listed first, in the light theme](docs/screenshots/compare-tracks-light.png) |
 | Compare tracks, with the files that differ from the rest listed first. | |
 
 ## Install and run
