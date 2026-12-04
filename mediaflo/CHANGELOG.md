@@ -1,5 +1,18 @@
 # Change notes
 
+## 1.5.2
+
+Replace files already at the destination, and see how fast files copy to another drive.
+
+### Changes you'll notice
+
+- **Replace a file that is already at the destination.** Instead of stopping with "Destination already exists", **Review changes** marks the file **Replaces a file**, and Apply asks once more before going ahead. The existing file is deleted permanently: it does not go to the trash, and Undo cannot bring it back. Existing subtitles in the way are replaced the same way. `mediaflo-cli match --replace` does the same from a terminal.
+- **Copy speed for moves to another drive.** While a file is copied to another drive or network share, the write queue shows how much is copied, how fast, and how long is left, such as `1.2 GB of 4.5 GB · 85 MB/s · 38 s left`, and the progress bar moves as the file copies. Moves on the same drive are instant and show no speed.
+
+### Fixes
+
+- Two selected files that would go to the same place are no longer both applied; the second is marked **Not applied** in **Review changes**.
+
 ## 1.5.1
 
 Clearer example collections.
