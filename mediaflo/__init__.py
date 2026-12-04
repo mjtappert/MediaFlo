@@ -1,3 +1,3 @@
 """MediaFlo: review and tag your video collection."""
 
-__version__ = "1.5.2"
+__version__ = "1.6.0"

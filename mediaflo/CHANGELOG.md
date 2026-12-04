@@ -1,5 +1,21 @@
 # Change notes
 
+## 1.6.0
+
+Alternate episode orders, and proper credit for TMDB, TheTVDB, and TVmaze.
+
+### Changes you'll notice
+
+- **Alternate episode orders.** For files numbered in a DVD or absolute order, choose **TV episode order** in **Settings → Metadata**, **Match all ▾**, or at the bottom of the **Match selected** window. Each show uses its own order of that kind on its source (TMDB episode groups, TheTVDB season types, TVmaze alternate lists), each file's episode is looked up by its position in that order, and files keep their season and episode numbers. Under **Selected**, the Match selected window lists every order a show has, such as a TMDB story arc. After matching, **More ▾ → Episode order** or the right-click menu changes the selected files. A show without the order asked for keeps its usual one and is marked **Check match**. Each show's choice is remembered; `mediaflo-cli match --episode-order dvd` sets the kind from a terminal.
+- **Source logos and credits.** TMDB and TheTVDB are credited with their own logos, linked to the title on their site, in the Match selected window, the Match tab, Settings → Metadata, and About; TVmaze, which publishes no logo for others to use, by name. The logos follow light and dark themes and stay smaller than MediaFlo's own.
+- **Required notices.** About and the welcome window show TMDB's notice ("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."), TheTVDB's credit with links to contribute or subscribe, TVmaze's CC BY-SA 4.0 credit, and that MediaFlo is not affiliated with or endorsed by any of them.
+- The API key fields show the TMDB and TheTVDB logos, and About and the welcome window show the MediaFlo logo beside their title.
+
+### Fixes
+
+- About said TheTVDB and TVmaze "are not endorsed by this product", the reverse of what was meant. It now says MediaFlo is not affiliated with or endorsed by them.
+- TVmaze is spelled the way TVmaze writes it.
+
 ## 1.5.2
 
 Replace files already at the destination, and see how fast files copy to another drive.
