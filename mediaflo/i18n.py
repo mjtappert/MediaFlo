@@ -833,6 +833,40 @@ FRENCH.update({
     "Put {v0} files in {v1}.": "{v0} fichiers placés dans {v1}.",
     "Into {v0} ▾": "Dans {v0} ▾",
     "Into several collections ▾": "Dans plusieurs collections ▾",
+    "Permanently delete {v0} existing file at the destination? This cannot be undone.":
+        "Supprimer définitivement {v0} fichier existant à la destination ? Cette action est irréversible.",
+    "Permanently delete {v0} existing files at the destination? This cannot be undone.":
+        "Supprimer définitivement {v0} fichiers existants à la destination ? Cette action est irréversible.",
+    "Permanently delete the existing {v0} and put this file in its place": "Supprimer définitivement le fichier existant {v0} et mettre ce fichier à sa place",
+    "⚠ Deletes {v0} existing file": "⚠ Supprime {v0} fichier existant",
+    "⚠ Deletes {v0} existing files": "⚠ Supprime {v0} fichiers existants",
+    "The deleted files cannot be recovered, and Undo cannot bring them back.":
+        "Les fichiers supprimés ne peuvent pas être récupérés, et Annuler ne peut pas les restaurer.",
+    "{v0} file will permanently delete a file already at its destination":
+        "{v0} fichier supprimera définitivement un fichier déjà présent à sa destination",
+    "{v0} files will permanently delete files already at their destination":
+        "{v0} fichiers supprimeront définitivement des fichiers déjà présents à leur destination",
+    "Replaces a file": "Remplace un fichier",
+    "{v0} cannot be applied": "{v0} ne peut pas être appliqué",
+    "The earlier {v0} that this change replaced was deleted permanently and cannot be put back":
+        "Le fichier {v0} remplacé par cette modification a été supprimé définitivement et ne peut pas être restauré",
+    "Permanently replace existing files?": "Remplacer définitivement les fichiers existants ?",
+    "This cannot be undone. The deleted files do not go to the trash, and Undo cannot bring them back.":
+        "Cette action est irréversible. Les fichiers supprimés ne vont pas dans la corbeille, et Annuler ne peut pas les restaurer.",
+    "Delete and replace permanently": "Supprimer et remplacer définitivement",
+    "{v0} file already at the destination will be permanently deleted and replaced.":
+        "{v0} fichier déjà présent à la destination sera définitivement supprimé et remplacé.",
+    "{v0} files already at the destination will be permanently deleted and replaced.":
+        "{v0} fichiers déjà présents à la destination seront définitivement supprimés et remplacés.",
+    "…and {v0} more": "…et {v0} de plus",
+    "Another selected file goes to the same place: {v0}": "Un autre fichier sélectionné va au même endroit : {v0}",
+    "{v0} bytes": "{v0} octets",
+    "{v0} of {v1}": "{v0} sur {v1}",
+    "{v0}/s": "{v0}/s",
+    "{v0} left": "reste {v0}",
+    "{v0} GB": "{v0} Go",
+    "{v0} MB": "{v0} Mo",
+    "{v0} KB": "{v0} ko",
 })
 
 FRENCH.update({

@@ -123,6 +123,27 @@ class FlyoutTests(unittest.TestCase):
         from mediaflo.queue_flyout import duration_words
         self.assertEqual([duration_words(seconds) for seconds in (45, 754, 3900)], ["45 s", "12 min", "1 h 05 min"])
 
+    def test_a_copy_to_another_drive_shows_how_much_is_copied_and_how_fast(self):
+        from mediaflo.queue_flyout import size_words, transfer_words
+        self.assertEqual([size_words(count) for count in (512, 850_000_000, 4_500_000_000)], ["512 bytes", "850 MB", "4.5 GB"])
+        self.assertEqual(transfer_words({"copied": 1_200_000_000, "size": 4_500_000_000, "speed": 85_000_000}),
+                         "1.2 GB of 4.5 GB · 85 MB/s · 38 s left")
+        self.assertEqual(transfer_words({"copied": 0, "size": 4_500_000_000, "speed": None}), "0 bytes of 4.5 GB")
+
+    def test_copy_progress_is_reported_a_few_times_a_second(self):
+        from unittest.mock import Mock
+        from mediaflo.ui_apply import transfer_reporter
+        control = Mock()
+        with patch("mediaflo.ui_apply.time.monotonic", side_effect=[100.0, 100.0, 100.1, 102.0, 102.05, 104.0]):
+            report = transfer_reporter(control, file="Dune.mkv", index=0, count=1)
+            for copied in (0, 10, 200, 210, 400):
+                report(copied, 400)
+        details = [call.kwargs for call in control.describe.call_args_list]
+        # 10 bytes in at 0.1 s is too soon to show again, and so is 210 at 2.05 s; the end is always shown.
+        self.assertEqual([detail["copied"] for detail in details], [0, 200, 400])
+        self.assertEqual([detail["speed"] for detail in details], [None, 100.0, 100.0])
+        self.assertEqual(details[-1], {"file": "Dune.mkv", "index": 0, "count": 1, "percent": 100, "copied": 400, "size": 400, "speed": 100.0})
+
     def test_waiting_jobs_are_listed_and_a_long_queue_is_shortened(self):
         from mediaflo.queue_flyout import QueueFlyout
         from PySide6.QtWidgets import QWidget

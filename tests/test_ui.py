@@ -544,6 +544,45 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.settings.contains("output/organize_tv"))
         self.assertFalse(self.window.collection_button.isHidden())
 
+    def test_replacing_an_existing_file_needs_a_second_permanent_warning(self):
+        library = self.folder / "Library"
+        library.mkdir()
+        existing = library / "Episode.mp4"
+        existing.write_bytes(b"old")
+        item = Item(path=self.folder / "Show.mp4", kind="movie", filename="Episode.mp4", values={"title": "Episode", "date": "2020"},
+                    matched=True, match_signature=("movie", "", 0, 0))
+        item.path.touch()
+        self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectAll()
+        self.window.settings.setValue("output/directory", str(library))
+        shown = []
+
+        def answer(box):
+            shown.append((box.text(), box.informativeText(), [button.text() for button in box.buttons()]))
+            return 0
+
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch.object(QMessageBox, "exec", answer), \
+             patch("mediaflo.ui_apply.apply_item") as apply:
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.window.apply_checked()
+        rows = preview.call_args.args[0]
+        self.assertEqual(rows[0][1][0][0], "replace")
+        text, informative, buttons = shown[0]
+        self.assertIn("1 file already at the destination will be permanently deleted and replaced.", text)
+        self.assertIn(str(existing), text)
+        self.assertIn("cannot be undone", informative)
+        self.assertIn("Delete and replace permanently", buttons)
+        # Closing the warning without choosing to delete leaves everything as it was.
+        apply.assert_not_called()
+        self.assertEqual(existing.read_bytes(), b"old")
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch.object(self.window, "confirm_replacing", return_value=True), \
+             patch("mediaflo.ui_apply.apply_item", return_value=[]) as apply, patch.object(QMessageBox, "information"):
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.window.apply_checked()
+            self.wait_for_worker()
+        self.assertEqual(apply.call_args.args[9], (existing,))
+
     def test_apply_confirmation_and_artwork_warning_use_destination(self):
         destination = self.folder / "Library"
         sidecar_dir = destination / "Show (2020)" / "Season 01"

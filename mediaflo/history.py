@@ -58,7 +58,7 @@ class History:
                 artwork_file = self._stash(log["artwork"])
             replaced = [{"path": old["path"], "data_file": self._stash(old["data"])} for old in log.get("replaced", [])]
             entries.append({"original": log["original"], "current": log["current"], "renames": log["renames"],
-                            "created": log["created"], "replaced": replaced, "tags": log["tags"],
+                            "created": log["created"], "replaced": replaced, "deleted": log.get("deleted", []), "tags": log["tags"],
                             "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file})
         batches = self.batches()
         batch = {"id": uuid.uuid4().hex, "time": datetime.now().isoformat(timespec="seconds"),
@@ -195,6 +195,9 @@ def undo_steps(entry):
             steps.append((text + " — " + tr("that name is taken now, so this cannot be done"), True))
         else:
             steps.append((text, False))
+    # Files this change replaced were deleted for good, so Undo says it cannot bring them back.
+    steps += [(tr("The earlier {v0} that this change replaced was deleted permanently and cannot be put back").format(v0=Path(path).name), True)
+              for path in entry.get("deleted", [])]
     return steps or [(tr("Nothing to put back"), False)]
 
 

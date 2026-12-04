@@ -19,7 +19,7 @@ from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, Resu
 from .history import History
 from .inplace import recover_interrupted
 from .jobs import JobQueue
-from .queue_flyout import QueueFlyout
+from .queue_flyout import QueueFlyout, size_words
 from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
@@ -1142,11 +1142,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         waiting = len(self.jobs.jobs) - (1 if job else 0)
         text = job.description if job else tr("Waiting")
         done, total = job.progress if job else (0, 0)
+        detail = job.detail if job else {}
         if total:
-            self.jobs_progress.setRange(0, total)
-            self.jobs_progress.setValue(done)
+            # A file being copied to another drive moves the bar along as it goes, not only when it is done.
+            moving = detail.get("percent", 0) if detail.get("size") and detail.get("index") == done else 0
+            self.jobs_progress.setRange(0, total * 100)
+            self.jobs_progress.setValue(done * 100 + moving)
         else:
             self.jobs_progress.setRange(0, 0)
+        if detail.get("size") and detail.get("speed"):
+            text += " · " + tr("{v0}/s").format(v0=size_words(detail["speed"]))
         if waiting:
             text += " · " + tr("{v0} more queued").format(v0=waiting)
         self.jobs_button.setText(text + " ▾")

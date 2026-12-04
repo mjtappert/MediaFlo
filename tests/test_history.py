@@ -221,6 +221,8 @@ class RetentionTests(unittest.TestCase):
             "Rename New.mp4 back to Old.mp4"])
         self.assertEqual([problem for _, problem in steps], [False, False, False, False, False, True, True, False])
         self.assertEqual(undo_steps({"original": "/a", "renames": [], "created": [], "tags": None}), [("Nothing to put back", False)])
+        self.assertEqual(undo_steps({"original": "/a", "renames": [], "created": [], "tags": None, "deleted": ["/b/Dune (2021).mkv"]}), [
+            ("The earlier Dune (2021).mkv that this change replaced was deleted permanently and cannot be put back", True)])
 
     def test_a_change_waits_for_the_newest_later_change_to_the_same_files(self):
         def batch(name, time, path):

@@ -3,7 +3,6 @@ from __future__ import annotations
 import difflib
 import os
 import re
-import shutil
 import struct
 import tempfile
 from dataclasses import dataclass, field, replace
@@ -14,7 +13,7 @@ from string import Formatter
 import requests
 from .i18n import plural, tr
 from .nfo import write_nfo
-from .fileops import add_name, claim, move_file
+from .fileops import add_name, claim, copy_file, move_file, same_drive
 from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
 from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
@@ -1332,6 +1331,8 @@ class ApplyPlan:
     same: bool
     sidecar_path: Path | None
     subtitle_moves: list
+    # Existing files at the destination that applying deletes for good, when replacing was allowed.
+    replaces: list = field(default_factory=list)
 
 
 @dataclass
@@ -1345,9 +1346,25 @@ class StagedApply:
     subtitle_stats: dict = field(default_factory=dict)
 
 
-def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None):
+def replaceable(path, sources):
+    """Whether an existing file at `path` can be replaced: a regular file that is none of the files being moved. A
+    name that differs only in case is the same file on Windows and macOS, so it is never replaced."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    for source in sources:
+        try:
+            if path_key(path) == path_key(source) or os.path.samefile(path, source):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None,
+               replace=False):
     """What applying will do to a file. `listings` shares folder listings between files planned together, so only
-    pass it when nothing is changed between them, as in the preview before applying."""
+    pass it when nothing is changed between them, as in the preview before applying. With `replace`, files already at
+    the destination are listed in the plan's `replaces` instead of stopping it."""
     source = item.path
     if not item.matched:
         raise ValueError(tr("Match and review this file before applying changes."))
@@ -1356,15 +1373,18 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     if not item.filename or Path(item.filename).name != item.filename or item.filename in {".", ".."}:
         raise ValueError(tr("Enter a filename without a directory path."))
     if sidecar_kind(source):
-        return plan_sidecar(item, subtitle_options, destination, layout)
+        return plan_sidecar(item, subtitle_options, destination, layout, replace)
     if item.filename != safe_component(Path(item.filename).stem) + source.suffix:
         raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
     if destination and not Path(destination).is_dir():
         raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
     target = output_path(item, destination, layout)
     same = target == source
+    replaces = []
     if not same and (target.exists() or target.is_symlink()):
-        raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
+        if not (replace and replaceable(target, [source])):
+            raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
+        replaces.append(target)
     sidecar_path = artwork_sidecar_path(item, destination, layout) if sidecar else None
     if sidecar_path and (sidecar_path.is_symlink() or (sidecar_path.exists() and not sidecar_path.is_file())):
         raise ValueError(tr("Artwork sidecar is not a regular file: {v0}").format(v0=sidecar_path.name))
@@ -1377,17 +1397,19 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
         if old.is_symlink():
             raise ValueError(tr("Subtitle is a symbolic link; move it manually: {v0}").format(v0=old.name))
         if new.exists() or new.is_symlink():
-            raise FileExistsError(tr("Subtitle destination already exists: {v0}").format(v0=new.name))
+            if not (replace and replaceable(new, [source, *(moved for moved, _ in subtitle_moves)])):
+                raise FileExistsError(tr("Subtitle destination already exists: {v0}").format(v0=new.name))
+            replaces.append(new)
     for name in NUMERIC_FIELDS:
         value = item.values.get(name, "").strip()
         if value and name not in item.locks:
             number = int(value)
             if number < 0 or number > 0xffffffff:
                 raise ValueError(tr("{v0} must be a non-negative integer.").format(v0=FIELDS[name][0]))
-    return ApplyPlan(target, same, sidecar_path, subtitle_moves)
+    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces)
 
 
-def plan_sidecar(item, subtitle_options=None, destination=None, layout=None):
+def plan_sidecar(item, subtitle_options=None, destination=None, layout=None, replace=False):
     """The plan for a subtitle or image in the list as a file of its own: it is only renamed, or moved to the save
     location like a video."""
     source = item.path
@@ -1404,9 +1426,12 @@ def plan_sidecar(item, subtitle_options=None, destination=None, layout=None):
         raise ValueError(tr("{v0} is a symbolic link; move it manually.").format(v0=source.name))
     target = output_path(item, destination, layout)
     same = target == source
+    replaces = []
     if not same and (target.exists() or target.is_symlink()):
-        raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
-    return ApplyPlan(target, same, None, [])
+        if not (replace and replaceable(target, [source])):
+            raise FileExistsError(tr("Destination already exists: {v0}").format(v0=target.name))
+        replaces.append(target)
+    return ApplyPlan(target, same, None, [], replaces)
 
 
 def describe_apply(item, plan, nfo=False):
@@ -1417,7 +1442,8 @@ def describe_apply(item, plan, nfo=False):
 def apply_steps(item, plan, nfo=False):
     """What applying will change for one file, as (kind, line, count): kind is "move", "rename", "tags", "warning",
     "artwork", "sidecar", "subtitle", "nfo", or "none", and count is how many tags a "tags" step writes."""
-    steps = []
+    steps = [("replace", tr("Permanently delete the existing {v0} and put this file in its place").format(v0=path.name), 0)
+             for path in plan.replaces]
     if not plan.same:
         if plan.target.parent != item.path.parent:
             steps.append(("move", tr("Move to {v0}").format(v0=plan.target), 0))
@@ -1450,7 +1476,7 @@ def change_summary(steps):
     for kind, _, count in steps:
         counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
     parts = []
-    for kind, words in (("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
+    for kind, words in (("replace", None), ("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
                         ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("warning", tr("⚠ MKV tags not written")),
                         ("none", tr("No changes"))):
         if kind not in counts:
@@ -1459,6 +1485,8 @@ def change_summary(steps):
             words = plural(counts[kind], "{v0} tag", "{v0} tags").format(v0=counts[kind])
         elif kind == "subtitle":
             words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
+        elif kind == "replace":
+            words = plural(counts[kind], "⚠ Deletes {v0} existing file", "⚠ Deletes {v0} existing files").format(v0=counts[kind])
         parts.append(words)
     return " · ".join(parts)
 
@@ -1495,19 +1523,25 @@ def write_mkv_item(item, path):
               remove_artwork=item.artwork_choice == "remove", lock_artwork=item.lock_artwork)
 
 
-def stage_apply(item, plan, backup_folder=None):
+def between_drives(source, folder, progress):
+    """`progress` for a copy from one drive to another, or None for a copy on one drive, which is not followed."""
+    return progress if progress is not None and not same_drive(source, folder) else None
+
+
+def stage_apply(item, plan, backup_folder=None, progress=None):
     """Write the new tags and every new file without removing any original yet.
 
     With a `backup_folder`, tags are written into the video itself, wherever it will end up, and the changed region is
     backed up so it can be restored if a later step fails; the video is then moved if it is renamed. Without one, or for
     the rare layouts that cannot be changed in place, the video is copied beside the target and the copy is tagged.
+    `progress` follows that copy when it goes to another drive.
     """
     from mutagen.mp4 import MP4
 
     plan.target.parent.mkdir(parents=True, exist_ok=True)
     staged = StagedApply(None)
     if item.path.suffix.lower() in MKV_SUFFIXES:
-        return stage_mkv(item, plan, staged, backup_folder)
+        return stage_mkv(item, plan, staged, backup_folder, progress)
     try:
         if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES:
             try:
@@ -1518,7 +1552,7 @@ def stage_apply(item, plan, backup_folder=None):
             descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
             os.close(descriptor)
             staged.temp = Path(temp_name)
-            shutil.copy2(item.path, staged.temp)
+            copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
             audio = MP4(staged.temp)
             if audio.tags is None:
                 audio.add_tags()
@@ -1540,13 +1574,14 @@ def stage_extras(item, plan, staged):
             output.write(item.artwork)
     for old, new in plan.subtitle_moves:
         before = old.stat()
+        delete_replaced(new, plan)
         if not add_name(old, new):
             # A copy rather than a hard link: remember the original so a later change to it can be noticed.
             staged.subtitle_stats[old] = before
         staged.subtitle_links.append(new)
 
 
-def stage_mkv(item, plan, staged, backup_folder):
+def stage_mkv(item, plan, staged, backup_folder, progress=None):
     """Stage an MKV. mkvpropedit edits in place, so the original is tagged directly and its earlier tags are written
     back if a later step fails. Without MKVToolNix the file is only renamed or moved."""
     from .mkv import MkvTagBackup
@@ -1563,7 +1598,7 @@ def stage_mkv(item, plan, staged, backup_folder):
             descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
             os.close(descriptor)
             staged.temp = Path(temp_name)
-            shutil.copy2(item.path, staged.temp)
+            copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
             if writable:
                 write_mkv_item(item, staged.temp)
         stage_extras(item, plan, staged)
@@ -1573,11 +1608,20 @@ def stage_mkv(item, plan, staged, backup_folder):
     return staged
 
 
-def commit_apply(item, plan, staged):
-    """Make the staged video the destination. Raises before any original is removed if this fails."""
+def delete_replaced(path, plan):
+    """Delete a file at the destination that the user chose to replace, as late as possible: once everything else is
+    ready, just before the new file takes its name."""
+    if path in plan.replaces:
+        path.unlink(missing_ok=True)
+
+
+def commit_apply(item, plan, staged, progress=None):
+    """Make the staged video the destination. Raises before any original is removed if this fails. `progress` follows
+    the copy when the video moves to another drive."""
+    delete_replaced(plan.target, plan)
     if staged.temp is None:
         if not plan.same:
-            move_file(item.path, plan.target)
+            move_file(item.path, plan.target, progress)
             if staged.backup is not None:
                 staged.backup.moved_to(plan.target)
         return
@@ -1667,21 +1711,32 @@ def finish_apply(item, plan, staged, nfo=False):
     return warnings
 
 
+def approved_plan(plan, replace):
+    """Stop if applying would delete a file that was not shown and agreed to before, such as one that appeared since."""
+    approved = {path_key(path) for path in replace}
+    unexpected = [path for path in plan.replaces if path_key(path) not in approved]
+    if unexpected:
+        raise FileExistsError(tr("Destination already exists: {v0}").format(v0=unexpected[0].name))
+    return plan
+
+
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
-               backup_folder=None):
+               backup_folder=None, replace=(), progress=None):
+    """Write one file. `replace` holds the existing files at the destination the user agreed to delete for good, and
+    `progress` is called with (bytes copied, size) while the video is copied to another drive."""
     if sidecar_kind(item.path):
-        return apply_sidecar(item, subtitle_options, destination, layout)
+        return apply_sidecar(item, subtitle_options, destination, layout, replace, progress)
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
-    plan = plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout)
+    plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace)), replace)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():
         replaced = [{"path": str(plan.sidecar_path), "data": plan.sidecar_path.read_bytes()}]
-    staged = stage_apply(item, plan, backup_folder)
+    staged = stage_apply(item, plan, backup_folder, progress)
     try:
-        commit_apply(item, plan, staged)
+        commit_apply(item, plan, staged, progress)
     except Exception:
         discard_staged(staged)
         raise
@@ -1691,21 +1746,23 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     created = [str(path) for path in (plan.sidecar_path, plan.target.with_suffix(".nfo"))
                if path and not created_before[str(path)] and path.exists()]
     item.undo_log = {"original": original["path"], "current": str(item.path), "renames": renames, "created": created,
-                     "replaced": replaced, "tags": original["tags"], "had_artwork": original["had_artwork"],
-                     "artwork": original["artwork"]}
+                     "replaced": replaced, "deleted": [str(path) for path in plan.replaces], "tags": original["tags"],
+                     "had_artwork": original["had_artwork"], "artwork": original["artwork"]}
     return warnings
 
 
-def apply_sidecar(item, subtitle_options=None, destination=None, layout=None):
+def apply_sidecar(item, subtitle_options=None, destination=None, layout=None, replace=(), progress=None):
     """Rename or move a subtitle or image in the list as a file of its own. It has no tags or artwork to write."""
     original = item.path
-    plan = plan_sidecar(item, subtitle_options, destination, layout)
+    plan = approved_plan(plan_sidecar(item, subtitle_options, destination, layout, bool(replace)), replace)
     if not plan.same:
         plan.target.parent.mkdir(parents=True, exist_ok=True)
-        move_file(original, plan.target)
+        delete_replaced(plan.target, plan)
+        move_file(original, plan.target, progress)
     item.path = plan.target
     item.status = "Done"
     item.selected = False
     item.undo_log = {"original": str(original), "current": str(item.path), "renames": [(str(original), str(plan.target))] if not plan.same else [],
-                     "created": [], "replaced": [], "tags": None, "had_artwork": False, "artwork": None}
+                     "created": [], "replaced": [], "deleted": [str(path) for path in plan.replaces], "tags": None,
+                     "had_artwork": False, "artwork": None}
     return []
