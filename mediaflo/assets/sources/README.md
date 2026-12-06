@@ -12,5 +12,7 @@ MediaFlo is not affiliated with, endorsed, certified, or otherwise approved by a
   https://thetvdb.com/api-information (`/images/attribution/logo2.png` and `logo1.png`). Their terms require
   attribution with a direct link to TheTVDB.com wherever its metadata is shown.
 
-TVmaze publishes no logo for others to use, so it is credited by name with a link to https://www.tvmaze.com, as its
-CC BY-SA 4.0 license (https://www.tvmaze.com/api) asks.
+- `tvmaze.png`: TVmaze's logo, as it appears in the site's header (https://static.tvmaze.com/images/tvm-header-logo.png).
+  TVmaze's brand guidelines (https://www.tvmaze.com/faq/18/brand-guidelines) say "The icon, logo or both can be used
+  anywhere", and that the site is always called TVmaze, written as one word. Its data is credited with a link to
+  https://www.tvmaze.com, as its CC BY-SA 4.0 license (https://www.tvmaze.com/api) asks.

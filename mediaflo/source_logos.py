@@ -1,9 +1,9 @@
 """The metadata sources' own logos, shown where MediaFlo shows their data, as their terms ask.
 
-TMDB and TheTVDB publish logos for this; TVmaze does not, so it is named in text. Logos are drawn small, never taller
-than the text beside them, so they stay less prominent than MediaFlo's own logo, as TMDB's terms require. TheTVDB's
-logo has a version for light and one for dark backgrounds, picked to match the theme, and is drawn again when the theme
-changes. See assets/sources/README.md for where each logo comes from.
+TMDB and TheTVDB publish logos for this, and TVmaze's brand guidelines let its logo be used anywhere. Logos are drawn
+small, never taller than the text beside them, so they stay less prominent than MediaFlo's own logo, as TMDB's terms
+require. TheTVDB's logo has a version for light and one for dark backgrounds, picked to match the theme, and is drawn
+again when the theme changes. See assets/sources/README.md for where each logo comes from.
 """
 
 from pathlib import Path
@@ -17,8 +17,8 @@ from .i18n import tr
 from .theme import luminance
 
 FOLDER = Path(__file__).with_name("assets") / "sources"
-# (logo on a light background, logo on a dark background). TMDB's one logo reads on both.
-LOGOS = {"tmdb": ("tmdb.svg", "tmdb.svg"), "tvdb": ("thetvdb-light.png", "thetvdb-dark.png")}
+# (logo on a light background, logo on a dark background). TMDB's and TVmaze's one logo reads on both.
+LOGOS = {"tmdb": ("tmdb.svg", "tmdb.svg"), "tvdb": ("thetvdb-light.png", "thetvdb-dark.png"), "tvmaze": ("tvmaze.png", "tvmaze.png")}
 SITES = {"tmdb": "https://www.themoviedb.org", "tvdb": "https://thetvdb.com", "tvmaze": "https://www.tvmaze.com"}
 
 
@@ -75,7 +75,7 @@ def logo_size(source, height):
 
 
 class SourceLogo(QLabel):
-    """A source's logo, or its name for TVmaze, linking to `url` or else to the source's website."""
+    """A source's logo, or its name for a source without one, linking to `url` or else to the source's website."""
 
     def __init__(self, source="", height=16, url="", parent=None):
         super().__init__(parent)

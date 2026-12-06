@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from .i18n import plural, tr
 from . import appsettings
 from .batch_rename import rename_entry
+from .subtitle_cleanup import clean_applied
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .history import blocked_by
@@ -245,6 +246,13 @@ class Applying:
         keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
+        # With clean up on apply, each file's subtitles, as they are now, are cleaned once it is applied.
+        cleaning = appsettings.clean_on_apply(self.settings) and subtitles
+        cleanup = (appsettings.cleanup_fixes(self.settings), appsettings.cleanup_options(self.settings))
+        subtitle_paths = {id(item): [item.path] if sidecar_kind(item.path) == "subtitle" else
+                          [entry.path for entry in self.subtitle_cache.get(id(item), []) if entry.destination is not None]
+                          for item in selected} if cleaning else {}
+
         def apply_all(control):
             outcomes = []
             for index, item in enumerate(selected):
@@ -256,6 +264,8 @@ class Applying:
                     where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
                                           backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where))
+                    if cleaning:
+                        warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
                     item.status = "Failed: " + str(error)

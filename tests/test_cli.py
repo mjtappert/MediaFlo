@@ -113,6 +113,25 @@ class CommandLineTests(unittest.TestCase):
         code, output = self.run_cli("undo", "--list")
         self.assertIn("Renamed 2 files", output)
 
+    def test_clean_subtitles_previews_and_needs_yes_without_a_terminal(self):
+        subtitle = self.folder / "Show" / "Show - S01E01.en.srt"
+        subtitle.parent.mkdir()
+        original = b"1\r\n00:00:01,000 --> 00:00:02,000\r\nJ Over the rainbow J\r\n"
+        subtitle.write_bytes(original)
+        code, output = self.run_cli("clean-subtitles", self.folder, "--fix", "music", "--shift", "1", "-v")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Fix music notes (♪)", output)
+        self.assertIn("file Shift timing", output)
+        self.assertIn("Use --yes", output)
+        self.assertEqual(subtitle.read_bytes(), original)
+        code, output = self.run_cli("clean-subtitles", subtitle, "--fix", "music", "--yes")
+        self.assertEqual((code, subtitle.read_text(encoding="utf-8")), (0, "1\n00:00:01,000 --> 00:00:02,000\n♪ Over the rainbow ♪\n"))
+        code, output = self.run_cli("undo", "--last", "--yes")
+        self.assertEqual((code, subtitle.read_bytes()), (0, original))
+        # An unknown fix stops with a message, as other problems with the command do.
+        code, output = self.run_cli("clean-subtitles", subtitle, "--fix", "nope")
+        self.assertEqual(code, 2)
+
     def test_problems_are_reported_with_an_exit_code(self):
         errors = StringIO()
         with patch("sys.stderr", errors):

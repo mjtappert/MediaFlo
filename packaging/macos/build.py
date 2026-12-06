@@ -63,10 +63,11 @@ def pyinstaller_spec(icon, version):
     plist = {"CFBundleShortVersionString": version, "CFBundleVersion": version, "NSHighResolutionCapable": True,
              "LSMinimumSystemVersion": "12.0", "NSHumanReadableCopyright": "MediaFlo contributors"}
     return f"""# Made by packaging/macos/build.py; changes here are lost on the next build.
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
-common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring"),
-              hiddenimports=collect_submodules("keyring.backends"), excludes=["tkinter"])
+# The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
+common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
+              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)
 cli = Analysis([{str(LAUNCHERS / "cli.py")!r}], **common)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r}, console=False,

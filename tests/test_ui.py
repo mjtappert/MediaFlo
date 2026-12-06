@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDial
 from mediaflo import __version__, appsettings
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
+from mediaflo.subtitle_cleanup import DEFAULT_FIXES
 from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
@@ -528,7 +529,8 @@ class BatchWorkflowTests(unittest.TestCase):
         menu = QMenu()
         self.window.fill_episode_order_menu(menu)
         texts = [action.text() for action in menu.actions() if not action.isSeparator()]
-        self.assertEqual(texts, ["Usual order (as aired)", "DVD order", "Absolute order", "Firefly on TVmaze", "DVD release", "Streaming premiere"])
+        self.assertEqual(texts, ["The files are numbered in:", "Usual order (as aired)", "DVD order", "Absolute order", "Firefly on TVmaze",
+                                 "DVD release", "Streaming premiere", "Renumber the files into"])
         self.assertTrue(next(action for action in menu.actions() if action.text() == "DVD release").isChecked())
         with patch("mediaflo.ui_review.make_client", return_value=Client()), patch("mediaflo.ui_review.fetch_candidate", side_effect=fetched):
             next(action for action in menu.actions() if action.text() == "Streaming premiere").trigger()
@@ -536,6 +538,39 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual((firefly[0].episode_order, firefly[0].values["title"]), ("2", "Streaming premiere 1"))
         self.assertEqual(appsettings.episode_orders(self.window.settings)["tvmaze-180"], ("2", "Streaming premiere"))
         self.assertIn("now uses Streaming premiere", self.window.statusBar().currentMessage())
+
+    def test_files_can_be_renumbered_into_another_episode_order(self):
+        serenity = self.tv_episode("Firefly", 11)
+        serenity.values["title"] = "Serenity"
+        self.window.items = [serenity]
+        self.window.show_orders["tvmaze-180"] = [("1", "DVD release", "dvd")]
+        self.window.refresh()
+        self.window.table.selectRow(0)
+
+        class Client:
+            def episode_orders(self, identifier):
+                return [("1", "DVD release", "dvd")]
+
+            def order_position(self, identifier, order, season, episode):
+                return {(1, 11): (1, 1)}[(season, episode)]
+
+            def redact(self, text):
+                return str(text)
+
+        def fetched(client, item, candidate, tvmaze=None, orders=None, kind="aired"):
+            # The episode is looked up by its new numbers, in the new order.
+            self.assertEqual((item.season, item.episode, orders), (1, 1, {"tvmaze-180": ("1", "DVD release")}))
+            return ({"series": "Firefly", "title": "Serenity"}, None, "", "", 180, "1", "DVD release", "")
+
+        menu = QMenu()
+        self.window.fill_episode_order_menu(menu)
+        renumber = next(action.menu() for action in menu.actions() if action.text() == "Renumber the files into")
+        with patch("mediaflo.ui_review.make_client", return_value=Client()), patch("mediaflo.ui_review.fetch_candidate", side_effect=fetched):
+            next(action for action in renumber.actions() if action.text() == "DVD order").trigger()
+            self.wait_for_worker()
+        self.assertEqual((serenity.season, serenity.episode, serenity.episode_order), (1, 1, "1"))
+        self.assertEqual(serenity.filename, "Firefly - S01E01 - Serenity.mp4")
+        self.assertIn("renumbered into DVD order", self.window.statusBar().currentMessage())
 
     def test_the_match_window_starts_each_show_from_the_kind_and_keeps_a_shows_own_pick(self):
         episode = self.tv_episode("Firefly", 1)
@@ -553,6 +588,88 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.order_picked(2)
         self.assertEqual((dialog.order_kind(), dialog.chosen_orders()), ("absolute", {"tvmaze-180": ("2", "Streaming premiere")}))
         self.assertFalse(dialog.order_note.isVisibleTo(dialog))
+
+    def test_subtitles_are_cleaned_up_after_a_preview_and_undo_puts_them_back(self):
+        from mediaflo.cleanup_dialog import SubtitleCleanupDialog
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        subtitle = self.folder / "Show - S01E01.en.srt"
+        original = ("1\r\n00:00:01,000 --> 00:00:02,000\r\nJ Over the rainbow J\r\n\r\n"
+                    "2\r\n00:00:03,000 --> 00:00:04,000\r\n<font color=\"#ff0\">lt's late,isn't it?</font>\r\n").encode()
+        subtitle.write_bytes(original)
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectAll()
+        self.window.fill_cleanup_menu(self.window.cleanup_menu)
+        texts = [action.text() for action in self.window.cleanup_menu.actions() if not action.isSeparator()]
+        self.assertEqual(texts[:3], ["Fix common errors…", "Fix text encoding…", "Remove font colors…"])
+        self.assertIn("Fix music notes (♪)…", texts)
+
+        def preview(dialog):
+            deadline = time.monotonic() + 10
+            while not dialog.results and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            node = dialog.changes.topLevelItem(0)
+            changes = [node.child(row).text(0) for row in range(node.childCount())]
+            self.assertEqual(changes, ["#1 · Fix music notes (♪)", "#2 · Remove font colors", "#2 · Fix common OCR errors", "#2 · Fix missing spaces"])
+            # The OCR fix is left out.
+            node.child(2).setCheckState(0, Qt.CheckState.Unchecked)
+            self.assertEqual(dialog.apply_button.text(), "Apply to 1 file")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(SubtitleCleanupDialog, "exec", preview):
+            self.window.clean_up_subtitles(set(DEFAULT_FIXES) | {"fonts"})
+            self.wait_for_worker()
+        self.assertEqual(subtitle.read_bytes().decode(), "1\r\n00:00:01,000 --> 00:00:02,000\r\n♪ Over the rainbow ♪\r\n\r\n"
+                                                         "2\r\n00:00:03,000 --> 00:00:04,000\r\nlt's late, isn't it?\r\n")
+        self.assertIn("Cleaned up 1 subtitle file", self.window.statusBar().currentMessage())
+        batch = self.window.history.batches()[-1]
+        self.assertEqual(batch["description"], "Cleaned up 1 subtitle file")
+        from mediaflo.history import undo_entry
+        self.assertEqual(undo_entry(batch["entries"][0]), [])
+        self.assertEqual(subtitle.read_bytes(), original)
+
+    def test_other_subtitle_formats_are_converted_to_srt_and_linked(self):
+        video = self.folder / "Show - S01E01.mp4"
+        video.touch()
+        (self.folder / "Show - S01E01.en.vtt").write_text("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n")
+        (self.folder / "Show - S01E01.fr.ass").write_text("[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,Bonjour\n")
+        (self.folder / "Show - S01E01.de.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHallo\n")
+        (self.folder / "Show - S01E01.de.vtt").write_text("WEBVTT\n\n00:01.000 --> 00:02.000\nHallo\n")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectAll()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question:
+            self.window.convert_subtitles()
+            self.wait_for_worker()
+        # A subtitle that already has an SRT keeps it.
+        self.assertIn("These already have an SRT, which is kept:\nShow - S01E01.de.srt", question.call_args.args[2])
+        self.assertEqual((self.folder / "Show - S01E01.en.srt").read_text(), "1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        self.assertEqual((self.folder / "Show - S01E01.fr.srt").read_text(), "1\n00:00:01,000 --> 00:00:02,000\nBonjour\n")
+        self.assertEqual((self.folder / "Show - S01E01.de.srt").read_text(), "1\n00:00:01,000 --> 00:00:02,000\nHallo\n")
+        self.assertEqual(sorted(entry.path.name for entry in self.window.subtitle_cache[id(self.window.items[0])]),
+                         ["Show - S01E01.de.srt", "Show - S01E01.en.srt", "Show - S01E01.fr.srt"])
+        from mediaflo.history import undo_entry
+        for entry in self.window.history.batches()[-1]["entries"]:
+            undo_entry(entry)
+        self.assertFalse((self.folder / "Show - S01E01.en.srt").exists())
+        self.assertTrue((self.folder / "Show - S01E01.en.vtt").exists())
+
+    def test_subtitle_cleanup_settings_are_kept(self):
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        dialog.clean_on_apply.setChecked(True)
+        dialog.replacements.setPlainText("Kaylie -> Kaylee\n")
+        dialog.ignored_words.setPlainText("Shiny\n")
+        with patch("mediaflo.ui.SettingsDialog", return_value=dialog), patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window.configure()
+        self.assertTrue(appsettings.clean_on_apply(self.window.settings))
+        self.assertEqual(appsettings.cleanup_options(self.window.settings), {"ignored_words": {"shiny"}, "replacements": [("Kaylie", "Kaylee")]})
+        appsettings.ignore_word(self.window.settings, "Kaylee")
+        appsettings.ignore_word(self.window.settings, "shiny")
+        self.assertEqual(appsettings.cleanup_options(self.window.settings)["ignored_words"], {"shiny", "kaylee"})
+        self.window.settings.setValue("subtitles/cleanup_fixes", ["music", "spelling", "gone"])
+        self.assertEqual(appsettings.cleanup_fixes(self.window.settings), {"music", "spelling"})
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
@@ -1418,7 +1535,10 @@ class BatchWorkflowTests(unittest.TestCase):
              patch("mediaflo.core.TMDB.details", return_value=({"title": "Movie", "date": "2020-01-01"}, None)), \
              patch("mediaflo.core.TMDB.artwork_options", return_value=[]), \
              patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
-             patch("mediaflo.ui_naming.read_media_details", return_value=details):
+             patch("mediaflo.ui_naming.read_media_details", return_value=details), \
+             patch("mediaflo.ui_review.read_media_details", return_value=details):
+            # The Match tab also reads the selected file's details in the background; both reads give the same answer, so
+            # whichever finishes first, the name is built from them.
             self.window.match_all()
             self.wait_for_worker()
             self.wait_for_worker()
@@ -1956,7 +2076,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(set(logos), {"tmdb", "tvdb", "tvmaze"})
         self.assertFalse(logos["tmdb"].pixmap().isNull())
         self.assertFalse(logos["tvdb"].pixmap().isNull())
-        self.assertEqual(logos["tvmaze"].text(), "<a href='https://www.tvmaze.com'>TVmaze</a>")
+        self.assertFalse(logos["tvmaze"].pixmap().isNull())
         # TMDB's terms ask that its logo be less prominent than MediaFlo's own.
         app_logo = next(label for label in about.findChildren(QLabel) if label.accessibleName() == "MediaFlo logo")
         tmdb = logos["tmdb"].pixmap()
