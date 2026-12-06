@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.7.2
+
+Correct subtitles yourself in the cleanup preview, a full-screen cleanup window, and French OCR fixes.
+
+### Changes you'll notice
+
+- **Correct a change yourself.** In **Clean up subtitles**, double-click a change's After text to type the right text, with / between lines. It becomes a **Your edit** change, which can be unticked like any other. Your edits and unticked changes are kept when fixes are turned on or off.
+- **A bigger cleanup window.** It opens at most of the screen, and **Full screen** or F11 fills it; Esc puts it back.
+- **French OCR errors.** **Fix common OCR errors** turns `]]`, `[[`, `|l`, and `||` at the start of a word in French subtitles into `Il`, as in `]] est parti` and `[[s sont`.
+
 ## 1.7.1
 
 Music notes that come in pairs, and windows that open without flickering on Windows.
