@@ -145,8 +145,7 @@ def fix_ocr(lines, context):
     starts so many sentences becomes ]], [[, |l, or ||."""
     language = context.get("language", "en")
     if language == "fr":
-        # At the start of a word only, so Ils, Il's, and Il y a are found but nothing inside a word is changed.
-        return [re.sub(r"(?<![\w\[\]|])(?:\]\]|\[\[|\|l|\|\|)(?=[a-zà-ÿ'’]|\s+[a-zà-ÿ])", "Il", line) for line in lines]
+        return [fix_french_ocr(line) for line in lines]
     if language not in ("en", ""):
         return lines
     fixed = []
@@ -159,6 +158,38 @@ def fix_ocr(lines, context):
         line = re.sub(r"(^|[.!?♪-]\s+|^<[^>]+>)l([tfns])(?=['’\s,.!?])", lambda match: match.group(1) + "I" + match.group(2), line)
         fixed.append(line)
     return fixed
+
+
+# French words that start with l, for telling an extra | before one, as in |le, from the Il of |l faut, when there is
+# no French dictionary.
+FRENCH_L_WORDS = {"le", "la", "les", "lui", "leur", "leurs", "là", "lorsque", "loin", "long", "lendemain"}
+
+
+def french_word(word):
+    checker = spelling_dictionary("fr")
+    return word in FRENCH_L_WORDS or (checker is not None and word in checker)
+
+
+def fix_french_ocr(line):
+    """French text read from a picture: the Il that starts so many sentences read as ]], [[, |l, or ||, and l read as
+    |. A | before a word that already starts with l, as in |le or |les, is left out."""
+    start = r"(?<![\w\[\]|])"
+
+    def pipe_l(match):
+        rest = match.group(1)
+        elided = not rest and match.string[match.end():match.end() + 1] in ("'", "’")
+        # l' as in |l'a is the word l', and le, la, or les a word that already has its l.
+        if elided or (rest and french_word("l" + rest.lower())):
+            return "l" + rest
+        return "Il" + rest
+
+    # |l followed by the rest of a word: le, la, les, and other words starting with l lose the |; |l, |ls is Il, Ils.
+    line = re.sub(start + r"\|l([a-zà-ÿ]*)(?=[\s'’,.!?;:]|$)", pipe_l, line)
+    # ]], [[, and || at the start of a word, before more of it or a lower-case word, are Il.
+    line = re.sub(start + r"(?:\]\]|\[\[|\|\|)(?=[a-zà-ÿ'’]|\s+[a-zà-ÿ])", "Il", line)
+    # || inside a word is ll, as in a||ée; a | touching a lower-case letter or an apostrophe is l, as in |e, e|le, |'homme.
+    line = re.sub(r"(?<=[a-zà-ÿ])\|\|(?=[a-zà-ÿ])", "ll", line)
+    return re.sub(r"(?<=[a-zà-ÿ])\||\|(?=[a-zà-ÿ'’])", "l", line)
 
 
 # What a ♪ is often read as, in three kinds. A strong look-alike, such as J or an OCR's i'J, is a note at either end of
@@ -393,7 +424,7 @@ FIXES = {
     "formatting": ("Remove all formatting", "Remove every tag: italics, bold, underline, fonts, and positions.", False, remove_formatting),
     "hearing": ("Remove text for the hearing impaired", "Remove [sounds], (sounds), and speaker names such as JOHN:.", False, remove_hearing_impaired),
     "music": ("Fix music notes (♪)", "Put back ♪ where it was read as J, #, ¶, or other punctuation around song lyrics.", True, fix_music_notes),
-    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il.", True, fix_ocr),
+    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il, and | that should be l, as in |a or e|le.", True, fix_ocr),
     "spaces": ("Fix missing spaces", "Add the space missing after a comma, full stop, or other punctuation.", True, fix_missing_spaces),
     "extra_spaces": ("Remove extra spaces", "Remove double spaces, spaces at the ends of lines, and spaces before punctuation.", True, remove_extra_spaces),
     "replace": ("Your replacements", "Replace text from your own list in Settings → Subtitles, such as a name that is always misspelled.", False, apply_replacements),

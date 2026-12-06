@@ -904,6 +904,8 @@ FRENCH.update({
     "TV episode order": "Ordre des épisodes TV",
     "No other orders": "Aucun autre ordre",
     "Point at a fix to see what it does.": "Pointez une correction pour voir ce qu'elle fait.",
+    "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il, and | that should be l, as in |a or e|le.":
+        "Anglais : l et i qui devraient être I, comme dans l'm, lt's ou un l seul. Français : ]], [[, |l et || qui devraient être Il, et | qui devrait être l, comme dans |a ou e|le.",
     'Untick a change to leave it out. Double-click a change to correct its subtitle yourself. Right-click a spelling change to always leave a word alone.': "Décochez une modification pour l'ignorer. Double-cliquez sur une modification pour corriger vous-même son sous-titre. Faites un clic droit sur une correction d'orthographe pour toujours laisser un mot tel quel.",
     'Double-click to correct this subtitle yourself.': 'Double-cliquez pour corriger vous-même ce sous-titre.',
     'Correct this subtitle…': 'Corriger ce sous-titre…',
@@ -915,7 +917,6 @@ FRENCH.update({
     'Exit full screen': 'Quitter le plein écran',
     'Fill the screen with this window (F11). Esc puts it back.': 'Afficher cette fenêtre en plein écran (F11). Échap la remet comme avant.',
     'Your edit': 'Votre correction',
-    "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il.": "Anglais : l et i qui devraient être I, comme dans l'm, lt's ou un l seul. Français : ]], [[, |l et || qui devraient être Il.",
     'The files are numbered in:': 'Les fichiers sont numérotés dans :',
     'Renumber the files into': 'Renuméroter les fichiers dans',
     "Give the selected episodes their numbers in each show's own order of this kind; applying renames them.": "Donner aux épisodes sélectionnés leurs numéros dans l'ordre de ce type propre à chaque série ; l'application les renomme.",

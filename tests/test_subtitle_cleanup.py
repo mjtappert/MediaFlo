@@ -68,6 +68,13 @@ class SubtitleCleanupTests(unittest.TestCase):
                          ["Il est parti.", "Ils sont là.", "Il faut partir, Ils arrivent.", "<i>Il y a</i>", "- Il l'a vu.", "Prix : 5 || 6", "[[1]]"])
         self.assertEqual(fix_ocr(["]] est parti."], {"language": "en"}), ["]] est parti."])
 
+    def test_french_pipes_that_should_be_l_or_are_extra(self):
+        cases = {"|le chat": "le chat", "|la maison": "la maison", "|les enfants": "les enfants", "|lui": "lui", "|lorsque tu viens": "lorsque tu viens",
+                 "|l'a vu": "l'a vu", "|l faut": "Il faut", "|ls sont là": "Ils sont là", "|e chat": "le chat", "|a maison": "la maison",
+                 "|es enfants": "les enfants", "|'homme": "l'homme", "e|le est là": "elle est là", "|ui aussi": "lui aussi", "ma|ade": "malade",
+                 "a||ée": "allée", "<i>|e chat</i>": "<i>le chat</i>", "- |a fille": "- la fille", "a | b": "a | b", "Prix : 5 || 6": "Prix : 5 || 6"}
+        self.assertEqual({line: fix_ocr([line], {"language": "fr"})[0] for line in cases}, cases)
+
     def test_text_typed_for_a_subtitle_is_its_final_text(self):
         data = srt((1, 2, "lt's late"), (3, 4, "Fine."))
         cleaned = clean(data, {"ocr"}, "en", edits={1: "It is late.\nVery late.", 2: "Fine."})

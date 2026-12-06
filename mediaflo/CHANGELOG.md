@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.7.4
+
+No more flash at launch on Windows, and more French OCR fixes.
+
+### Fixes
+
+- **No window flashes at launch on Windows.** A small window no longer appears for a moment before MediaFlo opens. Programs started while it loads, including Python's own check of the Windows version, now run without a console window.
+- **French `|` read as l.** In French subtitles, **Fix common OCR errors** turns a `|` that stands for an l into one (`|a maison`, `e|le`, `|'homme`, `a||ée`), and leaves out a `|` before a word that already starts with l (`|le`, `|la`, `|les`, `|l'a`). `|l` alone is still `Il`.
+
 ## 1.7.3
 
 Correcting subtitles by hand in the cleanup preview now works. 1.7.2 was not released on its own; its changes are below.

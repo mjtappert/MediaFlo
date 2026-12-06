@@ -1,5 +1,11 @@
 import sys
 
+# First, since libraries loaded below, such as keyring, can start programs as they load, which on Windows would open
+# a console window for a moment.
+from .windows import hide_consoles, started as programs_started
+
+hide_consoles()
+
 from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
@@ -46,6 +52,8 @@ def smoke_test(report):
         found["keyring"] = type(keyring.get_keyring()).__name__
     except Exception as error:
         found["keyring"] = f"error: {error}"
+    # Programs started while MediaFlo loads, which the build log shows; none opens a console window.
+    found["programs_started"] = list(programs_started)
     # Subtitle spellchecking needs the word lists bundled with the spellchecker.
     from .subtitle_cleanup import spelling_dictionary
     found["spelling"] = spelling_dictionary("en") is not None
