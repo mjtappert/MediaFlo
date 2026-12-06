@@ -6,8 +6,9 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QMenu,
+                               QPlainTextEdit, QPushButton,
                                QScrollArea, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -17,6 +18,43 @@ from .subtitle_cleanup import FIXES, FRAME_RATES, clean, fix_name
 
 # Lines of a subtitle as the preview shows them, on one line.
 LINE_BREAK = " / "
+# Marks a change whose subtitle can be corrected by hand.
+EDITABLE = Qt.ItemDataRole.UserRole + 1
+
+
+class CorrectionDialog(QDialog):
+    """The text a subtitle should have, typed by hand, with what it said before for reference."""
+
+    def __init__(self, cue, original, current, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Correct subtitle #{v0}").format(v0=cue))
+        self.resize(620, 360)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(8)
+        layout.addWidget(hint(tr("As it was")))
+        before = QLabel(original or tr("(empty)"))
+        before.setTextFormat(Qt.TextFormat.PlainText)
+        before.setWordWrap(True)
+        before.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(before)
+        layout.addWidget(hint(tr("What it should say, one line of the subtitle on each line")))
+        self.text = QPlainTextEdit(current)
+        self.text.setAccessibleName(tr("What the subtitle should say"))
+        layout.addWidget(self.text, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        # Ready to correct a word or two, rather than replace the lot by mistake.
+        self.text.setFocus()
+        self.text.moveCursor(QTextCursor.MoveOperation.End)
+
+    def ask(self):
+        """The text typed, without empty lines at its ends, or None when the window is closed without saving."""
+        if self.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return "\n".join(line.rstrip() for line in self.text.toPlainText().strip("\n").split("\n"))
 from .workers import Worker
 
 
@@ -50,6 +88,8 @@ class SubtitleCleanupDialog(QDialog):
         # when the fixes are changed and the changes worked out again.
         self.edits = {}
         self.unticked = set()
+        # The subtitle corrected last, (path, cue), whose Your edit change is shown once the changes are worked out.
+        self.corrected = None
         self.alive = True
         self.generation = 0
         layout, bar = dialog_shell(self, tr("Clean up subtitles"), plural(
@@ -125,7 +165,7 @@ class SubtitleCleanupDialog(QDialog):
         self.changes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.changes.customContextMenuRequested.connect(self.show_change_menu)
         right.addWidget(self.changes, 1)
-        right.addWidget(hint(tr("Untick a change to leave it out. Double-click a change's After text to correct it yourself, with / between lines. Right-click a spelling change to always leave a word alone.")))
+        right.addWidget(hint(tr("Untick a change to leave it out. Double-click a change to correct its subtitle yourself. Right-click a spelling change to always leave a word alone.")))
         body.addLayout(right, 1)
         layout.addLayout(body, 1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -192,14 +232,18 @@ class SubtitleCleanupDialog(QDialog):
             self.analyse()
 
     def show_change_menu(self, position):
-        """For a spelling change, offer to leave each corrected word alone from now on."""
+        """Offer to correct a change's subtitle by hand, and, for a spelling change, to leave each corrected word alone
+        from now on."""
         row = self.changes.itemAt(position)
         data = row.data(0, Qt.ItemDataRole.UserRole) if row is not None else None
-        if not isinstance(data, tuple) or data[1] != "spelling":
+        if not isinstance(data, tuple):
             return
         menu = QMenu(self)
-        for word in corrected_words(html.unescape(row.toolTip(1)), html.unescape(row.toolTip(2))):
-            menu.addAction(tr("Always leave “{v0}” alone").format(v0=word), lambda word=word: self.ignore_word(word))
+        if row.data(1, EDITABLE):
+            menu.addAction(tr("Correct this subtitle…"), lambda: self.correct(row))
+        if data[1] == "spelling":
+            for word in corrected_words(row.data(1, Qt.ItemDataRole.UserRole), row.data(2, Qt.ItemDataRole.UserRole)):
+                menu.addAction(tr("Always leave “{v0}” alone").format(v0=word), lambda word=word: self.ignore_word(word))
         if not menu.isEmpty():
             menu.exec(self.changes.viewport().mapToGlobal(position))
 
@@ -238,6 +282,7 @@ class SubtitleCleanupDialog(QDialog):
         self.results, self.analysed_fixes, self.analysed_options = results, fixes, options
         self.changes.blockSignals(True)
         self.changes.clear()
+        shown = None
         for path, language in self.files:
             data, _, cleaned, error = results.get(path, (None, language, None, ""))
             if error or cleaned is None:
@@ -261,17 +306,31 @@ class SubtitleCleanupDialog(QDialog):
                 ticked = (path, change.cue, change.fix) not in self.unticked
                 child.setCheckState(0, Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
                 child.setData(0, Qt.ItemDataRole.UserRole, (change.cue, change.fix))
-                # The text a change leaves, for telling when it has been typed over.
-                child.setData(2, Qt.ItemDataRole.UserRole, one_line(change.after))
+                # The text before and after the change, with its line breaks, for correcting it by hand.
+                child.setData(1, Qt.ItemDataRole.UserRole, change.before)
+                child.setData(2, Qt.ItemDataRole.UserRole, change.after)
                 if self.editable(change):
-                    child.setFlags(child.flags() | Qt.ItemFlag.ItemIsEditable)
-                    child.setToolTip(0, tr("Double-click the After text to correct it yourself."))
+                    child.setData(1, EDITABLE, True)
+                    child.setToolTip(0, tr("Double-click to correct this subtitle yourself."))
+                if change.fix == "edit":
+                    # Text typed by hand stands out from what the fixes did.
+                    for column in range(3):
+                        font = child.font(column)
+                        font.setBold(True)
+                        child.setFont(column, font)
+                    if self.corrected == (path, change.cue):
+                        shown = child
                 child.setToolTip(1, html.escape(change.before))
                 child.setToolTip(2, html.escape(change.after))
                 node.addChild(child)
             self.changes.addTopLevelItem(node)
             node.setExpanded(True)
         self.changes.blockSignals(False)
+        if shown is not None:
+            # The correction just saved, so it is seen at once.
+            self.changes.setCurrentItem(shown)
+            self.changes.scrollToItem(shown)
+            self.corrected = None
         self.update_buttons()
 
     @staticmethod
@@ -279,27 +338,33 @@ class SubtitleCleanupDialog(QDialog):
         """Whether a change's text can be typed over: changes to a subtitle's text, not to its times or the file."""
         return change.cue != 0 and (change.fix == "edit" or FIXES.get(change.fix, (None, None, None, None))[3] is not None)
 
-    def edit_after(self, row, column):
-        if row is not None and row.flags() & Qt.ItemFlag.ItemIsEditable:
-            self.changes.editItem(row, 2)
+    def edit_after(self, row, _column=0):
+        if row is not None and row.data(1, EDITABLE):
+            self.correct(row)
+
+    def correct(self, row):
+        """Ask for the text a change's subtitle should have, in a window of its own, and use it."""
+        node = row.parent()
+        path, (cue, _) = node.data(0, Qt.ItemDataRole.UserRole), row.data(0, Qt.ItemDataRole.UserRole)
+        # The subtitle as it was read, and as all the fixes leave it.
+        rows = [node.child(index) for index in range(node.childCount()) if node.child(index).data(0, Qt.ItemDataRole.UserRole)[0] == cue]
+        original, current = rows[0].data(1, Qt.ItemDataRole.UserRole), rows[-1].data(2, Qt.ItemDataRole.UserRole)
+        text = CorrectionDialog(cue, original, current, self).ask()
+        if text is None or text == current:
+            return
+        self.edits.setdefault(path, {})[cue] = text
+        self.unticked.discard((path, cue, "edit"))
+        self.corrected = (path, cue)
+        self.analyse()
 
     def change_edited(self, row, column):
-        """Keep a change ticked or unticked, or use text typed in its After column for its subtitle."""
+        """Keep a change ticked or unticked when the analysis is done again."""
         data = row.data(0, Qt.ItemDataRole.UserRole)
         node = row.parent()
-        if not isinstance(data, tuple) or node is None:
-            self.update_buttons()
-            return
-        path = node.data(0, Qt.ItemDataRole.UserRole)
-        cue, fix = data
-        if column == 0:
-            (self.unticked.discard if row.checkState(0) == Qt.CheckState.Checked else self.unticked.add)((path, cue, fix))
-            self.update_buttons()
-        elif column == 2 and row.text(2) != row.data(2, Qt.ItemDataRole.UserRole):
-            text = "\n".join(part.strip() for part in row.text(2).split(LINE_BREAK.strip()))
-            self.edits.setdefault(path, {})[cue] = text
-            self.unticked.discard((path, cue, "edit"))
-            self.analyse()
+        if isinstance(data, tuple) and node is not None and column == 0:
+            path = node.data(0, Qt.ItemDataRole.UserRole)
+            (self.unticked.discard if row.checkState(0) == Qt.CheckState.Checked else self.unticked.add)((path, *data))
+        self.update_buttons()
 
     def update_buttons(self, *_args):
         files = changes = 0
