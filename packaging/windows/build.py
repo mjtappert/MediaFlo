@@ -128,11 +128,12 @@ def pyinstaller_spec(icon, versions, cli_versions):
     the _internal folder with Python, Qt, and MediaFlo, so the command line adds little to the installer."""
     data = [(str(source), target) for source, target in bundled_data()]
     return f"""# Made by packaging/windows/build.py; changes here are lost on the next build.
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 # keyring finds its Windows Credential Manager backend through its package metadata.
-common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring"),
-              hiddenimports=collect_submodules("keyring.backends"), excludes=["tkinter"])
+# The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
+common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
+              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"])
 app = Analysis([{str(HERE / "launch.py")!r}], **common)
 cli = Analysis([{str(HERE / "cli.py")!r}], **common)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r},

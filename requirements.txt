@@ -3,3 +3,4 @@ mutagen>=1.47,<2
 requests>=2.31,<3
 keyring>=25,<26
 questionary>=2,<3
+pyspellchecker>=0.8,<1

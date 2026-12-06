@@ -46,10 +46,13 @@ def smoke_test(report):
         found["keyring"] = type(keyring.get_keyring()).__name__
     except Exception as error:
         found["keyring"] = f"error: {error}"
+    # Subtitle spellchecking needs the word lists bundled with the spellchecker.
+    from .subtitle_cleanup import spelling_dictionary
+    found["spelling"] = spelling_dictionary("en") is not None
     window.close()
     with open(report, "w", encoding="utf-8") as output:
         json.dump(found, output, indent=1)
-    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] else 1
+    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] else 1
 
 
 def main():

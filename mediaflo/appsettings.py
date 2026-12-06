@@ -47,6 +47,37 @@ def folder_layout(settings):
                         tuple(parse_labels(settings.value("output/collections", "", type=str))))
 
 
+def cleanup_fixes(settings):
+    """The fixes Fix common errors starts with: the ones used with it last, or the usual ones."""
+    from .subtitle_cleanup import DEFAULT_FIXES, FIXES
+
+    saved = settings.value("subtitles/cleanup_fixes", None)
+    if saved is None:
+        return set(DEFAULT_FIXES)
+    saved = [saved] if isinstance(saved, str) else list(saved or [])
+    return {key for key in saved if key in FIXES}
+
+
+def cleanup_options(settings):
+    """What some cleanup fixes need from Settings: the words spelling leaves alone, and the user's replacements."""
+    from .subtitle_cleanup import parse_replacements
+
+    words = settings.value("subtitles/ignored_words", "", type=str)
+    return {"ignored_words": {word.strip().lower() for word in words.splitlines() if word.strip()},
+            "replacements": parse_replacements(settings.value("subtitles/replacements", "", type=str))}
+
+
+def ignore_word(settings, word):
+    """Add a word to the ones spelling leaves alone."""
+    words = [line for line in settings.value("subtitles/ignored_words", "", type=str).splitlines() if line.strip()]
+    if word.lower() not in {line.strip().lower() for line in words}:
+        settings.setValue("subtitles/ignored_words", "\n".join([*words, word]))
+
+
+def clean_on_apply(settings):
+    return settings.value("subtitles/clean_on_apply", False, type=bool)
+
+
 def episode_order_kind(settings):
     """The kind of episode order TV files are matched in unless a show has its own, from core.ORDER_KINDS."""
     kind = settings.value("metadata/episode_order", "aired", type=str)

@@ -1,5 +1,24 @@
 # Change notes
 
+## 1.7.0
+
+Subtitle cleanup, conversion to SRT, renumbering into another episode order, and the TVmaze logo.
+
+### Changes you'll notice
+
+- **Clean up subtitles.** **More ▾ → Clean up subtitles** fixes common problems in the selected files' SRT subtitles, like Subtitle Edit: **Fix common errors…**, which remembers the fixes you used, or one fix at a time. The fixes repair text encoding and garbled characters, remove font colors, formatting, or text for the hearing impaired, fix music notes, OCR errors, missing and extra spaces, spelling, line breaks, and overlapping times, apply your own replacements, shift timing or convert it between frame rates, and remove empty subtitles. Every change is shown first and can be unticked, and Undo puts the files back.
+- **Music notes put back.** ♪ read as `J`, `#`, `¶`, or other punctuation around song lyrics, and garbled `â™ª`, become ♪ again; once a file shows the character it uses, lone ones at a line's start or end are fixed too.
+- **Spelling with care.** Words are corrected only when one fix is far more likely than any other, in the subtitle's language; names, slang, and words a file uses often are left alone, and a right-click in the preview leaves a word alone for good.
+- **Settings → Subtitles → Subtitle cleanup** holds your replacements (`Kaylie -> Kaylee`), the words spelling leaves alone, and **Clean up linked subtitles when applying**.
+- **Convert ASS, SSA, and WebVTT to SRT**, beside the selected videos, keeping the originals, so they are linked, renamed, and cleaned up like the rest.
+- **Renumber files into another episode order.** **More ▾ → Episode order → Renumber the files into** gives files their numbers in a DVD, absolute, or any other order a show has, or back into the aired order; applying renames them.
+- **`mediaflo-cli clean-subtitles`** cleans up subtitles from a terminal, with `--fix`, `--shift`, `--frame-rates`, `--dry-run`, and `--yes`.
+- **The TVmaze logo** now credits TVmaze wherever TMDB's and TheTVDB's logos do, as TVmaze's brand guidelines allow.
+
+### Fixes
+
+- A test that sometimes failed, depending on which of two background reads finished first, now passes every time.
+
 ## 1.6.0
 
 Alternate episode orders, and proper credit for TMDB, TheTVDB, and TVmaze.

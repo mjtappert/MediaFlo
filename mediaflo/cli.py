@@ -4,6 +4,7 @@ Undo history as the window. In a terminal, results are picked with the arrow key
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +14,7 @@ from .batch_rename import rename_entry, rename_plan
 from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collect, collect_sidecars,
                    fetch_candidate, guess, path_key, plan_apply, proposed_filename, read_existing, unlinked_sidecars, uses_media)
 from .history import History, blocked_by, undo_steps
+from .subtitle_cleanup import FIXES, clean, clean_applied, encoded, name_language
 from .i18n import plural
 from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
 from .providers import make_client
@@ -255,8 +257,11 @@ def command_match(args):
     plans = {id(item): plan for item, plan, _ in ready}
     for item in chosen:
         try:
+            subtitle_paths = [old for old, _ in plans[id(item)].subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
                                   options["destination"], options["layout"], options["nfo"], backup, plans[id(item)].replaces)
+            if options["subtitles"] and appsettings.clean_on_apply(settings):
+                warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))
             results.append((item, "done", warnings))
             logs.append(item.undo_log)
@@ -314,6 +319,88 @@ def command_rename(args):
     if logs:
         history(settings).record(plural(len(logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(logs)), logs)
     return 1 if failed else 0
+
+
+def subtitle_files(paths):
+    """The SRT files in `paths`: files as given, and folders searched with their subfolders, in name order."""
+    found = []
+    for path in map(Path, paths):
+        if path.is_dir():
+            found += sorted(candidate for candidate in path.rglob("*") if candidate.suffix.lower() == ".srt" and candidate.is_file()
+                            and not candidate.name.startswith(".mediaflo-"))
+        elif path.suffix.lower() == ".srt" and path.is_file():
+            found.append(path)
+    return list(dict.fromkeys(found))
+
+
+def frame_rates(text):
+    """(from, to) from "25:23.976"."""
+    try:
+        first, second = (float(part) for part in text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("use FROM:TO, such as 25:23.976") from None
+    return first, second
+
+
+def command_clean_subtitles(args):
+    settings = appsettings.open_settings()
+    files = subtitle_files(args.paths)
+    if not files:
+        raise Stop("No SRT subtitles found.")
+    fixes = {key for value in args.fix or [] for key in value.split(",") if key} or appsettings.cleanup_fixes(settings)
+    unknown = fixes - set(FIXES)
+    if unknown:
+        raise Stop(f"Unknown fix: {', '.join(sorted(unknown))}. Choose from {', '.join(FIXES)}.")
+    options = appsettings.cleanup_options(settings)
+    if args.shift or args.frame_rates:
+        fixes.add("timing")
+        options.update(shift_ms=round((args.shift or 0) * 1000), frame_rates=args.frame_rates)
+    changed = []
+    for path in files:
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            print(f"✗ {path.name}: {error}", file=sys.stderr)
+            continue
+        cleaned = clean(data, fixes, name_language(path), options=options)
+        if not cleaned.changes:
+            continue
+        changed.append((path, data, cleaned))
+        print(f"{path}\n    " + plural(len(cleaned.changes), "{v0} change", "{v0} changes").format(v0=len(cleaned.changes)))
+        if args.verbose:
+            for change in cleaned.changes:
+                where = "file" if change.cue == 0 else f"#{change.cue}"
+                print(f"      - {where} {FIXES[change.fix][0]}: {change.before!r} → {change.after!r}")
+    if not changed:
+        print("Nothing to change.")
+        return 0
+    if args.dry_run:
+        print("Nothing was changed.")
+        return 0
+    if not args.yes:
+        if not interactive():
+            print("Nothing was changed. Use --yes to clean up without asking.")
+            return 0
+        import questionary
+
+        if not ask(questionary.confirm(plural(len(changed), "Clean up {v0} subtitle file?", "Clean up {v0} subtitle files?").format(v0=len(changed)), default=False)):
+            print("Nothing was changed.")
+            return 0
+    logs = []
+    for path, data, cleaned in changed:
+        try:
+            temp = path.with_name(f".mediaflo-{path.name}")
+            temp.write_bytes(encoded(cleaned, data))
+            os.replace(temp, path)
+        except OSError as error:
+            print(f"✗ {path.name}: {error}", file=sys.stderr)
+            continue
+        print(f"✓ {path.name}")
+        logs.append({"original": str(path), "current": str(path), "renames": [], "created": [],
+                     "replaced": [{"path": str(path), "data": data}], "tags": None, "had_artwork": False, "artwork": None})
+    if logs:
+        history(settings).record(plural(len(logs), "Cleaned up {v0} subtitle file", "Cleaned up {v0} subtitle files").format(v0=len(logs)), logs)
+    return 0 if len(logs) == len(changed) else 1
 
 
 def command_undo(args):
@@ -400,6 +487,16 @@ def parser():
     rename.add_argument("--dry-run", action="store_true", help="only show the new names")
     rename.add_argument("--yes", action="store_true", help="rename without asking")
     rename.set_defaults(run=command_rename)
+    cleanup = commands.add_parser("clean-subtitles", help="fix common errors in SRT subtitles, as Clean up subtitles does")
+    cleanup.add_argument("paths", nargs="+", help="SRT files or folders; folders are searched with their subfolders")
+    cleanup.add_argument("--fix", action="append", metavar="FIX",
+                         help=f"a fix to run, or several separated by commas (default: the ones last used in Fix common errors). One of: {', '.join(FIXES)}")
+    cleanup.add_argument("--shift", type=float, metavar="SECONDS", help="move every subtitle later, or earlier if negative")
+    cleanup.add_argument("--frame-rates", type=frame_rates, metavar="FROM:TO", help="convert times between frame rates, such as 25:23.976")
+    cleanup.add_argument("--dry-run", action="store_true", help="only show what would change")
+    cleanup.add_argument("--yes", action="store_true", help="clean up without asking")
+    cleanup.add_argument("--verbose", "-v", action="store_true", help="list every change")
+    cleanup.set_defaults(run=command_clean_subtitles)
     undo = commands.add_parser("undo", help="undo a change made in MediaFlo or here")
     undo.add_argument("change", nargs="?", help="the start of a change's ID, from --list")
     undo.add_argument("--list", action="store_true", help="list the changes that can be undone, newest first")

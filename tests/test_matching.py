@@ -189,6 +189,22 @@ class EpisodeOrderTests(unittest.TestCase):
         set_match(self.item, dvd, (False, {"movie": "{title} ({year})", "tv": "{series} - S{season:02d}E{episode:02d} - {title}"}, False, None))
         self.assertEqual((self.item.episode_order, self.item.episode_order_name), ("dvd", "DVD Order"))
 
+    def test_an_episode_is_found_in_another_order_from_its_usual_numbers(self):
+        from mediaflo.providers import TVDB
+        client = self.tmdb()
+        self.assertEqual(client.order_position(1437, "dvd", 1, 11), (1, 1))
+        self.assertEqual(client.order_position(1437, "dvd", 1, 1), (1, 2))
+        self.assertEqual(client.order_position(1437, "", 1, 5), (1, 5))
+        with self.assertRaises(ValueError):
+            client.order_position(1437, "dvd", 2, 1)
+        tvdb = TVDB("key")
+        lists = {"series/7/episodes/default/eng": {"episodes": [{"id": 70, "seasonNumber": 1, "number": 11}]},
+                 "series/7/episodes/dvd/eng": {"episodes": [{"id": 71, "seasonNumber": 1, "number": 2}, {"id": 70, "seasonNumber": 1, "number": 1}]}}
+        tvdb.get = lambda endpoint, **params: lists.get(endpoint, {})
+        self.assertEqual(tvdb.order_position(7, "dvd", 1, 11), (1, 1))
+        with self.assertRaises(ValueError):
+            tvdb.order_position(7, "dvd", 1, 3)
+
     def test_thetvdb_and_tvmaze_look_episodes_up_in_the_chosen_order(self):
         from mediaflo.providers import TVDB
         tvdb = TVDB("key")

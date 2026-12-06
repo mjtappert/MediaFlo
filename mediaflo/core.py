@@ -691,6 +691,10 @@ def order_name(name, kind):
     return name if not kind or kind.casefold() in name.casefold() else f"{name} ({kind})"
 
 
+def not_in_order(season, episode):
+    return ValueError(tr("Episode S{v0:02d}E{v1:02d} is not in this episode order.").format(v0=season, v1=episode))
+
+
 def missing_in_order(season, episode):
     return ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=season, v1=episode))
 
@@ -832,6 +836,20 @@ class TMDB:
             if found:
                 return found[0]["season_number"], found[0]["episode_number"]
         raise missing_in_order(item.season, item.episode)
+
+    def order_position(self, identifier, order, season, episode):
+        """(season, episode) in `order` for the episode TMDB usually numbers `season`, `episode`; the reverse of
+        aired_episode(). Raises when the order leaves it out."""
+        if not order:
+            return season, episode
+        if order not in self.episode_group_cache:
+            self.episode_group_cache[order] = self.get(f"tv/episode_group/{order}")
+        for group in self.episode_group_cache[order].get("groups", []):
+            episodes = sorted(group.get("episodes", []), key=lambda found: found.get("order", 0))
+            for position, found in enumerate(episodes, 1):
+                if (found.get("season_number"), found.get("episode_number")) == (season, episode):
+                    return group.get("order", 0), found.get("order", position - 1) + 1
+        raise not_in_order(season, episode)
 
     def details(self, item, result):
         identifier = result["id"]

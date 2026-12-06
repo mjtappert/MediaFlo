@@ -113,6 +113,18 @@ class TVMaze:
         episode = self.ordered_episode(item)
         return episode.get("season"), episode.get("number")
 
+    def order_position(self, identifier, order, season, episode):
+        """(season, episode) in the alternate list `order` for the episode usually numbered `season`, `episode`."""
+        if not order:
+            return season, episode
+        if order not in self.list_cache:
+            self.list_cache[order] = self.get(f"alternatelists/{order}/alternateepisodes", embed="episodes")
+        for entry in self.list_cache[order]:
+            for found in (entry.get("_embedded") or {}).get("episodes") or []:
+                if (found.get("season"), found.get("number")) == (season, episode):
+                    return entry.get("season"), entry.get("number")
+        raise ValueError(tr("Episode S{v0:02d}E{v1:02d} is not in this episode order.").format(v0=season, v1=episode))
+
     def details(self, item, result):
         show = self.get(f"shows/{result['id']}")
         if item.episode_order:
@@ -247,6 +259,20 @@ class TVDB:
     def aired_episode(self, identifier, item):
         """(season, episode) in the aired order, or None for another order, which TheTVDB does not translate."""
         return None if item.episode_order else (item.season, item.episode)
+
+    def order_position(self, identifier, order, season, episode):
+        """(season, episode) in the season type `order` for the episode aired as `season`, `episode`: the same episode,
+        found by its ID in both lists."""
+        if not order:
+            return season, episode
+        aired = self.get(f"series/{identifier}/episodes/default/{self.language}") or {}
+        ids = [found.get("id") for found in aired.get("episodes", []) if (found.get("seasonNumber"), found.get("number")) == (season, episode)]
+        if ids:
+            ordered = self.get(f"series/{identifier}/episodes/{order}/{self.language}") or {}
+            for found in ordered.get("episodes", []):
+                if found.get("id") == ids[0]:
+                    return found.get("seasonNumber"), found.get("number")
+        raise ValueError(tr("Episode S{v0:02d}E{v1:02d} is not in this episode order.").format(v0=season, v1=episode))
 
     def artwork_options(self, kind, identifier, season=0, episode=0):
         if kind == "tv":

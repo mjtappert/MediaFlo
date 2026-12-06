@@ -1,6 +1,8 @@
 """The review tabs beside the file list: Match, Metadata, Artwork, and Subtitles, with posters and frame grabs. Part of MainWindow."""
 
 import html
+from dataclasses import replace
+import os
 from pathlib import Path
 import shiboken6
 from PySide6.QtCore import QTimer, Qt
@@ -19,6 +21,9 @@ from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .posters import poster_options
 from .cards import Card, banner_label, hint, row_of, set_banner
+from .cleanup_dialog import SubtitleCleanupDialog
+from .subtitle_cleanup import DEFAULT_FIXES, FIXES, clean, encoded
+from .subtitle_convert import CONVERTIBLE, convert_to_srt
 from .source_logos import LOGOS, SourceLogo
 from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
@@ -448,15 +453,172 @@ class ReviewTabs:
         self.episode_order_label.setVisible(ordered)
         self.update_file_summary()
 
+    def fill_cleanup_menu(self, menu):
+        """Clean up the selected files' subtitles: the usual fixes together, or one fix at a time."""
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        common = menu.addAction(tr("Fix common errors…"), lambda: self.clean_up_subtitles(appsettings.cleanup_fixes(self.settings), remember=True))
+        common.setToolTip(tr("Check the selected files' subtitles for the usual problems, and see every change before it is made."))
+        menu.addSeparator()
+        for key, (name, description, _, _) in FIXES.items():
+            action = menu.addAction(tr(name) + "…", lambda key=key: self.clean_up_subtitles({key}))
+            action.setToolTip(html.escape(tr(description)))
+        menu.addSeparator()
+        convert = menu.addAction(tr("Convert ASS, SSA, and WebVTT to SRT…"), self.convert_subtitles)
+        convert.setToolTip(tr("Make an SRT copy of other subtitle formats beside the selected videos, so they are linked, renamed, and cleaned up."))
+
+    def convertible_subtitles(self):
+        """(subtitle, SRT to make) for the ASS, SSA, and WebVTT files named after the selected videos, beside them."""
+        found = {}
+        for item in self.target_items():
+            if sidecar_kind(item.path):
+                continue
+            stem = item.path.stem.casefold()
+            try:
+                listing = list(item.path.parent.iterdir())
+            except OSError:
+                continue
+            for candidate in listing:
+                if candidate.suffix.lower() in CONVERTIBLE and candidate.name.casefold().startswith(stem) and candidate.is_file():
+                    found[candidate] = candidate.with_suffix(".srt")
+        return sorted(found.items())
+
+    def convert_subtitles(self):
+        """Make SRT copies of the selected videos' ASS, SSA, and WebVTT subtitles; the originals are kept."""
+        if self.busy:
+            return
+        pairs = self.convertible_subtitles()
+        if not pairs:
+            QMessageBox.information(self, tr("Convert to SRT"), tr("No ASS, SSA, or WebVTT subtitles were found beside the selected videos."))
+            return
+        ready = [(source, target) for source, target in pairs if not (target.exists() or target.is_symlink())]
+        taken = [target.name for source, target in pairs if (source, target) not in ready]
+        text = "\n".join(f"{source.name} → {target.name}" for source, target in ready)
+        if taken:
+            text += "\n\n" + tr("These already have an SRT, which is kept:") + "\n" + "\n".join(taken)
+        if not ready:
+            QMessageBox.information(self, tr("Convert to SRT"), text)
+            return
+        question = plural(len(ready), "Convert {v0} subtitle file to SRT? The original is kept.", "Convert {v0} subtitle files to SRT? The originals are kept.")
+        if QMessageBox.question(self, tr("Convert to SRT"), question.format(v0=len(ready)) + "\n\n" + text) != QMessageBox.StandardButton.Yes:
+            return
+
+        def convert(control):
+            logs, problems = [], []
+            for index, (source, target) in enumerate(ready):
+                control.report(index, len(ready))
+                try:
+                    srt, count = convert_to_srt(source.read_bytes(), source.suffix)
+                    if not count:
+                        problems.append((source.name, tr("No subtitles were found in it.")))
+                        continue
+                    # "x" never replaces a file that appeared in the meantime.
+                    with open(target, "x", encoding="utf-8", newline="") as output:
+                        output.write(srt)
+                    logs.append({"original": str(target), "current": str(target), "renames": [], "created": [str(target)],
+                                 "replaced": [], "tags": None, "had_artwork": False, "artwork": None})
+                except (OSError, ValueError) as error:
+                    problems.append((source.name, str(error)))
+            control.report(len(ready), len(ready))
+            return logs, problems
+
+        self.run_worker(convert, self.subtitles_converted, message="Converting subtitles…", progress=True)
+
+    def subtitles_converted(self, result):
+        logs, problems = result
+        if logs:
+            self.history.record(plural(len(logs), "Converted {v0} subtitle file to SRT", "Converted {v0} subtitle files to SRT").format(v0=len(logs)), logs)
+        self.refresh()
+        self.load_current()
+        message = plural(len(logs), "Made {v0} SRT subtitle. Undo removes it.", "Made {v0} SRT subtitles. Undo removes them.").format(v0=len(logs))
+        if problems:
+            ResultsDialog("Convert to SRT", message, [(name, tr("Not converted"), problem) for name, problem in problems], self).exec()
+        else:
+            self.statusBar().showMessage(message, 8000)
+
+    def cleanup_targets(self):
+        """[(path, language)] for the subtitles of the selected files: their linked subtitles, and subtitles listed on
+        their own."""
+        targets = {}
+        for item in self.target_items():
+            for entry in self.subtitle_cache.get(id(item), []):
+                if entry.path.suffix.lower() == ".srt" and entry.path.is_file():
+                    targets.setdefault(entry.path, entry.language or entry.detected_language)
+        return list(targets.items())
+
+    def clean_up_subtitles(self, fixes, remember=False):
+        """Preview the chosen fixes on the selected files' subtitles, then write the changes that were kept. With
+        `remember`, the fixes used become the ones Fix common errors starts with next time."""
+        if self.busy:
+            return
+        self.save_current()
+        files = self.cleanup_targets()
+        if not files:
+            QMessageBox.information(self, tr("Clean up subtitles"), tr("Select videos with subtitles, or subtitle files, first."))
+            return
+        dialog = SubtitleCleanupDialog(files, fixes, self, appsettings.cleanup_options(self.settings),
+                                       lambda word: appsettings.ignore_word(self.settings, word))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if remember:
+            self.settings.setValue("subtitles/cleanup_fixes", sorted(dialog.chosen_fixes()))
+        chosen = dialog.chosen()
+
+        def write(control):
+            logs, problems = [], []
+            for index, (path, data, language, fixes, skip, options) in enumerate(chosen):
+                control.report(index, len(chosen))
+                try:
+                    # A file changed since it was checked is left alone rather than overwritten.
+                    if path.read_bytes() != data:
+                        problems.append((path.name, tr("It changed since it was checked, so it was left alone.")))
+                        continue
+                    cleaned = clean(data, fixes, language, skip, options)
+                    if not cleaned.changes:
+                        continue
+                    temp = path.with_name(f".mediaflo-{path.name}")
+                    temp.write_bytes(encoded(cleaned, data))
+                    os.replace(temp, path)
+                    logs.append({"original": str(path), "current": str(path), "renames": [], "created": [],
+                                 "replaced": [{"path": str(path), "data": data}], "tags": None, "had_artwork": False, "artwork": None})
+                except OSError as error:
+                    problems.append((path.name, str(error)))
+            control.report(len(chosen), len(chosen))
+            return logs, problems
+
+        self.run_worker(write, self.subtitles_cleaned, message="Cleaning up subtitles…", progress=True)
+
+    def subtitles_cleaned(self, result):
+        logs, problems = result
+        if logs:
+            self.history.record(plural(len(logs), "Cleaned up {v0} subtitle file", "Cleaned up {v0} subtitle files").format(v0=len(logs)), logs)
+        self.refresh()
+        self.load_current()
+        message = plural(len(logs), "Cleaned up {v0} subtitle file. Undo puts it back.", "Cleaned up {v0} subtitle files. Undo puts them back.").format(v0=len(logs))
+        if problems:
+            ResultsDialog("Clean up subtitles", message, [(name, tr("Not changed"), problem) for name, problem in problems], self).exec()
+        else:
+            self.statusBar().showMessage(message, 8000)
+
     def fill_episode_order_menu(self, menu):
         """The kinds of episode order, for numbering the selected TV files' shows in one of them, and, when the
-        selected files are all one show's, every order that show has."""
+        selected files are all one show's, every order that show has. Below them, the same orders to renumber the
+        files into, which renames them."""
         menu.clear()
         menu.setToolTipsVisible(True)
         self.open_order_menu = menu
+        menu.addAction(tr("The files are numbered in:")).setEnabled(False)
+        self.add_order_actions(menu, renumber=False)
+        renumber = menu.addMenu(tr("Renumber the files into"))
+        renumber.setToolTipsVisible(True)
+        self.add_order_actions(renumber, renumber=True)
+
+    def add_order_actions(self, menu, renumber):
+        tip = (tr("Give the selected episodes their numbers in each show's own order of this kind; applying renames them.") if renumber
+               else tr("Look the selected episodes up in each show's own order of this kind, and keep it for the show."))
         for kind, name in ORDER_KINDS.items():
-            action = menu.addAction(tr(name), lambda kind=kind: self.set_episode_order(kind))
-            action.setToolTip(tr("Look the selected episodes up in each show's own order of this kind, and keep it for the show."))
+            action = menu.addAction(tr(name), lambda kind=kind: self.set_episode_order(kind, renumber=renumber))
+            action.setToolTip(tip)
         show = self.selected_show()
         if show is None:
             return
@@ -472,9 +634,9 @@ class ReviewTabs:
             menu.addAction(tr("No other orders")).setEnabled(False)
         current = {item.episode_order for item in self.target_items()}
         for order, name, _ in orders:
-            action = menu.addAction(name, lambda order=order, name=name: self.set_episode_order(chosen=(order, name)))
-            action.setCheckable(True)
-            action.setChecked(current == {order})
+            action = menu.addAction(name, lambda order=order, name=name: self.set_episode_order(chosen=(order, name), renumber=renumber))
+            action.setCheckable(not renumber)
+            action.setChecked(not renumber and current == {order})
 
     def selected_show(self):
         """(order_key(), series name, source) when the selected files are matched episodes of one show, else None."""
@@ -521,10 +683,11 @@ class ReviewTabs:
             action.setCheckable(True)
             action.setChecked(kind == current)
 
-    def set_episode_order(self, kind="aired", chosen=None):
+    def set_episode_order(self, kind="aired", chosen=None, renumber=False):
         """Number the selected TV files' shows in their own order of `kind`, from ORDER_KINDS, or in the `chosen`
         (order, name) of their one show, and keep it for each show. A show without an order of that kind keeps its
-        usual order, and its files are marked to check."""
+        usual order, and its files are marked to check. With `renumber`, the files keep their episodes and get their
+        numbers in that order instead, so applying renames them."""
         if self.busy:
             return
         self.save_current()
@@ -548,7 +711,7 @@ class ReviewTabs:
                 try:
                     found = chosen if chosen is not None else order_of_kind(client.episode_orders(identifier), kind)
                 except Exception as error:
-                    outcomes += [(item, key, None, client.redact(error)) for item in files]
+                    outcomes += [(item, key, None, client.redact(error), None) for item in files]
                     continue
                 for item in files:
                     if control.cancelled:
@@ -558,24 +721,34 @@ class ReviewTabs:
                     series = item.values.get("series") or item.query
                     candidate = Candidate({"id": identifier, "name": series}, item.match_confidence or "exact", source=source)
                     try:
-                        result = fetch_candidate(client, item, candidate, tvmaze, {key: found or ("", "")})
-                        outcomes.append((item, key, found, result))
+                        numbers = None
+                        if renumber and found is not None:
+                            # The episode the file is now, by its usual numbers, then where it sits in the new order.
+                            aired = client.aired_episode(identifier, item) if item.episode_order else (item.season, item.episode)
+                            if aired is None:
+                                raise ValueError(tr("{v0} cannot tell which episode this is in its current order.").format(v0=SOURCE_NAMES.get(source, source)))
+                            numbers = client.order_position(identifier, found[0], *aired)
+                        numbered = replace(item, season=numbers[0], episode=numbers[1]) if numbers else item
+                        result = fetch_candidate(client, numbered, candidate, tvmaze, {key: found or ("", "")})
+                        outcomes.append((item, key, found, result, numbers))
                     except Exception as error:
-                        outcomes.append((item, key, found, client.redact(error)))
+                        outcomes.append((item, key, found, client.redact(error), None))
             control.report(len(items), len(items))
             return outcomes
 
-        self.run_worker(refetch, lambda outcomes: self.episode_order_fetched(outcomes, kind, chosen), "", "Fetching episodes in the chosen order…",
-                        progress=True)
+        self.run_worker(refetch, lambda outcomes: self.episode_order_fetched(outcomes, kind, chosen, renumber), "",
+                        "Fetching episodes in the chosen order…", progress=True)
 
-    def episode_order_fetched(self, outcomes, kind, chosen=None):
+    def episode_order_fetched(self, outcomes, kind, chosen=None, renumber=False):
         rows, changed, missing = [], [], set()
-        for item, key, found, outcome in outcomes:
+        for item, key, found, outcome, numbers in outcomes:
             if isinstance(outcome, str):
                 rows.append((item.path.name, tr("Kept previous match"), outcome))
                 continue
             if found is not None:
                 appsettings.remember_episode_order(self.settings, key, *found)
+            if numbers:
+                item.season, item.episode = numbers
             confidence = item.match_confidence
             self.set_match(item, outcome)
             item.match_confidence = confidence
@@ -589,8 +762,9 @@ class ReviewTabs:
             changed.append(item)
         self.refresh()
         self.load_current()
-        message = plural(len(changed), "{v0} episode now uses {v1}.", "{v0} episodes now use {v1}.").format(
-            v0=len(changed), v1=chosen[1] if chosen and chosen[0] else order_kind_words(kind))
+        words = ("{v0} episode renumbered into {v1}; applying renames it.", "{v0} episodes renumbered into {v1}; applying renames them.") if renumber \
+            else ("{v0} episode now uses {v1}.", "{v0} episodes now use {v1}.")
+        message = plural(len(changed), *words).format(v0=len(changed), v1=chosen[1] if chosen and chosen[0] else order_kind_words(kind))
         if rows:
             ResultsDialog("Episode order", message, rows, self).exec()
         self.read_details_for_names(changed, "" if rows else message)
