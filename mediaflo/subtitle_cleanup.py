@@ -141,8 +141,13 @@ def balanced_break(text):
 
 
 def fix_ocr(lines, context):
-    """Errors from reading picture subtitles, where a capital I becomes a lower-case l. English only."""
-    if context.get("language", "en") not in ("en", ""):
+    """Errors from reading picture subtitles. In English a capital I becomes a lower-case l; in French the Il that
+    starts so many sentences becomes ]], [[, |l, or ||."""
+    language = context.get("language", "en")
+    if language == "fr":
+        # At the start of a word only, so Ils, Il's, and Il y a are found but nothing inside a word is changed.
+        return [re.sub(r"(?<![\w\[\]|])(?:\]\]|\[\[|\|l|\|\|)(?=[a-zà-ÿ'’]|\s+[a-zà-ÿ])", "Il", line) for line in lines]
+    if language not in ("en", ""):
         return lines
     fixed = []
     for line in lines:
@@ -388,7 +393,7 @@ FIXES = {
     "formatting": ("Remove all formatting", "Remove every tag: italics, bold, underline, fonts, and positions.", False, remove_formatting),
     "hearing": ("Remove text for the hearing impaired", "Remove [sounds], (sounds), and speaker names such as JOHN:.", False, remove_hearing_impaired),
     "music": ("Fix music notes (♪)", "Put back ♪ where it was read as J, #, ¶, or other punctuation around song lyrics.", True, fix_music_notes),
-    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l.", True, fix_ocr),
+    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il.", True, fix_ocr),
     "spaces": ("Fix missing spaces", "Add the space missing after a comma, full stop, or other punctuation.", True, fix_missing_spaces),
     "extra_spaces": ("Remove extra spaces", "Remove double spaces, spaces at the ends of lines, and spaces before punctuation.", True, remove_extra_spaces),
     "replace": ("Your replacements", "Replace text from your own list in Settings → Subtitles, such as a name that is always misspelled.", False, apply_replacements),
@@ -415,11 +420,17 @@ def timestamp(value):
     return f"{hours:02d}:{minutes:02d}:{seconds:02d},{fraction:03d}"
 
 
-def clean(data, fixes, language="", skip=frozenset(), options=None):
+def fix_name(key):
+    """What a change is called: a fix's name, or Your edit for text typed in the preview."""
+    return FIXES[key][0] if key in FIXES else "Your edit"
+
+
+def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
     """Clean SRT bytes with the fixes in `fixes`, keys of FIXES, leaving out the (cue, fix) pairs in `skip`. Returns
     Cleaned with the new text and every change. `options` holds what some fixes need: "ignored_words", a set of
     words spelling leaves alone; "replacements", [(find, replace)]; and for timing, "shift_ms" and "frame_rates",
-    (from, to)."""
+    (from, to). `edits` holds text typed for cues, by cue number, which becomes their text after the fixes, as a change
+    of its own, "edit"."""
     options = options or {}
     text, utf8 = decode(data)
     changes = []
@@ -442,6 +453,13 @@ def clean(data, fixes, language="", skip=frozenset(), options=None):
             if fixed != cue.lines:
                 changes.append(Change(cue.number, key, "\n".join(cue.lines), "\n".join(fixed)))
                 cue.lines = fixed
+    for cue in cues:
+        edited = (edits or {}).get(cue.number)
+        if edited is not None and (cue.number, "edit") not in skip:
+            lines = edited.split("\n")
+            if lines != cue.lines:
+                changes.append(Change(cue.number, "edit", "\n".join(cue.lines), edited))
+                cue.lines = lines
     if "timing" in fixes and (0, "timing") not in skip and cues:
         shift, rates = options.get("shift_ms", 0), options.get("frame_rates")
         scale = rates[0] / rates[1] if rates and rates[0] and rates[1] and rates[0] != rates[1] else 1

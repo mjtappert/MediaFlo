@@ -12,11 +12,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
+from PySide6.QtTest import QTest
 
 from mediaflo import __version__, appsettings
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
-from mediaflo.subtitle_cleanup import DEFAULT_FIXES
+from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
 from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
@@ -629,6 +630,61 @@ class BatchWorkflowTests(unittest.TestCase):
         from mediaflo.history import undo_entry
         self.assertEqual(undo_entry(batch["entries"][0]), [])
         self.assertEqual(subtitle.read_bytes(), original)
+
+    def test_a_change_can_be_corrected_by_hand_in_the_preview(self):
+        from mediaflo.cleanup_dialog import SubtitleCleanupDialog
+        subtitle = self.folder / "Show - S01E01.en.srt"
+        subtitle.write_bytes(b"1\r\n00:00:01,000 --> 00:00:02,000\r\nlt's late,isn't it?\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nJ Song J\r\n")
+        dialog = SubtitleCleanupDialog([(subtitle, "en")], {"ocr", "spaces", "music"}, self.window)
+        self.addCleanup(dialog.deleteLater)
+
+        deadline = time.monotonic() + 10
+        while not dialog.results and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        node = dialog.changes.topLevelItem(0)
+        rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
+        self.assertEqual(list(rows), ["#1 · Fix common OCR errors", "#1 · Fix missing spaces", "#2 · Fix music notes (♪)"])
+        self.assertTrue(rows["#1 · Fix missing spaces"].flags() & Qt.ItemFlag.ItemIsEditable)
+        rows["#2 · Fix music notes (♪)"].setCheckState(0, Qt.CheckState.Unchecked)
+        dialog.results = {}
+        rows["#1 · Fix missing spaces"].setText(2, "It's late, isn't it? / Yes.")
+        deadline = time.monotonic() + 10
+        while not dialog.results and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        node = dialog.changes.topLevelItem(0)
+        rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
+        self.assertEqual(rows["#1 · Your edit"].text(2), "It's late, isn't it? / Yes.")
+        # The change left out stays left out once the changes are worked out again.
+        self.assertEqual(rows["#2 · Fix music notes (♪)"].checkState(0), Qt.CheckState.Unchecked)
+        (path, data, language, fixes, skip, options, edits), = dialog.chosen()
+        self.assertEqual((edits, skip), ({1: "It's late, isn't it?\nYes."}, frozenset({(2, "music")})))
+        cleaned = clean(data, fixes, language, skip, options, edits)
+        self.assertEqual(cleaned.text, "1\r\n00:00:01,000 --> 00:00:02,000\r\nIt's late, isn't it?\r\nYes.\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nJ Song J\r\n")
+
+    def test_the_cleanup_window_opens_large_and_can_fill_the_screen(self):
+        from mediaflo.cleanup_dialog import SubtitleCleanupDialog
+        dialog = SubtitleCleanupDialog([], set(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        available = self.window.screen().availableGeometry()
+        self.assertEqual((dialog.width(), dialog.height()), (min(1800, int(available.width() * 0.9)), min(1100, int(available.height() * 0.9))))
+        self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
+        dialog.show()
+        self.app.processEvents()
+        dialog.full_screen.click()
+        self.app.processEvents()
+        self.assertTrue(dialog.isFullScreen())
+        self.assertEqual(dialog.full_screen.text(), "Exit full screen")
+        # Esc puts it back rather than closing it.
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        self.app.processEvents()
+        self.assertFalse(dialog.isFullScreen())
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.full_screen.text(), "Full screen")
+        QTest.keyClick(dialog, Qt.Key.Key_F11)
+        self.app.processEvents()
+        self.assertTrue(dialog.isFullScreen())
 
     def test_other_subtitle_formats_are_converted_to_srt_and_linked(self):
         video = self.folder / "Show - S01E01.mp4"

@@ -566,14 +566,14 @@ class ReviewTabs:
 
         def write(control):
             logs, problems = [], []
-            for index, (path, data, language, fixes, skip, options) in enumerate(chosen):
+            for index, (path, data, language, fixes, skip, options, edits) in enumerate(chosen):
                 control.report(index, len(chosen))
                 try:
                     # A file changed since it was checked is left alone rather than overwritten.
                     if path.read_bytes() != data:
                         problems.append((path.name, tr("It changed since it was checked, so it was left alone.")))
                         continue
-                    cleaned = clean(data, fixes, language, skip, options)
+                    cleaned = clean(data, fixes, language, skip, options, edits)
                     if not cleaned.changes:
                         continue
                     temp = path.with_name(f".mediaflo-{path.name}")
