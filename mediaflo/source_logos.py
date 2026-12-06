@@ -87,7 +87,12 @@ class SourceLogo(QLabel):
 
     def set_source(self, source, url=""):
         self.source, self.url = source, url or SITES.get(source, "")
-        self.setVisible(bool(source))
+        # Showing a logo that is not in a window yet would open it as a window of its own for a moment, which flickers
+        # on Windows; one placed in a window later shows with it.
+        if not source:
+            self.hide()
+        elif not self.isWindow():
+            self.show()
         self.draw()
 
     def draw(self):

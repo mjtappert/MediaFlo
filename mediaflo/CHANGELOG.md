@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.7.1
+
+Music notes that come in pairs, and windows that open without flickering on Windows.
+
+### Fixes
+
+- **Music notes come in pairs.** Lyrics that start with ♪ now end with one too, and the other way round, in a line or a whole subtitle.
+- **More look-alikes become ♪:** OCR's `i'J`, `l'J`, `'J`, and `J'`; `s`, `&`, and `[` `]` around lyrics or beside another note; and `I`, `l`, `|`, or `1` at the end of lyrics that start with a note. Sound descriptions such as `[ door creaks ]` and words such as "J. Edgar" or "So am I" are left alone.
+- **No more flicker on Windows.** Opening Settings, the welcome window, Review changes, Match selected, or Clean up subtitles no longer flashes small empty windows before the window appears.
+
 ## 1.7.0
 
 Subtitle cleanup, conversion to SRT, renumbering into another episode order, and the TVmaze logo.
