@@ -156,51 +156,120 @@ def fix_ocr(lines, context):
     return fixed
 
 
-# What a ♪ is often read as. Only seen in pairs, at both ends of a line or a cue, are they taken as notes; the ones in
-# SINGLE_NOTES are also taken alone once the file has shown it uses them for notes.
-NOTE_LOOKALIKES = "Jj#¶*|$&♫♩fĴ"
-SINGLE_NOTES = "Jj#¶♫♩|"
-NOTE_PAIR = re.compile(rf"^(\s*(?:<[^>]+>)*)([{re.escape(NOTE_LOOKALIKES)}])\s+(.+?)\s+([{re.escape(NOTE_LOOKALIKES)}])((?:<[^>]+>)*\s*)$")
+# What a ♪ is often read as, in three kinds. A strong look-alike, such as J or an OCR's i'J, is a note at either end of
+# lyrics; a weak one, such as s, &, or a bracket, only beside a strong one or a ♪, or around words that read like lyrics;
+# an end-only one, such as I or |, only at the end of lyrics that start with a note. Notes come in pairs, so a line or
+# subtitle that starts with one ends with one too.
+STRONG_NOTE = r"[iIl1|]?['’`]?[Jj]['’`]?|[#¶♫♩Ĵ]"
+WEAK_NOTE = r"[sS&*$f|\[\]]"
+END_NOTE = r"[Il1|]"
+NOTE_START = rf"(?:♪|{STRONG_NOTE}|{WEAK_NOTE})"
+NOTE_END = rf"(?:♪|{STRONG_NOTE}|{WEAK_NOTE}|{END_NOTE})"
+# What may come before a starting note or after an ending one: tags, a dialogue dash, and spaces.
+NOTE_LEAD = r"\s*(?:<[^>]+>)*(?:[-–]\s*)?(?:<[^>]+>)*"
+NOTE_TRAIL = r"(?:<[^>]+>)*\s*"
+NOTE_PAIR = re.compile(rf"^({NOTE_LEAD})({NOTE_START})\s+(.+?)\s+({NOTE_END})({NOTE_TRAIL})$")
+NOTE_AT_START = re.compile(rf"^({NOTE_LEAD})({NOTE_START})\s+")
+NOTE_AT_END = re.compile(rf"\s+({NOTE_END})({NOTE_TRAIL})$")
+
+
+def note_kind(token):
+    """"note" for ♪, or "strong", "weak", or "end" for the kind of look-alike it is."""
+    if token in ("♪",):
+        return "note"
+    if re.fullmatch(STRONG_NOTE, token):
+        return "strong"
+    if re.fullmatch(WEAK_NOTE, token):
+        return "weak"
+    return "end"
+
+
+def reads_like_lyrics(text):
+    """Words that read like a line of a song rather than a sound, such as [ door creaks ]: three words or more, in
+    ordinary capitals."""
+    text = visible(text).strip()
+    return len(text.split()) >= 3 and text[:1].isupper() and not text.isupper()
+
+
+def is_note_pair(first, last, inner):
+    """Whether look-alikes `first` and `last` around `inner` are notes."""
+    kinds = note_kind(first), note_kind(last)
+    if kinds == ("note", "note"):
+        return False
+    if kinds[0] == "end":
+        return False
+    if kinds[1] == "end":
+        return kinds[0] in ("note", "strong") and len(visible(inner).split()) >= 2
+    if "note" in kinds or "strong" in kinds:
+        return True
+    return reads_like_lyrics(inner)
 
 
 def note_evidence(cues):
-    """The look-alikes this file uses for ♪: those seen at both ends of a line or a cue."""
+    """The look-alikes this file uses for ♪: the strong and weak ones seen as pairs at both ends of a line or a cue."""
     found = set()
     for cue in cues:
         for line in cue.lines:
             match = NOTE_PAIR.match(line)
-            if match:
+            if match and is_note_pair(match.group(2), match.group(4), match.group(3)):
                 found.update({match.group(2), match.group(4)})
         if len(cue.lines) > 1:
-            first = re.match(rf"^\s*(?:<[^>]+>)*([{re.escape(NOTE_LOOKALIKES)}])\s", cue.lines[0])
-            last = re.search(rf"\s([{re.escape(NOTE_LOOKALIKES)}])(?:<[^>]+>)*\s*$", cue.lines[-1])
-            if first and last:
-                found.update({first.group(1), last.group(1)})
-    return found
+            first, last = NOTE_AT_START.match(cue.lines[0]), NOTE_AT_END.search(cue.lines[-1])
+            if first and last and is_note_pair(first.group(2), last.group(1), " ".join(cue.lines)):
+                found.update({first.group(2), last.group(1)})
+    return {token for token in found if note_kind(token) in ("strong", "weak")}
 
 
 def fix_music_notes(lines, context):
-    """Put back ♪ where it was read as J, #, ¶, or other punctuation at the start and end of song lyrics."""
+    """Put back ♪ where it was read as J, #, ¶, s, a bracket, or other characters at the start and end of song lyrics,
+    and give lyrics that start or end with a note the other one too."""
     lines = [line.replace("â™ª", "♪").replace("â™«", "♫") for line in lines]
     evidence = context.get("note_evidence", set())
     fixed = []
     for line in lines:
         match = NOTE_PAIR.match(line)
-        if match:
+        if match and is_note_pair(match.group(2), match.group(4), match.group(3)):
             line = f"{match.group(1)}♪ {match.group(3)} ♪{match.group(5)}"
         fixed.append(line)
     if len(fixed) > 1:
-        first = re.match(rf"^(\s*(?:<[^>]+>)*)([{re.escape(NOTE_LOOKALIKES)}])\s", fixed[0])
-        last = re.search(rf"\s([{re.escape(NOTE_LOOKALIKES)}])((?:<[^>]+>)*\s*)$", fixed[-1])
-        if first and last:
+        first, last = NOTE_AT_START.match(fixed[0]), NOTE_AT_END.search(fixed[-1])
+        if first and last and is_note_pair(first.group(2), last.group(1), " ".join(fixed)):
             fixed[0] = first.group(1) + "♪ " + fixed[0][first.end():]
             fixed[-1] = fixed[-1][:last.start()] + " ♪" + last.group(2)
-    singles = "".join(token for token in evidence if token in SINGLE_NOTES)
-    if singles:
-        pattern = re.escape(singles)
-        fixed = [re.sub(rf"\s([{pattern}])((?:<[^>]+>)*\s*)$", r" ♪\2", re.sub(rf"^(\s*(?:<[^>]+>)*)([{pattern}])\s", r"\1♪ ", line))
-                 for line in fixed]
-    return fixed
+    if evidence:
+        # Look-alikes the file has shown it uses for notes are notes alone too, at a line's start or end.
+        def single_start(match):
+            return match.group(1) + "♪ " if match.group(2) in evidence else match.group(0)
+
+        def single_end(match):
+            return " ♪" + match.group(2) if match.group(1) in evidence else match.group(0)
+        fixed = [NOTE_AT_END.sub(single_end, NOTE_AT_START.sub(single_start, line, count=1), count=1) for line in fixed]
+    return pair_notes(fixed)
+
+
+def pair_notes(lines):
+    """Lyrics that start with ♪ end with one, and the other way round: a look-alike at the other end becomes ♪, and
+    otherwise one is added."""
+    if not lines or not visible(" ".join(lines)).strip(" ♪♫"):
+        return lines
+    lines = list(lines)
+    starts = re.match(rf"^{NOTE_LEAD}♪\s", lines[0])
+    ends = re.search(rf"\s♪{NOTE_TRAIL}$", lines[-1])
+    if starts and not ends:
+        last = NOTE_AT_END.search(lines[-1])
+        if last and note_kind(last.group(1)) != "note":
+            lines[-1] = lines[-1][:last.start()] + " ♪" + last.group(2)
+        else:
+            trail = re.search(rf"{NOTE_TRAIL}$", lines[-1])
+            lines[-1] = lines[-1][:trail.start()].rstrip() + " ♪" + trail.group(0).strip()
+    elif ends and not starts:
+        first = NOTE_AT_START.match(lines[0])
+        if first and note_kind(first.group(2)) not in ("note", "end"):
+            lines[0] = first.group(1) + "♪ " + lines[0][first.end():]
+        else:
+            lead = re.match(NOTE_LEAD, lines[0])
+            lines[0] = lead.group(0) + "♪ " + lines[0][lead.end():].lstrip()
+    return lines
 
 
 def remove_hearing_impaired(lines, context):

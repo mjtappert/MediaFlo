@@ -28,13 +28,27 @@ class SubtitleCleanupTests(unittest.TestCase):
         context = {"note_evidence": note_evidence(cues)}
         self.assertEqual(context["note_evidence"], {"J"})
         self.assertEqual([fix_music_notes(cue.lines, context) for cue in cues],
-                         [["♪ Somewhere over the rainbow ♪"], ["♪ Way up high", "and the dreams ♪"], ["♪ That you dare to dream"]])
+                         [["♪ Somewhere over the rainbow ♪"], ["♪ Way up high", "and the dreams ♪"], ["♪ That you dare to dream ♪"]])
         self.assertEqual(fix_music_notes(["# Happy birthday to you #", "â™ª Garbled â™ª"], {}), ["♪ Happy birthday to you ♪", "♪ Garbled ♪"])
         self.assertEqual(fix_music_notes(["<i>¶ In italics ¶</i>"], {}), ["<i>♪ In italics ♪</i>"])
 
+    def test_more_look_alikes_and_notes_come_in_pairs(self):
+        cases = {"i'J Way up high i'J": "♪ Way up high ♪", "l'J A land I heard of 'J": "♪ A land I heard of ♪",
+                 "♪ Take my love, take my land I": "♪ Take my love, take my land ♪", "♪ Take me where I cannot stand": "♪ Take me where I cannot stand ♪",
+                 "Once in a lullaby ♪": "♪ Once in a lullaby ♪", "[ Take my love, take my land ]": "♪ Take my love, take my land ♪",
+                 "s Take me where I cannot stand s": "♪ Take me where I cannot stand ♪", "& Burn the land and boil the sea &": "♪ Burn the land and boil the sea ♪",
+                 "J You can't take the sky from me s": "♪ You can't take the sky from me ♪", "- J Hey, there J": "- ♪ Hey, there ♪"}
+        self.assertEqual({line: fix_music_notes([line], {})[0] for line in cases}, cases)
+        self.assertEqual(fix_music_notes(["♪ Take my love, take my land", "Take me where I cannot stand"], {}),
+                         ["♪ Take my love, take my land", "Take me where I cannot stand ♪"])
+        # A weak look-alike alone counts once the file has shown it uses it for notes.
+        cues = parse("1\n00:00:01,000 --> 00:00:02,000\ns Take my love, take my land s\n\n2\n00:00:03,000 --> 00:00:04,000\ns Take me where I cannot stand\n")
+        self.assertEqual(fix_music_notes(cues[1].lines, {"note_evidence": note_evidence(cues)}), ["♪ Take me where I cannot stand ♪"])
+
     def test_letters_and_punctuation_that_are_not_notes_are_left_alone(self):
         # Without lyrics seen in pairs, one J or # at a line's edge is not taken as a note.
-        lines = ["J. Edgar was here.", "We're #1", "J and I left.", "Plan B, J", "It costs $5 & more"]
+        lines = ["J. Edgar was here.", "We're #1", "J and I left.", "J and I", "Plan B, J", "It costs $5 & more", "So am I", "s", "♪",
+                 "[ door creaks ]", "[ MUSIC PLAYING LOUDLY ]", "& so on &"]
         self.assertEqual(fix_music_notes(lines, {"note_evidence": set()}), lines)
         self.assertEqual(fix_music_notes(["Is it you ?"], {"note_evidence": {"J"}}), ["Is it you ?"])
 
