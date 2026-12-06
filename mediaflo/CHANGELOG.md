@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.7.3
+
+Correcting subtitles by hand in the cleanup preview now works. 1.7.2 was not released on its own; its changes are below.
+
+### Fixes
+
+- **Correcting a subtitle opens a window of its own.** Double-click a change, or right-click it and choose **Correct this subtitle…**, to type what the subtitle should say, with its line breaks and what it said before for reference. Before, the text was typed into the narrow After column, where it was squeezed and hard to read on Linux, and could be lost if Apply was clicked while typing.
+- **Your correction is shown at once.** The **Your edit** change is listed right after the subtitle's other changes, in bold, and selected, instead of after every other change in the file.
+
 ## 1.7.2
 
 Correct subtitles yourself in the cleanup preview, a full-screen cleanup window, and French OCR fixes.
