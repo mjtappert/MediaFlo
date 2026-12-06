@@ -6,14 +6,17 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QMenu,
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
                                QScrollArea, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .cards import Card, dialog_shell, hint
 from .i18n import plural, tr
-from .subtitle_cleanup import FIXES, FRAME_RATES, clean
+from .subtitle_cleanup import FIXES, FRAME_RATES, clean, fix_name
+
+# Lines of a subtitle as the preview shows them, on one line.
+LINE_BREAK = " / "
 from .workers import Worker
 
 
@@ -25,7 +28,7 @@ def corrected_words(before, after):
 
 
 def one_line(text):
-    return " / ".join(part for part in text.split("\n")) or tr("(empty)")
+    return LINE_BREAK.join(part for part in text.split("\n")) or tr("(empty)")
 
 
 class SubtitleCleanupDialog(QDialog):
@@ -36,11 +39,17 @@ class SubtitleCleanupDialog(QDialog):
     def __init__(self, files, fixes, parent=None, options=None, ignore=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Clean up subtitles"))
+        # A maximize button too, where the desktop shows one.
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.fit_to_screen(parent)
         self.options = {"ignored_words": set(), "replacements": [], **(options or {})}
         self.ignore = ignore
         self.files = list(files)
         self.results = {}
+        # Text typed for subtitles, {path: {cue: text}}, and the changes left out, {(path, cue, fix)}; both are kept
+        # when the fixes are changed and the changes worked out again.
+        self.edits = {}
+        self.unticked = set()
         self.alive = True
         self.generation = 0
         layout, bar = dialog_shell(self, tr("Clean up subtitles"), plural(
@@ -110,11 +119,13 @@ class SubtitleCleanupDialog(QDialog):
         self.changes.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.changes.setUniformRowHeights(True)
         self.changes.setStyleSheet("QTreeWidget#cleanupChanges::item { padding: 3px 0; }")
-        self.changes.itemChanged.connect(self.update_buttons)
+        self.changes.itemChanged.connect(self.change_edited)
+        self.changes.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
+        self.changes.itemDoubleClicked.connect(self.edit_after)
         self.changes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.changes.customContextMenuRequested.connect(self.show_change_menu)
         right.addWidget(self.changes, 1)
-        right.addWidget(hint(tr("Untick a change to leave it out. A whole file can be ticked or unticked at once. Right-click a spelling change to always leave a word alone.")))
+        right.addWidget(hint(tr("Untick a change to leave it out. Double-click a change's After text to correct it yourself, with / between lines. Right-click a spelling change to always leave a word alone.")))
         body.addLayout(right, 1)
         layout.addLayout(body, 1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -122,19 +133,49 @@ class SubtitleCleanupDialog(QDialog):
         self.apply_button.setObjectName("primary")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
+        # The changes are easier to read with the whole screen; F11 does the same.
+        self.full_screen = QPushButton(tr("Full screen"))
+        self.full_screen.setCheckable(True)
+        self.full_screen.setToolTip(tr("Fill the screen with this window (F11). Esc puts it back."))
+        self.full_screen.clicked.connect(self.toggle_full_screen)
+        QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=self.toggle_full_screen)
+        bar.addWidget(self.full_screen)
         bar.addStretch()
         bar.addWidget(self.buttons)
         self.analyse()
 
     def fit_to_screen(self, parent):
-        """Open at a comfortable size, but never larger than the screen the window opens on."""
+        """Open large, most of the screen the window opens on, but not overwhelming on a very large one."""
         screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
-        width, height = 1100, 700
+        width, height = 1400, 900
         if available is not None:
-            width, height = min(width, int(available.width() * 0.92)), min(height, int(available.height() * 0.88))
+            width, height = min(1800, int(available.width() * 0.9)), min(1100, int(available.height() * 0.9))
         self.setMinimumSize(min(640, width), min(420, height))
         self.resize(width, height)
+        if available is not None:
+            self.move(available.center() - self.rect().center())
+
+    def toggle_full_screen(self, *_args):
+        """Fill the screen with the window, or put it back."""
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.WindowStateChange and hasattr(self, "full_screen"):
+            full = self.isFullScreen()
+            self.full_screen.setText(tr("Exit full screen") if full else tr("Full screen"))
+            self.full_screen.setChecked(full)
+
+    def keyPressEvent(self, event):
+        # Esc leaves full screen first, rather than closing the window.
+        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+            self.showNormal()
+            return
+        super().keyPressEvent(event)
 
     def chosen_fixes(self):
         return {key for key, box in self.boxes.items() if box.isChecked()}
@@ -172,6 +213,7 @@ class SubtitleCleanupDialog(QDialog):
         """Work out the changes the ticked fixes make, in the background; a newer request replaces an older one."""
         self.generation += 1
         generation, fixes, files, options = self.generation, self.chosen_fixes(), list(self.files), self.chosen_options()
+        edits = {path: dict(cues) for path, cues in self.edits.items()}
         self.status.setText(tr("Checking the subtitles…"))
         self.apply_button.setEnabled(False)
         self.changes.clear()
@@ -181,7 +223,7 @@ class SubtitleCleanupDialog(QDialog):
             for path, language in files:
                 try:
                     data = Path(path).read_bytes()
-                    results[path] = (data, language, clean(data, fixes, language, options=options), "")
+                    results[path] = (data, language, clean(data, fixes, language, options=options, edits=edits.get(path)), "")
                 except Exception as error:
                     results[path] = (None, language, None, str(error))
             return results
@@ -214,10 +256,16 @@ class SubtitleCleanupDialog(QDialog):
             node.setFont(0, font)
             for change in cleaned.changes:
                 where = tr("File") if change.cue == 0 else tr("#{v0}").format(v0=change.cue)
-                child = QTreeWidgetItem([f"{where} · {tr(FIXES[change.fix][0])}", one_line(change.before), one_line(change.after)])
+                child = QTreeWidgetItem([f"{where} · {tr(fix_name(change.fix))}", one_line(change.before), one_line(change.after)])
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                child.setCheckState(0, Qt.CheckState.Checked)
+                ticked = (path, change.cue, change.fix) not in self.unticked
+                child.setCheckState(0, Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
                 child.setData(0, Qt.ItemDataRole.UserRole, (change.cue, change.fix))
+                # The text a change leaves, for telling when it has been typed over.
+                child.setData(2, Qt.ItemDataRole.UserRole, one_line(change.after))
+                if self.editable(change):
+                    child.setFlags(child.flags() | Qt.ItemFlag.ItemIsEditable)
+                    child.setToolTip(0, tr("Double-click the After text to correct it yourself."))
                 child.setToolTip(1, html.escape(change.before))
                 child.setToolTip(2, html.escape(change.after))
                 node.addChild(child)
@@ -225,6 +273,33 @@ class SubtitleCleanupDialog(QDialog):
             node.setExpanded(True)
         self.changes.blockSignals(False)
         self.update_buttons()
+
+    @staticmethod
+    def editable(change):
+        """Whether a change's text can be typed over: changes to a subtitle's text, not to its times or the file."""
+        return change.cue != 0 and (change.fix == "edit" or FIXES.get(change.fix, (None, None, None, None))[3] is not None)
+
+    def edit_after(self, row, column):
+        if row is not None and row.flags() & Qt.ItemFlag.ItemIsEditable:
+            self.changes.editItem(row, 2)
+
+    def change_edited(self, row, column):
+        """Keep a change ticked or unticked, or use text typed in its After column for its subtitle."""
+        data = row.data(0, Qt.ItemDataRole.UserRole)
+        node = row.parent()
+        if not isinstance(data, tuple) or node is None:
+            self.update_buttons()
+            return
+        path = node.data(0, Qt.ItemDataRole.UserRole)
+        cue, fix = data
+        if column == 0:
+            (self.unticked.discard if row.checkState(0) == Qt.CheckState.Checked else self.unticked.add)((path, cue, fix))
+            self.update_buttons()
+        elif column == 2 and row.text(2) != row.data(2, Qt.ItemDataRole.UserRole):
+            text = "\n".join(part.strip() for part in row.text(2).split(LINE_BREAK.strip()))
+            self.edits.setdefault(path, {})[cue] = text
+            self.unticked.discard((path, cue, "edit"))
+            self.analyse()
 
     def update_buttons(self, *_args):
         files = changes = 0
@@ -244,7 +319,8 @@ class SubtitleCleanupDialog(QDialog):
         self.apply_button.setEnabled(files > 0)
 
     def chosen(self):
-        """[(path, bytes as read, language, fixes, (cue, fix) pairs left out, options)] for the files with ticked changes."""
+        """[(path, bytes as read, language, fixes, (cue, fix) pairs left out, options, edits)] for the files with ticked
+        changes."""
         chosen = []
         for index in range(self.changes.topLevelItemCount()):
             node = self.changes.topLevelItem(index)
@@ -256,7 +332,7 @@ class SubtitleCleanupDialog(QDialog):
                 continue
             skip = frozenset(tuple(row.data(0, Qt.ItemDataRole.UserRole)) for row in rows if row.checkState(0) != Qt.CheckState.Checked)
             data, language, _, _ = self.results[path]
-            chosen.append((path, data, language, frozenset(self.analysed_fixes), skip, self.analysed_options))
+            chosen.append((path, data, language, frozenset(self.analysed_fixes), skip, self.analysed_options, dict(self.edits.get(path, {}))))
         return chosen
 
     def done(self, result):

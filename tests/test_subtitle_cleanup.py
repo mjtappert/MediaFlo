@@ -62,6 +62,20 @@ class SubtitleCleanupTests(unittest.TestCase):
                          ["It's late. I'm sure I know.", "I'll go, if I can. In the end"])
         self.assertEqual(fix_ocr(["l'm French"], {"language": "fr"}), ["l'm French"])
 
+    def test_french_ocr_errors_for_il(self):
+        lines = ["]] est parti.", "[[s sont là.", "|l faut partir, ||s arrivent.", "<i>]] y a</i>", "- ]] l'a vu.", "Prix : 5 || 6", "[[1]]"]
+        self.assertEqual(fix_ocr(lines, {"language": "fr"}),
+                         ["Il est parti.", "Ils sont là.", "Il faut partir, Ils arrivent.", "<i>Il y a</i>", "- Il l'a vu.", "Prix : 5 || 6", "[[1]]"])
+        self.assertEqual(fix_ocr(["]] est parti."], {"language": "en"}), ["]] est parti."])
+
+    def test_text_typed_for_a_subtitle_is_its_final_text(self):
+        data = srt((1, 2, "lt's late"), (3, 4, "Fine."))
+        cleaned = clean(data, {"ocr"}, "en", edits={1: "It is late.\nVery late.", 2: "Fine."})
+        self.assertEqual([(change.cue, change.fix, change.after) for change in cleaned.changes],
+                         [(1, "ocr", "It's late"), (1, "edit", "It is late.\nVery late.")])
+        self.assertIn("It is late.\r\nVery late.", cleaned.text)
+        self.assertNotIn("Very late", clean(data, {"ocr"}, "en", skip={(1, "edit")}, edits={1: "It is late.\nVery late."}).text)
+
     def test_missing_and_extra_spaces(self):
         self.assertEqual(fix_missing_spaces(["Wait,what?Really.Yes.", "I don't know.I'm tired.", "Wait...what"], {}),
                          ["Wait, what? Really. Yes.", "I don't know. I'm tired.", "Wait... what"])
