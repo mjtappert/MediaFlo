@@ -453,7 +453,7 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
             if fixed != cue.lines:
                 changes.append(Change(cue.number, key, "\n".join(cue.lines), "\n".join(fixed)))
                 cue.lines = fixed
-    for cue in cues:
+        # Text typed for the cue comes last, right after its fixes, so it is listed with them.
         edited = (edits or {}).get(cue.number)
         if edited is not None and (cue.number, "edit") not in skip:
             lines = edited.split("\n")

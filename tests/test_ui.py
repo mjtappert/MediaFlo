@@ -631,6 +631,18 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(undo_entry(batch["entries"][0]), [])
         self.assertEqual(subtitle.read_bytes(), original)
 
+    def test_the_correction_window_keeps_line_breaks_and_can_be_cancelled(self):
+        from mediaflo.cleanup_dialog import CorrectionDialog
+        window = CorrectionDialog(3, "lt's late", "It's late,\nisn't it?", self.window)
+        self.addCleanup(window.deleteLater)
+        self.assertEqual(window.windowTitle(), "Correct subtitle #3")
+        self.assertEqual(window.text.toPlainText(), "It's late,\nisn't it?")
+        window.text.setPlainText("\nIt is late,  \nisn't it?\n\n")
+        with patch.object(QDialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.assertEqual(window.ask(), "It is late,\nisn't it?")
+        with patch.object(QDialog, "exec", return_value=QDialog.DialogCode.Rejected):
+            self.assertIsNone(window.ask())
+
     def test_a_change_can_be_corrected_by_hand_in_the_preview(self):
         from mediaflo.cleanup_dialog import SubtitleCleanupDialog
         subtitle = self.folder / "Show - S01E01.en.srt"
@@ -645,10 +657,19 @@ class BatchWorkflowTests(unittest.TestCase):
         node = dialog.changes.topLevelItem(0)
         rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
         self.assertEqual(list(rows), ["#1 · Fix common OCR errors", "#1 · Fix missing spaces", "#2 · Fix music notes (♪)"])
-        self.assertTrue(rows["#1 · Fix missing spaces"].flags() & Qt.ItemFlag.ItemIsEditable)
         rows["#2 · Fix music notes (♪)"].setCheckState(0, Qt.CheckState.Unchecked)
         dialog.results = {}
-        rows["#1 · Fix missing spaces"].setText(2, "It's late, isn't it? / Yes.")
+        asked = []
+
+        def ask(window):
+            # The correction window shows the subtitle as it was read and as the fixes leave it, with its line breaks.
+            asked.append((window.windowTitle(), window.text.toPlainText()))
+            return "It's late, isn't it?\nYes."
+
+        from mediaflo.cleanup_dialog import CorrectionDialog
+        with patch.object(CorrectionDialog, "ask", ask):
+            dialog.changes.itemDoubleClicked.emit(rows["#1 · Fix missing spaces"], 2)
+        self.assertEqual(asked, [("Correct subtitle #1", "It's late, isn't it?")])
         deadline = time.monotonic() + 10
         while not dialog.results and time.monotonic() < deadline:
             self.app.processEvents()
@@ -656,6 +677,13 @@ class BatchWorkflowTests(unittest.TestCase):
         node = dialog.changes.topLevelItem(0)
         rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
         self.assertEqual(rows["#1 · Your edit"].text(2), "It's late, isn't it? / Yes.")
+        # It is listed with the subtitle's other changes, stands out, and is shown at once.
+        self.assertEqual([node.child(row).text(0) for row in range(node.childCount())],
+                         ["#1 · Fix common OCR errors", "#1 · Fix missing spaces", "#1 · Your edit", "#2 · Fix music notes (♪)"])
+        self.assertTrue(rows["#1 · Your edit"].font(2).bold())
+        self.assertIs(dialog.changes.currentItem(), rows["#1 · Your edit"])
+        # Apply waits until the changes have been worked out again.
+        self.assertTrue(dialog.apply_button.isEnabled())
         # The change left out stays left out once the changes are worked out again.
         self.assertEqual(rows["#2 · Fix music notes (♪)"].checkState(0), Qt.CheckState.Unchecked)
         (path, data, language, fixes, skip, options, edits), = dialog.chosen()
