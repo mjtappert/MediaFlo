@@ -131,9 +131,10 @@ def pyinstaller_spec(icon, versions, cli_versions):
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 # keyring finds its Windows Credential Manager backend through its package metadata.
-# The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
+# The spellchecker's word lists, used to clean up subtitles, are data files beside its code. _wmi lets Python's
+# platform module read the Windows version without running cmd /c ver.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
-              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"])
+              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker", "_wmi"], excludes=["tkinter"])
 app = Analysis([{str(HERE / "launch.py")!r}], **common)
 cli = Analysis([{str(HERE / "cli.py")!r}], **common)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r},
