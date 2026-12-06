@@ -158,8 +158,9 @@ def dialog_shell(dialog, title, summary=""):
     heading.setWordWrap(True)
     layout.addWidget(heading)
     dialog.shell_summary = hint(summary)
-    dialog.shell_summary.setVisible(bool(summary))
+    # Placed before it is hidden or shown, so it never opens as a window of its own for a moment.
     layout.addWidget(dialog.shell_summary)
+    dialog.shell_summary.setVisible(bool(summary))
     outer.addWidget(body, 1)
     bar = QFrame()
     bar.setObjectName("dialogBar")

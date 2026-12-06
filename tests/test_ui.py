@@ -11,13 +11,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
 
 from mediaflo import __version__, appsettings
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES
-from mediaflo.dialogs import ApplyPreviewDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.ui import MainWindow, linked_subtitle_labels
@@ -670,6 +670,35 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(appsettings.cleanup_options(self.window.settings)["ignored_words"], {"shiny", "kaylee"})
         self.window.settings.setValue("subtitles/cleanup_fixes", ["music", "spelling", "gone"])
         self.assertEqual(appsettings.cleanup_fixes(self.window.settings), {"music", "spelling"})
+
+    def test_windows_open_without_parts_of_them_flashing_as_windows_of_their_own(self):
+        # A widget shown before it is placed in its window opens as a window of its own for a moment, which flickers
+        # on Windows.
+        from PySide6.QtCore import QObject
+        from mediaflo.cleanup_dialog import SubtitleCleanupDialog
+
+        class Watch(QObject):
+            def __init__(self):
+                super().__init__()
+                self.strays = []
+
+            def eventFilter(self, watched, event):
+                if (event.type() == QEvent.Type.Show and isinstance(watched, QWidget) and watched.isWindow()
+                        and not isinstance(watched, QDialog) and watched is not self_window):
+                    self.strays.append(type(watched).__name__)
+                return False
+
+        self_window = self.window
+        watch = Watch()
+        self.app.installEventFilter(watch)
+        self.addCleanup(self.app.removeEventFilter, watch)
+        for make in (lambda: SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window),
+                     lambda: WelcomeDialog(self.window.settings, self.window), lambda: ApplyPreviewDialog([], "x", self.window),
+                     lambda: SubtitleCleanupDialog([], set(), self.window)):
+            dialog = make()
+            self.addCleanup(dialog.deleteLater)
+            self.app.processEvents()
+        self.assertEqual(watch.strays, [])
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
