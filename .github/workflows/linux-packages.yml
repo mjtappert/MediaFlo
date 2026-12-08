@@ -34,7 +34,11 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       # Qt's X11 libraries are installed so PyInstaller bundles them, and the packages run on systems without them.
       - name: Install Qt's system libraries, gnome-keyring, rpm, and appimagetool
+        # The runner's own mirror sometimes stalls on every package; Ubuntu's main archive goes first, with the runner's
+        # mirror after it, which apt moves on to when a request fails.
         run: |
+          [ -f /etc/apt/apt-mirrors.txt ] && sudo sed -i '1i http://archive.ubuntu.com/ubuntu/' /etc/apt/apt-mirrors.txt
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99mediaflo-retries >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 \
             libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \

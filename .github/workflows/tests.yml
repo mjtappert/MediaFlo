@@ -27,9 +27,13 @@ jobs:
           echo "$RUNNER_TEMP/ffmpeg-n9.1-latest-linux64-gpl-9.1/bin" >> "$GITHUB_PATH"
       - name: Install MKVToolNix and Qt's system libraries
         timeout-minutes: 10
+        # The runner's own mirror sometimes stalls on every package; Ubuntu's main archive goes first, with the runner's
+        # mirror after it, which apt moves on to when a request fails.
         run: |
-          sudo apt-get update -o Acquire::Retries=3
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 mkvtoolnix libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          [ -f /etc/apt/apt-mirrors.txt ] && sudo sed -i '1i http://archive.ubuntu.com/ubuntu/' /etc/apt/apt-mirrors.txt
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99mediaflo-retries >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mkvtoolnix libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - name: Check FFmpeg
         run: ffmpeg -hide_banner -encoders | grep -E " (libx264|mpeg4|aac|ac3) "
       - name: Install Python packages
