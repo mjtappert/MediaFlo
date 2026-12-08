@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,6 +123,32 @@ class MetadataSourceSettingTests(unittest.TestCase):
             self.assertEqual(keystore.load_key(settings), "tmdb-key")
             self.assertEqual(keystore.load_key(settings, "tvdb"), "tvdb-key")
         self.assertEqual(keyring.passwords[(keystore.SERVICE, "tvdb-api-key")], "tvdb-key")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the Linux keyring shortcut")
+class LinuxKeyringTests(unittest.TestCase):
+    def choose(self, **environment):
+        # A fresh Python, since keyring remembers its choice for the life of the process.
+        script = ("import sys, keyring; from mediaflo import keystore; keystore._keyring(); "
+                  "print(type(keyring.get_keyring()).__module__, 'keyring.backends.macOS' in sys.modules)")
+        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60,
+                                cwd=Path(__file__).resolve().parents[1], env={**os.environ, **environment})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.split()
+
+    def test_the_macos_backend_is_not_loaded(self):
+        try:
+            import keyring  # noqa: F401
+        except ImportError:
+            self.skipTest("keyring is not installed")
+        self.assertEqual(self.choose()[1], "False")
+
+    def test_a_keyring_chosen_in_the_environment_is_still_used(self):
+        try:
+            import keyring  # noqa: F401
+        except ImportError:
+            self.skipTest("keyring is not installed")
+        self.assertEqual(self.choose(PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring")[0], "keyring.backends.null")
 
 
 class FakeKeyring:

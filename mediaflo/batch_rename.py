@@ -19,6 +19,106 @@ class RenameEntry:
     subtitles: tuple
 
 
+# Words a disc rip's name has that are not the show's name: THE_FLINTSTONES_THE_COMPLETE_SERIES_DISC_3.Title201_eng_4608.
+DISC_NOISE = re.compile(r"(?i)\b(?:the\s+)?complete\s+(?:series|season|collection)\b|\b(?:disc|disk|dvd|bd|cd|d)\s*\d+\b|\btitle\s*\d+\b|"
+                        r"\b(?:season|series|volume|vol|part)\s*\d+\b|\bs\d{1,2}\b|\b\d+\b|\b(?:eng|fre|fra|ger|deu|spa|ita|jpn)\b")
+SEASON_WORD = re.compile(r"(?i)\b(?:season|series|s)\s*0*(\d{1,2})\b")
+# Release tags, which mix letters and digits like a title code but say how a file was made.
+RELEASE_TAG = re.compile(r"(?i)^(?:\d{3,4}[pi]|[248]k|[xh]26[45]|av1|e?ac3|aac\d*|ddp?\d*|dts\w*|mp[34]|s\d+e\d+|\d+bit|5\.1|7\.1)$")
+DISC_WORD = re.compile(r"(?i)\b(?:disc|disk|dvd)\s*\d|\btitle\s*\d|^track\s*\d")
+
+
+def is_title_code(word):
+    """Whether a word is a code ripping software adds, mixing letters and digits, such as Title201, t00, d3, or a disc
+    label's own code; release tags such as 1080p or x265 are not."""
+    return bool(re.fullmatch(r"(?i)(?=[a-z\d]*[a-z])(?=[a-z\d]*\d)[a-z\d]+", word)) and not RELEASE_TAG.match(word)
+
+
+def rip_name(stem):
+    """The show's name in a ripped file's name: the words before its first title code, without disc words or short
+    labels at their end that are not words. "" when the name has no title code or disc word, as a home video has none."""
+    words = re.sub(r"[._]+|\s-\s", " ", stem).split()
+    # A name run into its number with nothing before it, as in SHOW812, is the show's name.
+    glued = re.fullmatch(r"([A-Za-z]{3,})\d+", words[0]) if words else None
+    if glued and not DISC_NOISE.fullmatch(words[0]):
+        words = [glued.group(1), *words[1:]]
+    cut = next((index for index, word in enumerate(words) if is_title_code(word)), None)
+    if cut is None and not glued and not DISC_WORD.search(" ".join(words)):
+        return ""
+    words = DISC_NOISE.sub(" ", " ".join(words[:cut])).split()
+    all_capitals = " ".join(words) == " ".join(words).upper()
+    # A disc label's abbreviation comes off the end, unless it is all that is left: a short word that is not a common one,
+    # nor, in a name not all in capitals, an acronym such as TAS.
+    while (len(words) > 1 and len(words[-1]) <= 3 and words[-1].lower() not in COMMON_SHORT_WORDS | {"us", "uk"}
+           and (all_capitals or not words[-1].isupper())):
+        words.pop()
+    return " ".join(words)
+
+
+# Short words that are words, not a label's or a show's abbreviation.
+COMMON_SHORT_WORDS = {"a", "an", "the", "of", "and", "or", "in", "on", "at", "to", "for", "with", "by", "from", "my", "me",
+                      "we", "is", "it", "be", "no", "not", "new", "old", "big", "man", "men", "day", "war", "one", "two",
+                      "all", "our", "you", "her", "his", "who", "how", "way", "boy", "girl", "life", "love", "home", "time"}
+
+
+def show_name_words(text):
+    """`text` as a show's name: separators as spaces, and capitals as a title has them when it was all one case. In a
+    name all in capitals, short words other than common ones stay in capitals, as CSI or US."""
+    name = " ".join(re.sub(r"[._]+", " ", text).split()).strip(" -")
+    # A folder's year, as in Firefly (2002), is not part of the name.
+    name = re.sub(r"\s*[(\[](?:19|20)\d{2}[)\]]$", "", name)
+    if name == name.lower():
+        name = " ".join(word.capitalize() for word in name.split())
+        name = re.sub(r"\b(Us|Uk)\b", lambda match: match.group(1).upper(), name)
+    elif name == name.upper():
+        name = " ".join(word if len(word) <= 4 and word.lower() not in COMMON_SHORT_WORDS else word.capitalize() for word in name.split())
+    return name
+
+
+def show_from_names(items):
+    """(show name, season, first episode) read from files' names for a batch rename pattern, or None when they do not
+    show one. A file's match comes first, then an episode's name, then a show folder with season folders, then a
+    ripped file's name before its title code. The name most files give wins; the season and first episode are those the names show,
+    or 1."""
+    from .core import guess, series_folder
+
+    names, seasons, episodes = {}, {}, []
+    for item in items:
+        if sidecar_kind(item.path) == "image":
+            continue
+        found = guessed = guess(item.path)
+        name, season = "", None
+        if item.matched and item.kind == "tv" and item.values.get("series"):
+            name, season, found = item.values["series"], item.season, item
+        elif guessed.kind == "tv" and guessed.query:
+            name, season = guessed.query, guessed.season
+        else:
+            stem = sidecar_stem(item.path) if sidecar_kind(item.path) else item.path.stem
+            words = re.sub(r"[._]+", " ", stem)
+            folder, folder_season = series_folder(item.path)
+            if folder and folder_season is not None:
+                # A show folder with season folders names the show, as in Firefly (2002)/Season 01.
+                name, season = folder, folder_season
+            elif DISC_WORD.search(words) or any(is_title_code(word) for word in words.split()):
+                # A ripped file: the name before its title code, or the folder it is in.
+                season_word = SEASON_WORD.search(words)
+                name, season = rip_name(stem) or folder, int(season_word.group(1)) if season_word else None
+        name = show_name_words(name)
+        if not name:
+            continue
+        key = name.casefold()
+        names.setdefault(key, [0, name])[0] += 1
+        if season:
+            seasons[season] = seasons.get(season, 0) + 1
+        if getattr(found, "kind", "") == "tv" and found.episode:
+            episodes.append(found.episode)
+    if not names:
+        return None
+    name = max(names.values(), key=lambda entry: entry[0])[1]
+    season = max(seasons, key=seasons.get) if seasons else 1
+    return name, season, min(episodes) if episodes else 1
+
+
 def counter_positions(items, share=False):
     """Each file's place in the count. With `share`, files in one folder whose names differ only by a subtitle
     language or -thumb, such as Title201_eng.srt and Title201_fra.srt, take the place of the first of them."""

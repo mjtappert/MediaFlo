@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (
 from .i18n import current_language, plural, tr
 from . import __version__, appsettings, keystore
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
-from .batch_rename import pattern_names, rename_plan
+from .batch_rename import pattern_names, rename_plan, show_from_names
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
-                   rank_artwork_options, subtitle_language, template_error)
+                   rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .history import UNDO_LIMITS, Retention, undo_steps
@@ -765,8 +765,9 @@ class FileOrderControls(QWidget):
 
 
 class BatchRenameDialog(QDialog):
-    def __init__(self, items, peers, options, include_subtitles, parent=None):
+    def __init__(self, items, peers, options, include_subtitles, parent=None, settings=None):
         super().__init__(parent)
+        self.settings = settings
         self.items = list(items)
         self.queue_order = list(items)
         self.peers = peers
@@ -780,6 +781,13 @@ class BatchRenameDialog(QDialog):
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
         self.pattern.setPlaceholderText(tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series))
         pattern_card.add_wide(self.pattern)
+        # The pattern can start from the show's name, read from the files' names; the choice is remembered.
+        self.show_from_names = QCheckBox(tr("Start with the show's name from the filenames"))
+        self.show_from_names.setChecked(settings.value("batch_rename/show_from_names", True, type=bool) if settings is not None else True)
+        self.show_from_names.setToolTip(tr("Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>."))
+        self.show_from_names.toggled.connect(self.show_from_names_toggled)
+        self.suggested = ""
+        pattern_card.add_wide(self.show_from_names)
         counters = QHBoxLayout()
         self.start = QSpinBox()
         self.start.setRange(0, 999999999)
@@ -839,7 +847,30 @@ class BatchRenameDialog(QDialog):
         bar.addWidget(self.buttons)
         self.pattern.textChanged.connect(self.update_preview)
         self.step.valueChanged.connect(self.update_preview)
+        if self.show_from_names.isChecked():
+            self.suggested = self.suggested_pattern()
+            self.pattern.setText(self.suggested)
         self.update_preview()
+
+    def suggested_pattern(self):
+        """A pattern from the show's name the files' names give, with the counter starting at their first episode, or ""."""
+        found = show_from_names(self.items)
+        if found is None:
+            return ""
+        name, season, first = found
+        self.start.setValue(first)
+        return f"{safe_component(name)} - S{season:02d}E<Inc Nr:{first:0{self.width.value()}d}>"
+
+    def show_from_names_toggled(self, on):
+        """Fill in the suggested pattern, or take it away again if it has not been changed."""
+        if self.settings is not None:
+            self.settings.setValue("batch_rename/show_from_names", on)
+        if on and not self.pattern.text().strip():
+            self.suggested = self.suggested_pattern()
+            self.pattern.setText(self.suggested)
+        elif not on and self.suggested and self.pattern.text() == self.suggested:
+            self.pattern.clear()
+            self.suggested = ""
 
     def insert_counter(self):
         start = str(self.start.value()).zfill(self.width.value())

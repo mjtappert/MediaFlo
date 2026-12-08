@@ -904,6 +904,8 @@ FRENCH.update({
     "TV episode order": "Ordre des épisodes TV",
     "No other orders": "Aucun autre ordre",
     "Point at a fix to see what it does.": "Pointez une correction pour voir ce qu'elle fait.",
+    "Start with the show's name from the filenames": 'Commencer par le nom de la série tiré des noms de fichiers',
+    "Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>.": 'Lire la série, la saison et le premier épisode dans les noms ou dossiers des fichiers, comme dans Firefly - S01E<Inc Nr:05>.',
     "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il, and | that should be l, as in |a or e|le.":
         "Anglais : l et i qui devraient être I, comme dans l'm, lt's ou un l seul. Français : ]], [[, |l et || qui devraient être Il, et | qui devrait être l, comme dans |a ou e|le.",
     'Untick a change to leave it out. Double-click a change to correct its subtitle yourself. Right-click a spelling change to always leave a word alone.': "Décochez une modification pour l'ignorer. Double-cliquez sur une modification pour corriger vous-même son sous-titre. Faites un clic droit sur une correction d'orthographe pour toujours laisser un mot tel quel.",

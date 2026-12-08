@@ -142,3 +142,30 @@ class BatchRenameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShowFromNamesTests(unittest.TestCase):
+    def shows(self, *names):
+        from mediaflo.batch_rename import show_from_names
+        return show_from_names([guess(Path(name)) for name in names])
+
+    def test_episodes_ripped_files_and_show_folders_give_the_show(self):
+        self.assertEqual(self.shows("/x/the.office.us.s02e03.720p.mkv", "/x/the.office.us.s02e04.720p.mkv"), ("The Office US", 2, 3))
+        self.assertEqual(self.shows("/x/Firefly - S01E05 - Safe.mkv"), ("Firefly", 1, 5))
+        # Ripped files: the words before a title code, without a disc label's abbreviation or disc words.
+        self.assertEqual(self.shows("/rips/The Jetsons Cs Abc214.mp4", "/rips/The Jetsons Cs Abc215.mp4"), ("The Jetsons", 1, 1))
+        self.assertEqual(self.shows("/rips/THE_JETSONS_CSR_ABC214.mkv"), ("The Jetsons", 1, 1))
+        self.assertEqual(self.shows("/rips/Star Trek Tng S3 Xy091.mkv"), ("Star Trek", 3, 1))
+        self.assertEqual(self.shows("/rips/Frasier Season 4 Disc 2 Title03.mkv"), ("Frasier", 4, 1))
+        self.assertEqual(self.shows("/rips/THE_SIMPSONS_COMPLETE_SERIES_DISC_3.Title201.mkv"), ("The Simpsons", 1, 1))
+        self.assertEqual(self.shows("/rips/Doctor Who/Doctor_Who_t00.mkv", "/rips/Doctor Who/Doctor_Who_t01.mkv"), ("Doctor Who", 1, 1))
+        # A name with nothing but a code is named by its folder; acronyms keep their capitals.
+        self.assertEqual(self.shows("/rips/Batman TAS/B1_t00.mkv"), ("Batman TAS", 1, 1))
+        self.assertEqual(self.shows("/rips/NCIS_D2_T05.mkv"), ("NCIS", 1, 1))
+        self.assertEqual(self.shows("/tv/Firefly (2002)/Season 01/track02.mkv"), ("Firefly", 1, 1))
+        self.assertEqual(self.shows("/rips/JETSONS812.mp4", "/rips/JETSONS813.mp4"), ("Jetsons", 1, 1))
+
+    def test_names_without_a_show_give_nothing(self):
+        self.assertIsNone(self.shows("/x/Home Video 2019-07.mp4", "/x/Vacation.mp4"))
+        self.assertIsNone(self.shows("/x/Dune.2021.1080p.mkv"))
+        self.assertIsNone(self.shows("/x/Some Movie 1080p x265.mkv"))

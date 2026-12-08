@@ -129,7 +129,7 @@ class Applying:
         if not selected:
             QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to rename."))
             return
-        dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self)
+        dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         plan = list(dialog.plan)

@@ -1,5 +1,18 @@
 # Change notes
 
+## 1.7.5
+
+Batch rename starts with the show's name, big folders load much faster, and MediaFlo opens faster on Linux.
+
+### Changes you'll notice
+
+- **Batch rename starts with the show's name.** **Start with the show's name from the filenames**, on by default and remembered, fills in a pattern such as `Firefly - S01E<Inc Nr:01>` when Batch rename opens. The name comes from the files' matches, their filenames, or a show folder with Season folders inside it; disc rips named after the disc keep the show's name and leave out disc, title, and track codes. A season or episode number found in the names is used for the season and the counter's starting number. Edit the pattern as before, or turn the switch off to start with an empty one.
+
+### Fixes
+
+- **Big folders load much faster.** Linking subtitles, artwork, and .nfo files to their videos no longer compares every file with every other one. A folder of 500 episodes with subtitles scans in about half a second instead of about 12, and refreshing the list after a change takes a fraction of a second instead of about 25.
+- **Faster start on Linux.** Finding the system keyring no longer loads the parts of the keyring library meant for Mac and Windows, which looked for Apple libraries by running `ldconfig`, `gcc`, and `ld` each time MediaFlo started. The window opens about a fifth sooner. A keyring chosen with `PYTHON_KEYRING_BACKEND` or keyring's own settings file is still used.
+
 ## 1.7.4
 
 No more flash at launch on Windows, and more French OCR fixes.
