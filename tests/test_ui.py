@@ -784,6 +784,32 @@ class BatchWorkflowTests(unittest.TestCase):
             self.app.processEvents()
         self.assertEqual(watch.strays, [])
 
+    def test_batch_rename_starts_with_the_show_from_the_filenames_and_remembers_the_choice(self):
+        videos = [self.folder / f"the.office.us.s02e{number:02d}.720p.mkv" for number in (3, 4)]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        settings = self.window.settings
+        dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window, settings)
+        self.addCleanup(dialog.deleteLater)
+        self.assertTrue(dialog.show_from_names.isChecked())
+        self.assertEqual(dialog.pattern.text(), "The Office US - S02E<Inc Nr:03>")
+        self.assertEqual(dialog.start.value(), 3)
+        self.assertEqual([entry.target.name for entry in dialog.plan],
+                         ["The Office US - S02E03.mkv", "The Office US - S02E04.mkv"])
+        # Turned off, an unchanged suggestion goes, and the choice is kept for next time.
+        dialog.show_from_names.setChecked(False)
+        self.assertEqual(dialog.pattern.text(), "")
+        self.assertFalse(settings.value("batch_rename/show_from_names", True, type=bool))
+        reopened = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window, settings)
+        self.addCleanup(reopened.deleteLater)
+        self.assertEqual((reopened.show_from_names.isChecked(), reopened.pattern.text()), (False, ""))
+        # A pattern typed by hand is never replaced.
+        reopened.pattern.setText("Mine <Inc Nr:01>")
+        reopened.show_from_names.setChecked(True)
+        self.assertEqual(reopened.pattern.text(), "Mine <Inc Nr:01>")
+
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
         for video in videos:
@@ -1131,6 +1157,8 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
+        self.assertEqual(dialog.pattern.text(), "Flintstones - S01E<Inc Nr:01>")
+        dialog.pattern.clear()
         self.assertFalse(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled())
         dialog.pattern.setText("The Flintstones - S02E")
         dialog.start.setValue(8)
@@ -1180,6 +1208,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
+        dialog.pattern.clear()
         dialog.sort_files("new_asc")
         self.assertIn("valid pattern", dialog.message.text())
         dialog.pattern.setText("<Original> - <Inc Nr:01>")

@@ -5,6 +5,7 @@ import os
 import re
 import struct
 import tempfile
+from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -417,16 +418,28 @@ def unlinked_sidecars(paths, videos, chosen=()):
     one found in a folder with a video's name, such as the artwork MediaFlo saves beside it, is left out; an image
     among the files `chosen` one by one is always listed."""
     chosen = {path_key(path) for path in map(Path, chosen)}
-    folders = {}
+    folders, indexes = {}, {}
     for video in videos:
         folders.setdefault(path_key(video.path.parent), []).append(video)
     unlinked = []
     for path in paths:
-        beside = folders.get(path_key(path.parent), [])
+        folder = path_key(path.parent)
+        beside = folders.get(folder, [])
         if sidecar_kind(path) == "image":
             claimed = path_key(path) not in chosen and any(video.path.stem.casefold() == sidecar_stem(path).casefold() for video in beside)
         else:
-            claimed = any(may_claim_subtitle(path, video) for video in beside)
+            # Only the videos that could share the subtitle's name or episode are asked, as in subtitle_entries.
+            if folder not in indexes:
+                index = FolderIndex(path.parent, [], {path_key(video.path): video for video in beside}, set())
+                index.unnamed = any(not video.matched and not episode_identity(video)[0] for video in beside)
+                indexes[folder] = index
+            index = indexes[folder]
+            stem_key, series_key, number_key = subtitle_keys(path.name)
+            claimed = any(may_claim_subtitle(path, video) for video in index.rivals(path, stem_key, series_key, number_key))
+            if not claimed and index.unnamed:
+                # An unmatched video with no series in its name may claim it once matched by its title; see may_claim_subtitle.
+                series, title, number = episode_identity(guess_cached(Path(split_subtitle_name(path.name)[0] + ".mp4")))
+                claimed = bool(series and (title or number))
         if not claimed:
             unlinked.append(path)
     return unlinked
@@ -1186,6 +1199,96 @@ def folder_videos(folder, candidates, listings=None):
     return videos
 
 
+class FolderIndex:
+    """A folder's videos and subtitles, looked up by what links them, so each video is compared only with the
+    subtitles, and each subtitle only with the videos, that could share a name or an episode. Without it every
+    subtitle would be compared with every video in its folder, which grows with the square of a season's size."""
+
+    def __init__(self, folder, candidates, videos, listed):
+        self.videos = videos
+        self.listed = listed
+        self.subtitles = []
+        # Subtitles by series and episode number, by name without language, and in name order for names starting alike.
+        self.by_episode, self.by_stem = {}, {}
+        for candidate in candidates:
+            if candidate.suffix.lower() != ".srt" or is_work_file(candidate):
+                continue
+            stem_key, series_key, number_key = subtitle_keys(candidate.name)
+            entry = (candidate, stem_key, series_key, number_key)
+            self.subtitles.append(entry)
+            self.by_stem.setdefault(stem_key, []).append(entry)
+            if series_key:
+                self.by_episode.setdefault((series_key, number_key), []).append(entry)
+                self.by_episode.setdefault((series_key, "any"), []).append(entry)
+        self.subtitles.sort(key=lambda entry: entry[0].name.casefold())
+        self.names = [entry[0].name.casefold() for entry in self.subtitles]
+        # Videos by name without punctuation, by series and number, and by their whole names.
+        self.video_stems, self.video_episodes, self.video_names = {}, {}, {}
+        for video in videos.values():
+            self.video_stems.setdefault(normalized_name(video.path.stem), []).append(video)
+            series, _, number = episode_identity(video)
+            if series:
+                self.video_episodes.setdefault((series, number), []).append(video)
+                self.video_episodes.setdefault((series, "any"), []).append(video)
+            self.video_names.setdefault(video.path.stem.casefold(), []).append(video)
+
+    def subtitles_for(self, item, item_stem, item_series, item_number):
+        """The subtitles that could link to `item`: named like it, or the same episode of the same series."""
+        found = {}
+        start = item.path.stem.casefold()
+        position = bisect_left(self.names, start)
+        while position < len(self.names) and self.names[position].startswith(start):
+            found[id(self.subtitles[position][0])] = self.subtitles[position]
+            position += 1
+        for entry in self.by_stem.get(item_stem, []):
+            found[id(entry[0])] = entry
+        if item_series:
+            for entry in self.by_episode.get((item_series, item_number), []) + self.by_episode.get((item_series, None), []):
+                found[id(entry[0])] = entry
+            if not item_number:
+                for entry in self.by_episode.get((item_series, "any"), []):
+                    found[id(entry[0])] = entry
+        # In folder order, as the subtitles were found before.
+        return sorted(found.values(), key=lambda entry: self.order[id(entry[0])])
+
+    def rivals(self, candidate, stem_key, series_key, number_key, item=None):
+        """The videos other than `item` that could score for a subtitle: named like it, or of its series and episode."""
+        found = {}
+        # A video whose name starts the subtitle's is the subtitle's name cut to the video's length.
+        name = candidate.name.casefold()
+        for length in range(1, len(name)):
+            for video in self.video_names.get(name[:length], []):
+                found[id(video)] = video
+        for video in self.video_stems.get(stem_key, []):
+            found[id(video)] = video
+        if series_key:
+            for video in self.video_episodes.get((series_key, number_key), []) + self.video_episodes.get((series_key, None), []):
+                found[id(video)] = video
+            if not number_key:
+                for video in self.video_episodes.get((series_key, "any"), []):
+                    found[id(video)] = video
+        if item is None:
+            return list(found.values())
+        return [video for video in found.values() if video is not item and path_key(video.path) != path_key(item.path)]
+
+
+
+def folder_index(folder, candidates, peers, listings):
+    """The FolderIndex for a folder, made once per listing of it."""
+    key = ("index", folder, id(peers))
+    if listings is not None and key in listings:
+        return listings[key]
+    videos = dict(folder_videos(folder, candidates, listings))
+    videos.update((path_key(video.path), video) for video in (peers or [])
+                  if video.path.parent == folder and not sidecar_kind(video.path))
+    listed = {path_key(peer.path) for peer in peers or [] if sidecar_kind(peer.path)}
+    index = FolderIndex(folder, candidates, videos, listed)
+    index.order = {id(candidate): position for position, candidate in enumerate(candidates)}
+    if listings is not None:
+        listings[key] = index
+    return index
+
+
 def subtitle_entries(item, filename=None, options=None, peers=None, listings=None):
     """The subtitles that are renamed with a video, given the name it will have. A subtitle in the list as a file of
     its own is never one of them; for that file, its one entry is itself."""
@@ -1199,23 +1302,16 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
     target_stem = Path(filename).stem
     entries = []
     candidates = folder_listing(item.path.parent, listings)
-    videos = dict(folder_videos(item.path.parent, candidates, listings))
-    videos.update((path_key(video.path), video) for video in (peers or [])
-                  if video.path.parent == item.path.parent and not sidecar_kind(video.path))
-    videos[path_key(item.path)] = item
-    listed = {path_key(peer.path) for peer in peers or [] if sidecar_kind(peer.path)}
+    index = folder_index(item.path.parent, candidates, peers, listings)
     item_stem = normalized_name(item.path.stem)
     item_series, _, item_number = episode_identity(item)
-    for candidate in candidates:
-        if candidate.suffix.lower() != ".srt" or is_work_file(candidate):
-            continue
-        # Names are compared before the file is looked at, since on a network drive each look is a round trip.
-        stem_key, series_key, number_key = subtitle_keys(candidate.name)
+    # Names are compared before the file is looked at, since on a network drive each look is a round trip.
+    for candidate, stem_key, series_key, number_key in index.subtitles_for(item, item_stem, item_series, item_number):
         # With no series on either side the subtitle cannot score as the same episode, so it is not looked at.
         same_episode = bool(item_series) and series_key == item_series and (not number_key or not item_number or number_key == item_number)
         if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
             continue
-        if path_key(candidate) in listed:
+        if path_key(candidate) in index.listed:
             continue
         try:
             if not (candidate.is_file() or candidate.is_symlink()):
@@ -1225,7 +1321,7 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         score = subtitle_match_score(candidate, item)
         if not score:
             continue
-        other_videos = [video for video in videos.values() if video is not item]
+        other_videos = index.rivals(candidate, stem_key, series_key, number_key, item)
         other_scores = [subtitle_match_score(candidate, video) for video in other_videos]
         if any(other_score > score for other_score in other_scores):
             continue

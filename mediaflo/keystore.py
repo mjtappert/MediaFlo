@@ -1,5 +1,7 @@
 """Keep the metadata API keys in the operating system keyring when one is available."""
 
+import sys
+
 from .i18n import tr
 
 SERVICE = "MediaFlo"
@@ -8,12 +10,66 @@ LEGACY_SETTING = "tmdb_key"
 ACCOUNTS = {"tmdb": (ACCOUNT, LEGACY_SETTING), "tvdb": ("tvdb-api-key", "tvdb_key")}
 
 
+# keyring's macOS and Windows backends can never work on Linux; loading the macOS one alone runs
+# ldconfig, gcc and ld three times each while looking for Apple libraries. The chainer is skipped
+# because deciding whether it applies loads every backend again.
+SKIPPED_ON_LINUX = ("keyring.backends.macOS", "keyring.backends.Windows", "keyring.backends.chainer")
+# The libsecret backend loads GObject introspection, which is slow, and at a priority of 4.8 it loses
+# to SecretService and KWallet whenever either works, so it is only loaded when neither does.
+LIBSECRET = "keyring.backends.libsecret"
+LIBSECRET_PRIORITY = 4.8
+
+
+def _linux_backend():
+    """Pick the keyring as keyring itself would, loading only the backends that can win on Linux."""
+    from importlib import metadata
+
+    from keyring import core
+    from keyring.backend import KeyringBackend, by_priority
+    from keyring.backends.fail import Keyring as NoKeyring
+
+    def load(entries):
+        for entry in entries:
+            try:
+                init = entry.load()
+                if callable(init):
+                    init()
+            except Exception:
+                pass
+
+    def best():
+        rings = []
+        for cls in KeyringBackend.get_viable_backends():
+            try:
+                rings.append(cls())
+            except TypeError:
+                pass
+        return max(rings, default=None, key=by_priority)
+
+    chosen = core.load_env() or core.load_config()
+    if chosen is not None:
+        return chosen
+    entries = [entry for entry in metadata.entry_points(group="keyring.backends")
+               if not entry.value.split(":")[0].startswith(SKIPPED_ON_LINUX)]
+    load(entry for entry in entries if entry.value.split(":")[0] != LIBSECRET)
+    chosen = best()
+    if chosen is None or chosen.priority < LIBSECRET_PRIORITY:
+        load(entry for entry in entries if entry.value.split(":")[0] == LIBSECRET)
+        chosen = best()
+    return chosen or NoKeyring()
+
+
 def _keyring():
     try:
         import keyring
         from keyring.backends.fail import Keyring as NoKeyring
     except ImportError:
         return None
+    if sys.platform.startswith("linux") and keyring.core._keyring_backend is None:
+        try:
+            keyring.set_keyring(_linux_backend())
+        except Exception:
+            pass
     backend = keyring.get_keyring()
     return None if isinstance(backend, NoKeyring) else keyring
 

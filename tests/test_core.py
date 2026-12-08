@@ -1247,3 +1247,33 @@ class SidecarTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LargeFolderTests(unittest.TestCase):
+    def test_linking_compares_each_subtitle_only_with_videos_that_could_share_it(self):
+        # Every subtitle compared with every video grows with the square of a season: 200 videos with 2 subtitles each
+        # would be 80,000 comparisons. Through the folder's index it stays near the number of subtitles.
+        import mediaflo.core as core
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for number in range(1, 201):
+                stem = f"Show.S{(number - 1) // 50 + 1:02d}E{(number - 1) % 50 + 1:02d}.1080p"
+                (folder / f"{stem}.mkv").touch()
+                for language in ("en", "fr"):
+                    (folder / f"{stem}.{language}.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there.\n")
+            items = [guess(path) for path in sorted(folder.glob("*.mkv"))]
+            calls = []
+            score = core.subtitle_match_score
+
+            def counted(candidate, item):
+                calls.append(1)
+                return score(candidate, item)
+
+            with patch.object(core, "subtitle_match_score", counted):
+                listings = {}
+                linked = [core.subtitle_entries(item, item.path.name, peers=items, listings=listings) for item in items]
+                unlinked = core.unlinked_sidecars(sorted(folder.glob("*.srt")), items)
+            self.assertEqual([len(entries) for entries in linked], [2] * 200)
+            self.assertTrue(all(entry.destination is not None for entries in linked for entry in entries))
+            self.assertEqual(unlinked, [])
+            self.assertLess(len(calls), 2000)
