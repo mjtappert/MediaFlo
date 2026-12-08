@@ -1,5 +1,6 @@
 """Check GitHub for a newer MediaFlo release and download its app package."""
 
+import os
 import sys
 import re
 from pathlib import Path
@@ -37,14 +38,20 @@ def fetch_latest(session=None, timeout=10):
     return {"version": version, "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
             "notes": data.get("body") or "",
             "zip_url": assets.get(f"MediaFlo-{version}.zip") or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}",
-            # The Windows installer or Mac disk image, which installed copies update with; older releases have none.
+            # The Windows installer, Mac disk image, or Linux AppImage or .deb, which installed copies update with;
+            # older releases have none.
             "installer_url": assets.get(installer_name(version), "")}
 
 
-def installer_name(version, system=None):
-    """The release file an installed copy updates with: the Windows installer, or the Mac disk image."""
-    if (system or sys.platform) == "darwin":
+def installer_name(version, system=None, appimage=None):
+    """The release file an installed copy updates with: the Windows installer, the Mac disk image, or on Linux the
+    AppImage when MediaFlo runs from one, which sets APPIMAGE, and otherwise the .deb package."""
+    system = system or sys.platform
+    if system == "darwin":
         return f"MediaFlo-{version}-macOS.dmg"
+    if system.startswith("linux"):
+        appimage = os.environ.get("APPIMAGE") if appimage is None else appimage
+        return f"MediaFlo-{version}-x86_64.AppImage" if appimage else f"MediaFlo-{version}-amd64.deb"
     return f"MediaFlo-{version}-Setup.exe"
 
 

@@ -138,6 +138,8 @@ FRENCH.update({
     "Unwritten changes": "Modifications non écrites",
     'Some changes are not applied yet. Close MediaFlo and discard them?': 'Certaines modifications ne sont pas appliquées. Fermer MediaFlo et les abandonner ?',
     "MediaFlo {v0}": "MediaFlo {v0}",
+    "Free and open-source software under the {v0}.": "Logiciel libre et open source sous {v0}.",
+    "MIT License": "licence MIT",
     "MediaFlo": "MediaFlo",
     "No language": "Aucune langue",
     "no language": "aucune langue",
@@ -1371,6 +1373,15 @@ FRENCH.update({
     "Episode thumbnails": "Vignettes d'épisode",
     "The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.":
         "La nouvelle version est enregistrée ici :\n{v0}\n\nL'ouvrir maintenant ? MediaFlo se ferme d'abord ; faites glisser le nouveau MediaFlo dans Applications pour remplacer celui-ci.",
+    "The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.":
+        "Le paquet de la nouvelle version est enregistré ici :\n{v0}\n\nL'ouvrir maintenant dans votre installateur de logiciels ? MediaFlo se ferme d'abord.",
+    "No program could open the package. Install it from a terminal with:\n\nsudo apt install {v0}":
+        "Aucun programme n'a pu ouvrir le paquet. Installez-le depuis un terminal avec :\n\nsudo apt install {v0}",
+    "The new version is saved at:\n{v0}": "La nouvelle version est enregistrée ici :\n{v0}",
+    "The new version is saved at:\n{v0}\n\nReplace this copy of MediaFlo with it now? MediaFlo restarts, and your settings and file list are kept.":
+        "La nouvelle version est enregistrée ici :\n{v0}\n\nRemplacer cette copie de MediaFlo maintenant ? MediaFlo redémarre, et vos réglages et votre liste de fichiers sont conservés.",
+    "{v0} could not be replaced: {v1}\n\nThe new version is at:\n{v2}":
+        "{v0} n'a pas pu être remplacé : {v1}\n\nLa nouvelle version se trouve ici :\n{v2}",
     "Rename {v0} file?": "Renommer {v0} fichier ?",
     "Rename {v0} files?": "Renommer {v0} fichiers ?",
     'Nothing is written until you apply.': "Rien n'est écrit avant l'application.",

@@ -1,0 +1,91 @@
+import configparser
+import importlib.util
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("linux_build", ROOT / "packaging" / "linux" / "build.py")
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+
+
+class LinuxBuildTests(unittest.TestCase):
+    """The parts of the Linux build that need neither PyInstaller nor appimagetool; the build itself runs in the Linux
+    packages workflow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_the_spec_bundles_what_mediaflo_reads_beside_its_code_but_not_other_systems_ffmpeg(self):
+        data = [target for _, target in build.bundled_data()]
+        self.assertIn("mediaflo/assets", data)
+        self.assertIn(".", data)
+        self.assertFalse([target for target in data if target.endswith(("windows-x86_64", "macos-arm64"))])
+        text = build.pyinstaller_spec()
+        compile(text, "MediaFlo.spec", "exec")
+        self.assertIn('name="MediaFlo"', text)
+        self.assertIn('name="mediaflo-cli"', text)
+        self.assertIn('copy_metadata("keyring")', text)
+
+    def test_ffmpeg_is_copied_with_its_library_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "MediaFlo"
+            build.copy_ffmpeg(app)
+            lib = app / "_internal" / "mediaflo" / "vendor" / "ffprobe" / "linux-x86_64" / "lib"
+            self.assertTrue((lib.parent / "bin" / "ffprobe").is_file())
+            links = [path for path in lib.iterdir() if path.is_symlink()]
+            self.assertTrue(links)
+            self.assertTrue(all(path.resolve().parent == lib.resolve() for path in links))
+
+    def test_the_menu_entry_is_valid_and_named_like_the_windows(self):
+        entry = configparser.ConfigParser(interpolation=None)
+        entry.optionxform = str
+        entry.read_string(build.desktop_entry("mediaflo"))
+        section = entry["Desktop Entry"]
+        self.assertEqual((section["Exec"], section["Icon"], section["StartupWMClass"]), ("mediaflo", "mediaflo", "MediaFlo"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "MediaFlo.desktop"
+            path.write_text(build.desktop_entry("mediaflo"), encoding="utf-8")
+            try:
+                result = subprocess.run(["desktop-file-validate", str(path)], capture_output=True, text=True)
+            except FileNotFoundError:
+                return
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_appimage_starts_the_command_line_with_cli_or_through_a_mediaflo_cli_link(self):
+        with tempfile.TemporaryDirectory() as folder:
+            appdir = Path(folder)
+            programs = appdir / "usr" / build.INSTALL_DIR
+            programs.mkdir(parents=True)
+            for name in ("MediaFlo", "mediaflo-cli"):
+                build.write(programs / name, f'#!/bin/sh\necho {name} "$@"\n', 0o755)
+            build.write(appdir / "AppRun", build.app_run(), 0o755)
+            run = lambda *arguments, argv0="": subprocess.run([str(appdir / "AppRun"), *arguments], capture_output=True, text=True,
+                                                              env=dict(os.environ, ARGV0=argv0)).stdout.strip()
+            self.assertEqual(run("--smoke-test", "report.json"), "MediaFlo --smoke-test report.json")
+            self.assertEqual(run("--cli", "--version"), "mediaflo-cli --version")
+            self.assertEqual(run("--version", argv0="/home/me/bin/mediaflo-cli"), "mediaflo-cli --version")
+
+    def test_the_package_describes_itself_for_apt(self):
+        control = build.control_file("9.9.9", 123456)
+        fields = dict(line.split(": ", 1) for line in control.splitlines() if ": " in line and not line.startswith(" "))
+        self.assertEqual((fields["Package"], fields["Version"], fields["Architecture"]), ("mediaflo", "9.9.9", "amd64"))
+        self.assertEqual(fields["Installed-Size"], "123456")
+        self.assertIn("libc6 (>= ", fields["Depends"])
+        self.assertTrue(control.endswith("\n"))
+        description = control.split("Description: ", 1)[1].splitlines()[1:]
+        self.assertTrue(description and all(line.startswith(" ") for line in description))
+        self.assertIn("MIT License", build.copyright_file())
+        self.assertEqual(build.command_script("MediaFlo"), '#!/bin/sh\nexec /usr/lib/mediaflo/MediaFlo "$@"\n')
+
+
+if __name__ == "__main__":
+    unittest.main()

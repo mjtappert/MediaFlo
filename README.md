@@ -11,6 +11,21 @@ MediaFlo is a desktop app for reviewing, renaming, and tagging MP4, M4V, and MKV
 
 MKV files can be added, matched, and renamed as they are. Writing their tags and cover art needs [MKVToolNix](https://mkvtoolnix.download/), which is installed separately; **Settings → About → Tools** shows whether MediaFlo can find it: on Linux install your distribution's `mkvtoolnix` (or `mkvtoolnix-cli`) package; on Windows use the installer from the MKVToolNix website. Without it, MediaFlo renames MKV files and says that their tags were not written. MKV tags are written in place by `mkvpropedit`; if a later step fails, MediaFlo writes the earlier tags back.
 
+## Why MediaFlo?
+
+Renamers, library managers, tag editors, and subtitle editors each do part of the job. MediaFlo does the whole job for each file in one place, built around three things:
+
+- **See everything before it's written.** One review window lists, for every file, its new name and folder, each tag that changes, its artwork, its subtitles, and any .nfo file, and marks files that can't be applied. Nothing on disk changes until you choose **Apply**, and the list can be exported as CSV.
+- **Undo the whole change, not just the name.** Undo puts back names and folders, the tags and cover art inside the files, and subtitles as they were before cleanup, and removes files it created. It shows exactly what it will do first.
+- **Subtitles are part of the video.** Matching subtitles are found, their language, CC/SDH, and forced flags are read, or guessed from the text, and can be corrected, and they are renamed and moved with their video. **Clean up subtitles** fixes encoding, OCR errors, music notes, hearing-impaired text, line breaks, and timing, and lists every change so you can untick the ones you don't want.
+
+How it compares with tools you may already use:
+
+- **FileBot** is a powerful renamer driven by naming expressions and scripts. MediaFlo uses templates with a live example, writes tags and artwork into MP4 and MKV files as well as renaming them, and is free and open source.
+- **tinyMediaManager** builds a library of .nfo files and artwork for media servers to read. MediaFlo puts the metadata inside the video files, so it goes with them to any player, and can still write .nfo files and show and season posters for Plex, Jellyfin, or Kodi.
+- **MKVToolNix and your own scripts** can do anything to an MKV, one command at a time. MediaFlo uses MKVToolNix's `mkvpropedit` for MKV tags, and adds TMDB, TheTVDB, and TVmaze lookups, MP4 support, and the preview and undo that scripts usually lack.
+- **Subtitle Edit** is a full subtitle editor, which MediaFlo doesn't try to be. Its cleanup runs the common fixes across a whole season at once and keeps each subtitle named to match its video.
+
 ## Screenshots
 
 MediaFlo follows your desktop's light or dark theme, and on Omarchy its colour palette; it can also be set to light or dark in Settings.
@@ -36,11 +51,18 @@ MediaFlo follows your desktop's light or dark theme, and on Omarchy its colour p
 
 ## Install and run
 
-MediaFlo needs Python 3.10 or later. If your computer doesn't have it, the installers add Python 3.12 for your user only, without administrator rights, and need an internet connection.
+The Windows installer, the Mac disk image, and the Linux AppImage and .deb include Python and everything else MediaFlo needs. Running MediaFlo from its folder instead needs Python 3.10 or later; if your computer doesn't have it, the folder installers add Python 3.12 for your user only, without administrator rights, and need an internet connection.
 
-**Linux**
+**Linux (x86-64)**
 
-Extract or copy the complete MediaFlo folder to a permanent, writable location. Open a terminal in that folder and run:
+The AppImage and the .deb from the [latest release](https://github.com/mjtappert/MediaFlo/releases/latest) need glibc 2.35 or newer, as in Ubuntu 22.04, Debian 12, Fedora 36, or any current Arch-based system. FFprobe and FFmpeg are included; for MKV tags, install your distribution's `mkvtoolnix` package.
+
+- **AppImage, for any distribution:** download `MediaFlo-<version>-x86_64.AppImage`, make it executable with `chmod +x MediaFlo-*.AppImage` or in your file manager's properties, and run it. Nothing is installed; keep it somewhere such as `~/Applications`. Add it to your menu with a tool like Gear Lever or AppImageLauncher if you want. For the command line, run it with `--cli`, as in `./MediaFlo-<version>-x86_64.AppImage --cli --help`, or link it as `mediaflo-cli`. When a new version is out, MediaFlo downloads it, puts it in place of the one you run, and restarts.
+- **.deb, for Debian, Ubuntu, Linux Mint, and Pop!_OS:** download `MediaFlo-<version>-amd64.deb` and run `sudo apt install ./MediaFlo-<version>-amd64.deb`, or open it in your software installer. This adds **MediaFlo** to your applications menu and the `mediaflo` and `mediaflo-cli` commands. When a new version is out, MediaFlo downloads its package and opens it in your software installer. Remove it with `sudo apt remove mediaflo`.
+
+Your settings, undo history, and file list are kept in your home folder, and are shared by the AppImage, the .deb, and a copy run from its folder, so you can switch from one to another.
+
+To run MediaFlo from its folder instead, extract or copy the complete MediaFlo folder from `MediaFlo-<version>.zip` to a permanent, writable location. Open a terminal in that folder and run:
 
 ```sh
 ./install_linux.sh
@@ -113,7 +135,7 @@ mediaflo-cli undo                                # pick a change to undo; undo -
 
 `match` lists each file's results to pick with the arrow keys and Enter, with options to search with a different title or skip the file. It then shows what will change and lists the files to apply, all ticked: Space unticks one, Enter goes ahead. For scripts, `--auto` takes each top result whose title matches, `--yes` applies or renames without asking, `--dry-run` only shows the changes, and `--json` prints the results as JSON. `--here` keeps files in their folders instead of the save location, `--collection` picks the collection folder they move into, `--replace` permanently replaces files already at the destination, and `--sidecar` saves artwork beside each file. Run `mediaflo-cli <command> --help` for every option.
 
-The Linux installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
+The .deb adds the `mediaflo-cli` command, the AppImage runs it with `--cli` or when linked as `mediaflo-cli`, and the Linux folder installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
 
 ## Workflow
 
@@ -181,7 +203,9 @@ Applying a subtitle or thumbnail only renames it, or moves it to the save locati
 
 ## Development
 
-For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app, and the Windows installer workflow, which attaches `MediaFlo-<version>-Setup.exe`; the Tests workflow runs the suite on every pull request.
+For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app; the Windows installer workflow, which attaches `MediaFlo-<version>-Setup.exe`; the macOS app workflow, which attaches `MediaFlo-<version>-macOS.dmg`; and the Linux packages workflow, which attaches `MediaFlo-<version>-x86_64.AppImage` and `MediaFlo-<version>-amd64.deb`. The Tests workflow runs the suite on every pull request.
+
+The Linux packages are built on Ubuntu 22.04, so they run on systems with its glibc or newer. To build them yourself on x86-64 Linux, install [appimagetool](https://github.com/AppImage/appimagetool) and `dpkg-deb`, then run `python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"` and `python packaging/linux/build.py`. It writes both packages to `dist`, and starts the app, the AppImage, and the unpacked .deb to check they work; `--no-appimage` or `--no-deb` skips one.
 
 The Windows installer workflow also runs on every push to a branch other than `main` and keeps the installer as a workflow artifact for a week. To build it yourself on Windows, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run `python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"` and `python packaging/windows/build.py`. It writes `dist\MediaFlo\MediaFlo.exe` and `dist\MediaFlo-<version>-Setup.exe`, starts the exe to check that it works, and installs, starts, and uninstalls the installer the same way; `--no-installer` stops after the exe.
 
@@ -190,3 +214,12 @@ python -m unittest discover -s tests -v
 ```
 
 Tests that create MP4 files require `ffmpeg` on the system path. No TMDB account is needed for the tests.
+
+## License
+
+MediaFlo is free and open-source software under the [MIT License](LICENSE), copyright (c) 2026 Marc J Tappert. The license covers MediaFlo's own code. Other parts keep their own terms:
+
+- The bundled FFprobe and FFmpeg are under the GNU LGPL; see the [FFprobe notices](mediaflo/vendor/ffprobe/README.md).
+- The libraries bundled in the packaged apps, such as Qt for Python (PySide6), keep their own licenses.
+- MKVToolNix, installed separately, is under the GNU GPL.
+- The TMDB, TheTVDB, and TVmaze logos belong to their owners and are used only to credit them; see [their notes](mediaflo/assets/sources/README.md).

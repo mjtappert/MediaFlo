@@ -118,7 +118,7 @@ def bundled_data():
     """(source, folder in the bundle) for the files MediaFlo finds beside its own code. Only the Windows FFmpeg is included."""
     package = ROOT / "mediaflo"
     vendor = package / "vendor" / "ffprobe"
-    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
+    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"), (ROOT / "LICENSE", "."),
             (vendor / "windows-x86_64", "mediaflo/vendor/ffprobe/windows-x86_64"),
             (vendor / "GPL-3.0.txt", "mediaflo/vendor/ffprobe"), (vendor / "README.md", "mediaflo/vendor/ffprobe")]
 
