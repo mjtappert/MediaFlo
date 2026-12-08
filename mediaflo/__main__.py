@@ -49,7 +49,9 @@ def smoke_test(report):
         found[name] = executable if runs else None
     try:
         import keyring
-        found["keyring"] = type(keyring.get_keyring()).__name__
+        backend = type(keyring.get_keyring())
+        found["keyring"] = backend.__name__
+        found["keyring_backend"] = f"{backend.__module__}.{backend.__name__}"
     except Exception as error:
         found["keyring"] = f"error: {error}"
     # Programs started while MediaFlo loads, which the build log shows; none opens a console window.
@@ -71,6 +73,8 @@ def main():
     app.setApplicationName("MediaFlo")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MediaFlo")
+    # The menu entry's name, MediaFlo.desktop, so Wayland desktops show its icon on MediaFlo's windows.
+    app.setDesktopFileName("MediaFlo")
     configure_language(QSettings().value("appearance/language", "system", type=str))
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):

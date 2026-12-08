@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,12 +60,27 @@ class FetchTests(unittest.TestCase):
                                                     {"name": "MediaFlo-9.9.9-Setup.exe", "browser_download_url": "https://example/setup"}]}
         session = MagicMock()
         session.get.return_value = response(payload)
-        self.assertEqual(fetch_latest(session)["installer_url"], "https://example/setup")
+        with patch("mediaflo.updates.sys.platform", "win32"):
+            self.assertEqual(fetch_latest(session)["installer_url"], "https://example/setup")
 
     def test_a_mac_updates_with_the_disk_image(self):
         from mediaflo.updates import installer_name
         self.assertEqual(installer_name("9.9.9", "darwin"), "MediaFlo-9.9.9-macOS.dmg")
         self.assertEqual(installer_name("9.9.9", "win32"), "MediaFlo-9.9.9-Setup.exe")
+        self.assertEqual(installer_name("9.9.9", "linux", appimage="/home/me/MediaFlo.AppImage"), "MediaFlo-9.9.9-x86_64.AppImage")
+        self.assertEqual(installer_name("9.9.9", "linux", appimage="", package="deb"), "MediaFlo-9.9.9-amd64.deb")
+        self.assertEqual(installer_name("9.9.9", "linux", appimage="", package="rpm"), "MediaFlo-9.9.9-x86_64.rpm")
+
+    def test_an_installed_linux_copy_updates_with_the_kind_of_package_it_came_in(self):
+        from mediaflo.updates import linux_package
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        with patch("mediaflo.updates.sys.executable", str(folder / "MediaFlo")):
+            self.assertEqual(linux_package(), "deb")
+            (folder / "package").write_text("rpm\n", encoding="utf-8")
+            self.assertEqual(linux_package(), "rpm")
+            (folder / "package").write_text("snap\n", encoding="utf-8")
+            self.assertEqual(linux_package(), "deb")
         payload = {"tag_name": "v9.9.9", "assets": [{"name": "MediaFlo-9.9.9-Setup.exe", "browser_download_url": "https://example/setup"},
                                                     {"name": "MediaFlo-9.9.9-macOS.dmg", "browser_download_url": "https://example/dmg"}]}
         session = MagicMock()
@@ -134,6 +150,42 @@ class PromptRuleTests(unittest.TestCase):
         with patch.object(type(self.window), "installed", return_value=True), patch("mediaflo.ui.QDesktopServices.openUrl") as open_url:
             self.window.download_update(latest)
         self.assertEqual(open_url.call_args.args[0].toString(), "https://example/release")
+
+    def test_an_appimage_is_replaced_by_the_new_one_and_restarted(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        current = folder / "apps" / "MediaFlo.AppImage"
+        current.parent.mkdir()
+        current.write_bytes(b"old")
+        downloaded = folder / "MediaFlo-99.0.0-x86_64.AppImage"
+        downloaded.write_bytes(b"new")
+        with patch.dict(os.environ, {"APPIMAGE": str(current)}), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.window, "close", return_value=True), \
+             patch("mediaflo.ui.QProcess.startDetached", return_value=(True, 1)) as start:
+            self.window.installer_downloaded(downloaded)
+        self.assertEqual(current.read_bytes(), b"new")
+        self.assertTrue(os.access(current, os.X_OK))
+        self.assertFalse(downloaded.exists())
+        self.assertEqual(start.call_args.args[0], str(current))
+
+    def test_a_deb_is_opened_in_the_software_installer_after_closing(self):
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.window, "close", return_value=True) as close, \
+             patch("mediaflo.ui.QDesktopServices.openUrl", return_value=True) as open_url, \
+             patch("mediaflo.ui.QProcess.startDetached") as start:
+            self.window.installer_downloaded(Path("/tmp/MediaFlo-99.0.0-amd64.deb"))
+        close.assert_called_once()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), "/tmp/MediaFlo-99.0.0-amd64.deb")
+        start.assert_not_called()
+
+    def test_an_rpm_that_no_program_opens_gets_the_dnf_command(self):
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(self.window, "close", return_value=True), \
+             patch("mediaflo.ui.QDesktopServices.openUrl", return_value=False), \
+             patch.object(QMessageBox, "warning") as warning:
+            self.window.installer_downloaded(Path("/tmp/MediaFlo-99.0.0-x86_64.rpm"))
+        self.assertIn("sudo dnf install /tmp/MediaFlo-99.0.0-x86_64.rpm", warning.call_args.args[2])
 
     def test_startup_offers_each_new_version_only_once(self):
         latest = {"version": "99.0.0", "notes": "", "page": "", "zip_url": ""}

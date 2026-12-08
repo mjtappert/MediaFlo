@@ -52,7 +52,7 @@ def make_icon(svg, target):
 def bundled_data():
     package = ROOT / "mediaflo"
     vendor = package / "vendor" / "ffprobe"
-    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"),
+    return [(package / "assets", "mediaflo/assets"), (package / "CHANGELOG.md", "mediaflo"), (ROOT / "LICENSE", "."),
             (FFMPEG, "mediaflo/vendor/ffprobe/macos-arm64"), (vendor / "GPL-3.0.txt", "mediaflo/vendor/ffprobe"),
             (vendor / "README.md", "mediaflo/vendor/ffprobe")]
 
@@ -61,7 +61,7 @@ def pyinstaller_spec(icon, version):
     """One app holding the windowed MediaFlo and the console mediaflo-cli, which share Python, Qt, and MediaFlo."""
     data = [(str(source), target) for source, target in bundled_data()]
     plist = {"CFBundleShortVersionString": version, "CFBundleVersion": version, "NSHighResolutionCapable": True,
-             "LSMinimumSystemVersion": "12.0", "NSHumanReadableCopyright": "MediaFlo contributors"}
+             "LSMinimumSystemVersion": "12.0", "NSHumanReadableCopyright": "Copyright (c) 2026 Marc J Tappert. MIT License."}
     return f"""# Made by packaging/macos/build.py; changes here are lost on the next build.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 

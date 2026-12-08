@@ -2,6 +2,8 @@
 naming, matching, and applying live in the ui_* modules it is built from."""
 
 import os
+import shlex
+import shutil
 import sys
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
@@ -374,8 +376,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @staticmethod
     def installed():
-        """Whether this copy is a packaged MediaFlo.exe or MediaFlo.app rather than run from the MediaFlo folder;
-        packaged copies update with the Windows installer or the Mac disk image."""
+        """Whether this copy is a packaged MediaFlo.exe, MediaFlo.app, AppImage, or .deb rather than run from the
+        MediaFlo folder; packaged copies update with the release file of the same kind."""
         return bool(getattr(sys, "frozen", False))
 
     def download_update(self, latest):
@@ -392,7 +394,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def installer_downloaded(self, path):
         """Offer to run the new installer now; MediaFlo closes so the installer can replace it. On a Mac, the disk
-        image is opened, and the new MediaFlo is dragged over the old one."""
+        image is opened, and the new MediaFlo is dragged over the old one. On Linux, a new AppImage replaces the one
+        MediaFlo runs from, and a .deb or .rpm is opened in the system's software installer."""
+        path = Path(path)
+        if path.suffix == ".AppImage":
+            self.replace_appimage(path)
+            return
+        if path.suffix in (".deb", ".rpm"):
+            if QMessageBox.question(self, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
+                if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+                    command = "sudo apt install" if path.suffix == ".deb" else "sudo dnf install"
+                    QMessageBox.warning(None, tr("Update downloaded"), tr("No program could open the package. Install it from a terminal with:\n\n{v0}").format(v0=f"{command} {shlex.quote(str(path))}"))
+            return
         if sys.platform == "darwin":
             if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
@@ -408,6 +422,29 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         started, _process = QProcess.startDetached(str(path), [])
         if not started:
             QMessageBox.warning(None, tr("Update downloaded"), tr("The installer could not be started. Run it from:\n{v0}").format(v0=path))
+
+    def replace_appimage(self, path):
+        """Put a downloaded AppImage in place of the one MediaFlo runs from, keeping that one's name and folder so
+        links and menu entries to it still work, and start it."""
+        current = Path(os.environ.get("APPIMAGE", ""))
+        if not current.name:
+            QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}").format(v0=path))
+            return
+        if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nReplace this copy of MediaFlo with it now? MediaFlo restarts, and your settings and file list are kept.").format(v0=path),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
+            return
+        staged = current.with_name(f".{current.name}.new")
+        try:
+            shutil.move(path, staged)
+            staged.chmod(0o755)
+            # Renaming over the old file leaves the running copy intact until it closes.
+            os.replace(staged, current)
+        except OSError as error:
+            QMessageBox.warning(self, tr("Update downloaded"), tr("{v0} could not be replaced: {v1}\n\nThe new version is at:\n{v2}").format(
+                v0=current, v1=error.strerror or error, v2=staged if staged.exists() else path))
+            return
+        if self.close():
+            QProcess.startDetached(str(current), [])
 
     def update_downloaded(self, path):
         QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
