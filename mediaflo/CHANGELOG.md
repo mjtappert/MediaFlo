@@ -1,5 +1,36 @@
 # Change notes
 
+## 1.9.0
+
+Automation: MediaFlo can now watch your downloads folders and file new videos into your library on its own, from the system tray or a headless server, while still never guessing. New episodes join the shows you already have, specials get a home, and a share that is not mounted is never mistaken for your library.
+
+### Automation
+
+- **Apply new files on their own.** Turn on **Settings → Automation** and choose folders to watch, such as your downloads folder. Every 15 minutes, or at the interval you choose, MediaFlo matches each new video and applies it as Match all and Apply would: tags, artwork, a new name, its subtitles, and a move into the save location. It is off until you turn it on.
+- **It only applies what it is sure of.** A file is applied only when it has not changed for 5 minutes, so downloads can finish; when its top match has the same title, or a similar one if you allow it; and when nothing is already where it would go, since existing files are never replaced. Anything else stays where it is and is added to the file list for you to check, and looked at again when it changes or a day later. Files already in the list are never touched.
+- **Every run can be undone.** Each look that applies files is one change in **Undo…**.
+- **Sensible defaults for where things go.** Movies and TV go in the folders set under Save location, or in `Movies/{collection}/{title} ({year})` and `TV Shows/{collection}/{series} ({year})/Season 01` when none are set, and you choose which collection new movies and new shows go in.
+- **Runs in the system tray.** **Keep MediaFlo running in the system tray when its window is closed** leaves it working in the background, with a tray menu to open it, run automation now, pause it, or quit, a tooltip saying what it is doing, and a notification when a look applies or leaves files while the window is closed. Turning automation on turns this on too.
+- **Starts when you log in.** **Start MediaFlo when you log in** adds it to your login items on Linux, Windows, and Mac, starting as just its tray icon when it stays in the tray.
+- **One MediaFlo at a time runs it.** You can have more than one window open, but only one runs automation and has the tray icon, so two never apply the same file.
+- **Headless, from the command line.** `mediaflo-cli watch` does the same without a window or a display, for a Plex box or any server: `--once` for cron or a systemd timer, with exit codes for scripts, and `--interval` and `--settle` for timing. The README has cron and systemd examples.
+- **Run now.** **More ▾ → Run automation now** looks straight away.
+
+### Your library, as it is
+
+- **New episodes join the shows you already have.** MediaFlo reads the shows and movies already in the save location, so a new episode goes in its show's existing folder and season folder, and a new season gets a folder named like the show's others, even when your templates would put it elsewhere. A movie that already has a folder goes in it. Shows are matched by name and year, so a remake never goes in the original's folder. **Put shows and movies you already have in their existing folders** is on unless you turn it off.
+- **The right collection, picked for you.** Once a file is matched, **Into … ▾** and the list show the collection its show or movie is already in, with or without automation. Choose another one to move it there instead. **Choose the collection a show or movie you already have is in** is on unless you turn it off.
+- **The library is remembered, not read every time.** MediaFlo reads the save location in full once, keeps what it found, adds the files it applies, and reads it again in the background once a day. **Read the library again** under Save location does it now, says how far it has got, and can be stopped.
+- **A share that is not mounted is never your library.** When the save location is a network share or drive that `/etc/fstab` mounts but that is not mounted, as after a restart, MediaFlo says so and applies nothing there, rather than filling the empty folder underneath on your own disk. Automation waits until it is back.
+
+### Specials
+
+- **Specials or Season 00.** **Specials go in** under Save location puts season 0 episodes, named `S00E01`, in a season folder such as `Season 00` or in one named `Specials`. A file in a `Specials` folder is read as season 0 of the show above it.
+
+### Also
+
+- **The README** has a section on automation, the command line on a server, and new screenshots.
+
 ## 1.8.0
 
 MediaFlo for Linux as an AppImage, a .deb, and an .rpm, and MediaFlo is now open source under the MIT License.

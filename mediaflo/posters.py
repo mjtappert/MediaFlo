@@ -8,7 +8,7 @@ kept unless one was chosen.
 from pathlib import Path
 import re
 
-from .core import SEASON_FOLDER_PATTERN, rank_artwork_options, template_fields
+from .core import folder_season, rank_artwork_options, template_fields
 
 POSTER_SUFFIXES = (".jpg", ".jpeg", ".png")
 
@@ -69,7 +69,7 @@ def show_folder(target, layout=None):
     for depth, step in enumerate(reversed(steps[-2:])):
         if "series" in template_fields(step):
             return target.parents[depth]
-    if SEASON_FOLDER_PATTERN.fullmatch(target.parent.name):
+    if folder_season(target.parent.name) is not None:
         return target.parent.parent
     return None
 

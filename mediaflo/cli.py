@@ -403,6 +403,39 @@ def command_clean_subtitles(args):
     return 0 if len(logs) == len(changed) else 1
 
 
+def command_watch(args):
+    """Automatic mode without the window: look through the watched folders, apply what can be applied with confidence,
+    and with no --once, wait and look again."""
+    import time
+    from dataclasses import replace as with_changes
+
+    from .automation import Owner, options, run_pass
+
+    settings = appsettings.open_settings()
+    owner = Owner()
+    if not owner.claim():
+        raise Stop("Automation is already running in another MediaFlo, in its window or another mediaflo-cli watch.")
+    chosen = options(settings)
+    if args.paths:
+        chosen = with_changes(chosen, folders=tuple(str(Path(path).absolute()) for path in args.paths))
+    if args.settle is not None:
+        chosen = with_changes(chosen, settle=args.settle)
+    interval = args.interval or chosen.interval
+    while True:
+        result = run_pass(settings, out=print, chosen=chosen)
+        if result.problem:
+            raise Stop(result.problem)
+        for path, why in result.left:
+            print(f"? {path.name}: left for you to check, {why}")
+        print(result.summary())
+        if args.once:
+            return 1 if result.failed else 0
+        try:
+            time.sleep(interval * 60)
+        except KeyboardInterrupt:
+            raise Stop("Stopped watching.", 130) from None
+
+
 def command_undo(args):
     settings = appsettings.open_settings()
     store = history(settings)
@@ -497,6 +530,13 @@ def parser():
     cleanup.add_argument("--yes", action="store_true", help="clean up without asking")
     cleanup.add_argument("--verbose", "-v", action="store_true", help="list every change")
     cleanup.set_defaults(run=command_clean_subtitles)
+    watch = commands.add_parser("watch", help="apply new files in the watched folders on their own, as automation in the window does")
+    watch.add_argument("paths", nargs="*", help="folders to watch instead of the ones in Settings → Automation")
+    watch.add_argument("--once", action="store_true", help="look once and stop, for a scheduled task")
+    watch.add_argument("--interval", type=int, metavar="MINUTES", help="minutes between looks (default: Settings → Automation)")
+    watch.add_argument("--settle", type=int, metavar="MINUTES", help="leave files changed in the last this many minutes")
+    watch.set_defaults(run=command_watch)
+
     undo = commands.add_parser("undo", help="undo a change made in MediaFlo or here")
     undo.add_argument("change", nargs="?", help="the start of a change's ID, from --list")
     undo.add_argument("--list", action="store_true", help="list the changes that can be undone, newest first")

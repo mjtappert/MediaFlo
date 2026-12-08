@@ -3,6 +3,7 @@ import html
 import io
 import itertools
 import re
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
@@ -15,13 +16,13 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, keystore
+from . import __version__, appsettings, automation, autostart, keystore, library, tray
 from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
-from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path
+from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
@@ -1053,6 +1054,32 @@ class SettingsDialog(QDialog):
         self.collections.setPlaceholderText("Main\nKids\nAnime")
         self.collections.setFixedHeight(104)
         folders.add_row(tr("Collections"), self.collections, tr("One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first."))
+        layout_now = appsettings.folder_layout(settings)
+        self.specials_folder = QComboBox()
+        self.specials_folder.addItem(tr("A season folder, such as Season 00"), "season")
+        self.specials_folder.addItem(tr("Specials"), "specials")
+        self.specials_folder.setCurrentIndex(1 if layout_now.specials else 0)
+        folders.add_row(tr("Specials go in"), self.specials_folder,
+                        tr("Season 0 episodes, named S00E01. A file in a Specials folder is read as season 0."))
+        self.existing_folders = QCheckBox(tr("Put shows and movies you already have in their existing folders"))
+        self.existing_folders.setChecked(settings.value("output/existing_folders", True, type=bool))
+        folders.add_row("", self.existing_folders, tr("A new episode of a show already in the save location goes in that show's folder and season folder, "
+                                                      "and a movie that has a folder goes in it, wherever the templates would put them."))
+        self.existing_collection = QCheckBox(tr("Choose the collection a show or movie you already have is in"))
+        self.existing_collection.setChecked(settings.value("output/existing_collection", True, type=bool))
+        folders.add_row("", self.existing_collection, tr("Into ▾ and the list show it once a file is matched. Choose another collection to move the file there instead."))
+        self.library_worker = None
+        reread = self.reread_button = QPushButton(tr("Read the library again"))
+        reread.setToolTip(tr("Read the save location again now, to pick up shows and movies you added, moved, or renamed outside MediaFlo."))
+        reread.clicked.connect(self.reread_library)
+        self.library_status = hint(tr("MediaFlo remembers what is in the save location, adds the files it applies, and reads it again once a day."))
+        library_row = QWidget()
+        library_layout = QVBoxLayout(library_row)
+        library_layout.setContentsMargins(0, 0, 0, 0)
+        library_layout.setSpacing(6)
+        library_layout.addWidget(row_of(reread))
+        library_layout.addWidget(self.library_status)
+        folders.add_row("", library_row)
         self.folder_example = QLabel()
         self.folder_example.setObjectName("example")
         self.folder_example.setWordWrap(True)
@@ -1060,6 +1087,7 @@ class SettingsDialog(QDialog):
         folders.add_row(tr("Example"), self.folder_example)
         for box in (self.movie_folders, self.tv_folders, self.collections, self.output_directory):
             box.textChanged.connect(self.update_folder_example)
+        self.specials_folder.currentIndexChanged.connect(self.update_folder_example)
         writing = Card(tr("What is written"))
         self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
@@ -1076,6 +1104,79 @@ class SettingsDialog(QDialog):
         self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, folders, writing)
         self.update_folder_example()
         self.tabs.addTab(self.output_page, tr("Save location"))
+
+        # Automation
+        chosen = automation.options(settings)
+        auto = Card(tr("Automation"))
+        self.automation_enabled = QCheckBox(tr("Apply new files in the watched folders on their own"))
+        self.automation_enabled.setChecked(chosen.enabled)
+        auto.add_row("", self.automation_enabled, tr("Off by default. While MediaFlo is open, it looks through the folders below at the interval you choose, "
+                                                     "matches each new video, and applies the ones it is sure of to the save location. Each look that applies "
+                                                     "files is one change in Undo. Files it is not sure of stay where they are."))
+        self.automation_folders = QPlainTextEdit("\n".join(chosen.folders))
+        self.automation_folders.setAccessibleName(tr("Folders to watch, one on each line"))
+        # A generic example; ~ and %USERPROFILE% are filled in when the folders are read.
+        self.automation_folders.setPlaceholderText("%USERPROFILE%\\Downloads" if sys.platform == "win32" else "~/Downloads")
+        self.automation_folders.setFixedHeight(80)
+        add_watched = QPushButton(tr("Add folder…"))
+        add_watched.clicked.connect(self.add_watched_folder)
+        auto.add_row(tr("Watch"), self.automation_folders, tr("One folder per line; subfolders are included."))
+        auto.add_row("", row_of(add_watched))
+        self.automation_interval = QSpinBox()
+        self.automation_interval.setRange(1, 1440)
+        self.automation_interval.setSuffix(tr(" min"))
+        self.automation_interval.setValue(chosen.interval)
+        auto.add_row(tr("Look every"), self.automation_interval)
+        self.automation_settle = QSpinBox()
+        self.automation_settle.setRange(0, 1440)
+        self.automation_settle.setSuffix(tr(" min"))
+        self.automation_settle.setValue(chosen.settle)
+        auto.add_row(tr("Wait"), self.automation_settle, tr("A file changed more recently than this is left for the next look, so copies and downloads can finish."))
+        background = Card(tr("In the background"))
+        self.keep_in_tray = QCheckBox(tr("Keep MediaFlo running in the system tray when its window is closed"))
+        self.keep_in_tray.setChecked(tray.keeps_running(settings))
+        self.automation_login = QCheckBox(tr("Start MediaFlo when you log in"))
+        self.automation_login.setChecked(autostart.enabled())
+        if tray.available():
+            tray_note = tr("Automation only works while MediaFlo is running, so turning it on turns this on too. Quit from its icon in the tray.")
+            # Automation needs MediaFlo running, so turning it on keeps MediaFlo in the tray as well.
+            self.automation_enabled.toggled.connect(lambda on: on and self.keep_in_tray.setChecked(True))
+        else:
+            tray_note = tr("This desktop shows no tray icons, so closing the window quits MediaFlo. On GNOME, the AppIndicator extension adds them.")
+            self.keep_in_tray.setEnabled(False)
+        background.add_row("", self.keep_in_tray, tray_note)
+        background.add_row("", self.automation_login, tr("If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens."))
+        rules = Card(tr("What is applied on its own"))
+        self.automation_movies = QCheckBox(tr("Movies"))
+        self.automation_movies.setChecked(chosen.movies)
+        self.automation_tv = QCheckBox(tr("TV episodes"))
+        self.automation_tv.setChecked(chosen.tv)
+        rules.add_row(tr("Kinds"), row_of(self.automation_movies, self.automation_tv))
+        self.automation_similar = QCheckBox(tr("Also when the top match's title is only similar to the file's"))
+        self.automation_similar.setChecked(chosen.similar_titles)
+        rules.add_row(tr("Matches"), self.automation_similar, tr("Off, only a match with the same title is applied; others are left for you to check."))
+        collections = appsettings.folder_layout(settings).collections
+        self.automation_movie_collection = QComboBox()
+        self.automation_tv_collection = QComboBox()
+        for box, current in ((self.automation_movie_collection, chosen.movie_collection), (self.automation_tv_collection, chosen.tv_collection)):
+            box.addItem(tr("The usual one"), "")
+            for collection in collections:
+                box.addItem(collection, collection)
+            if current and box.findData(current) < 0:
+                box.addItem(current, current)
+            box.setCurrentIndex(max(0, box.findData(current)))
+        rules.add_row(tr("Movies go in"), self.automation_movie_collection)
+        rules.add_row(tr("TV goes in"), self.automation_tv_collection,
+                      tr("A collection from Settings → Save location. The usual one is the first, or the one a file's folder is already in."))
+        self.automation_list_left = QCheckBox(tr("Add files it leaves alone to the file list"))
+        self.automation_list_left.setChecked(chosen.list_left)
+        rules.add_row("", self.automation_list_left, tr("Each one is added once. It is looked at again when it changes, or a day later."))
+        where = Card(tr("Where files go"))
+        where.add_wide(hint(tr("Files go to the save location, in the folders from Settings → Save location. If those are empty, "
+                               "movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.").format(
+            v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS)))
+        self.automation_page, _ = page(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), background, auto, rules, where)
+        self.tabs.addTab(self.automation_page, tr("Automation"))
 
         # Filenames
         templates = Card(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
@@ -1402,7 +1503,7 @@ class SettingsDialog(QDialog):
 
     def folder_layout(self):
         return FolderLayout(self.movie_folders.text().strip(), self.tv_folders.text().strip(),
-                            tuple(parse_labels(self.collections.toPlainText())))
+                            tuple(parse_labels(self.collections.toPlainText())), None, self.specials_folder.currentData() == "specials")
 
     def update_folder_example(self, *_args):
         """Show where a sample movie and episode would go, or why the folder templates cannot be used."""
@@ -1496,6 +1597,71 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose save location"), self.output_directory.text().strip())
         if directory:
             self.output_directory.setText(directory)
+
+    def reread_library(self):
+        """Read the save location's shows and movies again in the background, saying how far it has got; while it
+        reads, the button stops it."""
+        if self.library_worker is not None:
+            self.library_worker.cancel()
+            self.reread_button.setEnabled(False)
+            return
+        text = self.output_directory.text().strip()
+        root = Path(text)
+        if not text:
+            self.library_status.setText(tr("Choose a save location first."))
+            return
+        problem = save_location_problem(root)
+        if problem:
+            self.library_status.setText(problem)
+            return
+        self.library_worker = Worker(lambda control: library.refresh(root, control), reports_progress=True)
+        self.library_worker.signals.detail.connect(self.library_progress)
+        self.library_worker.signals.finished.connect(self.library_read)
+        self.library_worker.signals.failed.connect(lambda message: self.library_read(None, message))
+        self.reread_button.setText(tr("Stop reading"))
+        self.library_status.setText(tr("Reading the library…"))
+        self.library_worker.start()
+
+    def library_progress(self, detail):
+        found = tr("{v0} and {v1} so far").format(v0=plural(detail["shows"], "{v0} show", "{v0} shows").format(v0=detail["shows"]),
+                                                  v1=plural(detail["movies"], "{v0} movie", "{v0} movies").format(v0=detail["movies"]))
+        self.library_status.setText(tr("Reading the library… {v0} folders, {v1}. Now in {v2}").format(
+            v0=detail["folders"], v1=found, v2=detail["folder"] or "."))
+
+    def library_read(self, index, problem=""):
+        self.library_worker = None
+        self.reread_button.setText(tr("Read the library again"))
+        self.reread_button.setEnabled(True)
+        if problem:
+            self.library_status.setText(tr("The library could not be read: {v0}").format(v0=problem))
+        elif index is None:
+            self.library_status.setText(tr("Stopped. What MediaFlo knew about the library before is kept."))
+        else:
+            shows, movies = index.counts()
+            self.library_status.setText(tr("Found {v0} and {v1} in the save location.").format(
+                v0=plural(shows, "{v0} show", "{v0} shows").format(v0=shows), v1=plural(movies, "{v0} movie", "{v0} movies").format(v0=movies)))
+
+    def done(self, result):
+        # Closing Settings stops a library read still running.
+        if getattr(self, "library_worker", None) is not None:
+            self.library_worker.cancel()
+        super().done(result)
+
+    def add_watched_folder(self):
+        directory = QFileDialog.getExistingDirectory(self, tr("Choose a folder to watch"), str(Path.home()))
+        if directory:
+            folders = [line.strip() for line in self.automation_folders.toPlainText().splitlines() if line.strip()]
+            if directory not in folders:
+                self.automation_folders.setPlainText("\n".join(folders + [directory]))
+
+    def automation_options(self):
+        return automation.Options(
+            enabled=self.automation_enabled.isChecked(),
+            folders=tuple(line.strip() for line in self.automation_folders.toPlainText().splitlines() if line.strip()),
+            interval=self.automation_interval.value(), settle=self.automation_settle.value(),
+            similar_titles=self.automation_similar.isChecked(), movies=self.automation_movies.isChecked(), tv=self.automation_tv.isChecked(),
+            movie_collection=self.automation_movie_collection.currentData() or "", tv_collection=self.automation_tv_collection.currentData() or "",
+            list_left=self.automation_list_left.isChecked())
 
     def browse_scan_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
