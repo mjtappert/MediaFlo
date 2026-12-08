@@ -34,10 +34,11 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       # Qt's X11 libraries are installed so PyInstaller bundles them, and the packages run on systems without them.
       - name: Install Qt's system libraries, gnome-keyring, rpm, and appimagetool
-        # The runner's own mirror sometimes stalls on every package; Ubuntu's main archive goes first, with the runner's
-        # mirror after it, which apt moves on to when a request fails.
+        # The runner's assigned mirror can stall on every package, so apt is pointed at Azure's Ubuntu mirror instead.
         run: |
-          [ -f /etc/apt/apt-mirrors.txt ] && sudo sed -i '1i http://archive.ubuntu.com/ubuntu/' /etc/apt/apt-mirrors.txt
+          sudo sed -i -E 's#mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu/?#http://azure.archive.ubuntu.com/ubuntu/#g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+          grep -rhE '^(URIs:|deb )' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99mediaflo-retries >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 \

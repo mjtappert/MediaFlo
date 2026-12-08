@@ -27,10 +27,11 @@ jobs:
           echo "$RUNNER_TEMP/ffmpeg-n9.1-latest-linux64-gpl-9.1/bin" >> "$GITHUB_PATH"
       - name: Install MKVToolNix and Qt's system libraries
         timeout-minutes: 10
-        # The runner's own mirror sometimes stalls on every package; Ubuntu's main archive goes first, with the runner's
-        # mirror after it, which apt moves on to when a request fails.
+        # The runner's assigned mirror can stall on every package, so apt is pointed at Azure's Ubuntu mirror instead.
         run: |
-          [ -f /etc/apt/apt-mirrors.txt ] && sudo sed -i '1i http://archive.ubuntu.com/ubuntu/' /etc/apt/apt-mirrors.txt
+          sudo sed -i -E 's#mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu/?#http://azure.archive.ubuntu.com/ubuntu/#g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+          grep -rhE '^(URIs:|deb )' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99mediaflo-retries >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mkvtoolnix libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
