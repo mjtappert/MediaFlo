@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings
+from . import appsettings, library
 from .batch_rename import rename_entry
 from .subtitle_cleanup import clean_applied
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
@@ -364,6 +364,9 @@ class Applying:
         logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
         if logs:
             self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
+            # The files just moved into the save location join the library index without reading it again.
+            destination, _layout = self.output_location()
+            library.record_applied(destination, [item.path for item in selected if item.status in {"Done", "Done with warning"}])
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)

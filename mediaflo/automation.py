@@ -1,0 +1,311 @@
+"""Automatic mode, off unless turned on: watch folders, match the videos that turn up, and apply the ones matched with
+confidence to the save location, tags, artwork, subtitles, and all, as Match all and Apply would. Anything it is not
+sure of is left where it is for you to check. The window runs a pass at an interval while it is open, and
+`mediaflo-cli watch` runs them without the window.
+
+What a file must meet to be applied on its own:
+
+- It has not changed for a while, so a copy or download still being written is left until it is finished.
+- Its top match has the same title as its name (or a similar one, if chosen), from a source with a key or TVmaze.
+- Applying it is possible as it is: its subtitles' languages are known and nothing is already where it would go.
+  Existing files are never replaced.
+
+A file left alone is remembered with its size and time, and looked at again once it changes, or a day later in case
+it was left because of something passing, such as no internet connection. Each pass that applies files is one change in
+Undo.
+"""
+
+import json
+import os
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import appsettings
+from .core import apply_item, collect, guess, path_key, read_existing, save_location_problem
+from .i18n import plural, tr
+from .subtitle_cleanup import clean_applied
+
+# Folders used when Settings → Save location has no folder templates, so movies and TV are kept apart. A {collection}
+# with no collections set up is left out.
+DEFAULT_MOVIE_FOLDERS = "Movies/{collection}/{title} ({year})"
+DEFAULT_TV_FOLDERS = "TV Shows/{collection}/{series} ({year})/Season {season:02d}"
+DEFAULT_INTERVAL = 15
+DEFAULT_SETTLE = 5
+
+
+@dataclass
+class Options:
+    enabled: bool = False
+    folders: tuple = ()
+    interval: int = DEFAULT_INTERVAL
+    settle: int = DEFAULT_SETTLE
+    similar_titles: bool = False
+    movies: bool = True
+    tv: bool = True
+    movie_collection: str = ""
+    tv_collection: str = ""
+    list_left: bool = True
+
+
+def options(settings):
+    folders = settings.value("automation/folders", "", type=str)
+    return Options(enabled=settings.value("automation/enabled", False, type=bool),
+                   folders=tuple(watched_folder(line) for line in folders.splitlines() if line.strip()),
+                   interval=max(1, settings.value("automation/interval", DEFAULT_INTERVAL, type=int)),
+                   settle=max(0, settings.value("automation/settle", DEFAULT_SETTLE, type=int)),
+                   similar_titles=settings.value("automation/similar_titles", False, type=bool),
+                   movies=settings.value("automation/movies", True, type=bool),
+                   tv=settings.value("automation/tv", True, type=bool),
+                   movie_collection=settings.value("automation/movie_collection", "", type=str),
+                   tv_collection=settings.value("automation/tv_collection", "", type=str),
+                   list_left=settings.value("automation/list_left", True, type=bool))
+
+
+def watched_folder(text):
+    """A folder as typed, with ~ and variables such as %USERPROFILE% or $HOME filled in."""
+    return os.path.expandvars(os.path.expanduser(text.strip()))
+
+
+def save_options(settings, chosen):
+    settings.setValue("automation/enabled", chosen.enabled)
+    settings.setValue("automation/folders", "\n".join(chosen.folders))
+    settings.setValue("automation/interval", chosen.interval)
+    settings.setValue("automation/settle", chosen.settle)
+    settings.setValue("automation/similar_titles", chosen.similar_titles)
+    settings.setValue("automation/movies", chosen.movies)
+    settings.setValue("automation/tv", chosen.tv)
+    settings.setValue("automation/movie_collection", chosen.movie_collection)
+    settings.setValue("automation/tv_collection", chosen.tv_collection)
+    settings.setValue("automation/list_left", chosen.list_left)
+
+
+def layout(settings):
+    """The folder templates from Settings → Save location, with the defaults for any left empty."""
+    chosen = appsettings.folder_layout(settings)
+    return replace(chosen, movie=chosen.movie.strip() or DEFAULT_MOVIE_FOLDERS, tv=chosen.tv.strip() or DEFAULT_TV_FOLDERS)
+
+
+@dataclass
+class PassResult:
+    applied: list = field(default_factory=list)  # (old path, new path, warnings)
+    left: list = field(default_factory=list)  # (path, why it was left)
+    failed: list = field(default_factory=list)  # (path, error)
+    waiting: int = 0  # files changed too recently to touch yet
+    problem: str = ""  # why the pass did not run at all
+
+    def summary(self):
+        if self.problem:
+            return self.problem
+        parts = []
+        if self.applied:
+            parts.append(plural(len(self.applied), "applied {v0} file", "applied {v0} files").format(v0=len(self.applied)))
+        if self.left:
+            parts.append(plural(len(self.left), "left {v0} for you to check", "left {v0} for you to check").format(v0=len(self.left)))
+        if self.failed:
+            parts.append(plural(len(self.failed), "{v0} failed", "{v0} failed").format(v0=len(self.failed)))
+        if self.waiting:
+            parts.append(plural(self.waiting, "{v0} still being written", "{v0} still being written").format(v0=self.waiting))
+        return tr("Automation: {v0}.").format(v0=", ".join(parts)) if parts else tr("Automation: nothing new.")
+
+
+# How long a file left alone is skipped while it does not change.
+REMEMBER_FOR = 24 * 60 * 60
+
+
+class Memory:
+    """The files a pass left alone, with their size and time, so later passes skip them until they change or a day
+    has passed."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.left = json.loads(path.read_text(encoding="utf-8")).get("left", {})
+        except (OSError, ValueError, AttributeError):
+            self.left = {}
+
+    @staticmethod
+    def stamp(path):
+        status = path.stat()
+        return [status.st_size, status.st_mtime_ns]
+
+    def unchanged(self, path, now=None):
+        entry = self.left.get(path_key(path))
+        if not entry or len(entry) != 3 or (time.time() if now is None else now) - entry[2] > REMEMBER_FOR:
+            return False
+        try:
+            return entry[:2] == self.stamp(path)
+        except OSError:
+            return False
+
+    def remember(self, path, now=None):
+        try:
+            self.left[path_key(path)] = self.stamp(path) + [time.time() if now is None else now]
+        except OSError:
+            pass
+
+    def save(self):
+        # Forget files that are gone, so the record does not grow for ever.
+        self.left = {key: value for key, value in self.left.items() if Path(key).exists()}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"left": self.left}, indent=1), encoding="utf-8")
+
+
+class Owner:
+    """Only one MediaFlo at a time runs automation and shows the tray icon, so two never apply the same file: the one
+    holding this lock, which the window and mediaflo-cli watch both take. A lock left by a MediaFlo that has ended is
+    taken over."""
+
+    def __init__(self):
+        self.lock = None
+
+    def claim(self):
+        if self.lock is None:
+            from PySide6.QtCore import QLockFile
+
+            path = appsettings.state_root() / "automation.lock"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lock = QLockFile(str(path))
+            if lock.tryLock(0):
+                self.lock = lock
+        return self.lock is not None
+
+    def release(self):
+        if self.lock is not None:
+            self.lock.unlock()
+            self.lock = None
+
+
+def memory_path():
+    return appsettings.state_root() / "automation.json"
+
+
+def candidates(chosen, destination, skip, memory, now):
+    """The videos in the watched folders a pass should look at, and how many are still being written. Files already in
+    the save location are left alone, unless they are in a watched folder inside it, such as Media/Inbox."""
+    destination = Path(destination).absolute()
+    skip = {path_key(path) for path in skip}
+    ready, waiting, seen = [], 0, set()
+    for folder in (Path(folder).absolute() for folder in chosen.folders):
+        if not folder.is_dir():
+            continue
+        inbox = destination in folder.parents
+        for path in collect([folder]):
+            key = path_key(path)
+            if path.suffix.lower() not in (".mp4", ".m4v", ".mkv") or key in seen or key in skip:
+                continue
+            seen.add(key)
+            absolute = path.absolute()
+            if (not inbox and (absolute == destination or destination in absolute.parents)) or memory.unchanged(path, now):
+                continue
+            try:
+                changed = path.stat().st_mtime
+            except OSError:
+                continue
+            if now - changed < chosen.settle * 60:
+                waiting += 1
+                continue
+            ready.append(path)
+    return ready, waiting
+
+
+def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None):
+    """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
+    touch, such as the ones in the window's list; `chosen` replaces the options in Settings. Returns a PassResult."""
+    from .cli import apply_options, match_items, preview
+
+    chosen = chosen or options(settings)
+    result = PassResult()
+    destination = settings.value("output/directory", "", type=str).strip()
+    if not destination:
+        result.problem = tr("Automation needs a save location; choose one in Settings → Save location.")
+        return result
+    if save_location_problem(destination):
+        result.problem = tr("Automation is waiting for the save location: {v0}").format(v0=save_location_problem(destination))
+        return result
+    if not chosen.folders:
+        result.problem = tr("Automation has no folders to watch; add them in Settings → Automation.")
+        return result
+    memory = memory or Memory(memory_path())
+    paths, result.waiting = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
+    items = []
+    for path in paths:
+        item = guess(path)
+        if (item.kind == "tv" and not chosen.tv) or (item.kind != "tv" and not chosen.movies):
+            continue
+        try:
+            read_existing(item)
+        except Exception as error:
+            result.failed.append((path, str(error)))
+            memory.remember(path)
+            continue
+        item.values = item.existing.copy()
+        items.append(item)
+    if not items:
+        memory.save()
+        return result
+    notes = {}
+
+    def note(text):
+        out(text)
+        # match_items reports skipped files as "✗ name: why" or "? name: why"; keep the reason for the list.
+        name, _, why = text[2:].partition(": ")
+        notes[name] = why
+
+    arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, json=False, episode_order=None, sidecar=False,
+                                here=False, replace=False)
+    matched = match_items(items, settings, arguments, note)
+    confident = []
+    for item in matched:
+        if item.match_confidence == "exact" or (chosen.similar_titles and item.match_confidence == "close"):
+            confident.append(item)
+        else:
+            notes[item.path.name] = tr("its top match has a similar title, not the same one")
+    matched_ids = {id(item) for item in confident}
+    for item in items:
+        if id(item) not in matched_ids:
+            result.left.append((item.path, notes.get(item.path.name) or tr("no match it was sure of")))
+            memory.remember(item.path)
+    if not confident:
+        memory.save()
+        return result
+    apply = apply_options(settings, arguments)
+    apply.update(destination=destination, layout=layout(settings),
+                 sidecar=settings.value("artwork/save_sidecar", False, type=bool))
+    index = apply["layout"].index
+    for item in confident:
+        # A show or movie already in the library stays with it; the default collection is for new ones.
+        if index is None or index.existing_parts(item) is None:
+            item.collection = (chosen.tv_collection if item.kind == "tv" else chosen.movie_collection) or item.collection
+    peers = [replace(item, values=item.values.copy()) for item in items]
+    rows = preview(confident, peers, apply, out, False)
+    backup = appsettings.state_root() / "recovery" if settings.value("output/write_in_place", True, type=bool) else None
+    logs = []
+    for item, plan, error in rows:
+        if plan is None:
+            result.left.append((item.path, error))
+            memory.remember(item.path)
+            continue
+        original = item.path
+        try:
+            subtitle_paths = [old for old, _ in plan.subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
+            warnings = apply_item(item, apply["sidecar"], apply["subtitles"], apply["subtitle_options"], peers,
+                                  apply["destination"], apply["layout"], apply["nfo"], backup, [])
+            if apply["subtitles"] and appsettings.clean_on_apply(settings):
+                warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
+            logs.append(item.undo_log)
+            result.applied.append((original, item.path, warnings))
+            out(f"✓ {original.name} → {item.path}")
+        except Exception as error:
+            result.failed.append((original, str(error)))
+            memory.remember(original)
+            out(f"✗ {original.name}: {error}")
+    if logs:
+        from . import library
+        from .cli import history
+
+        library.record_applied(destination, [new for _, new, _ in result.applied])
+        history(settings).record(plural(len(logs), "Automatically applied {v0} file", "Automatically applied {v0} files").format(v0=len(logs)), logs)
+    memory.save()
+    return result

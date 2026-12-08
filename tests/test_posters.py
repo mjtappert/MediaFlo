@@ -1,3 +1,4 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
 import tempfile
 import unittest
 from pathlib import Path

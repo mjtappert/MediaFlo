@@ -3,6 +3,7 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import sys
 import struct
 import tempfile
 from bisect import bisect_left
@@ -259,15 +260,34 @@ def episode_title_parts(stem):
     return tuple(part.strip() for part in parts)
 
 
+SPECIALS_FOLDER = "Specials"
+
+
+def season_digits(template):
+    """How many digits a template gives {season}: 2 for {season:02d}, as in Season 01, or 1 for {season}."""
+    found = re.search(r"\{season(?::0?(\d+)d)?\}", template or "")
+    return int(found.group(1)) if found and found.group(1) else (1 if found else 2)
+
+
+def folder_season(name):
+    """The season a folder holds: 1 for Season 01, Season 1, or S01, and 0 for Season 00 or Specials. None for any
+    other folder."""
+    name = name.strip()
+    if name.casefold() == SPECIALS_FOLDER.casefold():
+        return 0
+    found = SEASON_FOLDER_PATTERN.fullmatch(name)
+    return int(found.group(1)) if found else None
+
+
 def series_folder(path):
     folder = path.parent
-    season_match = SEASON_FOLDER_PATTERN.fullmatch(folder.name)
-    if season_match:
+    season = folder_season(folder.name)
+    if season is not None:
         folder = folder.parent
     name = folder.name
     if not name or name.casefold() in {"movies", "movie", "tv", "shows", "series", "videos", "downloads", "media"}:
         name = ""
-    return name, int(season_match.group(1)) if season_match else None
+    return name, season
 
 
 def episode_after_series(stem, series):
@@ -1451,9 +1471,17 @@ class FolderLayout:
     movie: str = ""
     tv: str = ""
     collections: tuple = ()
+    # The shows and movies already in the save location (library.LazyIndex), whose folders come before the templates.
+    index: object = None
+    # Season 0 episodes go in a folder named Specials rather than the one the TV template names, such as Season 00.
+    specials: bool = False
+    # A file with no collection chosen goes in the one its show or movie is already in, found with `index`.
+    known_collections: bool = False
+    # A show or movie already in the save location keeps its folder, found with `index`.
+    existing_folders: bool = True
 
     def __bool__(self):
-        return bool(self.movie.strip() or self.tv.strip())
+        return bool(self.movie.strip() or self.tv.strip() or self.index is not None)
 
 
 # What "Organize TV into show and season folders" did before folder templates: Show (2005)/Season 01.
@@ -1461,17 +1489,27 @@ ORGANIZED_TV_FOLDERS = "{series} ({year})/Season {season:02d}"
 FOLDER_FIELDS = ("collection", "title", "year", "series", "season")
 
 
+def collection_in(folders, collections):
+    """The collection whose folders are among `folders`, such as Kids for TV/Kids/Bluey, or "" for none."""
+    folders = [part.casefold() for part in folders]
+    for collection in sorted(collections, key=lambda name: -len(collection_steps(name))):
+        steps = [step.casefold() for step in collection_steps(collection)]
+        if steps and any(folders[index:index + len(steps)] == steps for index in range(len(folders) - len(steps) + 1)):
+            return collection
+    return ""
+
+
 def item_collection(item, layout):
-    """The collection a file goes in: the one chosen for it, or else the one its folders are already named after, so a
-    file in Kids stays there, or else the first collection."""
+    """The collection a file goes in: the one chosen for it; or else the one its folders are already named after, so a
+    file in Kids stays there; or else, with known_collections, the one its show or movie is already in; or else the
+    first collection."""
     if item.collection:
         return item.collection
-    folders = [part.casefold() for part in item.path.parent.parts]
-    for collection in sorted(layout.collections, key=lambda name: -len(collection_steps(name))):
-        steps = [step.casefold() for step in collection_steps(collection)]
-        if any(folders[index:index + len(steps)] == steps for index in range(len(folders) - len(steps) + 1)):
-            return collection
-    return layout.collections[0] if layout.collections else ""
+    found = collection_in(item.path.parent.parts, layout.collections)
+    if not found and layout.known_collections and layout.index is not None and layout.collections:
+        existing = layout.index.existing_parts(item)
+        found = collection_in(existing, layout.collections) if existing else ""
+    return found or (layout.collections[0] if layout.collections else "")
 
 
 def collection_steps(collection):
@@ -1479,8 +1517,14 @@ def collection_steps(collection):
 
 
 def layout_folders(item, layout):
-    """The folders a file goes in inside the save location, from the folder template for its kind. A folder left empty,
-    such as {collection} with no collections, is skipped, and so are brackets left empty, as in Show ()."""
+    """The folders a file goes in inside the save location: an existing folder for its show or movie, when the layout
+    has an index of the library, or else the folder template for its kind. A folder left empty, such as {collection}
+    with no collections, is skipped, and so are brackets left empty, as in Show ()."""
+    if layout.index is not None and layout.existing_folders:
+        existing = layout.index.folders_for(item)
+        # A collection picked for the file that is not the one its show or movie is in moves it to that collection.
+        if existing is not None and (not item.collection or collection_in(existing, layout.collections) == item.collection):
+            return [safe_component(step) for step in existing]
     template = (layout.tv if item.kind == "tv" else layout.movie).strip()
     if not template:
         return []
@@ -1489,15 +1533,20 @@ def layout_folders(item, layout):
     fields = {"collection": "/".join(collection_steps(item_collection(item, layout))), "title": plain(item.values.get("title", "")),
               "year": year if re.fullmatch(r"\d{4}", year or "") else "", "series": plain(item.values.get("series", "")),
               "season": item.season}
-    try:
-        text = template.format(**fields)
-    except (KeyError, IndexError, ValueError, TypeError) as error:
-        raise ValueError(tr("The folder template could not be used: {v0}").format(v0=error)) from error
     folders = []
-    for step in re.split(r"[/\\]", text):
-        step = re.sub(r"\s+", " ", EMPTY_BRACKETS.sub("", step)).strip(" .")
-        if step:
-            folders.append(safe_component(step))
+    for raw in re.split(r"[/\\]", template):
+        if layout.specials and item.kind == "tv" and item.season == 0 and "season" in template_fields(raw):
+            step = SPECIALS_FOLDER
+        else:
+            try:
+                step = raw.format(**fields)
+            except (KeyError, IndexError, ValueError, TypeError) as error:
+                raise ValueError(tr("The folder template could not be used: {v0}").format(v0=error)) from error
+        # A field's value can itself hold a /, as a collection with a folder inside another does.
+        for part in re.split(r"[/\\]", step):
+            part = re.sub(r"\s+", " ", EMPTY_BRACKETS.sub("", part)).strip(" .")
+            if part:
+                folders.append(safe_component(part))
     return folders
 
 
@@ -1581,8 +1630,8 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
         return plan_sidecar(item, subtitle_options, destination, layout, replace)
     if item.filename != safe_component(Path(item.filename).stem) + source.suffix:
         raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
-    if destination and not Path(destination).is_dir():
-        raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
+    if destination and save_location_problem(destination):
+        raise ValueError(save_location_problem(destination))
     target = output_path(item, destination, layout)
     same = target == source
     replaces = []
@@ -1614,6 +1663,44 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces)
 
 
+def fstab_mount_points(fstab=Path("/etc/fstab")):
+    """The folders /etc/fstab mounts drives and network shares on."""
+    points = set()
+    try:
+        lines = fstab.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return points
+    for line in lines:
+        fields = line.split()
+        if len(fields) >= 2 and not fields[0].startswith("#") and fields[1].startswith("/") and fields[1] != "/":
+            points.add(fields[1].replace("\\040", " "))
+    return points
+
+
+def unmounted_mount(folder, fstab=Path("/etc/fstab")):
+    """The mount point at or above `folder` that /etc/fstab lists but that has nothing mounted on it now, such as a
+    network share not mounted again after a restart, or "" when there is none. Files written there would land on the
+    disk underneath and be hidden once the share is mounted."""
+    if not sys.platform.startswith("linux"):
+        return ""
+    points = fstab_mount_points(fstab)
+    folder = Path(folder).absolute()
+    for candidate in (folder, *folder.parents):
+        if str(candidate) in points:
+            return "" if os.path.ismount(candidate) else str(candidate)
+    return ""
+
+
+def save_location_problem(destination):
+    """Why files cannot go to the save location now, or "" when they can."""
+    if not Path(destination).is_dir():
+        return tr("Save location is not an existing folder: {v0}").format(v0=destination)
+    mount = unmounted_mount(destination)
+    if mount:
+        return tr("The save location's drive or network share is not connected: nothing is mounted on {v0}. Mount it and try again.").format(v0=mount)
+    return ""
+
+
 def plan_sidecar(item, subtitle_options=None, destination=None, layout=None, replace=False):
     """The plan for a subtitle or image in the list as a file of its own: it is only renamed, or moved to the save
     location like a video."""
@@ -1621,8 +1708,8 @@ def plan_sidecar(item, subtitle_options=None, destination=None, layout=None, rep
     stem = Path(item.filename).stem
     if Path(item.filename).suffix.lower() != source.suffix.lower() or stem != safe_component(stem):
         raise ValueError(tr("The filename contains unsupported characters or has a different extension."))
-    if destination and not Path(destination).is_dir():
-        raise ValueError(tr("Save location is not an existing folder: {v0}").format(v0=destination))
+    if destination and save_location_problem(destination):
+        raise ValueError(save_location_problem(destination))
     if sidecar_kind(source) == "subtitle":
         entry = own_subtitle_entry(item, item.filename, subtitle_options)
         if entry.blocking:

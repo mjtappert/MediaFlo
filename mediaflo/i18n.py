@@ -1458,3 +1458,120 @@ FRENCH.update({
     "-thumb": "-thumb",
     'Applies to matched names and Batch rename.': "S'applique aux noms après correspondance et au renommage par lot.",
 })
+
+FRENCH.update({
+    # Automation
+    "Automation": "Automatisation",
+    "Automation needs a save location; choose one in Settings → Save location.":
+        "L'automatisation a besoin d'un dossier d'enregistrement ; choisissez-en un dans Paramètres → Dossier d'enregistrement.",
+    "Automation has no folders to watch; add them in Settings → Automation.":
+        "L'automatisation n'a aucun dossier à surveiller ; ajoutez-en dans Paramètres → Automatisation.",
+    "Automation: nothing new.": "Automatisation : rien de nouveau.",
+    "Automation: {v0}.": "Automatisation : {v0}.",
+    "applied {v0} file": "{v0} fichier appliqué",
+    "applied {v0} files": "{v0} fichiers appliqués",
+    "left {v0} for you to check": "{v0} laissé(s) à vérifier",
+    "{v0} failed": "{v0} en échec",
+    "{v0} still being written": "{v0} encore en cours d'écriture",
+    "Automatically applied {v0} file": "{v0} fichier appliqué automatiquement",
+    "Automatically applied {v0} files": "{v0} fichiers appliqués automatiquement",
+    "its top match has a similar title, not the same one": "sa meilleure correspondance a un titre semblable, pas le même",
+    "no match it was sure of": "aucune correspondance sûre",
+    "Run automation now": "Lancer l'automatisation maintenant",
+    "Look through the watched folders now and apply what can be applied on its own.":
+        "Parcourir maintenant les dossiers surveillés et appliquer ce qui peut l'être automatiquement.",
+    "Automation is looking for new files…": "L'automatisation cherche de nouveaux fichiers…",
+    "Automation is applying files. Close MediaFlo when it has finished.":
+        "L'automatisation applique des fichiers. Fermez MediaFlo quand elle a terminé.",
+    "Wait until MediaFlo has finished writing files, then try again.":
+        "Attendez que MediaFlo ait fini d'écrire les fichiers, puis réessayez.",
+    "Automation stopped: {v0}": "Automatisation arrêtée : {v0}",
+    "✓ {v0} → {v1}": "✓ {v0} → {v1}",
+    "? {v0}: {v1}": "? {v0} : {v1}",
+    "✗ {v0}: {v1}": "✗ {v0} : {v1}",
+    "Apply new files in the watched folders on their own": "Appliquer automatiquement les nouveaux fichiers des dossiers surveillés",
+    "Off by default. While MediaFlo is open, it looks through the folders below at the interval you choose, matches each new video, and applies the ones it is sure of to the save location. Each look that applies files is one change in Undo. Files it is not sure of stay where they are.":
+        "Désactivé par défaut. Tant que MediaFlo est ouvert, il parcourt les dossiers ci-dessous à l'intervalle choisi, cherche la correspondance de chaque nouvelle vidéo et applique celles dont il est sûr vers le dossier d'enregistrement. Chaque passage qui applique des fichiers est une modification dans l'annulation. Les fichiers dont il n'est pas sûr restent où ils sont.",
+    "Folders to watch, one on each line": "Dossiers à surveiller, un par ligne",
+    "Add folder…": "Ajouter un dossier…",
+    "Watch": "Surveiller",
+    "One folder per line; subfolders are included.": "Un dossier par ligne ; les sous-dossiers sont inclus.",
+    " min": " min",
+    "Look every": "Parcourir toutes les",
+    "Wait": "Attendre",
+    "A file changed more recently than this is left for the next look, so copies and downloads can finish.":
+        "Un fichier modifié plus récemment est laissé pour le passage suivant, pour que les copies et téléchargements se terminent.",
+    "What is applied on its own": "Ce qui est appliqué automatiquement",
+    "Kinds": "Types",
+    "Also when the top match's title is only similar to the file's":
+        "Aussi quand le titre de la meilleure correspondance est seulement semblable à celui du fichier",
+    "Off, only a match with the same title is applied; others are left for you to check.":
+        "Désactivé, seule une correspondance au même titre est appliquée ; les autres vous sont laissées à vérifier.",
+    "Movies go in": "Les films vont dans",
+    "TV goes in": "Les séries vont dans",
+    "A collection from Settings → Save location. The usual one is the first, or the one a file's folder is already in.":
+        "Une collection de Paramètres → Dossier d'enregistrement. L'habituelle est la première, ou celle dont le fichier occupe déjà le dossier.",
+    "The usual one": "L'habituelle",
+    "Add files it leaves alone to the file list": "Ajouter à la liste les fichiers qu'elle laisse de côté",
+    "Each one is added once. It is looked at again when it changes, or a day later.":
+        "Chacun est ajouté une fois. Il est réexaminé quand il change, ou un jour plus tard.",
+    "Apply new files in folders you choose without opening each one.":
+        "Appliquer les nouveaux fichiers des dossiers choisis sans les ouvrir un par un.",
+    "Choose a folder to watch": "Choisir un dossier à surveiller",
+    "Automation is paused.": "L'automatisation est en pause.",
+    "Automation is on again.": "L'automatisation a repris.",
+    "Starting MediaFlo when you log in could not be changed: {v0}": "Le lancement de MediaFlo à l'ouverture de session n'a pas pu être modifié : {v0}",
+    "This desktop shows no tray icons, so closing the window quits MediaFlo. On GNOME, the AppIndicator extension adds them.":
+        "Ce bureau n'affiche pas d'icônes de notification : fermer la fenêtre quitte donc MediaFlo. Sur GNOME, l'extension AppIndicator les ajoute.",
+    "In the background": "En arrière-plan",
+    "Open MediaFlo": "Ouvrir MediaFlo",
+    "Pause automation": "Mettre l'automatisation en pause",
+    "Quit MediaFlo": "Quitter MediaFlo",
+    "Keep MediaFlo running in the system tray when its window is closed": "Garder MediaFlo dans la zone de notification quand sa fenêtre est fermée",
+    "Start MediaFlo when you log in": "Lancer MediaFlo à l'ouverture de session",
+    "Automation only works while MediaFlo is running, so turning it on turns this on too. Quit from its icon in the tray.":
+        "L'automatisation ne fonctionne que pendant que MediaFlo tourne, donc l'activer active aussi ceci. Quittez-le depuis son icône dans la zone de notification.",
+    "If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens.":
+        "Si MediaFlo reste dans la zone de notification, il démarre avec sa seule icône ; sinon sa fenêtre s'ouvre.",
+    "MediaFlo is still running. Open it or quit from its icon in the tray.":
+        "MediaFlo tourne toujours. Ouvrez-le ou quittez-le depuis son icône dans la zone de notification.",
+    "Automation is running in another MediaFlo window.": "L'automatisation tourne dans une autre fenêtre de MediaFlo.",
+    "Automation off": "Automatisation désactivée",
+    "Automation paused": "Automatisation en pause",
+    "MediaFlo: {v0}": "MediaFlo : {v0}",
+    "Automation on, looking every {v0} minute": "Automatisation activée, passage toutes les {v0} minute",
+    "Automation on, looking every {v0} minutes": "Automatisation activée, passage toutes les {v0} minutes",
+    "A season folder, such as Season 00": "Un dossier de saison, comme Season 00",
+    "Specials": "Specials",
+    "Specials go in": "Les épisodes spéciaux vont dans",
+    "Season 0 episodes, named S00E01. A file in a Specials folder is read as season 0.":
+        "Les épisodes de la saison 0, nommés S00E01. Un fichier dans un dossier Specials est lu comme saison 0.",
+    "Put shows and movies you already have in their existing folders": "Mettre les séries et films que vous avez déjà dans leurs dossiers existants",
+    "A new episode of a show already in the save location goes in that show's folder and season folder, and a movie that has a folder goes in it, wherever the templates would put them.":
+        "Un nouvel épisode d'une série déjà dans le dossier d'enregistrement va dans le dossier de la série et de la saison, et un film qui a un dossier y va, quel que soit l'endroit prévu par les modèles.",
+    "Choose the collection a show or movie you already have is in": "Choisir la collection où se trouve déjà une série ou un film",
+    "Into ▾ and the list show it once a file is matched. Choose another collection to move the file there instead.":
+        "Dans ▾ et la liste l'indiquent une fois le fichier associé. Choisissez une autre collection pour y déplacer le fichier à la place.",
+    "Read the library again": "Relire la bibliothèque",
+    "Read the save location again now, to pick up shows and movies you added, moved, or renamed outside MediaFlo.":
+        "Relire maintenant le dossier d'enregistrement, pour prendre en compte les séries et films ajoutés, déplacés ou renommés en dehors de MediaFlo.",
+    "Stop reading": "Arrêter la lecture",
+    "Reading the library…": "Lecture de la bibliothèque…",
+    "Choose a save location first.": "Choisissez d'abord un dossier d'enregistrement.",
+    "{v0} and {v1} so far": "{v0} et {v1} pour l'instant",
+    "Reading the library… {v0} folders, {v1}. Now in {v2}": "Lecture de la bibliothèque… {v0} dossiers, {v1}. Dossier en cours : {v2}",
+    "Stopped. What MediaFlo knew about the library before is kept.": "Arrêté. Ce que MediaFlo savait de la bibliothèque est conservé.",
+    "The library could not be read: {v0}": "La bibliothèque n'a pas pu être lue : {v0}",
+    "The save location's drive or network share is not connected: nothing is mounted on {v0}. Mount it and try again.":
+        "Le disque ou le partage réseau du dossier d'enregistrement n'est pas connecté : rien n'est monté sur {v0}. Montez-le puis réessayez.",
+    "Automation is waiting for the save location: {v0}": "L'automatisation attend le dossier d'enregistrement : {v0}",
+    "MediaFlo remembers what is in the save location, adds the files it applies, and reads it again once a day.":
+        "MediaFlo mémorise le contenu du dossier d'enregistrement, y ajoute les fichiers qu'il applique et le relit une fois par jour.",
+    "Found {v0} and {v1} in the save location.": "{v0} et {v1} trouvés dans le dossier d'enregistrement.",
+    "{v0} show": "{v0} série",
+    "{v0} shows": "{v0} séries",
+    "{v0} movie": "{v0} film",
+    "{v0} movies": "{v0} films",
+    "Files go to the save location, in the folders from Settings → Save location. If those are empty, movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.":
+        "Les fichiers vont dans le dossier d'enregistrement, dans les dossiers de Paramètres → Dossier d'enregistrement. S'ils sont vides, les films vont dans {v0} et les séries dans {v1}. Les séries et films que vous avez déjà vont dans leurs dossiers et collections existants, selon ces réglages. Les fichiers existants ne sont jamais remplacés. L'automatisation a besoin d'un dossier d'enregistrement.",
+})

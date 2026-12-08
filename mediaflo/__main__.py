@@ -79,8 +79,12 @@ def main():
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
-    window = MainWindow(check_updates=True, restore_queue=True)
+    window = MainWindow(check_updates=True, restore_queue=True, automate=True)
     app.setWindowIcon(window.windowIcon())
+    # --tray, used when MediaFlo starts at login, opens it with only its tray icon when it keeps running there.
+    if "--tray" in sys.argv[1:] and window.tray is not None:
+        window.recover_interrupted_writes()
+        return app.exec()
     window.show()
     window.recover_interrupted_writes()
     if show_welcome_once(window, QSettings()):

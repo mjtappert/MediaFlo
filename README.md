@@ -2,22 +2,24 @@
 
 MediaFlo is a desktop app for reviewing, renaming, and tagging MP4, M4V, and MKV movies and TV episodes on Linux, Windows, and Mac OS (Apple Silicon builds available; limited testing so far). It looks up titles and artwork with TMDB, TheTVDB, or TVmaze, shows what will change before anything is written, and can undo what it did. Music is not supported yet.
 
+- **Hands-off when you want it:** turn on automation and MediaFlo watches your downloads folders, applies the files it is sure of straight into your library, and leaves the rest for you to check, from the system tray or a headless server with `mediaflo-cli watch`. It is off until you turn it on.
 - **Names your way:** templates for movies and episodes, plus labels such as 4K, [H265], or {tmdb-438631} for Plex, filled in from each video's own details.
 - **Subtitles that follow:** linked subtitles are renamed with their video, with language, CC/SDH, and forced flags you can check and correct, one file or a whole season at a time. Subtitles and episode thumbnails without their video can be matched and renamed on their own.
 - **Artwork and metadata:** posters, episode stills, or a frame grabbed from the video; tags written in place where possible, and show and season posters for media servers.
 - **Every file at a glance:** each file shows whether it needs a match, a check, or attention, and what it will be called.
-- **Your library's layout:** files move into folders built from templates, such as `movies/{collection}/{title} ({year})`, sorted into collections you choose, such as Main, Kids, or Anime.
+- **Your library's layout:** files move into folders built from templates, such as `movies/{collection}/{title} ({year})`, sorted into collections you choose, such as Main, Kids, or Anime. A new episode of a show you already have joins its existing show and season folder, and its collection.
 - **Any episode order:** TV files numbered in a DVD or absolute order, or in any other order a show has on TMDB, TheTVDB, or TVmaze, get the right titles and details.
 
 MKV files can be added, matched, and renamed as they are. Writing their tags and cover art needs [MKVToolNix](https://mkvtoolnix.download/), which is installed separately; **Settings → About → Tools** shows whether MediaFlo can find it: on Linux install your distribution's `mkvtoolnix` (or `mkvtoolnix-cli`) package; on Windows use the installer from the MKVToolNix website. Without it, MediaFlo renames MKV files and says that their tags were not written. MKV tags are written in place by `mkvpropedit`; if a later step fails, MediaFlo writes the earlier tags back.
 
 ## Why MediaFlo?
 
-Renamers, library managers, tag editors, and subtitle editors each do part of the job. MediaFlo does the whole job for each file in one place, built around three things:
+Renamers, library managers, tag editors, and subtitle editors each do part of the job. MediaFlo does the whole job for each file in one place, built around four things:
 
 - **See everything before it's written.** One review window lists, for every file, its new name and folder, each tag that changes, its artwork, its subtitles, and any .nfo file, and marks files that can't be applied. Nothing on disk changes until you choose **Apply**, and the list can be exported as CSV.
 - **Undo the whole change, not just the name.** Undo puts back names and folders, the tags and cover art inside the files, and subtitles as they were before cleanup, and removes files it created. It shows exactly what it will do first.
 - **Subtitles are part of the video.** Matching subtitles are found, their language, CC/SDH, and forced flags are read, or guessed from the text, and can be corrected, and they are renamed and moved with their video. **Clean up subtitles** fixes encoding, OCR errors, music notes, hearing-impaired text, line breaks, and timing, and lists every change so you can untick the ones you don't want.
+- **Automation that stays careful.** Left to run on its own, MediaFlo only applies a file whose match has the same title, waits until downloads have finished, never replaces a file, and leaves anything it is not sure of for you. Each run is one change you can undo, and new episodes go where the show already is in your library.
 
 How it compares with tools you may already use:
 
@@ -46,6 +48,8 @@ MediaFlo follows your desktop's light or dark theme, and on Omarchy its colour p
 | Settings: name templates with a live example, and labels filled in from each video. | |
 | ![About: the credit each metadata source asks for, with its logo, in the dark theme](docs/screenshots/about-dark.png) | ![About: the credit each metadata source asks for, with its logo, in the light theme](docs/screenshots/about-light.png) |
 | About: the credit each metadata source asks for, with its logo. | |
+| ![Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches, in the dark theme](docs/screenshots/automation-dark.png) | ![Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches, in the light theme](docs/screenshots/automation-light.png) |
+| Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches. | |
 | ![Compare tracks, with the files that differ from the rest listed first, in the dark theme](docs/screenshots/compare-tracks-dark.png) | ![Compare tracks, with the files that differ from the rest listed first, in the light theme](docs/screenshots/compare-tracks-light.png) |
 | Compare tracks, with the files that differ from the rest listed first. | |
 
@@ -132,9 +136,32 @@ mediaflo-cli match ~/Videos/Show                 # pick each match, preview, cho
 mediaflo-cli rename ~/Videos/Show --pattern "Show - S01E<Inc Nr:01>"
 mediaflo-cli clean-subtitles ~/Videos/Show       # fix common subtitle errors; --dry-run to only look
 mediaflo-cli undo                                # pick a change to undo; undo --list or --last
+mediaflo-cli watch ~/Downloads                   # apply new files on their own, as automation does
 ```
 
 `match` lists each file's results to pick with the arrow keys and Enter, with options to search with a different title or skip the file. It then shows what will change and lists the files to apply, all ticked: Space unticks one, Enter goes ahead. For scripts, `--auto` takes each top result whose title matches, `--yes` applies or renames without asking, `--dry-run` only shows the changes, and `--json` prints the results as JSON. `--here` keeps files in their folders instead of the save location, `--collection` picks the collection folder they move into, `--replace` permanently replaces files already at the destination, and `--sidecar` saves artwork beside each file. Run `mediaflo-cli <command> --help` for every option.
+
+`mediaflo-cli` needs no display, so it runs on a headless server such as a Plex box, over SSH, or from cron or systemd. For a hands-off server, use `watch` (see [Automation](#automation)): `--once` looks once and stops, and exits with 0 when all went well, 1 when a file failed, and 2 when automation could not run, such as with no save location. For example, every 15 minutes from cron:
+
+```sh
+*/15 * * * * mediaflo-cli watch --once ~/Downloads >> ~/mediaflo-watch.log 2>&1
+```
+
+or kept running as a systemd user service, in `~/.config/systemd/user/mediaflo-watch.service`, started with `systemctl --user enable --now mediaflo-watch`:
+
+```ini
+[Unit]
+Description=MediaFlo automation
+
+[Service]
+ExecStart=/usr/bin/mediaflo-cli watch %h/Downloads
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+On a server without a login session, run `loginctl enable-linger` once so the service keeps running after you log out. To set a server up, choose your settings in the app on a computer with a display and copy its settings file, `~/.config/MediaFlo/MediaFlo.conf` on Linux, to the server. API keys are not in that file when they are kept in the keyring; a server with no keyring reads them from it, as `tmdb_key=` and `tvdb_key=` lines in its `[General]` section. Without a key, TV is still matched with TVmaze.
 
 The .deb and .rpm add the `mediaflo-cli` command, the AppImage runs it with `--cli` or when linked as `mediaflo-cli`, and the Linux folder installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
 
@@ -178,6 +205,10 @@ When a save location is set, a **Move to …** switch appears beside **Apply**. 
 
 Collections can be anything you sort your library by; `/` puts one folder inside another. Select files and choose a collection from the **Into … ▾** button beside **Move to …** under the list, or from the list's right-click menu; each file's collection is shown under its new name. A file already in one of a collection's folders stays in that collection, so retagging a library does not move it, and any other file goes in the first collection. `mediaflo-cli match --collection Kids` does the same from a terminal. The old **Organize TV into show and season folders** setting becomes the TV template `{series} ({year})/Season {season:02d}`.
 
+MediaFlo also reads what is already in the save location. With **Put shows and movies you already have in their existing folders**, on unless you turn it off, a new episode of a show you have goes in that show's folder and its season folder, such as `TV/Kids/Bluey (2018)/Season 03`, even when the templates would put it elsewhere; a new season gets a folder named like the show's others. A movie that already has a folder, named like `Dune (2021)`, goes in it. Shows and movies are matched by name, ignoring case and punctuation, and by year when two share a name, so a remake never goes in the original's folder. MediaFlo reads the save location in full only once and remembers what it found, beside its Undo history; files it applies are added as they are moved in, a folder you have moved or deleted since is skipped, and it reads the library again in the background once a day. After reorganizing folders by hand, **Read the library again** does it now and says how many shows and movies it found. With **Choose the collection a show or movie you already have is in**, also on unless turned off, **Into … ▾** and the list show that collection once a file is matched; choose another one to move the file there instead.
+
+Season numbers in folders follow the TV template: `Season {season:02d}` gives `Season 01`, and `Season {season}` gives `Season 1`. **Specials go in** puts season 0 episodes, named `S00E01`, in a season folder such as `Season 00`, or in one named `Specials`, which Plex, Jellyfin, and Kodi all recognize. A file in a `Specials` folder is read as season 0 when matching.
+
 MediaFlo writes MP4 tags into the video itself, without copying it: only the small part of the file that holds the tags changes, and the audio and video data stay untouched. A file that is not renamed is simply retagged where it is. Before writing, MediaFlo backs up the part it changes to its app-data folder; if a later step fails, or MediaFlo closes unexpectedly, the file is put back the way it was. When a file starts with its tags ("fast start") and the new tags no longer fit there, the updated tags are written at the end of the file and the old space is left empty, so the audio and video data still never move; such a file then no longer starts with its tags, which only matters when it is streamed over plain HTTP. Renamed files are then moved: on the same drive this is instant, using a hard link or, on filesystems without them such as FAT and exFAT, a rename; to another drive the tagged file is copied to its destination and the original removed, which needs free space there for that file. While a file is copied to another drive, the write queue shows how much is copied, how fast, and how long is left, for example `1.2 GB of 4.5 GB · 85 MB/s · 38 s left`; moves on one drive are instant and show no speed. Nothing at the destination is replaced unless you agree to it: when a file or subtitle is already there, **Review changes** marks the file **Replaces a file**, and Apply asks once more before deleting the existing file. That deletion is permanent: the old file does not go to the trash, and Undo cannot bring it back. In a terminal, `mediaflo-cli match --replace` does the same. Turn off in-place writing under **Settings → Save location** to have MediaFlo tag a copy of each video instead. Files are processed individually; a failure does not roll back earlier successes. Keep backups of important media and try a small batch first. The file list, matches, and edits are saved when the app closes and restored the next time it starts; files that were moved or deleted in the meantime are left out. Turn this off under **Settings → File list**.
 
 When restoring is turned off, closing with unapplied file edits or match choices asks for confirmation. Simply adding files does not change them and does not trigger the warning.
@@ -201,6 +232,22 @@ Episode thumbnails work the same way. JPG and PNG files you add or drop get thei
 **Settings → Subtitles → Subtitle cleanup** holds your own replacements, one per line as `Kaylie -> Kaylee`, the words spelling leaves alone, and **Clean up linked subtitles when applying**, which runs your Fix common errors choice on each video's subtitles as it is applied; Undo reverses both. From a terminal, `mediaflo-cli clean-subtitles <files or folders>` does the same, with `--fix music,spaces`, `--shift 1.5`, `--frame-rates 25:23.976`, `--dry-run`, and `--yes`.
 
 Applying a subtitle or thumbnail only renames it, or moves it to the save location and its show and season folders. It has no tags, artwork, sidecar image, or .nfo, so those controls are turned off for it, and a filename template's video details such as `{resolution}` are left out of its name. **Undo…** puts the old name back.
+
+### Automation
+
+**Settings → Automation** can apply new files on their own, for a downloads folder or anywhere else videos arrive. It is off until you turn it on. While MediaFlo is open, it looks through the folders you choose every 15 minutes, or at the interval you set, and does what Match all and Apply would do. Each new video is matched, then tagged, given artwork and a name, and moved with its subtitles into the save location. A video is applied only when:
+
+- it has not changed for 5 minutes, so copies and downloads can finish first;
+- its top match has the same title as its name; **Also when the top match's title is only similar** loosens this;
+- applying it is possible as it is, with its subtitles' languages known and nothing already where it would go. Existing files are never replaced.
+
+Anything else stays where it is and, unless you turn it off, is added to the file list for you to check. It is looked at again when it changes, or a day later. Files already in the list are never touched. Movies and TV go in the folders from **Settings → Save location**; if those are empty, movies go in `Movies/{collection}/{title} ({year})` and TV in `TV Shows/{collection}/{series} ({year})/Season {season:02d}`. Choose which collection new shows and movies go in, such as Main or Kids; ones already in the library stay where they are. Automation needs a save location, and waits if it is missing, as when its drive is not connected. Each look that applies files is one change in **Undo…**. **More ▾ → Run automation now** looks straight away.
+
+To keep MediaFlo running in the background, turn on **Keep MediaFlo running in the system tray when its window is closed** under **Settings → Automation → In the background**; turning automation on turns it on too, since automation only works while MediaFlo is running. Closing the window then leaves its icon in the tray. The icon's menu opens the window, runs or pauses automation, or quits MediaFlo, and a notification says what each look did while the window is closed. **Start MediaFlo when you log in** adds it to your login items: an autostart entry on Linux, the Run key on Windows, or a launch agent on a Mac. If MediaFlo keeps running in the tray, it then starts as just its icon; otherwise its window opens. On desktops without tray icons, such as GNOME without the AppIndicator extension, closing the window quits MediaFlo as before.
+
+More than one MediaFlo window can be open at once, but only one of them runs automation and has the tray icon, so two never apply the same file; the icon's tooltip says what automation is doing. In another window, **Run automation now** says automation is running elsewhere. `mediaflo-cli watch` takes the same turn, and will not start while a window runs automation.
+
+Without the window, `mediaflo-cli watch` does the same, with the folders from Settings or ones you name, such as `mediaflo-cli watch ~/Downloads`; `--once` looks once and stops, for a scheduled task, and `--interval` and `--settle` change the timing.
 
 ## Development
 

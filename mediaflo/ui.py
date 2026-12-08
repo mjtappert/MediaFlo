@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
-from . import __version__, appsettings, keystore
+from . import __version__, appsettings, automation, autostart, keystore, library, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -41,7 +41,7 @@ __all__ = ["MainWindow", "gather_candidates", "linked_subtitle_labels"]
 
 
 class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
-    def __init__(self, check_updates=False, restore_queue=False):
+    def __init__(self, check_updates=False, restore_queue=False, automate=False):
         super().__init__()
         self.setWindowTitle(tr("MediaFlo {v0}").format(v0=__version__))
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
@@ -60,6 +60,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.worker_success = None
         self.last_cancelled = False
         self.jobs = JobQueue(self.pool, self)
+        # Automation runs only in the real app, not in tests or the smoke test, and only when turned on in Settings.
+        self.automate = automate
+        self.automation_worker = None
+        self.automation_paused = False
+        self.tray = None
+        self.automation_owner = automation.Owner()
+        self.quitting = False
+        self.automation_timer = QTimer(self)
+        self.automation_timer.timeout.connect(self.run_automation)
+        if automate:
+            QApplication.instance().commitDataRequest.connect(self.session_ending)
         self.close_when_written = False
         self.details_reading = set()
         # Each show's own episode orders, by core.order_key(), looked up once a session, and the Episode order menu
@@ -93,6 +104,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if isinstance(geometry, QByteArray):
             self.restoreGeometry(geometry)
         self.refresh_key_banner()
+        self.schedule_automation()
+        self.prepare_library()
+        if automate and automation.options(self.settings).enabled:
+            # The first look comes soon after opening rather than a whole interval later.
+            QTimer.singleShot(30_000, self.run_automation)
 
     def build_ui(self):
         root = QWidget()
@@ -261,6 +277,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
         self.clear_queue_action.setEnabled(False)
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
+        self.automation_action = more_menu.addAction(tr("Run automation now"), lambda: self.run_automation(manual=True))
+        self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
         self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
         self.batch_edit_action.setToolTip(tr("Set the same series, season, genre, or other field in every selected file."))
@@ -449,6 +467,105 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def update_downloaded(self, path):
         QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
 
+    def schedule_automation(self):
+        """Start or stop looking through the watched folders, as Settings → Automation says."""
+        chosen = automation.options(self.settings)
+        # Only one MediaFlo runs automation and has the tray icon; another one open works as usual otherwise.
+        wanted = self.automate and (chosen.enabled or tray.keeps_running(self.settings))
+        owner = wanted and self.automation_owner.claim()
+        if not wanted:
+            self.automation_owner.release()
+        self.automation_action.setEnabled(chosen.enabled and (owner or not self.automate))
+        self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own.") if owner or not wanted
+                                          else tr("Automation is running in another MediaFlo window."))
+        if chosen.enabled and owner and not self.automation_paused:
+            self.automation_timer.start(chosen.interval * 60_000)
+        else:
+            self.automation_timer.stop()
+        self.update_tray(chosen, owner)
+
+    def prepare_library(self):
+        """Read the save location's shows and movies in the background if MediaFlo has not yet, so the first file
+        applied does not wait while a large library or network share is read."""
+        layout = appsettings.folder_layout(self.settings)
+        if self.automate and layout.index is not None and layout.index.ready():
+            library.prepare(layout.index.root)
+
+    def update_tray(self, chosen, owner=True):
+        """Show MediaFlo's tray icon when it is to keep running with its window closed, and say in its tooltip what
+        automation is doing."""
+        wanted = owner and self.automate and tray.keeps_running(self.settings) and tray.available()
+        if wanted and self.tray is None:
+            self.tray = tray.Tray(self)
+            self.tray.show()
+        elif not wanted and self.tray is not None:
+            self.tray.hide()
+            self.tray.deleteLater()
+            self.tray = None
+        if self.tray is not None:
+            self.tray.automation_changed(chosen.enabled)
+            if not chosen.enabled:
+                status = tr("Automation off")
+            elif self.automation_paused:
+                status = tr("Automation paused")
+            else:
+                status = plural(chosen.interval, "Automation on, looking every {v0} minute", "Automation on, looking every {v0} minutes").format(v0=chosen.interval)
+            self.tray.icon.setToolTip(tr("MediaFlo: {v0}").format(v0=status))
+        # With the window hidden, closing a message box must not end MediaFlo.
+        QApplication.instance().setQuitOnLastWindowClosed(self.tray is None)
+
+    def pause_automation(self, paused):
+        self.automation_paused = paused
+        self.schedule_automation()
+        self.statusBar().showMessage(tr("Automation is paused.") if paused else tr("Automation is on again."), 8000)
+
+    def quit_from_tray(self):
+        """Quit for real, asking about unwritten changes as closing the window otherwise would."""
+        self.quitting = True
+        if self.close():
+            QApplication.instance().quit()
+        else:
+            self.quitting = False
+
+    def run_automation(self, manual=False):
+        """One look through the watched folders, in the background. Files in the list are left to you; a look waits
+        for the next interval if the window is busy or writing files."""
+        if self.automation_worker is not None or not automation.options(self.settings).enabled or (self.automation_paused and not manual):
+            return
+        if self.busy or self.jobs.active:
+            if manual:
+                QMessageBox.information(self, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
+            return
+        skip = [item.path for item in self.items]
+        # A settings object of its own, as QSettings is not shared between threads.
+        self.automation_worker = Worker(lambda: automation.run_pass(QSettings(), skip=skip))
+        self.automation_worker.signals.finished.connect(lambda result: self.automation_done(result, manual))
+        self.automation_worker.signals.failed.connect(self.automation_failed)
+        self.statusBar().showMessage(tr("Automation is looking for new files…"))
+        self.automation_worker.start(self.pool)
+
+    def automation_done(self, result, manual=False):
+        self.automation_worker = None
+        self.statusBar().showMessage(result.summary(), 20_000)
+        hidden = self.tray is not None and not self.isVisible()
+        if hidden and (result.applied or result.left or result.failed or result.problem or manual):
+            self.tray.notify(result.summary())
+        if manual and not hidden:
+            lines = [result.summary()]
+            lines += [tr("✓ {v0} → {v1}").format(v0=old.name, v1=new) for old, new, _ in result.applied]
+            lines += [tr("? {v0}: {v1}").format(v0=path.name, v1=why) for path, why in result.left]
+            lines += [tr("✗ {v0}: {v1}").format(v0=path.name, v1=error) for path, error in result.failed]
+            QMessageBox.information(self, tr("Automation"), "\n".join(lines[:40]))
+        left = [str(path) for path, _ in result.left if path.exists()]
+        if left and automation.options(self.settings).list_left and not self.busy:
+            self.add_paths(left)
+
+    def automation_failed(self, message):
+        self.automation_worker = None
+        if self.tray is not None and not self.isVisible():
+            self.tray.notify(tr("Automation stopped: {v0}").format(v0=message))
+        self.statusBar().showMessage(tr("Automation stopped: {v0}").format(v0=message), 20_000)
+
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
@@ -497,6 +614,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("output/movie_folders", layout.movie)
             self.settings.setValue("output/tv_folders", layout.tv)
             self.settings.setValue("output/collections", "\n".join(layout.collections))
+            self.settings.setValue("output/existing_folders", dialog.existing_folders.isChecked())
+            self.settings.setValue("output/existing_collection", dialog.existing_collection.isChecked())
+            self.settings.setValue("output/specials_folder", dialog.specials_folder.currentData())
             # Replaced by the TV folder template, which starts out as what it did.
             self.settings.remove("output/organize_tv")
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
@@ -517,6 +637,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             scan_now = scan_folder and scan_folder != self.settings.value("session/scan_folder", "", type=str)
             self.settings.setValue("session/scan_folder", scan_folder)
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
+            automation.save_options(self.settings, dialog.automation_options())
+            self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
+            if dialog.automation_login.isChecked() != autostart.enabled():
+                try:
+                    autostart.set_enabled(dialog.automation_login.isChecked())
+                except OSError as error:
+                    QMessageBox.warning(self, tr("Automation"), tr("Starting MediaFlo when you log in could not be changed: {v0}").format(v0=error))
             self.save_undo_retention(dialog.undo_retention())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
@@ -527,6 +654,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             if dialog.interface_language.currentData() != previous_language:
                 QMessageBox.information(self, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
             self.settings.sync()
+            self.schedule_automation()
+            self.prepare_library()
             self.save_current()
             self.settings.setValue("naming/movie_template", dialog.movie_template.text().strip() or DEFAULT_TEMPLATES["movie"])
             self.settings.setValue("naming/tv_template", dialog.tv_template.text().strip() or DEFAULT_TEMPLATES["tv"])
@@ -1326,6 +1455,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 self.refresh()
 
     def closeEvent(self, event):
+        if self.tray is not None and not self.quitting:
+            # Automation keeps working with the window hidden; Quit in the tray's menu ends MediaFlo.
+            event.ignore()
+            self.save_session()
+            self.hide()
+            self.tray.hidden_to_tray()
+            return
+        if self.automation_worker is not None:
+            QMessageBox.information(self, tr("MediaFlo"), tr("Automation is applying files. Close MediaFlo when it has finished."))
+            event.ignore()
+            return
         if self.busy:
             QMessageBox.information(self, tr("MediaFlo"), tr("Please wait for the current operation to finish."))
             event.ignore()
@@ -1362,3 +1502,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.sync()
         event.accept()
+        self.automation_timer.stop()
+        self.automation_owner.release()
+
+    def save_session(self):
+        """Save the file list and layout when the window is hidden to the tray, as closing it would."""
+        self.save_current()
+        if self.restores_queue():
+            try:
+                self.queue_store.save(self.items)
+            except OSError:
+                pass
+        self.save_queue_splitter()
+        self.save_queue_header()
+        self.settings.setValue("window/geometry", self.saveGeometry())
+        self.settings.sync()
+
+    def session_ending(self, _manager):
+        """Logging out or shutting down closes MediaFlo for real, rather than hiding it to the tray and holding up
+        the logout."""
+        self.quitting = True

@@ -1,0 +1,425 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+from mediaflo import automation, cli
+
+
+def make_video(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1", "-c:v", "mpeg4", "-y", str(path)], check=True)
+
+
+def age(path, seconds=3600):
+    """Make a file look like it was last written `seconds` ago."""
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+class AutomationTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.inbox = self.root / "Downloads"
+        self.library = self.root / "Media"
+        self.inbox.mkdir()
+        self.library.mkdir()
+        environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "config"), "XDG_DATA_HOME": str(self.root / "data")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        for patcher in (patch("mediaflo.appsettings.source_keys", return_value={"tmdb": "key", "tvmaze": ""}),
+                        patch("mediaflo.core.TMDB.search", side_effect=self.search),
+                        patch("mediaflo.core.TMDB.details", side_effect=lambda *args, **kwargs: ({"title": "Dune", "date": "2021-09-15"}, None)),
+                        patch("mediaflo.core.TMDB.artwork_options", return_value=[]),
+                        patch("mediaflo.core.TMDB.artwork", return_value=(None, "")),
+                        patch("mediaflo.providers.TVMaze.search", return_value=[])):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.settings = QSettings(str(self.root / "settings.ini"), QSettings.Format.IniFormat)
+        self.settings.setValue("output/directory", str(self.library))
+        self.settings.setValue("output/collections", "Main\nKids")
+        automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(self.inbox),), movie_collection="Kids"))
+
+    @staticmethod
+    def search(kind, query, *args, **kwargs):
+        # Dune is found under its own title; anything else only finds a film with a different one.
+        if "dune" in query.lower():
+            return [{"id": 1, "title": "Dune", "release_date": "2021-09-15"}]
+        return [{"id": 2, "title": "Something Else Entirely", "release_date": "1999-01-01"}]
+
+    def run_pass(self, **options):
+        return automation.run_pass(self.settings, memory=automation.Memory(self.root / "automation.json"), **options)
+
+    def test_a_confident_match_is_tagged_and_moved_into_the_default_folders_and_its_collection_as_one_undo(self):
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        age(video)
+        result = self.run_pass()
+        target = self.library / "Movies" / "Kids" / "Dune (2021)" / "Dune (2021).mp4"
+        self.assertEqual([(old, new) for old, new, _ in result.applied], [(video, target)])
+        self.assertTrue(target.is_file())
+        self.assertFalse(video.exists())
+        self.assertEqual([batch["description"] for batch in cli.history(self.settings).batches()], ["Automatically applied 1 file"])
+        self.assertIn("applied 1 file", result.summary())
+
+    def test_a_movie_already_in_the_library_has_its_new_copy_put_in_its_folder(self):
+        shelf = self.library / "Films" / "Sci-Fi" / "Dune (2021)"
+        shelf.mkdir(parents=True)
+        (shelf / "Dune.2021.Extended.mkv").write_bytes(b"")
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        age(video)
+        from mediaflo import library
+
+        library.refresh(self.library)
+        result = self.run_pass()
+        self.assertEqual([new for _, new, _ in result.applied], [shelf / "Dune (2021).mp4"])
+
+    def test_a_movie_already_in_a_collection_stays_in_it_rather_than_the_default_one(self):
+        shelf = self.library / "Movies" / "Main" / "Dune (2021)"
+        shelf.mkdir(parents=True)
+        (shelf / "Dune.2021.Extended.mkv").write_bytes(b"")
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        age(video)
+        from mediaflo import library
+
+        library.refresh(self.library)
+        result = self.run_pass()  # The default collection for movies is Kids.
+        self.assertEqual([new for _, new, _ in result.applied], [shelf / "Dune (2021).mp4"])
+
+    def test_a_file_still_being_written_waits_for_a_later_look(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        result = self.run_pass()
+        self.assertEqual((result.applied, result.waiting), ([], 1))
+        self.assertTrue(video.exists())
+
+    def test_a_file_it_is_not_sure_of_is_left_and_only_looked_at_again_once_it_changes(self):
+        video = self.inbox / "Mystery.Film.2003.mp4"
+        make_video(video)
+        age(video)
+        first = self.run_pass()
+        self.assertEqual([path for path, _ in first.left], [video])
+        self.assertTrue(video.exists())
+        self.assertEqual(self.run_pass().left, [])
+        age(video, 1800)
+        self.assertEqual([path for path, _ in self.run_pass().left], [video])
+
+    def test_files_in_the_list_and_files_already_in_the_library_are_not_touched(self):
+        listed = self.inbox / "Dune.2021.mp4"
+        make_video(listed)
+        age(listed)
+        self.assertEqual(self.run_pass(skip=[listed]).applied, [])
+        shelved = self.library / "Movies" / "Main" / "Dune (2021)" / "Dune.2021.mp4"
+        make_video(shelved)
+        age(shelved)
+        automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(self.root),)))
+        result = self.run_pass(skip=[listed])
+        self.assertEqual(result.applied, [])
+        self.assertTrue(shelved.exists())
+
+    def test_a_watched_folder_inside_the_library_is_still_looked_through(self):
+        inbox = self.library / "Inbox"
+        video = inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(inbox),)))
+        result = self.run_pass()
+        self.assertEqual([new for _, new, _ in result.applied], [self.library / "Movies" / "Main" / "Dune (2021)" / "Dune (2021).mp4"])
+
+    def test_nothing_happens_without_a_save_location(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        self.settings.setValue("output/directory", "")
+        result = self.run_pass()
+        self.assertIn("save location", result.problem)
+        self.assertTrue(video.exists())
+
+    def test_a_missing_save_location_stops_the_look_without_setting_files_aside(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        self.library.rmdir()
+        result = self.run_pass()
+        self.assertIn("waiting for the save location", result.problem)
+        self.library.mkdir()
+        self.assertEqual(len(self.run_pass().applied), 1)
+
+    def test_automation_waits_while_the_save_locations_share_is_not_mounted(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        with patch("mediaflo.core.fstab_mount_points", return_value={str(self.library)}):
+            result = self.run_pass()
+        self.assertIn("not connected", result.problem)
+        self.assertTrue(video.exists())
+        self.assertEqual(len(self.run_pass().applied), 1)
+
+    def test_a_file_set_aside_is_looked_at_again_a_day_later(self):
+        video = self.inbox / "Mystery.Film.2003.mp4"
+        make_video(video)
+        age(video)
+        memory = automation.Memory(self.root / "automation.json")
+        automation.run_pass(self.settings, memory=memory)
+        self.assertTrue(memory.unchanged(video))
+        self.assertFalse(memory.unchanged(video, now=time.time() + automation.REMEMBER_FOR + 60))
+
+    def test_the_command_line_watches_once(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        output = StringIO()
+        with patch("mediaflo.appsettings.open_settings", return_value=self.settings), patch("sys.stdout", output):
+            code = cli.main(["watch", "--once", str(self.inbox)])
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertIn("applied 1 file", output.getvalue())
+        self.assertTrue((self.library / "Movies" / "Kids" / "Dune (2021)" / "Dune (2021).mp4").is_file())
+
+
+class AutomationSettingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_automation_is_off_until_turned_on_and_its_choices_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            self.assertFalse(automation.options(settings).enabled)
+            chosen = automation.Options(enabled=True, folders=("/media/in", "/media/more"), interval=30, settle=2, similar_titles=True,
+                                        movies=False, tv=True, movie_collection="Main", tv_collection="Kids", list_left=False)
+            automation.save_options(settings, chosen)
+            self.assertEqual(automation.options(settings), chosen)
+
+    def test_a_watched_folder_can_be_typed_with_a_tilde(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            settings.setValue("automation/folders", "~/Downloads")
+            self.assertEqual(automation.options(settings).folders, (str(Path.home() / "Downloads"),))
+
+    def test_the_settings_tab_reads_and_returns_the_choices(self):
+        from mediaflo import appsettings
+        from mediaflo.dialogs import SettingsDialog
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            settings.setValue("output/collections", "Main\nKids")
+            chosen = automation.Options(enabled=True, folders=("/media/in",), interval=20, tv_collection="Kids")
+            automation.save_options(settings, chosen)
+            dialog = SettingsDialog(settings, "system", appsettings.subtitle_options(settings))
+            self.assertEqual(dialog.automation_options(), chosen)
+            dialog.automation_enabled.setChecked(False)
+            self.assertFalse(dialog.automation_options().enabled)
+
+    def test_the_library_can_be_read_again_from_settings(self):
+        from mediaflo import appsettings
+        from mediaflo.dialogs import SettingsDialog
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            show = Path(folder) / "Media" / "TV" / "Bluey (2018)" / "Season 01"
+            show.mkdir(parents=True)
+            (show / "Bluey - S01E01.mkv").write_bytes(b"")
+            settings.setValue("output/directory", str(Path(folder) / "Media"))
+            dialog = SettingsDialog(settings, "system", appsettings.subtitle_options(settings))
+            dialog.reread_library()
+            self.assertEqual(dialog.reread_button.text(), "Stop reading")
+            from PySide6.QtCore import QThreadPool
+
+            QThreadPool.globalInstance().waitForDone(10_000)
+            for _ in range(50):
+                QApplication.processEvents()
+                if dialog.library_worker is None:
+                    break
+            self.assertIn("1 show and 0 movies", dialog.library_status.text())
+            self.assertEqual(dialog.reread_button.text(), "Read the library again")
+
+    def test_turning_automation_on_keeps_mediaflo_in_the_tray_too(self):
+        from mediaflo import appsettings
+        from mediaflo.dialogs import SettingsDialog
+
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=True):
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            dialog = SettingsDialog(settings, "system", appsettings.subtitle_options(settings))
+            self.assertFalse(dialog.keep_in_tray.isChecked())
+            dialog.automation_enabled.setChecked(True)
+            self.assertTrue(dialog.keep_in_tray.isChecked())
+            dialog.keep_in_tray.setChecked(False)
+            self.assertTrue(dialog.automation_enabled.isChecked())
+
+    def test_the_window_only_looks_when_automation_is_on_and_it_is_the_real_app(self):
+        from mediaflo.ui import MainWindow
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"XDG_CONFIG_HOME": folder, "XDG_DATA_HOME": folder}):
+            window = MainWindow()
+            self.addCleanup(window.close)
+            window.settings.setValue("automation/enabled", True)
+            window.schedule_automation()
+            self.assertFalse(window.automation_timer.isActive())
+            window.automate = True
+            window.schedule_automation()
+            self.assertTrue(window.automation_timer.isActive())
+            window.settings.setValue("automation/enabled", False)
+            window.schedule_automation()
+            self.assertFalse(window.automation_timer.isActive())
+            self.assertFalse(window.automation_action.isEnabled())
+
+    def make_window(self, folder):
+        from mediaflo.ui import MainWindow
+
+        environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": folder, "XDG_DATA_HOME": folder})
+        environment.start()
+        self.addCleanup(environment.stop)
+        window = MainWindow(automate=True)
+        window.automation_timer.stop()
+        self.addCleanup(lambda: (setattr(window, "quitting", True), window.close(), QApplication.instance().setQuitOnLastWindowClosed(True)))
+        return window
+
+    def test_keeping_mediaflo_in_the_tray_works_with_or_without_automation(self):
+        from mediaflo import tray
+
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=True):
+            window = self.make_window(folder)
+            self.assertIsNone(window.tray)
+            window.settings.setValue(tray.SETTING, True)
+            window.schedule_automation()
+            self.assertIsNotNone(window.tray)
+            self.assertFalse(window.tray.run_action.isEnabled())
+            window.settings.setValue("automation/enabled", True)
+            window.schedule_automation()
+            self.assertTrue(window.tray.run_action.isEnabled())
+            self.assertFalse(QApplication.instance().quitOnLastWindowClosed())
+            window.show()
+            with patch.object(window.tray, "notify") as notify:
+                self.assertFalse(window.close())
+                self.assertFalse(window.isVisible())
+                notify.assert_called_once()
+                window.close()
+                notify.assert_called_once()  # Said only the first time.
+            window.tray.show_window()
+            self.assertTrue(window.isVisible())
+            window.tray.pause_action.setChecked(True)
+            self.assertFalse(window.automation_timer.isActive())
+            window.tray.pause_action.setChecked(False)
+            self.assertTrue(window.automation_timer.isActive())
+            with patch.object(QApplication.instance(), "quit") as quit_app:
+                window.quit_from_tray()
+            quit_app.assert_called_once()
+            window.settings.setValue(tray.SETTING, False)
+            window.schedule_automation()
+            self.assertIsNone(window.tray)
+            self.assertTrue(QApplication.instance().quitOnLastWindowClosed())
+
+    def test_only_one_mediaflo_runs_automation_and_has_the_tray_icon(self):
+        from mediaflo import tray
+
+        from mediaflo import appsettings
+
+        # The window and mediaflo-cli share one app name, and so one lock, as they do outside the tests.
+        appsettings.identify_app()
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=True):
+            first = self.make_window(folder)
+            first.settings.setValue(tray.SETTING, True)
+            first.settings.setValue("automation/enabled", True)
+            first.schedule_automation()
+            second = self.make_window(folder)
+            second.schedule_automation()
+            self.assertIsNotNone(first.tray)
+            self.assertIn("Automation on", first.tray.icon.toolTip())
+            self.assertIsNone(second.tray)
+            self.assertFalse(second.automation_timer.isActive())
+            self.assertFalse(second.automation_action.isEnabled())
+            output = StringIO()
+            with patch("sys.stdout", output), patch("sys.stderr", output):
+                self.assertEqual(cli.main(["watch", "--once", folder]), 2)
+            self.assertIn("already running", output.getvalue())
+            first.quitting = True
+            first.close()
+            second.schedule_automation()
+            self.assertIsNotNone(second.tray)
+            self.assertTrue(second.automation_timer.isActive())
+
+    def test_without_a_tray_closing_the_window_quits_as_before(self):
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
+            window = self.make_window(folder)
+            window.settings.setValue("tray/keep_running", True)
+            window.schedule_automation()
+            self.assertIsNone(window.tray)
+            window.show()
+            self.assertTrue(window.close())
+
+    def test_logging_out_closes_mediaflo_rather_than_hiding_it(self):
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=True):
+            window = self.make_window(folder)
+            window.settings.setValue("tray/keep_running", True)
+            window.schedule_automation()
+            self.assertIsNotNone(window.tray)
+            window.show()
+            window.session_ending(None)
+            self.assertTrue(window.close())
+
+
+class StartAtLoginTests(unittest.TestCase):
+    def test_linux_gets_an_autostart_entry_that_starts_this_copy_in_the_tray(self):
+        from mediaflo import autostart
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}):
+            self.assertFalse(autostart.enabled("linux"))
+            autostart.set_enabled(True, "linux")
+            entry = (Path(folder) / "autostart" / "MediaFlo.desktop").read_text(encoding="utf-8")
+            self.assertTrue(autostart.enabled("linux"))
+            self.assertIn('"-m" "mediaflo" "--tray"', entry)
+            self.assertIn(autostart.MARKER, entry)
+            autostart.set_enabled(False, "linux")
+            self.assertFalse(autostart.enabled("linux"))
+
+    def test_an_entry_mediaflo_did_not_write_is_left_alone(self):
+        from mediaflo import autostart
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}):
+            path = Path(folder) / "autostart" / "MediaFlo.desktop"
+            path.parent.mkdir()
+            path.write_text("[Desktop Entry]\nExec=something-else\n", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                autostart.set_enabled(False, "linux")
+            self.assertTrue(path.exists())
+
+    def test_packaged_copies_start_themselves_and_the_appimage_starts_the_appimage(self):
+        from mediaflo import autostart
+
+        with patch.object(autostart.sys, "frozen", True, create=True), patch.object(autostart.sys, "executable", "/usr/lib/mediaflo/MediaFlo"):
+            self.assertEqual(autostart.command(), ["/usr/lib/mediaflo/MediaFlo", "--tray"])
+            with patch.dict(os.environ, {"APPIMAGE": "/home/me/Apps/MediaFlo.AppImage"}):
+                self.assertEqual(autostart.command(), ["/home/me/Apps/MediaFlo.AppImage", "--tray"])
+                self.assertIsNone(autostart.project_folder())
+
+    def test_a_mac_gets_a_launch_agent(self):
+        import plistlib
+
+        from mediaflo import autostart
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(autostart.Path, "home", return_value=Path(folder)):
+            autostart.set_enabled(True, "darwin")
+            agent = plistlib.loads(autostart.mac_agent_path().read_bytes())
+            self.assertEqual((agent["Label"], agent["RunAtLoad"], agent["ProgramArguments"][-1]), (autostart.MAC_LABEL, True, "--tray"))
+            autostart.set_enabled(False, "darwin")
+            self.assertFalse(autostart.enabled("darwin"))
+
+
+if __name__ == "__main__":
+    unittest.main()

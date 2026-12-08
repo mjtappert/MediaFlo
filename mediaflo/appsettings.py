@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths
 
 from . import keystore
-from .core import DEFAULT_TEMPLATES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, FolderLayout, SubtitleOptions, parse_labels
+from .core import DEFAULT_TEMPLATES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, FolderLayout, SubtitleOptions, parse_labels, season_digits
 from .history import UNDO_LIMITS, Retention
 
 
@@ -41,10 +41,20 @@ def naming(settings):
 
 
 def folder_layout(settings):
-    """The folders files moved to the save location go in. Before folder templates, Organize TV set the TV one."""
+    """The folders files moved to the save location go in. Before folder templates, Organize TV set the TV one. With the
+    existing folders switch on, as it is unless turned off, a show or movie already in the save location keeps its
+    folder; with the existing collection switch on, a file goes in the collection its show or movie is already in."""
+    from .library import LazyIndex
+
     tv = ORGANIZED_TV_FOLDERS if settings.value("output/organize_tv", False, type=bool) else ""
-    return FolderLayout(settings.value("output/movie_folders", "", type=str), settings.value("output/tv_folders", tv, type=str),
-                        tuple(parse_labels(settings.value("output/collections", "", type=str))))
+    destination = settings.value("output/directory", "", type=str).strip()
+    tv = settings.value("output/tv_folders", tv, type=str)
+    specials = settings.value("output/specials_folder", "season", type=str) == "specials"
+    existing = settings.value("output/existing_folders", True, type=bool)
+    known = settings.value("output/existing_collection", True, type=bool)
+    index = LazyIndex(destination, specials, season_digits(tv)) if destination and (existing or known) else None
+    return FolderLayout(settings.value("output/movie_folders", "", type=str), tv,
+                        tuple(parse_labels(settings.value("output/collections", "", type=str))), index, specials, known, existing)
 
 
 def cleanup_fixes(settings):

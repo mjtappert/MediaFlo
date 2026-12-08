@@ -1,3 +1,4 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
 import os
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
 from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
+from mediaflo.library import LazyIndex
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
 
@@ -434,7 +436,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.move_files.isHidden())
         self.assertEqual(self.window.move_files.text(), "Move to Library")
         self.assertIn("into the folders set in Settings", self.window.move_files.toolTip())
-        self.assertEqual(self.window.output_location(), (str(library), FolderLayout(tv=ORGANIZED_TV_FOLDERS)))
+        self.assertEqual(self.window.output_location(), (str(library), FolderLayout(tv=ORGANIZED_TV_FOLDERS, index=LazyIndex(library), known_collections=True)))
         self.window.move_files.setChecked(False)
         self.assertEqual(self.window.output_location(), ("", None))
         self.assertFalse(self.window.settings.value("output/move_files", True, type=bool))
@@ -1116,7 +1118,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "File list", "Save location", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
+                         ["Appearance", "File list", "Save location", "Automation", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
