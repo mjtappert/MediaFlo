@@ -86,6 +86,27 @@ class LinuxBuildTests(unittest.TestCase):
         self.assertIn("MIT License", build.copyright_file())
         self.assertEqual(build.command_script("MediaFlo"), '#!/bin/sh\nexec /usr/lib/mediaflo/MediaFlo "$@"\n')
 
+    def test_the_rpm_lists_its_files_and_needs_only_shared_libraries(self):
+        spec = build.rpm_spec("9.9.9", Path("/build/root"))
+        fields = dict(line.split(": ", 1) for line in spec.splitlines() if ": " in line and not line.startswith(("#", "%")))
+        self.assertEqual((fields["Name"], fields["Version"], fields["License"], fields["AutoReqProv"]), ("mediaflo", "9.9.9", "MIT", "no"))
+        self.assertIn("libc.so.6(GLIBC_", fields["Requires"])
+        self.assertIn("cp -a /build/root/. %{buildroot}/", spec)
+        for path in ("/usr/lib/mediaflo", "/usr/bin/mediaflo", "/usr/bin/mediaflo-cli", "/usr/share/applications/MediaFlo.desktop"):
+            self.assertIn("\n" + path + "\n", spec)
+        self.assertIn("%license /usr/share/licenses/mediaflo/LICENSE", spec)
+
+    def test_installed_packages_say_which_kind_they_are(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "app"
+            app.mkdir()
+            (app / "MediaFlo").write_text("", encoding="utf-8")
+            root = Path(folder) / "root"
+            build.package_tree(root, app, "rpm")
+            self.assertEqual((root / "usr" / build.INSTALL_DIR / "package").read_text(encoding="utf-8"), "rpm\n")
+            self.assertTrue(os.access(root / "usr" / "bin" / "mediaflo", os.X_OK))
+            self.assertTrue((root / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "mediaflo.svg").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

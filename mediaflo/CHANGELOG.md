@@ -2,12 +2,12 @@
 
 ## 1.8.0
 
-MediaFlo for Linux as an AppImage and a .deb, and MediaFlo is now open source under the MIT License.
+MediaFlo for Linux as an AppImage, a .deb, and an .rpm, and MediaFlo is now open source under the MIT License.
 
 ### Changes you'll notice
 
-- **AppImage and .deb for Linux.** Each release now includes `MediaFlo-<version>-x86_64.AppImage`, which runs on any x86-64 distribution with glibc 2.35 or newer without installing anything, and `MediaFlo-<version>-amd64.deb` for Debian, Ubuntu, Linux Mint, and Pop!_OS, which adds MediaFlo to the applications menu and the `mediaflo` and `mediaflo-cli` commands. Both include Python, FFprobe, and FFmpeg, and keep API keys in the system keyring. Run the AppImage with `--cli` for the command line. Settings, undo history, and the file list are shared with a copy run from its folder.
-- **Updates for the Linux packages.** When a new version is out, the AppImage downloads it, puts it in place of the one you run, and restarts; the .deb downloads its package and opens it in your software installer.
+- **AppImage, .deb, and .rpm for Linux.** Each release now includes `MediaFlo-<version>-x86_64.AppImage`, which runs on any x86-64 distribution with glibc 2.35 or newer without installing anything; `MediaFlo-<version>-amd64.deb` for Debian, Ubuntu, Linux Mint, and Pop!_OS; and `MediaFlo-<version>-x86_64.rpm` for Fedora. The .deb and .rpm add MediaFlo to the applications menu and the `mediaflo` and `mediaflo-cli` commands. All three include Python, FFprobe, and FFmpeg, and keep API keys in the system keyring. Run the AppImage with `--cli` for the command line. Settings, undo history, and the file list are shared with a copy run from its folder.
+- **Updates for the Linux packages.** When a new version is out, the AppImage downloads it, puts it in place of the one you run, and restarts; the .deb and .rpm download their package and open it in your software installer.
 - **Open source under the MIT License.** The license is included with every download, and **Settings → About** links to it.
 
 ### Fixes

@@ -1,13 +1,14 @@
 """Builds MediaFlo for x86-64 Linux: MediaFlo and the console mediaflo-cli with the files they share, made with
-PyInstaller, then MediaFlo-<version>-x86_64.AppImage and MediaFlo-<version>-amd64.deb from them. On Linux, with
-MediaFlo's requirements and PyInstaller installed, and appimagetool on PATH or given with --appimagetool, run:
+PyInstaller, then MediaFlo-<version>-x86_64.AppImage, MediaFlo-<version>-amd64.deb, and MediaFlo-<version>-x86_64.rpm
+from them. On Linux, with MediaFlo's requirements and PyInstaller installed, appimagetool on PATH or given with
+--appimagetool, and dpkg-deb and rpmbuild installed, run:
 
     python packaging/linux/build.py
 
 Build on the oldest distribution the packages should run on, since they need its version of glibc or newer; the
 Linux packages workflow uses Ubuntu 22.04. Each step is checked: the app is started in smoke-test mode, which must
 find the bundled FFmpeg, the spelling dictionaries, and, when a session bus is running, the Secret Service keyring;
-mediaflo-cli must report the version; and the AppImage and the unpacked .deb are started the same way.
+mediaflo-cli must report the version; and the AppImage and the unpacked .deb and .rpm are started the same way.
 """
 
 import argparse
@@ -127,7 +128,7 @@ Version: {version}
 Architecture: amd64
 Maintainer: Marc J Tappert <mtappert@citadelmail.com>
 Installed-Size: {installed_kb}
-Depends: libc6 (>= {glibc_version()}), libegl1, libgl1, libfontconfig1, libxkbcommon0, libdbus-1-3
+Depends: libc6 (>= {glibc_version()}), libegl1, libgl1, libopengl0, libfontconfig1, libxkbcommon0, libdbus-1-3
 Recommends: mkvtoolnix
 Section: video
 Priority: optional
@@ -182,14 +183,22 @@ def build_appimage(app, version, appimagetool):
     return image
 
 
-def build_deb(app, version):
-    root = BUILD / "deb"
+def package_tree(root, app, kind):
+    """The files a .deb or .rpm installs, under `root`: the app in /usr/lib/mediaflo, the mediaflo and mediaflo-cli
+    commands, the menu entry, and the icons. A file named `package` beside the app says which kind of package it came
+    in, so updates download the same kind."""
     shutil.rmtree(root, ignore_errors=True)
     shutil.copytree(app, root / "usr" / INSTALL_DIR, symlinks=True)
+    write(root / "usr" / INSTALL_DIR / "package", kind + "\n")
     add_icons(root / "usr")
     write(root / "usr" / "bin" / "mediaflo", command_script("MediaFlo"), 0o755)
     write(root / "usr" / "bin" / "mediaflo-cli", command_script("mediaflo-cli"), 0o755)
     write(root / "usr" / "share" / "applications" / "MediaFlo.desktop", desktop_entry("mediaflo"))
+
+
+def build_deb(app, version):
+    root = BUILD / "deb"
+    package_tree(root, app, "deb")
     write(root / "usr" / "share" / "doc" / "mediaflo" / "copyright", copyright_file())
     installed = sum(path.lstat().st_size for path in root.rglob("*") if not path.is_dir()) // 1024
     write(root / "DEBIAN" / "control", control_file(version, installed))
@@ -197,6 +206,61 @@ def build_deb(app, version):
     package.unlink(missing_ok=True)
     # xz rather than dpkg's newer default, zstd, which older Debian releases cannot unpack.
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(package)], check=True)
+    print(f"Built {package} ({package.stat().st_size // 1_000_000} MB)")
+    return package
+
+
+def rpm_spec(version, root):
+    """An rpmbuild spec that packages the files already laid out under `root`. Dependencies are listed by hand, as
+    the system libraries Qt needs that PyInstaller leaves out, such as OpenGL's, since rpmbuild would otherwise list every library bundled
+    with MediaFlo as something it needs and provides. Stripping and byte-compiling are turned off, as PyInstaller's
+    files are already finished."""
+    description = DESCRIPTION.replace("\n", " ")
+    return f"""# Made by packaging/linux/build.py; changes here are lost on the next build.
+%global debug_package %{{nil}}
+%global __os_install_post %{{nil}}
+%global _build_id_links none
+%global source_date_epoch_from_changelog 0
+
+Name: mediaflo
+Version: {version}
+Release: 1
+Summary: {SUMMARY}
+License: MIT
+URL: https://github.com/mjtappert/MediaFlo
+BuildArch: x86_64
+AutoReqProv: no
+Requires: libc.so.6(GLIBC_{glibc_version()})(64bit), libEGL.so.1()(64bit), libGL.so.1()(64bit), libOpenGL.so.0()(64bit), libfontconfig.so.1()(64bit), libxkbcommon.so.0()(64bit), libdbus-1.so.3()(64bit)
+Recommends: mkvtoolnix
+
+%description
+{description}
+
+%install
+cp -a {root}/. %{{buildroot}}/
+
+%files
+/usr/{INSTALL_DIR}
+/usr/bin/mediaflo
+/usr/bin/mediaflo-cli
+/usr/share/applications/MediaFlo.desktop
+/usr/share/icons/hicolor/*/apps/mediaflo.*
+%license /usr/share/licenses/mediaflo/LICENSE
+"""
+
+
+def build_rpm(app, version):
+    root = BUILD / "rpm" / "root"
+    package_tree(root, app, "rpm")
+    write(root / "usr" / "share" / "licenses" / "mediaflo" / "LICENSE", copyright_file())
+    spec = BUILD / "rpm" / "mediaflo.spec"
+    write(spec, rpm_spec(version, root))
+    output = BUILD / "rpm" / "out"
+    shutil.rmtree(output, ignore_errors=True)
+    subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {BUILD / 'rpm' / 'top'}", "--define", f"_rpmdir {output}",
+                    str(spec)], check=True)
+    package = DIST / f"MediaFlo-{version}-x86_64.rpm"
+    shutil.copy2(next(output.rglob("*.rpm")), package)
     print(f"Built {package} ({package.stat().st_size // 1_000_000} MB)")
     return package
 
@@ -234,15 +298,21 @@ def check_appimage(image, version):
     check_cli([str(image), "--cli"], f"{image.name} --cli", version)
 
 
-def check_deb(package, version):
-    """Unpack the .deb into a temporary folder and start MediaFlo and mediaflo-cli from there."""
+def check_package(package, version, kind, license_path):
+    """Unpack the .deb or .rpm into a temporary folder and start MediaFlo and mediaflo-cli from there."""
     with tempfile.TemporaryDirectory() as folder:
-        subprocess.run(["dpkg-deb", "-x", str(package), folder], check=True)
+        if kind == "deb":
+            subprocess.run(["dpkg-deb", "-x", str(package), folder], check=True)
+        else:
+            contents = subprocess.run(["rpm2cpio", str(package)], check=True, capture_output=True).stdout
+            subprocess.run(["cpio", "-idm", "--quiet"], input=contents, cwd=folder, check=True)
         for path in ("usr/bin/mediaflo", "usr/bin/mediaflo-cli", "usr/share/applications/MediaFlo.desktop",
-                     "usr/share/icons/hicolor/scalable/apps/mediaflo.svg", "usr/share/doc/mediaflo/copyright"):
+                     "usr/share/icons/hicolor/scalable/apps/mediaflo.svg", license_path):
             if not (Path(folder) / path).is_file():
                 raise SystemExit(f"{package.name} has no /{path}.")
         app = Path(folder) / "usr" / INSTALL_DIR
+        if (app / "package").read_text(encoding="utf-8").strip() != kind:
+            raise SystemExit(f"{package.name} does not say it is a {kind} package.")
         smoke_test([str(app / "MediaFlo")], package.name)
         check_cli([str(app / "mediaflo-cli")], f"{package.name} mediaflo-cli", version)
 
@@ -253,6 +323,7 @@ def main():
                         help="the appimagetool program (default: appimagetool on PATH)")
     parser.add_argument("--no-appimage", action="store_true", help="do not build the AppImage")
     parser.add_argument("--no-deb", action="store_true", help="do not build the .deb")
+    parser.add_argument("--no-rpm", action="store_true", help="do not build the .rpm")
     arguments = parser.parse_args()
     if not sys.platform.startswith("linux") or platform.machine() != "x86_64":
         raise SystemExit("The Linux build runs on x86-64 Linux.")
@@ -260,6 +331,8 @@ def main():
         raise SystemExit("appimagetool was not found. Put it on PATH, pass --appimagetool, or use --no-appimage.")
     if not arguments.no_deb and not shutil.which("dpkg-deb"):
         raise SystemExit("dpkg-deb was not found. Install dpkg, or use --no-deb.")
+    if not arguments.no_rpm and not (shutil.which("rpmbuild") and shutil.which("rpm2cpio") and shutil.which("cpio")):
+        raise SystemExit("rpmbuild, rpm2cpio, or cpio was not found. Install rpm (rpm-build on Fedora) and cpio, or use --no-rpm.")
     version = windows_build().app_version()
     BUILD.mkdir(parents=True, exist_ok=True)
     spec = BUILD / "MediaFlo.spec"
@@ -274,7 +347,9 @@ def main():
     if not arguments.no_appimage:
         check_appimage(build_appimage(app, version, arguments.appimagetool), version)
     if not arguments.no_deb:
-        check_deb(build_deb(app, version), version)
+        check_package(build_deb(app, version), version, "deb", "usr/share/doc/mediaflo/copyright")
+    if not arguments.no_rpm:
+        check_package(build_rpm(app, version), version, "rpm", "usr/share/licenses/mediaflo/LICENSE")
 
 
 if __name__ == "__main__":

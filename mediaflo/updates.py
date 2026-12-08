@@ -38,20 +38,32 @@ def fetch_latest(session=None, timeout=10):
     return {"version": version, "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
             "notes": data.get("body") or "",
             "zip_url": assets.get(f"MediaFlo-{version}.zip") or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}",
-            # The Windows installer, Mac disk image, or Linux AppImage or .deb, which installed copies update with;
+            # The Windows installer, Mac disk image, or Linux AppImage, .deb, or .rpm, which installed copies update with;
             # older releases have none.
             "installer_url": assets.get(installer_name(version), "")}
 
 
-def installer_name(version, system=None, appimage=None):
+def linux_package():
+    """"deb" or "rpm": the kind of package an installed Linux copy came in, which the packages note in a file named
+    `package` beside the program."""
+    try:
+        kind = (Path(sys.executable).parent / "package").read_text(encoding="utf-8").strip()
+    except OSError:
+        kind = ""
+    return kind if kind in ("deb", "rpm") else "deb"
+
+
+def installer_name(version, system=None, appimage=None, package=None):
     """The release file an installed copy updates with: the Windows installer, the Mac disk image, or on Linux the
-    AppImage when MediaFlo runs from one, which sets APPIMAGE, and otherwise the .deb package."""
+    AppImage when MediaFlo runs from one, which sets APPIMAGE, and otherwise a package of the kind it came in."""
     system = system or sys.platform
     if system == "darwin":
         return f"MediaFlo-{version}-macOS.dmg"
     if system.startswith("linux"):
         appimage = os.environ.get("APPIMAGE") if appimage is None else appimage
-        return f"MediaFlo-{version}-x86_64.AppImage" if appimage else f"MediaFlo-{version}-amd64.deb"
+        if appimage:
+            return f"MediaFlo-{version}-x86_64.AppImage"
+        return f"MediaFlo-{version}-x86_64.rpm" if (package or linux_package()) == "rpm" else f"MediaFlo-{version}-amd64.deb"
     return f"MediaFlo-{version}-Setup.exe"
 
 

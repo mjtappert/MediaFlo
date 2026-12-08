@@ -1375,8 +1375,8 @@ FRENCH.update({
         "La nouvelle version est enregistrée ici :\n{v0}\n\nL'ouvrir maintenant ? MediaFlo se ferme d'abord ; faites glisser le nouveau MediaFlo dans Applications pour remplacer celui-ci.",
     "The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.":
         "Le paquet de la nouvelle version est enregistré ici :\n{v0}\n\nL'ouvrir maintenant dans votre installateur de logiciels ? MediaFlo se ferme d'abord.",
-    "No program could open the package. Install it from a terminal with:\n\nsudo apt install {v0}":
-        "Aucun programme n'a pu ouvrir le paquet. Installez-le depuis un terminal avec :\n\nsudo apt install {v0}",
+    "No program could open the package. Install it from a terminal with:\n\n{v0}":
+        "Aucun programme n'a pu ouvrir le paquet. Installez-le depuis un terminal avec :\n\n{v0}",
     "The new version is saved at:\n{v0}": "La nouvelle version est enregistrée ici :\n{v0}",
     "The new version is saved at:\n{v0}\n\nReplace this copy of MediaFlo with it now? MediaFlo restarts, and your settings and file list are kept.":
         "La nouvelle version est enregistrée ici :\n{v0}\n\nRemplacer cette copie de MediaFlo maintenant ? MediaFlo redémarre, et vos réglages et votre liste de fichiers sont conservés.",

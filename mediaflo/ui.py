@@ -395,16 +395,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def installer_downloaded(self, path):
         """Offer to run the new installer now; MediaFlo closes so the installer can replace it. On a Mac, the disk
         image is opened, and the new MediaFlo is dragged over the old one. On Linux, a new AppImage replaces the one
-        MediaFlo runs from, and a .deb is opened in the system's software installer."""
+        MediaFlo runs from, and a .deb or .rpm is opened in the system's software installer."""
         path = Path(path)
         if path.suffix == ".AppImage":
             self.replace_appimage(path)
             return
-        if path.suffix == ".deb":
+        if path.suffix in (".deb", ".rpm"):
             if QMessageBox.question(self, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-                    QMessageBox.warning(None, tr("Update downloaded"), tr("No program could open the package. Install it from a terminal with:\n\nsudo apt install {v0}").format(v0=shlex.quote(str(path))))
+                    command = "sudo apt install" if path.suffix == ".deb" else "sudo dnf install"
+                    QMessageBox.warning(None, tr("Update downloaded"), tr("No program could open the package. Install it from a terminal with:\n\n{v0}").format(v0=f"{command} {shlex.quote(str(path))}"))
             return
         if sys.platform == "darwin":
             if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
