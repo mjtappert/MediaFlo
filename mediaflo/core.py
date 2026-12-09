@@ -16,7 +16,7 @@ import requests
 from .i18n import plural, tr
 from .nfo import write_nfo
 from .fileops import add_name, claim, copy_file, move_file, same_drive
-from .inplace import MP4_SUFFIXES, DoesNotFit, reserve_padding, write_in_place
+from .inplace import MP4_SUFFIXES, DoesNotFit, fast_start as is_fast_start, reserve_padding, write_fast_start, write_in_place
 from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
 
@@ -1587,6 +1587,8 @@ class ApplyPlan:
     subtitle_moves: list
     # Existing files at the destination that applying deletes for good, when replacing was allowed.
     replaces: list = field(default_factory=list)
+    # MP4s are written with their moov first ("fast start"), rewriting the file when it is not so already.
+    fast_start: bool = False
 
 
 @dataclass
@@ -1615,7 +1617,7 @@ def replaceable(path, sources):
 
 
 def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None,
-               replace=False):
+               replace=False, fast_start=True):
     """What applying will do to a file. `listings` shares folder listings between files planned together, so only
     pass it when nothing is changed between them, as in the preview before applying. With `replace`, files already at
     the destination are listed in the plan's `replaces` instead of stopping it."""
@@ -1660,7 +1662,7 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             number = int(value)
             if number < 0 or number > 0xffffffff:
                 raise ValueError(tr("{v0} must be a non-negative integer.").format(v0=FIELDS[name][0]))
-    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces)
+    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start)
 
 
 def fstab_mount_points(fstab=Path("/etc/fstab")):
@@ -1748,6 +1750,8 @@ def apply_steps(item, plan, nfo=False):
             steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
         if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
             steps.append(("warning", tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"), 0))
+        if plan.fast_start and is_fast_start(item.path) is False:
+            steps.append(("faststart", tr("Make it fast start: the whole file is written again with its index first, so it plays while it downloads"), 0))
         if not item.lock_artwork:
             if item.artwork_choice == "remove" and item.existing_artwork:
                 steps.append(("artwork", tr("Remove the embedded artwork"), 0))
@@ -1769,7 +1773,9 @@ def change_summary(steps):
         counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
     parts = []
     for kind, words in (("replace", None), ("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
-                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("warning", tr("⚠ MKV tags not written")),
+                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("server_art", None), ("server_art_replace", None),
+                        ("faststart", tr("Rewritten as fast start")),
+                        ("warning", tr("⚠ MKV tags not written")),
                         ("none", tr("No changes"))):
         if kind not in counts:
             continue
@@ -1779,6 +1785,10 @@ def change_summary(steps):
             words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
         elif kind == "replace":
             words = plural(counts[kind], "⚠ Deletes {v0} existing file", "⚠ Deletes {v0} existing files").format(v0=counts[kind])
+        elif kind == "server_art":
+            words = plural(counts[kind], "{v0} server image", "{v0} server images").format(v0=counts[kind])
+        elif kind == "server_art_replace":
+            words = plural(counts[kind], "⚠ Replaces {v0} server image", "⚠ Replaces {v0} server images").format(v0=counts[kind])
         parts.append(words)
     return " · ".join(parts)
 
@@ -1837,19 +1847,28 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
     try:
         if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES:
             try:
-                staged.backup = write_in_place(item.path, tag_changer(item), backup_folder)
+                staged.backup = write_in_place(item.path, tag_changer(item), backup_folder, plan.fast_start)
             except DoesNotFit:
                 pass
         if staged.backup is None:
             descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
             os.close(descriptor)
             staged.temp = Path(temp_name)
-            copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
-            audio = MP4(staged.temp)
-            if audio.tags is None:
-                audio.add_tags()
-            tag_changer(item)(audio)
-            audio.save(padding=reserve_padding)
+            written = False
+            if plan.fast_start and item.path.suffix.lower() in MP4_SUFFIXES:
+                # One pass that puts the updated moov first and copies the media data after it.
+                try:
+                    write_fast_start(item.path, staged.temp, tag_changer(item), progress)
+                    written = True
+                except DoesNotFit:
+                    pass
+            if not written:
+                copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
+                audio = MP4(staged.temp)
+                if audio.tags is None:
+                    audio.add_tags()
+                tag_changer(item)(audio)
+                audio.save(padding=reserve_padding)
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
@@ -2013,7 +2032,7 @@ def approved_plan(plan, replace):
 
 
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
-               backup_folder=None, replace=(), progress=None):
+               backup_folder=None, replace=(), progress=None, fast_start=True):
     """Write one file. `replace` holds the existing files at the destination the user agreed to delete for good, and
     `progress` is called with (bytes copied, size) while the video is copied to another drive."""
     if sidecar_kind(item.path):
@@ -2021,7 +2040,8 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
-    plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace)), replace)
+    plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
+                                    fast_start=fast_start), replace)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():

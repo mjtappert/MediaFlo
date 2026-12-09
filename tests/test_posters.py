@@ -92,24 +92,47 @@ class PosterFileTests(unittest.TestCase):
 
 
 class WriteShowPostersTests(unittest.TestCase):
-    def test_chosen_and_best_posters_are_written_with_undo_records(self):
-        from PySide6.QtWidgets import QApplication
-        from mediaflo.ui import MainWindow
+    def test_chosen_and_best_posters_are_written_once_for_a_batch_with_undo_records(self):
+        from mediaflo.artwork import write_server_artwork
 
-        QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as directory:
             season = Path(directory) / "Show" / "Season 02"
             season.mkdir(parents=True)
-            item = Item(path=season / "e1.mp4", kind="tv", season=2, tmdb_id=5, match_source="tmdb")
-            item.undo_log = {"created": [], "replaced": []}
+            items = [Item(path=season / f"e{number}.mp4", kind="tv", season=2, tmdb_id=5, match_source="tmdb") for number in (1, 2, 3)]
+            for item in items:
+                item.undo_log = {"created": [], "replaced": []}
             choices = {("tmdb", 5, None): (b"chosen", "jpeg", "file.jpg")}
-            with patch("mediaflo.ui_apply.make_client"), patch("mediaflo.ui_apply.best_poster", return_value=(b"best", "png")) as best:
-                warnings = MainWindow.write_show_posters(None, [item], False, {"tmdb": "key"}, ("en", "en", "US"), choices)
+            with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"best", "png")) as best:
+                warnings = write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), choices, True, ())
             self.assertEqual(warnings, {})
-            self.assertEqual((season.parent / "Poster.jpg").read_bytes(), b"chosen")
-            self.assertEqual((season.parent / "Season 02.png").read_bytes(), b"best")
+            # Named for Plex, unless chosen otherwise: poster in the show folder, SeasonNN in the season folder.
+            self.assertEqual((season.parent / "poster.jpg").read_bytes(), b"chosen")
+            self.assertEqual((season / "Season02.png").read_bytes(), b"best")
+            # Three episodes of one season: the season poster is downloaded and written once.
             best.assert_called_once()
-            self.assertEqual(sorted(Path(path).name for path in item.undo_log["created"]), ["Poster.jpg", "Season 02.png"])
+            self.assertEqual(sorted(Path(path).name for path in items[0].undo_log["created"]), ["Season02.png", "poster.jpg"])
+            self.assertEqual(items[1].undo_log["created"], [])
+            with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"other", "png")) as best:
+                write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), {}, True, ())
+            # Already there: nothing is downloaded or replaced.
+            best.assert_not_called()
+            self.assertEqual((season / "Season02.png").read_bytes(), b"best")
+
+    def test_mediaflo_names_put_the_season_poster_in_its_folder_and_an_existing_one_counts_whatever_its_case(self):
+        from mediaflo.artwork import NAMING, write_server_artwork
+
+        with tempfile.TemporaryDirectory() as directory:
+            season = Path(directory) / "Show" / "Season 02"
+            season.mkdir(parents=True)
+            (season.parent / "POSTER.JPG").write_bytes(b"mine")
+            item = Item(path=season / "e1.mp4", kind="tv", season=2, tmdb_id=5, match_source="tmdb")
+            item.undo_log = {}
+            with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"best", "jpeg")):
+                write_server_artwork([item], None, {"tmdb": "key"}, ("en", "en", "US"), {}, True, (), NAMING["mediaflo"])
+            self.assertEqual((season.parent / "POSTER.JPG").read_bytes(), b"mine")
+            # The season poster goes in its season folder.
+            self.assertEqual((season / "Season 02.jpg").read_bytes(), b"best")
+            self.assertFalse((season.parent / "Season 02.jpg").exists())
 
 
 if __name__ == "__main__":

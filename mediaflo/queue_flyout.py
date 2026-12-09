@@ -102,6 +102,10 @@ class QueueFlyout(QWidget):
         layout.addWidget(self.file)
         self.file_count, self.file_state = label("hint"), label("hint")
         layout.addLayout(split_row(self.file_count, self.file_state))
+        # A copy to another drive gets a line of its own, as its sizes, speed, and time left do not fit beside the file
+        # count of a long queue, and a right-aligned label that is too narrow loses the start of its text.
+        self.transfer = label("hint")
+        layout.addWidget(self.transfer)
         self.file_bar = bar()
         layout.addWidget(self.file_bar)
         layout.addSpacing(4)
@@ -194,7 +198,7 @@ class QueueFlyout(QWidget):
         job = queue.current
         if job is None:
             self.title.setText(tr("Waiting to start"))
-            for widget in (self.file, self.file_count, self.file_state, self.file_bar, self.job_name, self.job_percent,
+            for widget in (self.file, self.file_count, self.file_state, self.transfer, self.file_bar, self.job_name, self.job_percent,
                            self.job_bar, self.elapsed, self.left, self.stopping):
                 widget.hide()
         else:
@@ -205,11 +209,12 @@ class QueueFlyout(QWidget):
             self.file.setToolTip(name)
             self.file_count.setText(tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1, v1=detail.get("count", 1)))
             percent = detail.get("percent")
-            if detail.get("size"):
-                self.file_state.setText(transfer_words(detail))
-            else:
-                self.file_state.setText("" if percent is None else tr("Checking the copy") if percent == 99
-                                        else tr("{v0}% copied").format(v0=percent))
+            self.file_state.setText("" if percent is None else tr("Checking the copy") if percent == 99
+                                    else tr("{v0}% copied").format(v0=percent))
+            words = transfer_words(detail) if detail.get("size") else ""
+            self.transfer.setText(self.transfer.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, WIDTH - 32))
+            self.transfer.setToolTip(words)
+            self.transfer.setVisible(bool(name and words))
             self.file_bar.setValue(percent or 0)
             for widget in (self.file, self.file_count, self.file_state):
                 widget.setVisible(bool(name))

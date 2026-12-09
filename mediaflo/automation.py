@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import appsettings
-from .core import apply_item, collect, guess, path_key, read_existing, save_location_problem
+from .core import apply_item, collect, guess, parse_labels, path_key, proposed_filename, read_existing, save_location_problem
 from .i18n import plural, tr
 from .subtitle_cleanup import clean_applied
 
@@ -47,6 +47,8 @@ class Options:
     movie_collection: str = ""
     tv_collection: str = ""
     list_left: bool = True
+    movie_labels: tuple = ()
+    tv_labels: tuple = ()
 
 
 def options(settings):
@@ -60,7 +62,9 @@ def options(settings):
                    tv=settings.value("automation/tv", True, type=bool),
                    movie_collection=settings.value("automation/movie_collection", "", type=str),
                    tv_collection=settings.value("automation/tv_collection", "", type=str),
-                   list_left=settings.value("automation/list_left", True, type=bool))
+                   list_left=settings.value("automation/list_left", True, type=bool),
+                   movie_labels=tuple(parse_labels(settings.value("automation/movie_labels", "", type=str))),
+                   tv_labels=tuple(parse_labels(settings.value("automation/tv_labels", "", type=str))))
 
 
 def watched_folder(text):
@@ -79,6 +83,8 @@ def save_options(settings, chosen):
     settings.setValue("automation/movie_collection", chosen.movie_collection)
     settings.setValue("automation/tv_collection", chosen.tv_collection)
     settings.setValue("automation/list_left", chosen.list_left)
+    settings.setValue("automation/movie_labels", "\n".join(chosen.movie_labels))
+    settings.setValue("automation/tv_labels", "\n".join(chosen.tv_labels))
 
 
 def layout(settings):
@@ -213,7 +219,7 @@ def candidates(chosen, destination, skip, memory, now):
 def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
     touch, such as the ones in the window's list; `chosen` replaces the options in Settings. Returns a PassResult."""
-    from .cli import apply_options, match_items, preview
+    from .cli import apply_options, match_items, preview, read_details
 
     chosen = chosen or options(settings)
     result = PassResult()
@@ -274,14 +280,24 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     apply.update(destination=destination, layout=layout(settings),
                  sidecar=settings.value("artwork/save_sidecar", False, type=bool))
     index = apply["layout"].index
+    naming = appsettings.naming(settings)
     for item in confident:
+        # The labels chosen for its kind, in its new name as More ▾ → Labels would put them.
+        labels = chosen.tv_labels if item.kind == "tv" else chosen.movie_labels
+        if labels:
+            item.labels = tuple(labels)
+            read_details(item, naming)
+            try:
+                item.filename = proposed_filename(item, *naming)
+            except ValueError:
+                pass
         # A show or movie already in the library stays with it; the default collection is for new ones.
         if index is None or index.existing_parts(item) is None:
             item.collection = (chosen.tv_collection if item.kind == "tv" else chosen.movie_collection) or item.collection
     peers = [replace(item, values=item.values.copy()) for item in items]
     rows = preview(confident, peers, apply, out, False)
     backup = appsettings.state_root() / "recovery" if settings.value("output/write_in_place", True, type=bool) else None
-    logs = []
+    logs, applied_items = [], []
     for item, plan, error in rows:
         if plan is None:
             result.left.append((item.path, error))
@@ -291,10 +307,11 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         try:
             subtitle_paths = [old for old, _ in plan.subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, apply["sidecar"], apply["subtitles"], apply["subtitle_options"], peers,
-                                  apply["destination"], apply["layout"], apply["nfo"], backup, [])
+                                  apply["destination"], apply["layout"], apply["nfo"], backup, [], fast_start=apply["fast_start"])
             if apply["subtitles"] and appsettings.clean_on_apply(settings):
                 warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             logs.append(item.undo_log)
+            applied_items.append(item)
             result.applied.append((original, item.path, warnings))
             out(f"✓ {original.name} → {item.path}")
         except Exception as error:
@@ -303,8 +320,16 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
             out(f"✗ {original.name}: {error}")
     if logs:
         from . import library
+        from .artwork import write_server_artwork
         from .cli import history
 
+        # Posters and the other artwork chosen in Settings, as Apply in the window saves them; Undo removes them too.
+        posters, kinds = settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(settings)
+        if posters or kinds:
+            art_warnings = write_server_artwork(applied_items, apply["layout"], appsettings.source_keys(settings),
+                                                appsettings.language_settings(settings), {}, posters, kinds, appsettings.art_names(settings))
+            result.applied = [(old, new, warnings + art_warnings.get(id(item), []))
+                              for (old, new, warnings), item in zip(result.applied, applied_items)]
         library.record_applied(destination, [new for _, new, _ in result.applied])
         history(settings).record(plural(len(logs), "Automatically applied {v0} file", "Automatically applied {v0} files").format(v0=len(logs)), logs)
     memory.save()

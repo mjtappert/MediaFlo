@@ -102,6 +102,15 @@ class AutomationTests(unittest.TestCase):
         result = self.run_pass()  # The default collection for movies is Kids.
         self.assertEqual([new for _, new, _ in result.applied], [shelf / "Dune (2021).mp4"])
 
+    def test_the_labels_chosen_for_movies_go_in_their_names(self):
+        automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(self.inbox),), movie_labels=("Director's Cut",),
+                                                                  tv_labels=("Never used",)))
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        age(video)
+        result = self.run_pass()
+        self.assertEqual([new.name for _, new, _ in result.applied], ["Dune (2021).Director's Cut.mp4"])
+
     def test_a_file_still_being_written_waits_for_a_later_look(self):
         video = self.inbox / "Dune.2021.mp4"
         make_video(video)
@@ -202,7 +211,8 @@ class AutomationSettingTests(unittest.TestCase):
             settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
             self.assertFalse(automation.options(settings).enabled)
             chosen = automation.Options(enabled=True, folders=("/media/in", "/media/more"), interval=30, settle=2, similar_titles=True,
-                                        movies=False, tv=True, movie_collection="Main", tv_collection="Kids", list_left=False)
+                                        movies=False, tv=True, movie_collection="Main", tv_collection="Kids", list_left=False,
+                                        movie_labels=("{quality}", "{plex_id}"), tv_labels=("[{codec}]",))
             automation.save_options(settings, chosen)
             self.assertEqual(automation.options(settings), chosen)
 

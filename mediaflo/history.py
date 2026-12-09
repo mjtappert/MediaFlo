@@ -29,8 +29,10 @@ class Retention:
 
 
 class History:
-    def __init__(self, root, retention=Retention()):
+    def __init__(self, root, retention=Retention(), keep_fast_start=True):
         self.root = Path(root)
+        # Undoing keeps MP4s fast start, as Settings → Save location → Keep MP4s fast start says.
+        self.keep_fast_start = keep_fast_start
         self.file = self.root / "history.json"
         self.artwork_dir = self.root / "artwork"
         self.retention = retention
@@ -134,7 +136,7 @@ class History:
         batch = batches.pop([batch["id"] for batch in batches].index(batch_id))
         problems = []
         for entry in reversed(batch["entries"]):
-            problems.extend(undo_entry(entry, self.root.parent / "recovery"))
+            problems.extend(undo_entry(entry, self.root.parent / "recovery", self.keep_fast_start))
         for entry in batch["entries"]:
             self._discard_files(entry)
         self._save(batches)
@@ -210,7 +212,7 @@ def batch_paths(batch):
     return paths
 
 
-def undo_entry(entry, backup_folder=None):
+def undo_entry(entry, backup_folder=None, keep_fast_start=True):
     problems = []
     for path in entry["created"]:
         try:
@@ -225,7 +227,7 @@ def undo_entry(entry, backup_folder=None):
     current = Path(entry["current"])
     if current.exists() and entry["tags"] is not None:
         try:
-            restore_tags(current, entry, backup_folder)
+            restore_tags(current, entry, backup_folder, keep_fast_start)
         except Exception as error:
             problems.append(tr("Could not restore the tags of {v0}: {v1}").format(v0=current.name, v1=error))
     for old, new in reversed(entry["renames"]):
@@ -240,7 +242,7 @@ def undo_entry(entry, backup_folder=None):
     return problems
 
 
-def restore_tags(path, entry, backup_folder=None):
+def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
     """Put back the tags and artwork the file had before. Written in place when that is safe."""
     if Path(path).suffix.lower() == ".mkv":
         from .mkv import restore_mkv
@@ -263,4 +265,4 @@ def restore_tags(path, entry, backup_folder=None):
         else:
             tags.tags.pop("covr", None)
 
-    write_tags_safely(path, change, backup_folder)
+    write_tags_safely(path, change, backup_folder, keep_fast_start)

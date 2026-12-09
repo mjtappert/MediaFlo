@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
 from .core import CAPTION_FLAGS, SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
+from .inplace import fast_start
 from .source_logos import title_url
 # Kept here as well, for the parts of the window that import them from this module.
 from .matching import gather_candidates, make_clients, use_candidate_identity  # noqa: F401
@@ -137,3 +138,20 @@ def linked_subtitle_labels(entries):
             code = tokens[-1] + (" SDH" if CAPTION_FLAGS & set(flags) else "") + (" forced" if "forced" in flags else "")
         labels.append(code)
     return labels
+
+
+def fast_start_state(item, keep):
+    """How an MP4 will be laid out once applied, as (level, label, explanation), or None for other files. Before
+    applying, a file that is not fast start becomes so when Keep MP4s fast start is on; once applied, it is what the
+    file now is."""
+    state = fast_start(item.path)
+    if state is None:
+        return None
+    if state:
+        return ("ready", tr("Fast start"), tr("Fast start: its index comes before the video, so it plays while it downloads or streams."))
+    if keep and item.status not in {"Done", "Done with warning"}:
+        return ("rename", tr("Becomes fast start"),
+                tr("Not fast start yet: applying writes it again with its index first, so it plays while it downloads or streams."))
+    return ("orange", tr("Not fast start"),
+            tr("Not fast start: its index is at the end, so it has to download completely before it plays. "
+               "Turn on Keep MP4s fast start in Settings → Save location to fix it when applying."))

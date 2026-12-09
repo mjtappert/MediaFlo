@@ -10,7 +10,7 @@ from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Sl
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
+    QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
     QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
@@ -23,14 +23,16 @@ from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_ban
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
+from .artwork import ART_KINDS, DEFAULT_NAMING, NAMING, kind_name, name_template_error, naming_title
 from .frames import ffmpeg_executable, grab_frame, timestamp
+from .inplace import fast_start as is_fast_start
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
 from .mkv import tool as mkv_tool
 from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, tool_version, track_labels
 from .source_logos import SourceLogo, title_url
 from .subtitle_cards import LEVEL_COLORS, tint
-from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
+from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable, bolt_pixmap
 from .workers import Worker
 
 
@@ -56,6 +58,11 @@ class MediaPropertiesDialog(QDialog):
         sections.setContentsMargins(0, 0, 6, 0)
         sections.setSpacing(10)
         for title, fields in media_property_sections(data):
+            if title == "File":
+                state = is_fast_start(path)
+                if state is not None:
+                    fields = [*fields, ("Fast start", tr("Yes: its index comes before the video, so it plays while it downloads or streams")
+                                        if state else tr("No: its index is at the end, so it has to download completely before it plays"))]
             group = Card(tr(title), label_width=130)
             for name, value in fields:
                 label = QLabel(str(value))
@@ -1093,14 +1100,31 @@ class SettingsDialog(QDialog):
         self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
         self.write_in_place.setToolTip(tr("Faster and needs no extra disk space. The changed part is backed up while writing; moving to another drive copies the file."))
         writing.add_row("", self.write_in_place, tr("Faster and needs no extra disk space. The changed part is backed up while writing."))
+        self.keep_fast_start = QCheckBox(tr("Keep MP4s fast start"))
+        self.keep_fast_start.setChecked(appsettings.keep_fast_start(settings))
+        self.keep_fast_start.setToolTip(tr("Fast start MP4s have their index before the video, so they play while they download or stream."))
+        writing.add_row("", self.keep_fast_start, tr("Fast start MP4s have their index first, so they play while they download or stream. "
+                                                     "A file that is not fast start, or would stop being so, is written again in full; "
+                                                     "otherwise tags are still written in place."))
+        legend = QWidget()
+        legend_rows = QGridLayout(legend)
+        legend_rows.setContentsMargins(0, 0, 0, 0)
+        legend_rows.setHorizontalSpacing(8)
+        legend_rows.setVerticalSpacing(4)
+        for row, (level, meaning) in enumerate((
+                ("ready", tr("Fast start")),
+                ("rename", tr("Becomes fast start when applied")),
+                ("orange", tr("Will not be fast start, with this setting off")))):
+            icon = QLabel()
+            icon.setPixmap(bolt_pixmap(level, 20, self.devicePixelRatioF()))
+            legend_rows.addWidget(icon, row, 0)
+            legend_rows.addWidget(hint(meaning), row, 1)
+        legend_rows.setColumnStretch(1, 1)
+        writing.add_row(tr("In the file list"), legend, tr("Each MP4's new name shows one of these, once applied, for what the file is."))
         self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
         self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
         self.write_nfo.setToolTip(tr("Saves the title, plot, and ID in an XML file beside each video."))
         writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
-        self.write_posters = QCheckBox(tr("Save show and season posters (Poster, Season 01, …)"))
-        self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
-        self.write_posters.setToolTip(tr("Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
-        writing.add_row("", self.write_posters, tr("Saved in the show folder when known. Existing posters are kept unless you pick one in the Artwork tab."))
         self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, folders, writing)
         self.update_folder_example()
         self.tabs.addTab(self.output_page, tr("Save location"))
@@ -1168,6 +1192,22 @@ class SettingsDialog(QDialog):
         rules.add_row(tr("Movies go in"), self.automation_movie_collection)
         rules.add_row(tr("TV goes in"), self.automation_tv_collection,
                       tr("A collection from Settings → Save location. The usual one is the first, or the one a file's folder is already in."))
+        self.automation_movie_labels = QPlainTextEdit("\n".join(chosen.movie_labels))
+        self.automation_tv_labels = QPlainTextEdit("\n".join(chosen.tv_labels))
+        for box, name, sample, note in (
+                (self.automation_movie_labels, tr("Movie labels"), "{quality}\n{plex_id}", ""),
+                (self.automation_tv_labels, tr("TV labels"), "{quality}\n[{codec}]",
+                 tr("Added to the name of each movie or episode applied on its own, as More ▾ → Labels does, one per line. "
+                    "Use the labels from Settings → Filenames, such as {quality}, or write your own."))):
+            box.setAccessibleName(tr("{v0}, one on each line").format(v0=name))
+            box.setPlaceholderText(sample)
+            box.setFixedHeight(64)
+            insert = QPushButton(tr("Insert label ▾"))
+            menu = QMenu(insert)
+            menu.aboutToShow.connect(lambda menu=menu, box=box: self.fill_label_menu(menu, box))
+            insert.setMenu(menu)
+            rules.add_row(name, box)
+            rules.add_row("", row_of(insert), note)
         self.automation_list_left = QCheckBox(tr("Add files it leaves alone to the file list"))
         self.automation_list_left.setChecked(chosen.list_left)
         rules.add_row("", self.automation_list_left, tr("Each one is added once. It is looked at again when it changes, or a day later."))
@@ -1289,8 +1329,57 @@ class SettingsDialog(QDialog):
         self.warn_overwrite = QCheckBox(tr("Warn before overwriting existing artwork sidecars"))
         self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
-        artwork_page, _ = page(tr("Artwork"), tr("How cover images are saved beside your videos."), sidecars)
-        self.tabs.addTab(artwork_page, tr("Artwork"))
+        # Artwork for media servers
+        servers = Card(tr("For media servers"), tr("Images Plex, Jellyfin, and Kodi read from beside your files, saved when files are applied."))
+        self.write_posters = QCheckBox(tr("Save show and season posters"))
+        self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
+        self.write_posters.setToolTip(tr("Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
+        servers.add_row("", self.write_posters, tr("The show poster in the show folder, and each season's where the server chosen below looks for it. "
+                                                   "Existing posters are kept unless you pick one in the Artwork tab."))
+        chosen_art = appsettings.art_kinds(settings)
+        art_list = QWidget()
+        art_rows = QVBoxLayout(art_list)
+        art_rows.setContentsMargins(0, 0, 0, 0)
+        art_rows.setSpacing(2)
+        self.art_boxes = {}
+        for kind in ART_KINDS:
+            box = QCheckBox(tr("{v0}: {v1}.jpg, for {v2}").format(v0=kind.name, v1=kind.stem, v2=kind.servers) if kind.key != "logo"
+                            else tr("{v0}: {v1}.png, for {v2}").format(v0=kind.name, v1=kind.stem, v2=kind.servers))
+            box.setChecked(kind.key in chosen_art)
+            box.setToolTip(kind.purpose)
+            self.art_boxes[kind.key] = box
+            art_rows.addWidget(box)
+        self.art_naming = QComboBox()
+        for standard in (*NAMING, "custom"):
+            self.art_naming.addItem(naming_title(standard), standard)
+        servers.add_row(tr("Name artwork for"), self.art_naming,
+                        tr("The names each media server reads. They are also used by automation. Change a name below to use your own."))
+        names_grid = QWidget()
+        names_rows = QGridLayout(names_grid)
+        names_rows.setContentsMargins(0, 0, 0, 0)
+        names_rows.setHorizontalSpacing(8)
+        names_rows.setVerticalSpacing(6)
+        self.art_name_boxes = {}
+        current_names = appsettings.art_names(settings)
+        for row, key in enumerate(NAMING[DEFAULT_NAMING]):
+            box = QLineEdit(current_names[key])
+            box.setAccessibleName(tr("File name for {v0}").format(v0=kind_name(key)))
+            names_rows.addWidget(QLabel(kind_name(key)), row, 0)
+            names_rows.addWidget(box, row, 1)
+            names_rows.addWidget(hint(".png" if key == "logo" else ".jpg"), row, 2)
+            box.textEdited.connect(self.art_name_edited)
+            self.art_name_boxes[key] = box
+        names_rows.setColumnStretch(1, 1)
+        servers.add_row(tr("File names"), names_grid,
+                        tr("Without the extension. {season} or {season:02d} is the season number, and {season_folder} the episode's season folder; "
+                           "a / puts the file in that folder, as in {season_folder}/poster. Movies sharing a folder get their file name in front."))
+        self.art_naming.setCurrentIndex(self.art_naming.findData(appsettings.art_naming(settings)))
+        self.art_naming.currentIndexChanged.connect(self.art_naming_chosen)
+        servers.add_row(tr("Also save"), art_list, tr("Saved in the show folder, or the movie's folder, when files are applied, from the matched source. "
+                                                      "A movie sharing its folder gets its file name in front, as in Dune (2021)-fanart.jpg. "
+                                                      "Existing files are kept unless you pick one in the Artwork tab."))
+        self.artwork_page, _ = page(tr("Artwork"), tr("How cover images are saved beside your videos, and the artwork media servers show."), sidecars, servers)
+        self.tabs.addTab(self.artwork_page, tr("Artwork"))
 
         # Metadata
         sources = Card(tr("Metadata sources"), tr("All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties."))
@@ -1591,6 +1680,20 @@ class SettingsDialog(QDialog):
             self.labels.setFocus()
             QMessageBox.warning(self, tr("Invalid label"), problem)
             return
+        for key, box in self.art_name_boxes.items():
+            problem = name_template_error(box.text())
+            if problem:
+                self.tabs.setCurrentWidget(self.artwork_page)
+                box.setFocus()
+                QMessageBox.warning(self, tr("Invalid artwork name"), f"{kind_name(key)}: {problem}")
+                return
+        for box in (self.automation_movie_labels, self.automation_tv_labels):
+            problem = next(filter(None, map(label_error, parse_labels(box.toPlainText()))), "")
+            if problem:
+                self.tabs.setCurrentWidget(self.automation_page)
+                box.setFocus()
+                QMessageBox.warning(self, tr("Invalid label"), problem)
+                return
         super().accept()
 
     def browse_output_directory(self):
@@ -1654,6 +1757,37 @@ class SettingsDialog(QDialog):
             if directory not in folders:
                 self.automation_folders.setPlainText("\n".join(folders + [directory]))
 
+    def fill_label_menu(self, menu, box):
+        """The labels from Settings → Filenames, to add to an automation label list."""
+        menu.clear()
+        labels = parse_labels(self.labels.toPlainText()) if hasattr(self, "labels") else []
+        for label in labels:
+            menu.addAction(label.replace("&", "&&"), lambda label=label: box.setPlainText(
+                "\n".join(parse_labels(box.toPlainText() + "\n" + label))))
+        if not labels:
+            menu.addAction(tr("No labels yet: add them in Settings → Filenames")).setEnabled(False)
+
+    def art_naming_chosen(self, *_args):
+        """Fill in the chosen server's names; Custom keeps the names as they are."""
+        standard = self.art_naming.currentData()
+        if standard in NAMING:
+            for key, box in self.art_name_boxes.items():
+                box.setText(NAMING[standard][key])
+
+    def art_name_edited(self, *_args):
+        """A name typed in makes the names your own, unless they are a server's after all."""
+        names = {key: box.text().strip() for key, box in self.art_name_boxes.items()}
+        standard = next((standard for standard, given in NAMING.items() if given == names), "custom")
+        self.art_naming.blockSignals(True)
+        self.art_naming.setCurrentIndex(self.art_naming.findData(standard))
+        self.art_naming.blockSignals(False)
+
+    def art_names(self):
+        return {key: box.text().strip() for key, box in self.art_name_boxes.items()}
+
+    def art_kinds(self):
+        return tuple(key for key, box in self.art_boxes.items() if box.isChecked())
+
     def automation_options(self):
         return automation.Options(
             enabled=self.automation_enabled.isChecked(),
@@ -1661,7 +1795,9 @@ class SettingsDialog(QDialog):
             interval=self.automation_interval.value(), settle=self.automation_settle.value(),
             similar_titles=self.automation_similar.isChecked(), movies=self.automation_movies.isChecked(), tv=self.automation_tv.isChecked(),
             movie_collection=self.automation_movie_collection.currentData() or "", tv_collection=self.automation_tv_collection.currentData() or "",
-            list_left=self.automation_list_left.isChecked())
+            list_left=self.automation_list_left.isChecked(),
+            movie_labels=tuple(parse_labels(self.automation_movie_labels.toPlainText())),
+            tv_labels=tuple(parse_labels(self.automation_tv_labels.toPlainText())))
 
     def browse_scan_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
@@ -2288,9 +2424,9 @@ class ApplyPreviewDialog(QDialog):
             self.steps.addItem(item)
             return
         for kind, text, _ in steps:
-            item = QListWidgetItem(("⚠ " if kind in ("warning", "replace") else "") + text)
+            item = QListWidgetItem(("⚠ " if kind in ("warning", "replace", "server_art_replace") else "") + text)
             item.setToolTip(text)
-            if kind == "warning":
+            if kind in ("warning", "server_art_replace"):
                 item.setForeground(QColor(*LEVEL_COLORS["orange"]))
             elif kind == "replace":
                 item.setForeground(QColor(*LEVEL_COLORS["red"]))

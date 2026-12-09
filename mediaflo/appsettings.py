@@ -57,6 +57,44 @@ def folder_layout(settings):
                         tuple(parse_labels(settings.value("output/collections", "", type=str))), index, specials, known, existing)
 
 
+def art_kinds(settings):
+    """The kinds of artwork, besides posters, saved for media servers when files are applied, such as background and
+    logo. None unless chosen in Settings → Save location."""
+    from .artwork import ART
+
+    saved = settings.value("output/write_art", "", type=str)
+    return tuple(key for key in saved.split() if key in ART)
+
+
+def art_naming(settings):
+    """The media server artwork is named for ("plex", "jellyfin", "kodi", "mediaflo"), or "custom"."""
+    from .artwork import DEFAULT_NAMING, NAMING
+
+    standard = settings.value("artwork/naming", DEFAULT_NAMING, type=str)
+    return standard if standard in NAMING or standard == "custom" else DEFAULT_NAMING
+
+
+def art_names(settings):
+    """The file name, without extension, of each kind of media server artwork: the chosen server's, or your own."""
+    from .artwork import DEFAULT_NAMING, NAMING, name_template_error
+
+    standard = art_naming(settings)
+    if standard != "custom":
+        return dict(NAMING[standard])
+    names = dict(NAMING[DEFAULT_NAMING])
+    for key in names:
+        value = settings.value(f"artwork/names/{key}", "", type=str).strip()
+        if value and not name_template_error(value):
+            names[key] = value
+    return names
+
+
+def keep_fast_start(settings):
+    """Whether MP4s are written with their index first ("fast start"), even when that means writing the whole file
+    again. On unless turned off."""
+    return settings.value("output/fast_start", True, type=bool)
+
+
 def cleanup_fixes(settings):
     """The fixes Fix common errors starts with: the ones used with it last, or the usual ones."""
     from .subtitle_cleanup import DEFAULT_FIXES, FIXES
