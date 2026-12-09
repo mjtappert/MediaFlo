@@ -1,6 +1,9 @@
 """Imported first by every test module, so that for the whole test run settings and app data go to a scratch folder,
 never to the real MediaFlo settings, Undo history, or saved file list. Tests that need their own folders still set
-them; this is the safety net for those that do not."""
+them; this is the safety net for those that do not.
+
+A message box a test did not expect would wait for a click no test can give, and hold up the whole run, so one fails
+the test at once instead. Tests that expect one patch it, as before."""
 
 import atexit
 import os
@@ -16,3 +19,17 @@ from PySide6.QtCore import QSettings  # noqa: E402
 
 for settings_format in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
     QSettings.setPath(settings_format, QSettings.Scope.UserScope, os.path.join(SCRATCH, "config"))
+
+
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
+
+
+def _unexpected(kind):
+    def refuse(*args, **_kwargs):
+        texts = [str(arg) for arg in args if isinstance(arg, str)]
+        raise AssertionError(f"An unexpected {kind} message box would wait for a click: {' / '.join(texts)[:300]}")
+    return refuse
+
+
+for _kind in ("information", "warning", "critical", "question"):
+    setattr(QMessageBox, _kind, _unexpected(_kind))

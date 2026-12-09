@@ -56,6 +56,12 @@ def accept_top_suggestions(dialog):
 def dispose_window(window):
     """Close and delete a window so Qt does not destroy it during interpreter shutdown."""
     window.pool.waitForDone()
+    # Let the window hear that its background work finished, or it still counts as busy and closing it would ask the
+    # user to wait.
+    deadline = time.monotonic() + 30
+    while window.busy and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
     with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
         window.close()
     window.deleteLater()
@@ -64,7 +70,8 @@ def dispose_window(window):
 
 def wait_for_scan(window):
     """Wait for the window's background scan to finish, so its results are visible before the test continues."""
-    deadline = time.monotonic() + 10
+    # Generous, as the whole suite runs many windows and background threads at once.
+    deadline = time.monotonic() + 30
     while (window.busy or window.jobs.active) and time.monotonic() < deadline:
         QApplication.processEvents()
         time.sleep(0.01)
