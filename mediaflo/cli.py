@@ -406,6 +406,46 @@ def command_clean_subtitles(args):
     return 0 if len(logs) == len(changed) else 1
 
 
+def command_fast_start(args):
+    """Write the MP4s in the given files and folders that are not fast start again with their index first, with no
+    match and nothing else changed."""
+    from .inplace import DoesNotFit, NoRoom, fast_start, make_fast_start
+    from .queue_flyout import size_words
+
+    missing = [str(path) for path in args.paths if not Path(path).exists()]
+    if missing:
+        raise Stop("Not found: " + ", ".join(missing))
+    videos = collect(args.paths)
+    waiting = [path for path in videos if fast_start(path) is False]
+    already = sum(1 for path in videos if fast_start(path))
+    if not waiting:
+        print(plural(already, "{v0} MP4 is fast start already.", "Every one of the {v0} MP4s is fast start already.").format(v0=already))
+        return 0
+    if args.dry_run:
+        for path in waiting:
+            print(path)
+        print(plural(len(waiting), "{v0} file would be made fast start.", "{v0} files would be made fast start.").format(v0=len(waiting))
+              + (" " + plural(already, "{v0} is fast start already.", "{v0} are fast start already.").format(v0=already) if already else ""))
+        return 0
+    failed = 0
+    for path in waiting:
+        try:
+            make_fast_start(path)
+            print(f"✓ {path}")
+        except NoRoom as error:
+            failed += 1
+            print(f"✗ {path}: not enough free space: it needs {size_words(error.args[0])}, and {size_words(error.args[1])} is free", file=sys.stderr)
+        except DoesNotFit:
+            failed += 1
+            print(f"✗ {path}: its layout cannot be changed, as for a fragmented MP4", file=sys.stderr)
+        except OSError as error:
+            failed += 1
+            print(f"✗ {path}: {error}", file=sys.stderr)
+    done = len(waiting) - failed
+    print(plural(done, "Made {v0} file fast start.", "Made {v0} files fast start.").format(v0=done))
+    return 1 if failed else 0
+
+
 def command_watch(args):
     """Automatic mode without the window: look through the watched folders, apply what can be applied with confidence,
     and with no --once, wait and look again."""
@@ -533,6 +573,11 @@ def parser():
     cleanup.add_argument("--yes", action="store_true", help="clean up without asking")
     cleanup.add_argument("--verbose", "-v", action="store_true", help="list every change")
     cleanup.set_defaults(run=command_clean_subtitles)
+    faststart = commands.add_parser("fast-start", help="write MP4s again with their index first, so they play while they download; no match needed")
+    faststart.add_argument("paths", nargs="+", help="files and folders; folders are looked through with their subfolders")
+    faststart.add_argument("--dry-run", action="store_true", help="only list the files that would be written again")
+    faststart.set_defaults(run=command_fast_start)
+
     watch = commands.add_parser("watch", help="apply new files in the watched folders on their own, as automation in the window does")
     watch.add_argument("paths", nargs="*", help="folders to watch instead of the ones in Settings → Automation")
     watch.add_argument("--once", action="store_true", help="look once and stop, for a scheduled task")

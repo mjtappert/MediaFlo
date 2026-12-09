@@ -1,6 +1,7 @@
 """Writing the selected files: the review before applying, batch rename, posters, undo, and what happens after. Part of MainWindow."""
 
 import os
+import shutil
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +16,8 @@ from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewD
 from .history import blocked_by
 from .providers import make_client
 from .artwork import planned_artwork, write_server_artwork
+from .inplace import DoesNotFit, NoRoom, fast_start, make_fast_start
+from .queue_flyout import size_words
 
 
 def transfer_reporter(control, **where):
@@ -99,6 +102,54 @@ class Applying:
         if not destination or not self.move_files.isChecked():
             return "", None
         return destination, appsettings.folder_layout(self.settings) or None
+
+    def make_fast_start(self):
+        """Write the selected MP4s that are not fast start again with their index first, matched or not, in the write
+        queue. Nothing else about them changes, so there is nothing for Undo to put back."""
+        selected = [item for item in self.target_items() if not self.jobs.locked(item) and fast_start(item.path) is False]
+        if not selected:
+            QMessageBox.information(self, tr("Make fast start"), tr("The selected files are fast start already, or are not MP4s."))
+            return
+        # Each file is written to a copy beside it, so its folder needs room for the largest one.
+        largest = {}
+        for item in selected:
+            largest[item.path.parent] = max(largest.get(item.path.parent, 0), item.path.stat().st_size)
+        for folder, size in largest.items():
+            free = shutil.disk_usage(folder).free
+            if free < size * 1.01:
+                QMessageBox.warning(self, tr("Make fast start"), tr("There is not enough free space in {v0}: each file is written to a copy beside it "
+                                                                    "first, which needs {v1}, and {v2} is free.").format(v0=folder, v1=size_words(size), v2=size_words(free)))
+                return
+
+        def run(control):
+            outcomes = []
+            for index, item in enumerate(selected):
+                if control.cancelled:
+                    break
+                control.report(index, len(selected))
+                where = {"file": item.path.name, "index": index, "count": len(selected)}
+                control.describe(**where)
+                try:
+                    make_fast_start(item.path, transfer_reporter(control, **where))
+                    outcomes.append((item, None))
+                except NoRoom as error:
+                    outcomes.append((item, tr("Not enough free space: it needs {v0}, and {v1} is free.").format(v0=size_words(error.args[0]), v1=size_words(error.args[1]))))
+                except DoesNotFit:
+                    outcomes.append((item, tr("Its layout cannot be changed, as for a fragmented MP4.")))
+                except Exception as error:
+                    outcomes.append((item, str(error)))
+            control.report(len(selected), len(selected))
+            return outcomes
+
+        def finished(outcomes, cancelled):
+            self.finish_job(selected)
+            done = sum(1 for _, error in outcomes if error is None)
+            failed = [f"{item.path.name}: {error}" for item, error in outcomes if error is not None]
+            self.statusBar().showMessage(plural(done, "Made {v0} file fast start.", "Made {v0} files fast start.").format(v0=done), 8000)
+            if failed:
+                QMessageBox.warning(self, tr("Make fast start"), "\n".join([tr("These files were left as they were:"), *failed[:20]]))
+
+        self.run_job(plural(len(selected), "Make {v0} file fast start", "Make {v0} files fast start").format(v0=len(selected)), selected, run, finished)
 
     def batch_rename(self):
         self.save_current()

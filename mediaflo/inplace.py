@@ -114,13 +114,15 @@ _fast_start_cache = {}
 
 def fast_start(path):
     """True when an MP4 has its moov before its media data, False when after, and None for other files or when it
-    cannot be told. Remembered by size and time, so a long list on a network share is read once."""
+    cannot be told. Remembered for each version of the file, so a long list on a network share is read once: a file
+    written again is a new file on disk with a new change time, even when MediaFlo keeps its size and modification
+    time, as it does when it makes a file it tagged before fast start."""
     path = Path(path)
     if path.suffix.lower() not in MP4_SUFFIXES:
         return None
     try:
         status = path.stat()
-        key = (str(path), status.st_size, status.st_mtime_ns)
+        key = (str(path), status.st_size, status.st_mtime_ns, status.st_ino, status.st_ctime_ns)
         if key in _fast_start_cache:
             return _fast_start_cache[key]
         names = [name for name, _, _ in top_level_atoms(path)]
@@ -202,6 +204,32 @@ def write_fast_start(source, target, change_tags=None, progress=None):
         writer.flush()
         os.fsync(writer.fileno())
     shutil.copystat(source, target)
+
+
+class NoRoom(OSError):
+    """The drive has no room for the copy made while a file is written again. Holds the bytes needed and free."""
+
+
+def make_fast_start(path, progress=None):
+    """Write an MP4 again with its moov first, changing nothing else: not its tags, name, artwork, or modification time.
+    The copy is written beside it and then takes its place, so the file is never left half written. Returns False when
+    it is fast start already, or is not an MP4. Raises NoRoom, writing nothing, when the drive cannot hold the copy,
+    and DoesNotFit for layouts that cannot be changed, such as fragmented files."""
+    path = Path(path)
+    if fast_start(path) is not False:
+        return False
+    needed, free = path.stat().st_size + RESERVE * 4, shutil.disk_usage(path.parent).free
+    if free < needed:
+        raise NoRoom(needed, free)
+    descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=path.suffix, dir=path.parent)
+    os.close(descriptor)
+    try:
+        write_fast_start(path, temp_name, None, progress)
+        os.replace(temp_name, path)
+    except BaseException:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
+    return True
 
 
 class RegionBackup:

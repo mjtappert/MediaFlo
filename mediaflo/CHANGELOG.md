@@ -1,5 +1,18 @@
 # Change notes
 
+## 1.10.1
+
+Make MP4s fast start without matching them, and the fast start bolt now says what a file is right after it was written.
+
+### Changes you'll notice
+
+- **Make fast start, with no match.** Select MP4s and choose **More ▾ → Make fast start**, or right-click them, to write them again with their index first, so they play while they download or stream. Nothing else changes: not their names, tags, artwork, or modification time. It runs in the write queue, skips files that are fast start already, and checks there is room for the copy each file is written to first. From a terminal, `mediaflo-cli fast-start <files or folders>` does the same, with `--dry-run` to list the files it would write.
+
+### Fixes
+
+- **The fast start bolt is right after writing.** A file MediaFlo had tagged before could still show the orange crossed-out bolt, or the blue one, once it was made fast start, until MediaFlo was restarted, as when it was added to the list again straight away. The file was fast start; MediaFlo now sees it at once.
+- **Into ▾ names the collection a file goes in once it is known.** When matching found that a file's show or movie is already in a collection, such as Kids/General, the menu ticked it but the button still named the first collection until it was chosen again.
+
 ## 1.10.0
 
 Artwork for media servers, MP4s kept fast start, and labels for automation.

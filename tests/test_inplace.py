@@ -11,7 +11,8 @@ from mutagen.mp4 import MP4
 
 from mediaflo.core import Item, apply_item, apply_steps, change_summary, plan_apply, read_existing
 from mediaflo.history import History
-from mediaflo.inplace import DoesNotFit, RegionBackup, fast_start, recover_interrupted, top_level_atoms, write_in_place, write_tags_safely
+from mediaflo.inplace import (DoesNotFit, NoRoom, RegionBackup, fast_start, make_fast_start, recover_interrupted, top_level_atoms,
+                              write_in_place, write_tags_safely)
 
 
 def media_digest(path):
@@ -265,6 +266,17 @@ class FastStartTests(InPlaceTests.__bases__[0]):
         self.assertTrue(fast_start(video))
         self.assertEqual(packets(video), before)
 
+    def test_a_file_tagged_before_is_seen_to_be_fast_start_once_it_is_made_so(self):
+        # Tagged in place with its index at the end and room left for tags, as before fast start was kept, then made
+        # fast start: the size and modification time come out the same, and the new state must still be seen.
+        video = self.make_video("movie.mp4")
+        apply_item(self.make_item(video), backup_folder=self.recovery, fast_start=False)
+        size = video.stat().st_size
+        self.assertFalse(fast_start(video))
+        apply_item(self.make_item(video, title="Movie"), backup_folder=self.recovery)
+        self.assertEqual(video.stat().st_size, size)
+        self.assertTrue(fast_start(video))
+
     def test_applying_says_when_a_file_will_be_made_fast_start(self):
         item = self.make_item(self.make_video("movie.mp4"))
         steps = [kind for kind, _, _ in apply_steps(item, plan_apply(item))]
@@ -294,6 +306,78 @@ class FastStartTests(InPlaceTests.__bases__[0]):
         item.status = "Done"
         self.assertEqual(fast_start_state(item, True)[1], "Not fast start")
         self.assertEqual(fast_start_state(self.make_item(self.make_video("quick.mp4", faststart=True)), True)[1], "Fast start")
+
+    def test_a_file_can_be_made_fast_start_with_nothing_else_changed(self):
+        video = self.make_video("movie.mp4")
+        apply_item(self.make_item(video, title="Kept"), backup_folder=self.recovery, fast_start=False)
+        before, modified = packets(video), video.stat().st_mtime_ns
+        self.assertTrue(make_fast_start(video))
+        self.assertTrue(fast_start(video))
+        self.assertEqual(packets(video), before)
+        self.assertEqual(MP4(video).tags["\xa9nam"], ["Kept"])
+        self.assertEqual(video.stat().st_mtime_ns, modified)
+        self.assertEqual([path.name for path in self.folder.iterdir() if path.name.startswith(".mediaflo-")], [])
+        self.assertFalse(make_fast_start(video))
+
+    def test_making_a_file_fast_start_needs_room_for_its_copy_and_writes_nothing_without_it(self):
+        from collections import namedtuple
+
+        video = self.make_video("movie.mp4")
+        original = video.read_bytes()
+        usage = namedtuple("usage", "total used free")
+        with patch("mediaflo.inplace.shutil.disk_usage", return_value=usage(10, 10, 0)), self.assertRaises(NoRoom):
+            make_fast_start(video)
+        self.assertEqual(video.read_bytes(), original)
+
+    def test_the_command_line_makes_the_files_in_a_folder_fast_start(self):
+        import io
+
+        from mediaflo import cli
+
+        slow, quick = self.make_video("slow.mp4"), self.make_video("quick.mp4", faststart=True)
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            self.assertEqual(cli.main(["fast-start", "--dry-run", str(self.folder)]), 0)
+        self.assertIn(str(slow), output.getvalue())
+        self.assertNotIn(str(quick), output.getvalue())
+        self.assertFalse(fast_start(slow))
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(cli.main(["fast-start", str(self.folder)]), 0)
+        self.assertTrue(fast_start(slow))
+
+    def test_the_window_makes_the_selected_files_fast_start_without_a_match(self):
+        import os
+        import time
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QSettings, QThreadPool
+        from PySide6.QtWidgets import QApplication
+
+        from mediaflo.queue_table import BADGE_ROLE
+        from mediaflo.ui import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        slow = self.make_video("slow.mp4")
+        settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
+        with patch("mediaflo.ui.QSettings", return_value=settings):
+            window = MainWindow()
+        self.addCleanup(window.close)
+        window.add_paths([str(slow)])
+        for _ in range(300):
+            app.processEvents()
+            if window.items and not window.busy:
+                break
+            time.sleep(0.01)
+        window.table.selectAll()
+        self.assertFalse(window.items[0].matched)
+        window.make_fast_start()
+        for _ in range(500):
+            QThreadPool.globalInstance().waitForDone(20)
+            app.processEvents()
+            if not window.jobs.active:
+                break
+        self.assertTrue(fast_start(slow))
+        self.assertEqual(window.table.item(0, 2).data(BADGE_ROLE), "ready")
 
     def test_the_list_shows_a_bolt_beside_the_new_name_without_changing_the_status(self):
         import os

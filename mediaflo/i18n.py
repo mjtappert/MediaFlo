@@ -1736,3 +1736,26 @@ FRENCH.update({
     "The show poster in the show folder, and each season's where the server chosen below looks for it. Existing posters are kept unless you pick one in the Artwork tab.":
         "L'affiche de la série dans son dossier, et celle de chaque saison là où le serveur choisi ci-dessous la cherche. Les affiches existantes sont conservées, sauf si vous en choisissez une dans l'onglet Illustrations.",
 })
+
+FRENCH.update({
+    # Make fast start
+    "Make fast start": "Rendre fast start",
+    "The selected files are fast start already, or are not MP4s.": "Les fichiers sélectionnés sont déjà fast start, ou ne sont pas des MP4.",
+    "Make {v0} file fast start": "Rendre {v0} fichier fast start",
+    "Make {v0} files fast start": "Rendre {v0} fichiers fast start",
+    "Made {v0} file fast start.": "{v0} fichier rendu fast start.",
+    "Made {v0} files fast start.": "{v0} fichiers rendus fast start.",
+    "There is not enough free space in {v0}: each file is written to a copy beside it first, which needs {v1}, and {v2} is free.":
+        "Il n'y a pas assez d'espace libre dans {v0} : chaque fichier est d'abord écrit dans une copie à côté, ce qui demande {v1}, et {v2} sont libres.",
+    "These files were left as they were:": "Ces fichiers ont été laissés tels quels :",
+    "Its layout cannot be changed, as for a fragmented MP4.": "Sa structure ne peut pas être modifiée, comme pour un MP4 fragmenté.",
+    "Not enough free space: it needs {v0}, and {v1} is free.": "Pas assez d'espace libre : il faut {v0}, et {v1} sont libres.",
+    "Write the selected MP4s again with their index first, so they play while they download or stream. No match is needed, and nothing else about them changes.":
+        "Réécrire les MP4 sélectionnés avec leur index en tête, pour qu'ils se lisent pendant le téléchargement ou la diffusion. Aucune correspondance n'est nécessaire, et rien d'autre ne change.",
+    "{v0} MP4 is fast start already.": "{v0} MP4 est déjà fast start.",
+    "Every one of the {v0} MP4s is fast start already.": "Les {v0} MP4 sont tous déjà fast start.",
+    "{v0} file would be made fast start.": "{v0} fichier serait rendu fast start.",
+    "{v0} files would be made fast start.": "{v0} fichiers seraient rendus fast start.",
+    "{v0} is fast start already.": "{v0} est déjà fast start.",
+    "{v0} are fast start already.": "{v0} sont déjà fast start.",
+})

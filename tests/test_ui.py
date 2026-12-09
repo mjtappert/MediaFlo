@@ -489,6 +489,27 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.move_files.setChecked(False)
         self.assertFalse(self.window.collection_button.isEnabled())
 
+    def test_the_into_button_follows_a_collection_found_after_the_file_was_selected(self):
+        library = self.folder / "Library"
+        shelf = library / "movies" / "Kids" / "General" / "Dune (2021)"
+        shelf.mkdir(parents=True)
+        (shelf / "Dune (2021).mp4").write_bytes(b"")
+        self.window.settings.setValue("output/directory", str(library))
+        self.window.settings.setValue("output/movie_folders", "movies/{collection}/{title} ({year})")
+        self.window.settings.setValue("output/collections", "General\nKids/General")
+        self.window.refresh_collection_option()
+        video = self.folder / "Dune.2021.mp4"
+        video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectAll()
+        self.assertEqual(self.window.collection_button.text(), "Into General ▾")
+        # Matching tells which movie it is, and the library has it in Kids/General.
+        item = self.window.items[0]
+        item.matched, item.values = True, {**item.values, "title": "Dune", "date": "2021-09-15"}
+        self.window.refresh()
+        self.assertEqual(self.window.collection_button.text(), "Into Kids/General ▾")
+
     def tv_episode(self, show, number, source="tvmaze", identifier=180):
         path = self.folder / f"{show} - S01E{number:02d}.mp4"
         path.touch()

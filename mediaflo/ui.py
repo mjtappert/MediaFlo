@@ -273,6 +273,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.episode_order_menu.aboutToShow.connect(lambda: self.fill_episode_order_menu(self.episode_order_menu))
         self.cleanup_menu = more_menu.addMenu(tr("Clean up subtitles"))
         self.cleanup_menu.aboutToShow.connect(lambda: self.fill_cleanup_menu(self.cleanup_menu))
+        self.fast_start_action = more_menu.addAction(tr("Make fast start"), self.make_fast_start)
+        self.fast_start_action.setToolTip(tr("Write the selected MP4s again with their index first, so they play while they download or stream. "
+                                             "No match is needed, and nothing else about them changes."))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
@@ -912,6 +915,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.fit_pill_columns()
         self.apply_queue_filter()
         self.update_summary()
+        # A file's collection can change after it is selected, as when matching finds its show in Kids/General.
+        self.update_collection_button()
 
     def status_state(self, item, entries):
         """(group, level, text) for a file's Status pill, including where it is in the write queue."""
@@ -1020,6 +1025,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
+        menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         self.fill_episode_order_menu(menu.addMenu(tr("Episode order")))
         self.fill_cleanup_menu(menu.addMenu(tr("Clean up subtitles")))
