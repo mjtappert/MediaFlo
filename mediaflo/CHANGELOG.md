@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.10.2
+
+Fast start MP4s now have their index straight after the start of the file, as Plex wants.
+
+### Fixes
+
+- **Fast start for Plex.** A file MediaFlo had tagged before could keep a block of empty space, left from its old tags, in front of its index once made fast start, so Plex did not count it as optimized for streaming. Making a file fast start now lays it out as ffmpeg's faststart does, with its index right after the start of the file and no empty space in front, and a file counts as fast start only when its index starts within its first 256 KB. Files left with empty space in front show the blue bolt again; **More ▾ → Make fast start** or Apply fixes them, and Plex sees them as optimized once it analyzes them again.
+
 ## 1.10.1
 
 Make MP4s fast start without matching them, and the fast start bolt now says what a file is right after it was written.

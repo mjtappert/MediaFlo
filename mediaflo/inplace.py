@@ -110,11 +110,28 @@ def shift_chunk_offsets(moov, delta):
 
 
 _fast_start_cache = {}
+# Boxes that only hold empty space, such as an old moov MediaFlo once left in front when new tags did not fit.
+PADDING = {b"free", b"skip", b"wide"}
+# How far into the file the moov can start for it to count as fast start: past the file type box and the small boxes
+# some encoders put first, but not past empty space left in front of it, which a player would have to download
+# before it could start, and which Plex does not count as optimized for streaming.
+FAST_START_WITHIN = 256 * 1024
+
+
+def layout_fast_start(atoms):
+    """Whether top-level `atoms` are laid out fast start: the moov before all the media data, and near the start."""
+    moov = [offset for name, offset, _ in atoms if name == b"moov"]
+    if len(moov) != 1:
+        return None
+    media = [offset for name, offset, _ in atoms if name == b"mdat"]
+    if media and min(media) < moov[0]:
+        return False
+    return moov[0] <= FAST_START_WITHIN
 
 
 def fast_start(path):
-    """True when an MP4 has its moov before its media data, False when after, and None for other files or when it
-    cannot be told. Remembered for each version of the file, so a long list on a network share is read once: a file
+    """True when an MP4 has its moov before its media data and near the start (layout_fast_start), False when not, and
+    None for other files or when it cannot be told. Remembered for each version of the file, so a long list on a network share is read once: a file
     written again is a new file on disk with a new change time, even when MediaFlo keeps its size and modification
     time, as it does when it makes a file it tagged before fast start."""
     path = Path(path)
@@ -125,13 +142,9 @@ def fast_start(path):
         key = (str(path), status.st_size, status.st_mtime_ns, status.st_ino, status.st_ctime_ns)
         if key in _fast_start_cache:
             return _fast_start_cache[key]
-        names = [name for name, _, _ in top_level_atoms(path)]
+        found = layout_fast_start(top_level_atoms(path))
     except (OSError, ValueError, struct.error):
         return None
-    if b"moov" not in names:
-        found = None
-    else:
-        found = b"mdat" not in names or names.index(b"moov") < names.index(b"mdat")
     _fast_start_cache[key] = found
     return found
 
@@ -157,9 +170,11 @@ def tagged_moov(old, change_tags):
 
 
 def write_fast_start(source, target, change_tags=None, progress=None):
-    """Write the MP4 `source` to `target` with its moov first, its tags changed by `change_tags`, and room left after
-    them for later edits, so it is fast start. The media data is copied as it is, in one pass. `progress` is called with
-    (bytes written, size). Raises DoesNotFit, writing nothing, for layouts this cannot handle, such as fragmented files."""
+    """Write the MP4 `source` to `target` laid out as ffmpeg's faststart does: its file type box, then its moov, with
+    its tags changed by `change_tags` and room left in it for later edits, then any other boxes that came before the
+    media, then the media. Empty boxes in front of the media are left out. The media data is copied as it is, in one
+    pass. `progress` is called with (bytes written, size). Raises DoesNotFit, writing nothing, for layouts this cannot
+    handle, such as fragmented files."""
     atoms = top_level_atoms(source)
     moov = [atom for atom in atoms if atom[0] == b"moov"]
     if len(moov) != 1 or any(name == b"moof" for name, _, _ in atoms):
@@ -176,15 +191,31 @@ def write_fast_start(source, target, change_tags=None, progress=None):
         if struct.unpack(">I", reader.read(4))[0] == 0 and last_offset < moov_offset:
             raise DoesNotFit
     new = tagged_moov(old, change_tags) if change_tags else old
-    # Media before the old moov moves forward by the new moov's size; media after it, by the change in size.
-    new = shift_chunk_offsets(new, lambda offset: len(new) - (moov_size if offset > moov_offset else 0))
-    total = os.path.getsize(source) - moov_size + len(new)
-    pieces = [(offset, size) for name, offset, size in atoms if offset < first_media and name != b"moov"]
-    pieces.append(None)
-    pieces += [(offset, size) for name, offset, size in atoms if offset >= first_media and name != b"moov"]
+    front = [(offset, size) for name, offset, size in atoms if offset < first_media and name != b"moov" and name not in PADDING]
+    file_type = [(offset, size) for name, offset, size in atoms if name == b"ftyp" and offset < first_media]
+    others = [piece for piece in front if piece not in file_type]
+    after = [(offset, size) for name, offset, size in atoms if offset >= first_media and name != b"moov"]
+    order = [*file_type, None, *others, *after]
+    # Where each box kept starts in the new file, so every chunk offset can be moved with the media it points into.
+    position, starts = 0, []
+    for piece in order:
+        if piece is None:
+            position += len(new)
+            continue
+        starts.append((piece[0], piece[1], position))
+        position += piece[1]
+    total = position
+
+    def moved(_position, offset):
+        for old_start, size, new_start in starts:
+            if old_start <= offset < old_start + size:
+                return new_start + offset - old_start
+        raise DoesNotFit
+
+    new = map_chunk_offsets(new, moved)
     written = 0
     with open(source, "rb") as reader, open(target, "wb") as writer:
-        for piece in pieces:
+        for piece in order:
             if piece is None:
                 writer.write(new)
                 written += len(new)
@@ -304,7 +335,7 @@ def write_in_place(path, change_tags, backup_folder, keep_fast_start=False):
         raise DoesNotFit
     _, moov_offset, moov_size = moov[0]
     moov_last = all(offset < moov_offset for name, offset, _ in atoms if name == b"mdat")
-    if keep_fast_start and moov_last and any(name == b"mdat" for name, _, _ in atoms):
+    if keep_fast_start and layout_fast_start(atoms) is False:
         raise DoesNotFit
     end = os.path.getsize(path) if moov_last else moov_offset + moov_size
     backup = RegionBackup.create(backup_folder, path, moov_offset, end)

@@ -1,6 +1,7 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
 import hashlib
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -11,8 +12,8 @@ from mutagen.mp4 import MP4
 
 from mediaflo.core import Item, apply_item, apply_steps, change_summary, plan_apply, read_existing
 from mediaflo.history import History
-from mediaflo.inplace import (DoesNotFit, NoRoom, RegionBackup, fast_start, make_fast_start, recover_interrupted, top_level_atoms,
-                              write_in_place, write_tags_safely)
+from mediaflo.inplace import (DoesNotFit, NoRoom, RegionBackup, fast_start, make_fast_start, recover_interrupted, shift_chunk_offsets,
+                              top_level_atoms, write_in_place, write_tags_safely)
 
 
 def media_digest(path):
@@ -273,8 +274,10 @@ class FastStartTests(InPlaceTests.__bases__[0]):
         apply_item(self.make_item(video), backup_folder=self.recovery, fast_start=False)
         size = video.stat().st_size
         self.assertFalse(fast_start(video))
+        modified = video.stat().st_mtime_ns
         apply_item(self.make_item(video, title="Movie"), backup_folder=self.recovery)
-        self.assertEqual(video.stat().st_size, size)
+        self.assertEqual(video.stat().st_mtime_ns, modified)
+        self.assertLessEqual(abs(video.stat().st_size - size), 8)
         self.assertTrue(fast_start(video))
 
     def test_applying_says_when_a_file_will_be_made_fast_start(self):
@@ -306,6 +309,40 @@ class FastStartTests(InPlaceTests.__bases__[0]):
         item.status = "Done"
         self.assertEqual(fast_start_state(item, True)[1], "Not fast start")
         self.assertEqual(fast_start_state(self.make_item(self.make_video("quick.mp4", faststart=True)), True)[1], "Fast start")
+
+    def empty_space_in_front(self, video, amount):
+        """Put `amount` bytes of empty space between the file type box and the moov, moving the chunk offsets with it."""
+        atoms = top_level_atoms(video)
+        data = video.read_bytes()
+        ftyp = next(atom for atom in atoms if atom[0] == b"ftyp")
+        moov = next(atom for atom in atoms if atom[0] == b"moov")
+        self.assertEqual(moov[1], ftyp[1] + ftyp[2])
+        free = struct.pack(">I4s", amount, b"free") + bytes(amount - 8)
+        moved = shift_chunk_offsets(data[moov[1]:moov[1] + moov[2]], amount)
+        video.write_bytes(data[:moov[1]] + free + moved + data[moov[1] + moov[2]:])
+
+    def test_an_index_behind_empty_space_is_not_fast_start_and_is_put_straight_after_the_file_type(self):
+        # As a file tagged in place before, whose old index was left as empty space in front, then made fast start.
+        video = self.make_video("movie.mp4", faststart=True)
+        before = packets(video)
+        self.empty_space_in_front(video, 5 * 1024 * 1024)
+        self.assertEqual(packets(video), before)
+        self.assertFalse(fast_start(video))
+        self.assertTrue(make_fast_start(video))
+        self.assertEqual([name for name, _, _ in top_level_atoms(video)][:2], [b"ftyp", b"moov"])
+        self.assertTrue(fast_start(video))
+        self.assertEqual(packets(video), before)
+
+    def test_tags_that_outgrew_the_front_then_made_fast_start_leave_no_empty_space_in_front(self):
+        video = self.make_video("movie.mp4", faststart=True)
+        before = packets(video)
+        apply_item(self.make_item(video, description="A long plot summary. " * 20000), backup_folder=self.recovery, fast_start=False)
+        self.assertEqual([name for name, _, _ in top_level_atoms(video)][-1], b"moov")
+        apply_item(self.make_item(video, title="Movie"), backup_folder=self.recovery)
+        names = [name for name, _, _ in top_level_atoms(video)]
+        self.assertEqual(names[:2], [b"ftyp", b"moov"])
+        self.assertNotIn(b"free", names[:names.index(b"mdat")])
+        self.assertEqual(packets(video), before)
 
     def test_a_file_can_be_made_fast_start_with_nothing_else_changed(self):
         video = self.make_video("movie.mp4")

@@ -56,6 +56,12 @@ def accept_top_suggestions(dialog):
 def dispose_window(window):
     """Close and delete a window so Qt does not destroy it during interpreter shutdown."""
     window.pool.waitForDone()
+    # Let the window hear that its background work finished, or it still counts as busy and closing it would ask the
+    # user to wait.
+    deadline = time.monotonic() + 30
+    while window.busy and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
     with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
         window.close()
     window.deleteLater()
@@ -64,7 +70,8 @@ def dispose_window(window):
 
 def wait_for_scan(window):
     """Wait for the window's background scan to finish, so its results are visible before the test continues."""
-    deadline = time.monotonic() + 10
+    # Generous, as the whole suite runs many windows and background threads at once.
+    deadline = time.monotonic() + 30
     while (window.busy or window.jobs.active) and time.monotonic() < deadline:
         QApplication.processEvents()
         time.sleep(0.01)
@@ -223,7 +230,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.app.processEvents()
 
     def wait_for_worker(self):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while (self.window.busy or self.window.jobs.active) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
@@ -1706,7 +1713,12 @@ class BatchWorkflowTests(unittest.TestCase):
             # whichever finishes first, the name is built from them.
             self.window.match_all()
             self.wait_for_worker()
-            self.wait_for_worker()
+            # The detail reads run on their own, so wait here, with the reads still faked, until every one is done.
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and (movie.filename != "Movie (2020) [1080p DTS-HD MA 7.1].mp4"
+                                                   or self.window.pool.activeThreadCount() or self.window.busy):
+                self.window.pool.waitForDone(50)
+                self.app.processEvents()
         self.assertEqual(movie.filename, "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
         self.assertEqual(self.window.filename.text(), "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
         self.assertIn("Matched 1 of 1 files", self.window.statusBar().currentMessage())
