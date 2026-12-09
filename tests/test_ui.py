@@ -375,14 +375,14 @@ class BatchWorkflowTests(unittest.TestCase):
         item.matched, item.kind, item.season, item.tmdb_id, item.match_source = True, "tv", 1, 5, "tmdb"
         self.window.update_poster_controls()
         self.assertFalse(self.window.poster_group.isHidden())
-        self.assertEqual(self.window.poster_rows["season"][0].text(), "Season 1 poster")
+        self.assertEqual(self.window.poster_rows["season"].name.text(), "Season 1 poster")
         image = QImage(4, 6, QImage.Format.Format_RGB32)
         image.fill(0)
         poster = self.folder / "poster.png"
         image.save(str(poster))
         with patch.object(QFileDialog, "getOpenFileName", return_value=(str(poster), "")):
             self.window.choose_poster_file("show")
-        self.assertIn("poster.png", self.window.poster_rows["show"][1].text())
+        self.assertIn("poster.png", self.window.poster_rows["show"].status.text())
         self.assertEqual(self.window.poster_choices[("tmdb", 5, None)][1], "png")
         self.window.reset_poster("show")
         self.assertNotIn(("tmdb", 5, None), self.window.poster_choices)
@@ -2869,7 +2869,7 @@ class WindowTests(unittest.TestCase):
                 self.app.processEvents()
                 time.sleep(0.01)
             self.app.processEvents()
-            self.assertEqual(window.file_summary.text(), "1080p · H264 · AC3 5.1 · ENG")
+            self.assertEqual(window.file_summary.text(), "1080p · H264 · AC3 5.1 · ENG · Becomes fast start")
             self.assertFalse(window.busy)
             # Shown again, it is not read a second time.
             with patch("mediaflo.ui_review.read_media_details") as read:

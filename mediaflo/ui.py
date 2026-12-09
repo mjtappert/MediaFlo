@@ -18,6 +18,7 @@ from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, c
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
+from .artwork import planned_artwork
 from .history import History
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -25,12 +26,12 @@ from .queue_flyout import QueueFlyout, size_words
 from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
-from .queue_table import DETAIL_ROLE, PILL_ROLE, DropTable
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
 from .theme import ThemeController
 from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
-                         display_status, gather_candidates, linked_subtitle_labels, queue_state, sidecar_pill,
+                         display_status, fast_start_state, gather_candidates, linked_subtitle_labels, queue_state, sidecar_pill,
                          subtitle_pill, subtitle_problem_lines)
 from .ui_matching import Matching
 from .ui_naming import Naming
@@ -85,7 +86,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.reset_buttons = {}
         self.update_worker = None
         self.update_manual = False
-        self.history = History(self.history_root(), self.undo_retention())
+        self.history = History(self.history_root(), self.undo_retention(), appsettings.keep_fast_start(self.settings))
         try:
             self.history.prune()
         except (OSError, ValueError):
@@ -621,7 +622,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.remove("output/organize_tv")
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
+            self.settings.setValue("output/fast_start", dialog.keep_fast_start.isChecked())
+            self.history.keep_fast_start = dialog.keep_fast_start.isChecked()
             self.settings.setValue("output/write_posters", dialog.write_posters.isChecked())
+            self.settings.setValue("output/write_art", " ".join(dialog.art_kinds()))
+            self.settings.setValue("artwork/naming", dialog.art_naming.currentData())
+            for key, name in dialog.art_names().items():
+                if dialog.art_naming.currentData() == "custom":
+                    self.settings.setValue(f"artwork/names/{key}", name)
+                else:
+                    self.settings.remove(f"artwork/names/{key}")
             self.refresh_move_option()
             self.refresh_collection_option()
             self.settings.setValue("subtitles/default_language", options.default_language)
@@ -805,6 +815,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         # Where each file goes is shown beside its new name while files are moved into collections.
         destination, layout = self.output_location()
         collections = layout if layout and layout.collections else None
+        keep_fast_start = appsettings.keep_fast_start(self.settings)
+        posters_on, art_kinds = self.settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(self.settings)
+        art_names = appsettings.art_names(self.settings)
         for row, item in enumerate(self.items):
             check = QTableWidgetItem()
             self.table.setItem(row, 0, check)
@@ -852,6 +865,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 else:
                     tooltip = text
                 cell.setToolTip(tr(tooltip))
+                if column == 2:
+                    # A bolt beside the new name says whether the MP4 will be fast start once applied, or once
+                    # applied, whether it is.
+                    fast = fast_start_state(item, keep_fast_start)
+                    if fast is not None:
+                        cell.setData(BADGE_ROLE, fast[0])
+                        cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
                 if column == 2 and text == item.path.name:
                     cell.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
                 elif column == 2:
@@ -870,6 +890,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     if collections:
                         detail = item_collection(item, collections) + " · " + detail
                     cell.setData(DETAIL_ROLE, detail)
+                    if (posters_on or art_kinds) and item.matched and not item.status.startswith("Done"):
+                        # The artwork for media servers applying it will save, so it shows before anything is written.
+                        target, art_layout = self.planned_target(item)
+                        planned = planned_artwork(target, art_layout, posters_on, art_kinds, self.poster_choices, self.art_unavailable, art_names)
+                        if planned:
+                            cell.setData(PILL_ROLE, ("rename", plural(len(planned), "+{v0} image", "+{v0} images").format(v0=len(planned))))
+                            cell.setToolTip(cell.toolTip() + "\n\n" + tr("Also saves for media servers: {v0}").format(
+                                v0=", ".join(filename + (" " + tr("(replaces the one there)") if replacing else "") for _, filename, replacing in planned)))
                 if column == 3:
                     cell.setData(PILL_ROLE, pill)
                 if column == 4:

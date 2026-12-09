@@ -7,19 +7,23 @@ from pathlib import Path
 import shiboken6
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QPalette, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QMenu, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QMenu, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTabWidget,
                                QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
 from . import appsettings, keystore
-from .core import FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, sidecar_kind, subtitle_entries, tvmaze_still_option
+from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, output_path,
+                   sidecar_kind, subtitle_entries, tvmaze_still_option)
 from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks
 from .dialogs import ArtworkPicker, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
 from .properties import probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
-from .posters import poster_options
+from .art_tiles import ArtTile, ReplaceArtworkDialog
+from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
+from .crop_dialog import SquareCropDialog
+from .posters import existing_posters, poster_options, show_folder
 from .cards import Card, banner_label, hint, row_of, set_banner
 from .cleanup_dialog import SubtitleCleanupDialog
 from .subtitle_cleanup import DEFAULT_FIXES, FIXES, clean, encoded
@@ -27,8 +31,8 @@ from .subtitle_convert import CONVERTIBLE, convert_to_srt
 from .source_logos import LOGOS, SourceLogo
 from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
-from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, linked_subtitle_labels, match_url,
-                         read_image_file, subtitle_kind)
+from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
+                         match_url, read_image_file, subtitle_kind)
 
 
 class ReviewTabs:
@@ -293,48 +297,219 @@ class ReviewTabs:
         return self.inspector_page(self.artwork_banner, cover, sidecar, self.build_poster_group())
 
     def build_poster_group(self):
-        self.poster_group = Card(tr("Show and season posters"), label_width=0)
+        """Artwork for media servers: a tile for each kind of image, previewing the one that will be saved."""
+        self.poster_group = Card(tr("Artwork for media servers"), tr("Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi. Click a picture to choose another."),
+                                 label_width=0)
+        # The best image of each kind, found in the background when a file is shown: {preview key: (path, thumbnail)}.
+        self.art_previews, self.art_loading, self.art_unavailable = {}, set(), set()
+        grid_holder = QWidget()
+        grid = QGridLayout(grid_holder)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
         self.poster_rows = {}
-        for which in ("show", "season"):
-            name, status = QLabel(), hint("")
-            name.setStyleSheet("font-weight: 600;")
-            browse, local, best = QPushButton(tr("Browse…")), QPushButton(tr("Choose file…")), QPushButton(tr("Use best"))
-            browse.setToolTip(tr("Choose a poster from the show's matched source."))
-            local.setToolTip(tr("Choose a JPEG or PNG image from your computer, such as one downloaded from ThePosterDB."))
-            best.setToolTip(tr("Go back to the matched source's best poster."))
-            browse.clicked.connect(lambda _=False, which=which: self.browse_poster(which))
-            local.clicked.connect(lambda _=False, which=which: self.choose_poster_file(which))
-            best.clicked.connect(lambda _=False, which=which: self.reset_poster(which))
-            self.poster_group.add_wide(name)
-            self.poster_group.add_wide(status)
-            self.poster_group.add_wide(row_of(browse, local, best))
-            self.poster_rows[which] = (name, status)
+        for number, which in enumerate(("show", "season", *(kind.key for kind in ART_KINDS))):
+            tile = ArtTile(which, crops=which == "square")
+            tile.browse.connect(self.browse_poster)
+            tile.adjust.connect(self.adjust_square)
+            tile.choose_file.connect(self.choose_poster_file)
+            tile.use_best.connect(self.reset_poster)
+            tile.toggled.connect(self.art_switched)
+            grid.addWidget(tile, number // 3, number % 3, Qt.AlignmentFlag.AlignTop)
+            self.poster_rows[which] = tile
+        grid.setColumnStretch(3, 1)
+        self.poster_group.add_wide(grid_holder)
         posterdb = QLabel(f"<a href='https://theposterdb.com/'>{html.escape(tr('Open ThePosterDB'))} ↗</a>")
         posterdb.setOpenExternalLinks(True)
-        posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then use Choose file."))
+        posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…"))
         self.poster_group.add_wide(posterdb)
-        self.poster_hint = hint("")
-        self.poster_group.add_wide(self.poster_hint)
         self.poster_group.setVisible(False)
         return self.poster_group
 
     def poster_key(self, item, which):
-        return (item.match_source or self.metadata_source(), item.tmdb_id, None if which == "show" else item.season)
+        if which in ("show", "season"):
+            return (item.match_source or self.metadata_source(), item.tmdb_id, None if which == "show" else item.season)
+        return art_choice_key(item, which)
+
+    def preview_key(self, item, which):
+        return ("poster", *self.poster_key(item, which)) if which in ("show", "season") else self.poster_key(item, which)
+
+    def art_switched(self, which, on):
+        """A tile's Save switch: the same choices as Settings → Artwork, kept straight away."""
+        if which in ("show", "season"):
+            self.settings.setValue("output/write_posters", on)
+        else:
+            kinds = [key for key in appsettings.art_kinds(self.settings) if key != which] + ([which] if on else [])
+            self.settings.setValue("output/write_art", " ".join(kind.key for kind in ART_KINDS if kind.key in kinds))
+        self.settings.sync()
+        self.update_poster_controls()
+        self.refresh()
+
+    def planned_target(self, item):
+        """`item` as it will be once applied, for where its artwork goes."""
+        destination, layout = self.output_location()
+        path = output_path(item, destination or None, layout) if destination else item.path.parent / item.filename
+        return replace(item, path=path), layout
 
     def update_poster_controls(self):
+        """The tiles for the selected file: show and season posters for TV, and the other kinds for TV and movies, each
+        with the image that will be saved, or the one already there."""
         item = self.current
-        visible = item is not None and item.matched and item.kind == "tv" and item.tmdb_id is not None and not sidecar_kind(item.path)
+        visible = item is not None and item.matched and item.kind in ("tv", "movie") and item.tmdb_id is not None and not sidecar_kind(item.path)
         self.poster_group.setVisible(visible)
         if not visible:
             return
-        for which, (name, status) in self.poster_rows.items():
-            name.setText(tr("Show poster") if which == "show" else tr("Season {v0} poster").format(v0=item.season))
+        posters_on = self.settings.value("output/write_posters", False, type=bool)
+        kinds_on, names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
+        target, layout = self.planned_target(item)
+        show = show_folder(target.path, layout) if item.kind == "tv" else None
+        source = SOURCE_NAMES.get(item.match_source, tr("the matched source"))
+        missing = []
+        for which, tile in self.poster_rows.items():
+            if which in ("show", "season"):
+                tile.setVisible(item.kind == "tv")
+                if item.kind != "tv":
+                    continue
+                name = tr("Show poster") if which == "show" else tr("Season {v0} poster").format(v0=item.season)
+                servers, on, extension = naming_title(appsettings.art_naming(self.settings)), posters_on, "jpg"
+            else:
+                kind = ART[which]
+                name, servers, on, extension = kind.name, kind.servers, which in kinds_on, "png" if which == "logo" else "jpg"
+                tile.setToolTip(kind.purpose)
+            place = art_place(target, layout, which, names)
             choice = self.poster_choices.get(self.poster_key(item, which))
-            status.setText(tr("Chosen: {v0}").format(v0=choice[2]) if choice else tr("Best available from the matched source"))
-        if self.settings.value("output/write_posters", False, type=bool):
-            self.poster_hint.setText(tr("Saved in the show folder as Poster, Season 01, Season 02, and so on. Existing posters are kept unless you pick one here."))
-        else:
-            self.poster_hint.setText(tr("Turn on Save show and season posters in Settings → Save location to write these."))
+            preview = self.art_previews.get(self.preview_key(item, which))
+            if which == "square" and not choice:
+                # Cut from the show poster chosen here, or the movie's cover art, when there is one.
+                poster = self.square_poster(item)
+                if poster is not None:
+                    preview = ("poster", self.cut_square(poster))
+            existing = existing_posters(*place) if place is not None else []
+            # Where it goes, from the show folder: a season poster can be in the season folder.
+            if place is None:
+                caption = servers
+            else:
+                where = f"{place[1]}.{extension}" if show is None or place[0] == show else f"{place[0].name}/{place[1]}.{extension}"
+                caption = f"{where} · {servers}"
+            if place is None:
+                reason = tr("A movie needs a folder of its own for this.") if which == "square" else tr("Needs a show folder to go in.")
+                status = tr("Chosen: {v0}").format(v0=choice[2]) + " · " + reason if choice else reason
+                image, placeholder = (choice[0] if choice else None), "—"
+            elif choice and existing:
+                status, image, placeholder = tr("⚠ Replaces the existing {v0} with {v1}").format(v0=existing[0].name, v1=choice[2]), choice[0], ""
+            elif choice:
+                status, image, placeholder = tr("Chosen: {v0}").format(v0=choice[2]), choice[0], ""
+            elif existing:
+                status, image, placeholder = tr("Keeps the existing {v0}").format(v0=existing[0].name), existing[0].read_bytes(), ""
+            elif preview is None:
+                status, image, placeholder = tr("Looking at {v0}…").format(v0=source), None, tr("Loading…")
+                missing.append(which)
+            elif preview[0] is None:
+                status, image, placeholder = tr("{v0} has none").format(v0=source), None, tr("None available")
+            elif which == "square" and preview[0] == "poster":
+                status, image, placeholder = tr("Cut from the poster, avoiding its words"), preview[1], ""
+            else:
+                status, image, placeholder = tr("Best from {v0}").format(v0=source), preview[1], ""
+            tile.show_state(name, caption, status, on, image, placeholder)
+        if missing:
+            self.load_art_previews(item, missing)
+
+    def art_destination(self, item, which):
+        """(folder, stem) where `item`'s image of the kind `which` goes once applied, or None."""
+        target, layout = self.planned_target(item)
+        return art_place(target, layout, which, appsettings.art_names(self.settings))
+
+    def record_art_choice(self, item, which, data, image_type, label):
+        """Use a picked image for `which`. One already beside the videos is only replaced if you say so, after seeing
+        both."""
+        place = self.art_destination(item, which)
+        existing = existing_posters(*place) if place is not None else []
+        if existing:
+            dialog = ReplaceArtworkDialog(existing[0].read_bytes(), data, existing[0].name, self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return False
+        self.poster_choices[self.poster_key(item, which)] = (data, image_type, label)
+        self.update_poster_controls()
+        self.refresh()
+        return True
+
+    def square_poster(self, item):
+        """The poster square art is cut from that is already here: the show poster chosen in this tab, or the movie's
+        cover art. None to use the source's best poster."""
+        if item.kind == "tv":
+            chosen = self.poster_choices.get(self.poster_key(item, "show"))
+            return chosen[0] if chosen else None
+        return item.artwork or None
+
+    def cut_square(self, data):
+        """square_from(data), remembered, as the tiles are shown again often."""
+        cache = self.__dict__.setdefault("square_cache", {})
+        if id(data) not in cache:
+            cache.clear()
+            cache[id(data)] = (data, square_from(data))
+        return cache[id(data)][1]
+
+    def adjust_square(self, which):
+        """Open the crop editor on the full poster square art is cut from, fetching the best one if none is here."""
+        item = self.current
+        if item is None or self.busy:
+            return
+        poster = self.square_poster(item)
+        if poster is not None:
+            self.edit_square(item, poster)
+            return
+        source = item.match_source or self.metadata_source()
+        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        languages, media, identifier = self.language_settings(), item.kind, item.tmdb_id
+        self.run_worker(lambda: square_source(make_client(source, key, *languages), media, identifier),
+                        lambda data: self.edit_square(item, data) if data else QMessageBox.information(
+                            self, tr("Square art"), tr("{v0} has no poster to cut it from.").format(v0=SOURCE_NAMES.get(source, source))),
+                        key, "Loading the poster…")
+
+    def edit_square(self, item, poster):
+        dialog = SquareCropDialog(poster, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        square = square_from(poster, dialog.crop)
+        if square:
+            self.record_art_choice(item, "square", square, "jpeg", tr("your square of the poster"))
+
+    def load_art_previews(self, item, keys):
+        """Find the best image of each kind in `keys` in the background, so the tiles can show it."""
+        source = item.match_source or self.metadata_source()
+        keys = [key for key in keys if self.preview_key(item, key) not in self.art_loading]
+        api_key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        if not keys or (source != "tvmaze" and not api_key):
+            return
+        for key in keys:
+            self.art_loading.add(self.preview_key(item, key))
+        languages, media, identifier, season = self.language_settings(), item.kind, item.tmdb_id, item.season
+        worker = Worker(lambda: fetch_previews(make_client(source, api_key, *languages), media, identifier, season, keys), api_key)
+
+        def loaded(previews):
+            gone = False
+            for key, found in previews.items():
+                self.art_previews[self.preview_key(item, key)] = found
+                if found[0] is None:
+                    # The list then stops saying this kind will be saved.
+                    self.art_unavailable.add(self.poster_key(item, key))
+                    gone = True
+            if not shiboken6.isValid(self.poster_group):
+                return
+            if item is self.current:
+                self.update_poster_controls()
+            if gone and not self.busy:
+                self.refresh()
+
+        def failed(_message):
+            for key in keys:
+                self.art_previews[self.preview_key(item, key)] = (None, None)
+            if item is self.current and shiboken6.isValid(self.poster_group):
+                self.update_poster_controls()
+
+        worker.signals.finished.connect(loaded)
+        worker.signals.failed.connect(failed)
+        worker.start(self.pool)
 
     def choose_poster_file(self, which):
         item = self.current
@@ -348,8 +523,7 @@ class ReviewTabs:
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, tr("Invalid artwork"), str(error))
             return
-        self.poster_choices[self.poster_key(item, which)] = (data, image_type, Path(filename).name)
-        self.update_poster_controls()
+        self.record_art_choice(item, which, data, image_type, Path(filename).name)
 
     def reset_poster(self, which):
         if self.current is not None:
@@ -360,24 +534,29 @@ class ReviewTabs:
         item = self.current
         if item is None or self.busy or not item.matched or item.tmdb_id is None:
             return
-        source, series_id, season = self.poster_key(item, which)
+        source = self.poster_key(item, which)[0]
         key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
         if source != "tvmaze" and not key:
             QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings first.").format(v0=SOURCE_NAMES[source]))
             return
         languages = self.language_settings()
-        self.run_worker(lambda: poster_options(make_client(source, key, *languages), series_id, season),
-                        lambda options: self.show_poster_options(item, which, source, key, options), key, "Loading posters…")
+        if which in ("show", "season"):
+            _, series_id, season = self.poster_key(item, which)
+            load = lambda: poster_options(make_client(source, key, *languages), series_id, season)
+        else:
+            media, identifier = item.kind, item.tmdb_id
+            load = lambda: art_options(make_client(source, key, *languages), media, identifier, which)
+        self.run_worker(load, lambda options: self.show_poster_options(item, which, source, key, options), key, "Loading artwork…")
 
     def show_poster_options(self, item, which, source, key, options):
         if not options:
-            QMessageBox.information(self, tr("Posters"), tr("No posters are available for this show from {v0}.").format(v0=SOURCE_NAMES[source]))
+            what = tr("posters") if which in ("show", "season") else ART[which].name.lower()
+            QMessageBox.information(self, tr("Artwork"), tr("{v0} has no {v1} for this.").format(v0=SOURCE_NAMES[source], v1=what))
             return
         dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
             data, image_type = dialog.selection
-            self.poster_choices[self.poster_key(item, which)] = (data, image_type, SOURCE_NAMES[dialog.selection_source])
-            self.update_poster_controls()
+            self.record_art_choice(item, which, data, image_type, SOURCE_NAMES[dialog.selection_source])
 
     def build_subtitle_page(self):
         page = QWidget()
@@ -787,10 +966,12 @@ class ReviewTabs:
             self.read_file_details(item)
             return
         details = item.media
+        layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
         summary = " · ".join(part for part in (details.get("resolution"), details.get("codec"), details.get("hdr"),
                                                " ".join(filter(None, (details.get("audio"), details.get("channels")))),
-                                               details.get("language")) if part)
+                                               details.get("language"), layout_state[1] if layout_state else "") if part)
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
+        self.file_summary.setToolTip(layout_state[2] if layout_state else "")
 
     def read_file_details(self, item):
         """Read one file's video details without stopping the window; a file being written waits until it is done."""

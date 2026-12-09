@@ -1,5 +1,33 @@
 # Change notes
 
+## 1.10.0
+
+Artwork for media servers, MP4s kept fast start, and labels for automation.
+
+### Artwork for media servers
+
+- **More than posters.** Besides show and season posters, MediaFlo can now save a background (`fanart.jpg`), a clear logo (`clearlogo.png`), a banner (`banner.jpg`), square art (`squareArt.jpg`) for Plex's phone and tablet apps, and a landscape picture (`landscape.jpg`) for Jellyfin and Kodi, from TMDB, TheTVDB, or TVmaze. Turn on the ones you want under **Settings → Artwork → For media servers**, or with the **Save** switch on each one in the Artwork tab.
+- **See what will be saved.** The Artwork tab shows a tile for each kind with the image that will be saved, found as soon as you select a file. Click a picture to choose another, or use ▾ to choose a file or go back to the best one. The file list shows how many images each file will save, such as **+5 images**, with the names when you point at it, and the review before Apply lists each one.
+- **Named for your server.** **Name artwork for** picks Plex, Jellyfin, Kodi, or MediaFlo, which names them `Poster` and `Season 01`, and each name can be changed to your own; season posters go where the chosen server looks for them. Automation uses the same names.
+- **Square art from the poster.** Square art is cut from the show poster you chose, or the source's best poster without words on it, keeping clear of the poster's text where it can. Click it to move or resize the square yourself.
+- **Saved once, never overwritten unasked.** A batch saves each image once for each show or season, and nothing is downloaded for files already there. An existing image is kept unless you pick one, and then MediaFlo shows the two side by side and asks before replacing it. Undo removes images it saved and puts back ones it replaced.
+- **Show artwork stays in the show folder.** A show's poster, logo, and other artwork are saved in the show's folder, never in a season folder, also when an episode goes into the show's existing season folder and the TV folder template has none. Movies sharing a folder get their file name in front, as in `Dune (2021)-fanart.jpg`.
+- **Automation** saves the same artwork, with the best image for each.
+
+### Fast start
+
+- **MP4s are kept fast start.** **Keep MP4s fast start**, on by default under **Settings → Save location**, keeps an MP4's index before its video, so it plays while it downloads or streams. Tags are still written in place when a file is fast start already; a file that is not, or whose new tags would no longer fit at the front, is written again once with its index first. The audio and video are copied as they are, never re-encoded, and Undo keeps files fast start too.
+- **See which files are.** A lightning bolt beside each MP4's new name says how it will be once applied: green when it is fast start, blue when applying makes it so, and orange, crossed out, when it will not be. **Media properties** and the File line in the Match tab say so too, and the review before Apply lists **Make it fast start** for each file that will be written again.
+
+### Automation
+
+- **Labels for movies and TV.** **Movie labels** and **TV labels** under **Settings → Automation** add labels, such as `{quality}` or `{plex_id}`, to the name of every file applied on its own.
+
+### Fixes
+
+- **Copy progress in a long write queue is shown in full.** The sizes, speed, and time left of a copy to another drive have a line of their own in the queue's card, instead of losing their start beside the file count, as in `File 1234 of 2000`.
+- **Show posters stay out of season folders.** With **Save show and season posters** on, an episode put in its show's existing season folder by a TV folder template without one no longer has the show poster saved in that season folder.
+
 ## 1.9.0
 
 Automation: MediaFlo can now watch your downloads folders and file new videos into your library on its own, from the system tray or a headless server, while still never guessing. New episodes join the shows you already have, specials get a home, and a share that is not mounted is never mistaken for your library.

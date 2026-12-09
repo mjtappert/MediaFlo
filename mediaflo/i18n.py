@@ -1575,3 +1575,164 @@ FRENCH.update({
     "Files go to the save location, in the folders from Settings → Save location. If those are empty, movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.":
         "Les fichiers vont dans le dossier d'enregistrement, dans les dossiers de Paramètres → Dossier d'enregistrement. S'ils sont vides, les films vont dans {v0} et les séries dans {v1}. Les séries et films que vous avez déjà vont dans leurs dossiers et collections existants, selon ces réglages. Les fichiers existants ne sont jamais remplacés. L'automatisation a besoin d'un dossier d'enregistrement.",
 })
+
+FRENCH.update({
+    # Fast start
+    "Make it fast start: the whole file is written again with its index first, so it plays while it downloads":
+        "Le rendre « fast start » : tout le fichier est réécrit avec son index en tête, pour qu'il se lise pendant le téléchargement",
+    "Fast start": "Fast start",
+    "Not fast start": "Pas fast start",
+    "Becomes fast start": "Deviendra fast start",
+    "Fast start: its index comes before the video, so it plays while it downloads or streams.":
+        "Fast start : son index précède la vidéo, il se lit donc pendant le téléchargement ou la diffusion.",
+    "Not fast start yet: applying writes it again with its index first, so it plays while it downloads or streams.":
+        "Pas encore fast start : l'appliquer le réécrit avec son index en tête, pour qu'il se lise pendant le téléchargement ou la diffusion.",
+    "Not fast start: its index is at the end, so it has to download completely before it plays. Turn on Keep MP4s fast start in Settings → Save location to fix it when applying.":
+        "Pas fast start : son index est à la fin, il doit donc être entièrement téléchargé avant de se lire. Activez Garder les MP4 en fast start dans Paramètres → Dossier d'enregistrement pour le corriger à l'application.",
+    "Keep MP4s fast start": "Garder les MP4 en fast start",
+    "Rewritten as fast start": "Réécrit en fast start",
+    "Fast start MP4s have their index before the video, so they play while they download or stream.":
+        "Les MP4 fast start ont leur index avant la vidéo : ils se lisent pendant le téléchargement ou la diffusion.",
+    "Fast start MP4s have their index first, so they play while they download or stream. A file that is not fast start, or would stop being so, is written again in full; otherwise tags are still written in place.":
+        "Les MP4 fast start ont leur index en tête : ils se lisent pendant le téléchargement ou la diffusion. Un fichier qui ne l'est pas, ou cesserait de l'être, est entièrement réécrit ; sinon les étiquettes sont toujours écrites sur place.",
+    "Yes: its index comes before the video, so it plays while it downloads or streams":
+        "Oui : son index précède la vidéo, il se lit donc pendant le téléchargement ou la diffusion",
+    "No: its index is at the end, so it has to download completely before it plays":
+        "Non : son index est à la fin, il doit donc être entièrement téléchargé avant de se lire",
+})
+
+FRENCH.update({
+    "In the file list": "Dans la liste des fichiers",
+    "Each MP4's new name shows one of these, once applied, for what the file is.":
+        "Le nouveau nom de chaque MP4 affiche l'un de ces symboles ; une fois appliqué, il indique ce qu'est le fichier.",
+    "Becomes fast start when applied": "Deviendra fast start une fois appliqué",
+    "Will not be fast start, with this setting off": "Ne sera pas fast start, ce réglage étant désactivé",
+    "Movie labels": "Libellés des films",
+    "TV labels": "Libellés des séries",
+    "Added to the name of each movie or episode applied on its own, as More ▾ → Labels does, one per line. Use the labels from Settings → Filenames, such as {quality}, or write your own.":
+        "Ajoutés au nom de chaque film ou épisode appliqué automatiquement, comme Plus ▾ → Libellés, un par ligne. Utilisez les libellés de Paramètres → Noms de fichier, comme {quality}, ou écrivez les vôtres.",
+    "Insert label ▾": "Insérer un libellé ▾",
+    "{v0}, one on each line": "{v0}, un par ligne",
+    "No labels yet: add them in Settings → Filenames": "Aucun libellé pour l'instant : ajoutez-en dans Paramètres → Noms de fichier",
+})
+
+FRENCH.update({
+    # Artwork for media servers
+    "Background": "Arrière-plan",
+    "Clear logo": "Logo transparent",
+    "Banner": "Bannière",
+    "Square art": "Image carrée",
+    "Landscape": "Paysage",
+    "Behind a show's or movie's details, and in slideshows": "Derrière les détails d'une série ou d'un film, et dans les diaporamas",
+    "The title as a picture, over the background on details screens": "Le titre en image, par-dessus l'arrière-plan des écrans de détails",
+    "A wide strip, for browsing in banner view": "Une bande large, pour parcourir en vue bannière",
+    "Behind details on Plex's phone and tablet apps": "Derrière les détails dans les applis Plex pour téléphone et tablette",
+    "A wide picture with the title, for browsing in thumb view": "Une image large avec le titre, pour parcourir en vue vignettes",
+    "{v0} poster": "affiche {v0}",
+    "The {v0} could not be saved: {v1}": "Impossible d'enregistrer l'image ({v0}) : {v1}",
+    "Artwork for media servers": "Images pour les serveurs multimédias",
+    "Choose from the images the matched source has.": "Choisir parmi les images de la source associée.",
+    "Go back to the matched source's best image.": "Revenir à la meilleure image de la source associée.",
+    "Not saved for this movie: square art needs a folder of its own.": "Non enregistrée pour ce film : l'image carrée exige un dossier propre au film.",
+    "Saved beside the files when they are applied. Existing images are kept unless you pick one here.":
+        "Enregistrées à côté des fichiers lors de l'application. Les images existantes sont conservées, sauf si vous en choisissez une ici.",
+    "Choose which of these to save under Settings → Artwork.": "Choisissez celles à enregistrer dans Paramètres → Illustrations.",
+    "posters": "affiches",
+    "Not saved: turn on Save show and season posters in Settings → Artwork.":
+        "Non enregistrée : activez l'enregistrement des affiches de série et de saison dans Paramètres → Illustrations.",
+    "Saved as {v0}": "Enregistrée sous {v0}",
+    "{v0} has no {v1} for this.": "{v0} n'a pas de {v1} pour cet élément.",
+    "Not saved: tick {v0} under Settings → Artwork → Also save.": "Non enregistrée : cochez {v0} dans Paramètres → Illustrations → Enregistrer aussi.",
+    "For media servers": "Pour les serveurs multimédias",
+    "Images Plex, Jellyfin, and Kodi read from beside your files, saved when files are applied.":
+        "Les images que Plex, Jellyfin et Kodi lisent à côté de vos fichiers, enregistrées lors de l'application.",
+    "Also save": "Enregistrer aussi",
+    "Saved in the show folder, or the movie's folder, when files are applied, from the matched source. A movie sharing its folder gets its file name in front, as in Dune (2021)-fanart.jpg. Existing files are kept unless you pick one in the Artwork tab.":
+        "Enregistrées dans le dossier de la série ou du film lors de l'application, depuis la source associée. Un film qui partage son dossier reçoit son nom de fichier devant, comme Dune (2021)-fanart.jpg. Les fichiers existants sont conservés, sauf si vous en choisissez un dans l'onglet Illustrations.",
+    "How cover images are saved beside your videos, and the artwork media servers show.":
+        "Comment les images de couverture sont enregistrées à côté de vos vidéos, et les illustrations des serveurs multimédias.",
+    "{v0}: {v1}.jpg, for {v2}": "{v0} : {v1}.jpg, pour {v2}",
+    "{v0}: {v1}.png, for {v2}": "{v0} : {v1}.png, pour {v2}",
+})
+
+FRENCH.update({
+    # Artwork tiles and square art
+    "Poster": "Affiche",
+    "Season poster": "Affiche de saison",
+    "Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi. Click a picture to choose another.":
+        "Enregistrées à côté des fichiers lors de l'application, pour Plex, Jellyfin et Kodi. Cliquez sur une image pour en choisir une autre.",
+    "Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…":
+        "Ouvrir ThePosterDB dans votre navigateur. Téléchargez-y une affiche, puis choisissez-la avec ▾ → Choisir un fichier…",
+    "the matched source": "la source associée",
+    "your square of the poster": "votre carré de l'affiche",
+    "A movie needs a folder of its own for this.": "Un film a besoin de son propre dossier pour cela.",
+    "Needs a show folder to go in.": "Il faut un dossier de série où l'enregistrer.",
+    "Loading…": "Chargement…",
+    "{v0} has no poster to cut it from.": "{v0} n'a pas d'affiche où la découper.",
+    "Keeps the existing {v0}": "Garde le fichier {v0} existant",
+    "None available": "Aucune disponible",
+    "Looking at {v0}…": "Recherche sur {v0}…",
+    "Cut from the poster, avoiding its words": "Découpée dans l'affiche, en évitant son texte",
+    "{v0} has none": "{v0} n'en a pas",
+    "Best from {v0}": "La meilleure de {v0}",
+    "Save {v0} for media servers": "Enregistrer {v0} pour les serveurs multimédias",
+    "+{v0} image": "+{v0} image",
+    "+{v0} images": "+{v0} images",
+    "Also saves for media servers: {v0}": "Enregistre aussi pour les serveurs multimédias : {v0}",
+    "{v0} server image": "{v0} image serveur",
+    "{v0} server images": "{v0} images serveur",
+    "More ways to choose this image": "Autres façons de choisir cette image",
+    "Choose from the matched source…": "Choisir dans la source associée…",
+    "Use the best one": "Utiliser la meilleure",
+    "Save": "Enregistrer",
+    "Click to choose which square of the poster is kept.": "Cliquez pour choisir le carré de l'affiche à garder.",
+    "Click to choose a different image from the matched source.": "Cliquez pour choisir une autre image de la source associée.",
+    "Adjust the square…": "Ajuster le carré…",
+    "Drag the square to choose what is kept, or use the mouse wheel or the slider to change its size.":
+        "Faites glisser le carré pour choisir ce qui est gardé, ou utilisez la molette ou le curseur pour changer sa taille.",
+    "Auto": "Auto",
+    "Put the square back where MediaFlo chose, avoiding the poster's words where it can.":
+        "Remettre le carré là où MediaFlo l'avait placé, en évitant le texte de l'affiche quand c'est possible.",
+    "Use this square": "Utiliser ce carré",
+    "Size": "Taille",
+})
+
+FRENCH.update({
+    # Replacing artwork already beside the videos
+    "⚠ Replaces the existing {v0} with {v1}": "⚠ Remplace le fichier {v0} existant par {v1}",
+    "Replace the existing {v0} with the image you chose": "Remplacer le fichier {v0} existant par l'image choisie",
+    "(replaces the one there)": "(remplace celui présent)",
+    "⚠ Replaces {v0} server image": "⚠ Remplace {v0} image serveur",
+    "⚠ Replaces {v0} server images": "⚠ Remplace {v0} images serveur",
+    "Keep the existing one": "Garder l'existante",
+    "Replace it": "La remplacer",
+    "On disk now": "Sur le disque",
+    "Your choice": "Votre choix",
+    "Replace {v0}?": "Remplacer {v0} ?",
+    "There is already a {v0} beside your videos. It is kept unless you replace it; Undo puts it back if you change your mind.":
+        "Il y a déjà un fichier {v0} à côté de vos vidéos. Il est conservé sauf si vous le remplacez ; Annuler le remet en place si vous changez d'avis.",
+    "Cannot be shown": "Impossible à afficher",
+})
+
+FRENCH.update({
+    # Artwork naming
+    "Enter a file name.": "Saisissez un nom de fichier.",
+    'Artwork names cannot start with / or contain .. or any of these characters: < > : " \\ | ? *':
+        'Les noms d\'images ne peuvent pas commencer par / ni contenir .. ou l\'un de ces caractères : < > : " \\ | ? *',
+    "Custom": "Personnalisé",
+    "Artwork names can use only {season} and {season_folder}.": "Les noms d'images ne peuvent utiliser que {season} et {season_folder}.",
+    "Name artwork for": "Nommer les images pour",
+    "The names each media server reads. They are also used by automation. Change a name below to use your own.":
+        "Les noms que lit chaque serveur multimédia. L'automatisation les utilise aussi. Modifiez un nom ci-dessous pour utiliser le vôtre.",
+    "File names": "Noms de fichier",
+    "Without the extension. {season} or {season:02d} is the season number, and {season_folder} the episode's season folder; a / puts the file in that folder, as in {season_folder}/poster. Movies sharing a folder get their file name in front.":
+        "Sans l'extension. {season} ou {season:02d} est le numéro de saison, et {season_folder} le dossier de saison de l'épisode ; un / place le fichier dans ce dossier, comme {season_folder}/poster. Les films qui partagent un dossier reçoivent leur nom de fichier devant.",
+    "Invalid artwork name": "Nom d'image non valide",
+    "File name for {v0}": "Nom de fichier pour {v0}",
+})
+
+FRENCH.update({
+    "Save show and season posters": "Enregistrer les affiches de série et de saison",
+    "The show poster in the show folder, and each season's where the server chosen below looks for it. Existing posters are kept unless you pick one in the Artwork tab.":
+        "L'affiche de la série dans son dossier, et celle de chaque saison là où le serveur choisi ci-dessous la cherche. Les affiches existantes sont conservées, sauf si vous en choisissez une dans l'onglet Illustrations.",
+})

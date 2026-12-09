@@ -14,7 +14,7 @@ from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_col
 from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
 from .history import blocked_by
 from .providers import make_client
-from .posters import best_poster, existing_posters, poster_jobs, write_poster
+from .artwork import planned_artwork, write_server_artwork
 
 
 def transfer_reporter(control, **where):
@@ -99,29 +99,6 @@ class Applying:
         if not destination or not self.move_files.isChecked():
             return "", None
         return destination, appsettings.folder_layout(self.settings) or None
-
-    def write_show_posters(self, applied, layout, keys, languages, choices):
-        """Write show and season posters for applied episodes. Runs in the apply worker. Returns {id(item): warnings}."""
-        warnings, clients = {}, {}
-        for folder, stem, (source, series_id), season, item in poster_jobs(applied, layout):
-            choice = choices.get((source, series_id, season))
-            try:
-                if choice:
-                    data, image_type = choice[0], choice[1]
-                elif existing_posters(folder, stem) or source not in keys:
-                    continue
-                else:
-                    if source not in clients:
-                        clients[source] = make_client(source, keys[source], *languages)
-                    data, image_type = best_poster(clients[source], series_id, season)
-                    if not data:
-                        continue
-                created, replaced = write_poster(folder, stem, data, image_type, bool(choice))
-                item.undo_log.setdefault("created", []).extend(created)
-                item.undo_log.setdefault("replaced", []).extend(replaced)
-            except Exception as error:
-                warnings.setdefault(id(item), []).append(tr("The {v0} poster could not be saved: {v1}").format(v0=stem, v1=error))
-        return warnings
 
     def batch_rename(self):
         self.save_current()
@@ -242,7 +219,9 @@ class Applying:
         subtitle_options = self.subtitle_options()
         write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
         backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
+        fast_start = appsettings.keep_fast_start(self.settings)
         write_posters = self.settings.value("output/write_posters", False, type=bool)
+        art_kinds, art_names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
         keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
@@ -263,17 +242,17 @@ class Applying:
                 try:
                     where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
-                                          backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where))
+                                          backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where), fast_start)
                     if cleaning:
                         warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
                     item.status = "Failed: " + str(error)
                     outcomes.append((item, str(error), []))
-            if write_posters and not control.cancelled:
+            if (write_posters or art_kinds) and not control.cancelled:
                 applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
-                poster_warnings = self.write_show_posters(applied, layout, keys, languages, choices)
-                outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
+                art_warnings = write_server_artwork(applied, layout, keys, languages, choices, write_posters, art_kinds, art_names)
+                outcomes = [(item, error, warnings + art_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             control.report(len(selected), len(selected))
             return outcomes
 
@@ -285,6 +264,7 @@ class Applying:
         destination. Returns None if the user does not go ahead, or else {id(item): the existing files it may replace}."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
+        posters_on, art_kinds = self.settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(self.settings)
         rows = []
         # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
         listings = {}
@@ -292,13 +272,18 @@ class Applying:
         for item in selected:
             try:
                 plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout, listings,
-                                  replace=True)
+                                  replace=True, fast_start=appsettings.keep_fast_start(self.settings))
                 # Two selected files going to one place would otherwise have the second replace the first.
                 keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
                 if keys & claimed:
                     raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
                 claimed |= keys
-                rows.append((item.path.name, apply_steps(item, plan, nfo), "", plan.target))
+                steps = apply_steps(item, plan, nfo)
+                planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices, self.art_unavailable,
+                                          appsettings.art_names(self.settings))
+                steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0) if replacing
+                          else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0) for _, filename, replacing in planned]
+                rows.append((item.path.name, steps, "", plan.target))
                 if plan.replaces:
                     replacing[id(item)] = tuple(plan.replaces)
             except (OSError, ValueError) as error:

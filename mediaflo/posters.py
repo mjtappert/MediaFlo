@@ -63,19 +63,27 @@ def best_poster(client, series_id, season=None):
 
 
 def show_folder(target, layout=None):
-    """The show folder for an episode saved at `target`, or None when it cannot be told safely. With `layout`, the
-    episode was moved into the folders its TV template sets out, so the show folder is the one named after {series}."""
+    """The show folder for an episode saved at `target`, or None when it cannot be told safely. An episode in a season
+    folder (Season 01, S01, Specials) has the show folder above it, whatever the TV template says, as the library index
+    can put an episode in its show's existing season folder; a season folder is never taken for the show's. Otherwise,
+    with `layout`, the show folder is the one its TV template names after {series}."""
+    if folder_season(target.parent.name) is not None:
+        return target.parent.parent
     steps = [step for step in re.split(r"[/\\]", layout.tv if layout else "") if step.strip()]
     for depth, step in enumerate(reversed(steps[-2:])):
         if "series" in template_fields(step):
-            return target.parents[depth]
-    if folder_season(target.parent.name) is not None:
-        return target.parent.parent
+            folder = target.parents[depth]
+            return None if folder_season(folder.name) is not None else folder
     return None
 
 
 def existing_posters(folder, stem):
-    return [folder / f"{stem}{suffix}" for suffix in POSTER_SUFFIXES if (folder / f"{stem}{suffix}").is_file()]
+    """The images named `stem` in `folder`, whatever the case of their names, so a Poster.jpg counts as a poster.jpg."""
+    wanted = {f"{stem}{suffix}".casefold() for suffix in POSTER_SUFFIXES}
+    try:
+        return sorted(path for path in Path(folder).iterdir() if path.name.casefold() in wanted and path.is_file())
+    except OSError:
+        return []
 
 
 def write_poster(folder, stem, data, image_type, chosen):

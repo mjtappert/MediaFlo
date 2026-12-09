@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 from mutagen.mp4 import MP4
 
-from mediaflo.core import Item, apply_item, read_existing
+from mediaflo.core import Item, apply_item, apply_steps, change_summary, plan_apply, read_existing
 from mediaflo.history import History
-from mediaflo.inplace import DoesNotFit, RegionBackup, recover_interrupted, top_level_atoms, write_in_place, write_tags_safely
+from mediaflo.inplace import DoesNotFit, RegionBackup, fast_start, recover_interrupted, top_level_atoms, write_in_place, write_tags_safely
 
 
 def media_digest(path):
@@ -143,7 +143,7 @@ class InPlaceTests(unittest.TestCase):
         return item
 
     def test_apply_renames_and_tags_without_copying_the_video(self):
-        video = self.make_video("movie.mp4")
+        video = self.make_video("movie.mp4", faststart=True)
         before = media_digest(video)
         item = Item(path=video, filename="Movie (2021).mp4")
         read_existing(item)
@@ -158,8 +158,23 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(media_digest(target), before)
         self.assertEqual(list(self.recovery.iterdir()), [])
 
-    def test_a_failed_rename_puts_the_tags_back(self):
+    def test_a_file_that_is_not_fast_start_is_tagged_in_place_when_fast_start_is_off(self):
         video = self.make_video("movie.mp4")
+        before = media_digest(video)
+        item = Item(path=video, filename=video.name)
+        read_existing(item)
+        item.values = {"title": "Movie"}
+        item.matched = True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")), \
+             patch("mediaflo.core.write_fast_start", side_effect=AssertionError("rewritten")):
+            apply_item(item, backup_folder=self.recovery, fast_start=False)
+        self.assertEqual(MP4(video).tags["\xa9nam"], ["Movie"])
+        self.assertFalse(moov_first(video))
+        self.assertEqual(media_digest(video), before)
+
+    def test_a_failed_rename_puts_the_tags_back(self):
+        video = self.make_video("movie.mp4", faststart=True)
         original = video.read_bytes()
         item = Item(path=video, filename="Taken.mp4")
         read_existing(item)
@@ -188,6 +203,126 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertNotIn("\xa9nam", MP4(video).tags)
         self.assertEqual(media_digest(video), before)
+
+
+
+def packets(path):
+    """A hash of every audio and video packet, which must come out the same whatever the boxes around them."""
+    return subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-map", "0", "-c", "copy", "-f", "md5", "-"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+class FastStartTests(InPlaceTests.__bases__[0]):
+    setUp = InPlaceTests.setUp
+    make_video = InPlaceTests.make_video
+    set_title = InPlaceTests.set_title
+
+    def make_item(self, video, filename=None, **values):
+        item = Item(path=video, filename=filename or video.name)
+        read_existing(item)
+        item.values = values or {"title": "Movie"}
+        item.matched = True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        return item
+
+    def test_fast_start_is_told_from_the_order_of_the_boxes(self):
+        self.assertTrue(fast_start(self.make_video("front.mp4", faststart=True)))
+        self.assertFalse(fast_start(self.make_video("end.mp4")))
+        (self.folder / "clip.mkv").write_bytes(b"")
+        self.assertIsNone(fast_start(self.folder / "clip.mkv"))
+
+    def test_a_file_with_its_index_at_the_end_is_written_again_with_it_first(self):
+        video = self.make_video("movie.mp4")
+        before = packets(video)
+        item = self.make_item(video, "Movie (2021).mp4")
+        apply_item(item, backup_folder=self.recovery)
+        target = self.folder / "Movie (2021).mp4"
+        self.assertTrue(fast_start(target))
+        self.assertEqual(MP4(target).tags["\xa9nam"], ["Movie"])
+        self.assertEqual(packets(target), before)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(target), "-f", "null", "-"], check=True)
+
+    def test_a_fast_start_file_whose_tags_outgrow_their_room_stays_fast_start(self):
+        video = self.make_video("movie.mp4", faststart=True)
+        before = packets(video)
+        item = self.make_item(video, description="A long plot summary. " * 20000)
+        apply_item(item, backup_folder=self.recovery)
+        self.assertTrue(fast_start(video))
+        self.assertEqual(MP4(video).tags["ldes"], [("A long plot summary. " * 20000).strip()])
+        self.assertEqual(packets(video), before)
+
+    def test_without_fast_start_tags_that_outgrow_their_room_move_the_index_to_the_end_in_place(self):
+        video = self.make_video("movie.mp4", faststart=True)
+        item = self.make_item(video, description="A long plot summary. " * 20000)
+        apply_item(item, backup_folder=self.recovery, fast_start=False)
+        self.assertFalse(fast_start(video))
+
+    def test_copying_rather_than_writing_in_place_also_makes_it_fast_start(self):
+        video = self.make_video("movie.mp4")
+        before = packets(video)
+        apply_item(self.make_item(video))
+        self.assertTrue(fast_start(video))
+        self.assertEqual(packets(video), before)
+
+    def test_applying_says_when_a_file_will_be_made_fast_start(self):
+        item = self.make_item(self.make_video("movie.mp4"))
+        steps = [kind for kind, _, _ in apply_steps(item, plan_apply(item))]
+        self.assertIn("faststart", steps)
+        self.assertIn("Rewritten as fast start", change_summary(apply_steps(item, plan_apply(item))))
+        self.assertNotIn("faststart", [kind for kind, _, _ in apply_steps(item, plan_apply(item, fast_start=False))])
+        quick = self.make_item(self.make_video("quick.mp4", faststart=True))
+        self.assertNotIn("faststart", [kind for kind, _, _ in apply_steps(quick, plan_apply(quick))])
+
+    def test_undo_keeps_a_file_fast_start(self):
+        video = self.make_video("movie.mp4")
+        item = self.make_item(video, title="New title")
+        history = History(self.folder / "history")
+        apply_item(item, backup_folder=self.recovery)
+        history.record("Applied 1 file", [item.undo_log])
+        _, problems = history.undo(history.batches()[-1]["id"])
+        self.assertEqual(problems, [])
+        self.assertNotIn("\xa9nam", MP4(video).tags)
+        self.assertTrue(fast_start(video))
+
+    def test_the_list_says_what_the_file_will_be_once_applied(self):
+        from mediaflo.ui_helpers import fast_start_state
+
+        item = self.make_item(self.make_video("movie.mp4"))
+        self.assertEqual(fast_start_state(item, True)[1], "Becomes fast start")
+        self.assertEqual(fast_start_state(item, False)[1], "Not fast start")
+        item.status = "Done"
+        self.assertEqual(fast_start_state(item, True)[1], "Not fast start")
+        self.assertEqual(fast_start_state(self.make_item(self.make_video("quick.mp4", faststart=True)), True)[1], "Fast start")
+
+    def test_the_list_shows_a_bolt_beside_the_new_name_without_changing_the_status(self):
+        import os
+        import time
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+
+        from mediaflo.queue_table import BADGE_ROLE, PILL_ROLE
+        from mediaflo.ui import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.make_video("quick.mp4", faststart=True)
+        self.make_video("slow.mp4")
+        settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
+        with patch("mediaflo.ui.QSettings", return_value=settings):
+            window = MainWindow()
+        self.addCleanup(window.close)
+        window.add_paths([str(self.folder / "quick.mp4"), str(self.folder / "slow.mp4")])
+        for _ in range(300):
+            app.processEvents()
+            if window.items and not window.busy:
+                break
+            time.sleep(0.01)
+        rows = {window.table.item(row, 1).text(): row for row in range(window.table.rowCount())}
+        self.assertEqual(window.table.item(rows["quick.mp4"], 2).data(BADGE_ROLE), "ready")
+        self.assertEqual(window.table.item(rows["slow.mp4"], 2).data(BADGE_ROLE), "rename")
+        self.assertEqual({window.table.item(row, 4).data(PILL_ROLE)[0] for row in rows.values()}, {"muted"})
 
 
 if __name__ == "__main__":

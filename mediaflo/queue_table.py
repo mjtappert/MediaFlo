@@ -1,5 +1,5 @@
-from PySide6.QtCore import QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPalette
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
 
 from .i18n import register, tr
@@ -12,6 +12,10 @@ class QueueHeader(QHeaderView):
 # A cell's pill, as (level, text), and the muted second line under its text.
 PILL_ROLE = Qt.ItemDataRole.UserRole + 1
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 2
+# A lightning bolt at the right of a name, for whether an MP4 is fast start: "ready" (it is), "rename" (it becomes
+# so when applied), or "orange" (it is not, drawn crossed out).
+BADGE_ROLE = Qt.ItemDataRole.UserRole + 3
+BOLT = ((9.5, 1), (3, 9.2), (7.6, 9.2), (6, 15), (13, 6.6), (8.4, 6.6), (10.6, 1))
 
 
 class QueueDelegate(QStyledItemDelegate):
@@ -55,6 +59,10 @@ class QueueDelegate(QStyledItemDelegate):
         if pill is not None:
             width = self.draw_pill(painter, rect, pill, font, foreground, right=True)
             rect.setRight(rect.right() - width - 10)
+        badge = index.data(BADGE_ROLE)
+        if badge:
+            self.draw_bolt(painter, QRectF(rect.right() - 22, rect.center().y() - 11, 22, 22), badge)
+            rect.setRight(rect.right() - 30)
         lines = [text, *(str(detail).split("\n") if detail else [])]
         painter.setFont(font)
         height = painter.fontMetrics().height()
@@ -71,6 +79,32 @@ class QueueDelegate(QStyledItemDelegate):
             painter.drawText(rect.left(), top, rect.width(), height, Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(line_text, Qt.TextElideMode.ElideRight if number else Qt.TextElideMode.ElideMiddle, rect.width()))
             top += height + 2
+        painter.restore()
+
+    @staticmethod
+    def draw_bolt(painter, box, level):
+        """A lightning bolt in `box` in the colour for `level`; crossed out for "orange", a file that is not fast start."""
+        from .subtitle_cards import LEVEL_COLORS
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        color = QColor(*LEVEL_COLORS[level])
+        # A tinted circle, like the dots in the pills, with the bolt in it.
+        fill = QColor(color)
+        fill.setAlphaF(0.24)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawEllipse(box)
+        inner = box.adjusted(box.width() * 0.2, box.height() * 0.2, -box.width() * 0.2, -box.height() * 0.2)
+        scale = inner.width() / 16
+        bolt = QPolygonF([QPointF(inner.left() + x * scale, inner.top() + y * scale) for x, y in BOLT])
+        painter.setBrush(color)
+        painter.drawPolygon(bolt)
+        if level == "orange":
+            pen = QPen(color, 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(box.left() + box.width() * 0.2, box.bottom() - box.height() * 0.2),
+                             QPointF(box.right() - box.width() * 0.2, box.top() + box.height() * 0.2))
         painter.restore()
 
     @staticmethod
@@ -98,6 +132,17 @@ class QueueDelegate(QStyledItemDelegate):
         painter.drawText(box.adjusted(21, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
         return width
 
+
+
+def bolt_pixmap(level, size=20, ratio=1.0):
+    """The list's lightning bolt for `level` as a picture, for the legend in Settings."""
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    QueueDelegate.draw_bolt(painter, QRectF(0, 0, size, size), level)
+    painter.end()
+    return pixmap
 
 
 WELCOME_HTML = (
