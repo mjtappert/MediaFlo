@@ -39,7 +39,7 @@ class ArtKind:
         return {"background": tr("Behind a show's or movie's details, and in slideshows"),
                 "logo": tr("The title as a picture, over the background on details screens"),
                 "banner": tr("A wide strip, for browsing in banner view"),
-                "square": tr("Behind details on Plex's phone and tablet apps"),
+                "square": tr("Behind details in the Plex phone and tablet apps"),
                 "landscape": tr("A wide picture with the title, for browsing in thumb view")}[self.key]
 
 

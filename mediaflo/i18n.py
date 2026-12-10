@@ -601,7 +601,7 @@ FRENCH.update({
     "Undo finished with problems": "Annulation terminée avec des problèmes",
     "Undo “{v0}” from {v1}? Names and tags are put back as they were.": "Annuler « {v0} » du {v1} ? Les noms et étiquettes seront rétablis.",
     "Undid “{v0}”.": "« {v0} » annulé.",
-    "Write .nfo files for Kodi, Plex, and Jellyfin": "Écrire des fichiers .nfo pour Kodi, Plex et Jellyfin",
+    "Write .nfo files for Kodi®, Plex, and Jellyfin": "Écrire des fichiers .nfo pour Kodi®, Plex et Jellyfin",
     'Saves the title, plot, and ID in an XML file beside each video.': "Enregistre le titre, le résumé et l'identifiant dans un fichier XML à côté de chaque vidéo.",
     "Name templates": "Modèles de noms",
     "Movies": "Films",
@@ -1626,7 +1626,7 @@ FRENCH.update({
     "Behind a show's or movie's details, and in slideshows": "Derrière les détails d'une série ou d'un film, et dans les diaporamas",
     "The title as a picture, over the background on details screens": "Le titre en image, par-dessus l'arrière-plan des écrans de détails",
     "A wide strip, for browsing in banner view": "Une bande large, pour parcourir en vue bannière",
-    "Behind details on Plex's phone and tablet apps": "Derrière les détails dans les applis Plex pour téléphone et tablette",
+    "Behind details in the Plex phone and tablet apps": "Derrière les détails dans les applis Plex pour téléphone et tablette",
     "A wide picture with the title, for browsing in thumb view": "Une image large avec le titre, pour parcourir en vue vignettes",
     "{v0} poster": "affiche {v0}",
     "The {v0} could not be saved: {v1}": "Impossible d'enregistrer l'image ({v0}) : {v1}",
@@ -1644,8 +1644,8 @@ FRENCH.update({
     "{v0} has no {v1} for this.": "{v0} n'a pas de {v1} pour cet élément.",
     "Not saved: tick {v0} under Settings → Artwork → Also save.": "Non enregistrée : cochez {v0} dans Paramètres → Illustrations → Enregistrer aussi.",
     "For media servers": "Pour les serveurs multimédias",
-    "Images Plex, Jellyfin, and Kodi read from beside your files, saved when files are applied.":
-        "Les images que Plex, Jellyfin et Kodi lisent à côté de vos fichiers, enregistrées lors de l'application.",
+    "Images Plex, Jellyfin, and Kodi® read from beside your files, saved when files are applied.":
+        "Les images que Plex, Jellyfin et Kodi® lisent à côté de vos fichiers, enregistrées lors de l'application.",
     "Also save": "Enregistrer aussi",
     "Saved in the show folder, or the movie's folder, when files are applied, from the matched source. A movie sharing its folder gets its file name in front, as in Dune (2021)-fanart.jpg. Existing files are kept unless you pick one in the Artwork tab.":
         "Enregistrées dans le dossier de la série ou du film lors de l'application, depuis la source associée. Un film qui partage son dossier reçoit son nom de fichier devant, comme Dune (2021)-fanart.jpg. Les fichiers existants sont conservés, sauf si vous en choisissez un dans l'onglet Illustrations.",
@@ -1659,8 +1659,8 @@ FRENCH.update({
     # Artwork tiles and square art
     "Poster": "Affiche",
     "Season poster": "Affiche de saison",
-    "Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi. Click a picture to choose another.":
-        "Enregistrées à côté des fichiers lors de l'application, pour Plex, Jellyfin et Kodi. Cliquez sur une image pour en choisir une autre.",
+    "Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi®. Click a picture to choose another.":
+        "Enregistrées à côté des fichiers lors de l'application, pour Plex, Jellyfin et Kodi®. Cliquez sur une image pour en choisir une autre.",
     "Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…":
         "Ouvrir ThePosterDB dans votre navigateur. Téléchargez-y une affiche, puis choisissez-la avec ▾ → Choisir un fichier…",
     "the matched source": "la source associée",
@@ -1798,6 +1798,8 @@ FRENCH.update({
         "Voir ce que fait l'automatisation en ce moment, fichier par fichier, et ce qu'ont fait ses derniers passages.",
     "Click to see each file automation is working on.": "Cliquez pour voir chaque fichier que traite l'automatisation.",
     "Clear": "Effacer",
+    "Plex, Jellyfin, and Kodi®: MediaFlo saves artwork and .nfo files with the names these media servers read. It is not affiliated with, endorsed, or sponsored by Plex, Inc., the Jellyfin project, or the XBMC Foundation. Plex is a trademark of Plex, Inc. Kodi® is a registered trademark of the XBMC Foundation.":
+        "Plex, Jellyfin et Kodi® : MediaFlo enregistre les illustrations et les fichiers .nfo sous les noms que lisent ces serveurs multimédias. Il n'est ni affilié à Plex, Inc., au projet Jellyfin ou à la XBMC Foundation, ni approuvé ou parrainé par eux. Plex est une marque de Plex, Inc. Kodi® est une marque déposée de la XBMC Foundation.",
     "TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.": "TMDB n'a pas d'épisode S{v0:02d}E{v1:02d} pour {v2}.",
     "The package for the new version is saved at:\n{v0}\n\nInstall it from a terminal with:\n\n{v1}\n\nWith the MediaFlo repository in pacman.conf, sudo pacman -Syu updates MediaFlo along with everything else.":
         "Le paquet de la nouvelle version est enregistré dans :\n{v0}\n\nInstallez-le depuis un terminal avec :\n\n{v1}\n\nAvec le dépôt MediaFlo dans pacman.conf, sudo pacman -Syu met à jour MediaFlo avec tout le reste.",

@@ -24,7 +24,7 @@ Renamers, library managers, tag editors, and subtitle editors each do part of th
 How it compares with tools you may already use:
 
 - **FileBot** is a powerful renamer driven by naming expressions and scripts. MediaFlo uses templates with a live example, writes tags and artwork into MP4 and MKV files as well as renaming them, and is free and open source.
-- **tinyMediaManager** builds a library of .nfo files and artwork for media servers to read. MediaFlo puts the metadata inside the video files, so it goes with them to any player, and can still write .nfo files and show and season posters for Plex, Jellyfin, or Kodi.
+- **tinyMediaManager** builds a library of .nfo files and artwork for media servers to read. MediaFlo puts the metadata inside the video files, so it goes with them to any player, and can still write .nfo files and show and season posters for Plex, Jellyfin, or Kodi®.
 - **MKVToolNix and your own scripts** can do anything to an MKV, one command at a time. MediaFlo uses MKVToolNix's `mkvpropedit` for MKV tags, and adds TMDB, TheTVDB, and TVmaze lookups, MP4 support, and the preview and undo that scripts usually lack.
 - **Subtitle Edit** is a full subtitle editor, which MediaFlo doesn't try to be. Its cleanup runs the common fixes across a whole season at once and keeps each subtitle named to match its video.
 
@@ -205,7 +205,7 @@ The Artwork tab also has **Artwork for media servers**: the images Plex, Jellyfi
 
 - **Show and season posters,** for TV: the show poster in the show folder, and each season's where the chosen server looks for it.
 - **Background** (`fanart.jpg`), **Clear logo** (`clearlogo.png`, the title as a picture), and **Banner** (`banner.jpg`), which Plex, Jellyfin, and Kodi all read.
-- **Square art** (`squareArt.jpg`), which Plex's phone and tablet apps show behind details, cut from the poster.
+- **Square art** (`squareArt.jpg`), which the Plex phone and tablet apps show behind details, cut from the poster.
 - **Landscape** (`landscape.jpg`), a wide picture with the title, which Jellyfin and Kodi show in thumb view.
 
 **Name artwork for** under **Settings → Artwork** picks the names: for Plex, `poster.jpg` in the show folder and `Season01.jpg` in each season folder; for Jellyfin, `poster.jpg` in both; for Kodi, `poster.jpg` and `season01-poster.jpg` in the show folder; or MediaFlo's own `Poster.jpg` in the show folder and `Season 01.jpg` in each season folder. Each name can be changed to your own, with `{season}`, `{season:02d}`, and `{season_folder}`, and a `/` to put it in the season folder. Automation uses the same names. An existing file counts whatever the case of its name, so a `Poster.jpg` already there is kept as the poster.
@@ -281,6 +281,10 @@ python -m unittest discover -s tests -v
 ```
 
 Tests that create MP4 files require `ffmpeg` on the system path. No TMDB account is needed for the tests.
+
+## Trademarks
+
+MediaFlo is an independent project. It is not affiliated with, endorsed, sponsored, or approved by Plex, Inc., the Jellyfin project, or the XBMC Foundation; it works with their media servers only by saving artwork and .nfo files with the names they read. Plex is a trademark of Plex, Inc. Kodi® is a registered trademark of the XBMC Foundation. Jellyfin is the name of the Jellyfin project. MediaFlo is also not affiliated with or endorsed by TMDB, TheTVDB, or TVmaze, whose credits are under [Install and run](#install-and-run) above and on MediaFlo's About page.
 
 ## License
 
