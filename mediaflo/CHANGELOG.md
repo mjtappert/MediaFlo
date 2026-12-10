@@ -2,10 +2,11 @@
 
 ## 1.10.6
 
-MediaFlo says it is not affiliated with Plex, Jellyfin, or Kodi.
+A tray icon in the bar's own color, and MediaFlo says it is not affiliated with Plex, Jellyfin, or Kodi.
 
 ### Changes you'll notice
 
+- **Tray icon in the bar's color.** MediaFlo's tray icon is now a one-color version of its tile, which trays that recolor symbolic icons, such as Omarchy's bar, draw in their own text color like the other apps' icons: white in Tokyo Night, dark in a light theme. The pacman package, the .deb, and the .rpm install it; where it is not installed, as on Windows, a Mac, or from the AppImage, the tray keeps MediaFlo's full-color icon.
 - **Media servers credited.** The About page and the README now say MediaFlo is an independent project, not affiliated with, endorsed, or sponsored by Plex, Inc., the Jellyfin project, or the XBMC Foundation, with the trademark notices for Plex and Kodi®. MediaFlo only saves artwork and .nfo files with the names those media servers read.
 
 ## 1.10.5
