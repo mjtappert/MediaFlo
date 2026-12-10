@@ -67,5 +67,7 @@ StartupNotify=true
 StartupWMClass=MediaFlo
 EOF
   install -Dm644 mediaflo/assets/mediaflo.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/mediaflo.svg"
+  # The one-color icon for the tray, which bars such as Omarchy's draw in their own text color.
+  install -Dm644 mediaflo/assets/mediaflo-symbolic.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/mediaflo-symbolic.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

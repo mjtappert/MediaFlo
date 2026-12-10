@@ -666,7 +666,8 @@ def attribution_html():
     lines = (tr("MediaFlo also uses or links to:"),
              tr("ThePosterDB ({v0}): MediaFlo only opens it in your browser. It is not affiliated with or endorsed by ThePosterDB, and posters you download there remain subject to their creators' terms.").format(v0=links["ThePosterDB"]),
              tr("Media properties and frame grabs use FFprobe and FFmpeg from the FFmpeg project ({v0}), distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.").format(v0=links["FFmpeg"]),
-             tr("MKV tags and cover art are written with mkvpropedit from MKVToolNix ({v0}) by Moritz Bunkus, free software under the GNU GPL. It is installed separately and is not included with MediaFlo.").format(v0=links["MKVToolNix"]))
+             tr("MKV tags and cover art are written with mkvpropedit from MKVToolNix ({v0}) by Moritz Bunkus, free software under the GNU GPL. It is installed separately and is not included with MediaFlo.").format(v0=links["MKVToolNix"]),
+             tr("Plex, Jellyfin, and Kodi®: MediaFlo saves artwork and .nfo files with the names these media servers read. It is not affiliated with, endorsed, or sponsored by Plex, Inc., the Jellyfin project, or the XBMC Foundation. Plex is a trademark of Plex, Inc. Kodi® is a registered trademark of the XBMC Foundation."))
     return "<p>" + lines[0] + "</p><ul style='margin-left: -20px'>" + "".join(f"<li>{line}</li>" for line in lines[1:]) + "</ul>"
 
 
@@ -1121,7 +1122,7 @@ class SettingsDialog(QDialog):
             legend_rows.addWidget(hint(meaning), row, 1)
         legend_rows.setColumnStretch(1, 1)
         writing.add_row(tr("In the file list"), legend, tr("Each MP4's new name shows one of these, once applied, for what the file is."))
-        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi, Plex, and Jellyfin"))
+        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"))
         self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
         self.write_nfo.setToolTip(tr("Saves the title, plot, and ID in an XML file beside each video."))
         writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
@@ -1330,7 +1331,7 @@ class SettingsDialog(QDialog):
         self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
         # Artwork for media servers
-        servers = Card(tr("For media servers"), tr("Images Plex, Jellyfin, and Kodi read from beside your files, saved when files are applied."))
+        servers = Card(tr("For media servers"), tr("Images Plex, Jellyfin, and Kodi® read from beside your files, saved when files are applied."))
         chosen_posters = appsettings.poster_kinds(settings)
         self.poster_boxes = {"show": QCheckBox(tr("Save show posters")), "season": QCheckBox(tr("Save season posters"))}
         for key, box in self.poster_boxes.items():

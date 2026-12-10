@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.10.6
+
+A tray icon in the bar's own color, and MediaFlo says it is not affiliated with Plex, Jellyfin, or Kodi.
+
+### Changes you'll notice
+
+- **Tray icon in the bar's color.** MediaFlo's tray icon is now a one-color version of its tile, which trays that recolor symbolic icons, such as Omarchy's bar, draw in their own text color like the other apps' icons: white in Tokyo Night, dark in a light theme. The pacman package, the .deb, and the .rpm install it; where it is not installed, as on Windows, a Mac, or from the AppImage, the tray keeps MediaFlo's full-color icon.
+- **Media servers credited.** The About page and the README now say MediaFlo is an independent project, not affiliated with, endorsed, or sponsored by Plex, Inc., the Jellyfin project, or the XBMC Foundation, with the trademark notices for Plex and Kodi®. MediaFlo only saves artwork and .nfo files with the names those media servers read.
+
 ## 1.10.5
 
 Automation says what it passed over and why, and can look again, and a pacman package for Arch Linux and Omarchy keeps MediaFlo up to date with the rest of the system.
@@ -69,7 +78,7 @@ Artwork for media servers, MP4s kept fast start, and labels for automation.
 
 ### Artwork for media servers
 
-- **More than posters.** Besides show and season posters, MediaFlo can now save a background (`fanart.jpg`), a clear logo (`clearlogo.png`), a banner (`banner.jpg`), square art (`squareArt.jpg`) for Plex's phone and tablet apps, and a landscape picture (`landscape.jpg`) for Jellyfin and Kodi, from TMDB, TheTVDB, or TVmaze. Turn on the ones you want under **Settings → Artwork → For media servers**, or with the **Save** switch on each one in the Artwork tab.
+- **More than posters.** Besides show and season posters, MediaFlo can now save a background (`fanart.jpg`), a clear logo (`clearlogo.png`), a banner (`banner.jpg`), square art (`squareArt.jpg`) for the Plex phone and tablet apps, and a landscape picture (`landscape.jpg`) for Jellyfin and Kodi, from TMDB, TheTVDB, or TVmaze. Turn on the ones you want under **Settings → Artwork → For media servers**, or with the **Save** switch on each one in the Artwork tab.
 - **See what will be saved.** The Artwork tab shows a tile for each kind with the image that will be saved, found as soon as you select a file. Click a picture to choose another, or use ▾ to choose a file or go back to the best one. The file list shows how many images each file will save, such as **+5 images**, with the names when you point at it, and the review before Apply lists each one.
 - **Named for your server.** **Name artwork for** picks Plex, Jellyfin, Kodi, or MediaFlo, which names them `Poster` and `Season 01`, and each name can be changed to your own; season posters go where the chosen server looks for them. Automation uses the same names.
 - **Square art from the poster.** Square art is cut from the show poster you chose, or the source's best poster without words on it, keeping clear of the poster's text where it can. Click it to move or resize the square yourself.

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-__version__ = "1.10.5"
+__version__ = "1.10.6"
 
 
 def system_package():

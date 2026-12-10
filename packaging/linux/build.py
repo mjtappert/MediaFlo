@@ -147,11 +147,13 @@ def copyright_file():
 
 
 def add_icons(root):
-    """MediaFlo's icon in the hicolor theme under `root`: the SVG, and PNGs for menus that do not draw SVGs."""
+    """MediaFlo's icon in the hicolor theme under `root`: the SVG, PNGs for menus that do not draw SVGs, and the
+    one-color icon for trays that draw symbolic icons in their own text color."""
     svg = ROOT / "mediaflo" / "assets" / "mediaflo.svg"
     icons = root / "share" / "icons" / "hicolor"
     (icons / "scalable" / "apps").mkdir(parents=True, exist_ok=True)
     shutil.copy2(svg, icons / "scalable" / "apps" / "mediaflo.svg")
+    shutil.copy2(ROOT / "mediaflo" / "assets" / "mediaflo-symbolic.svg", icons / "scalable" / "apps" / "mediaflo-symbolic.svg")
     render = windows_build().render
     for size in (48, 128, 256):
         folder = icons / f"{size}x{size}" / "apps"
@@ -245,6 +247,7 @@ cp -a {root}/. %{{buildroot}}/
 /usr/bin/mediaflo-cli
 /usr/share/applications/MediaFlo.desktop
 /usr/share/icons/hicolor/*/apps/mediaflo.*
+/usr/share/icons/hicolor/scalable/apps/mediaflo-symbolic.svg
 %license /usr/share/licenses/mediaflo/LICENSE
 """
 
@@ -307,7 +310,8 @@ def check_package(package, version, kind, license_path):
             contents = subprocess.run(["rpm2cpio", str(package)], check=True, capture_output=True).stdout
             subprocess.run(["cpio", "-idm", "--quiet"], input=contents, cwd=folder, check=True)
         for path in ("usr/bin/mediaflo", "usr/bin/mediaflo-cli", "usr/share/applications/MediaFlo.desktop",
-                     "usr/share/icons/hicolor/scalable/apps/mediaflo.svg", license_path):
+                     "usr/share/icons/hicolor/scalable/apps/mediaflo.svg", "usr/share/icons/hicolor/scalable/apps/mediaflo-symbolic.svg",
+                     license_path):
             if not (Path(folder) / path).is_file():
                 raise SystemExit(f"{package.name} has no /{path}.")
         app = Path(folder) / "usr" / INSTALL_DIR

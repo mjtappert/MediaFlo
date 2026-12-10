@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- MediaFlo's tile with its play button and a line of tags cut out, in one color, for trays and panels that
+       recolor symbolic icons to their own text. -->
+  <path fill="#bebebe" fill-rule="evenodd" d="M4.5 1H11.5A3.5 3.5 0 0 1 15 4.5V11.5A3.5 3.5 0 0 1 11.5 15H4.5A3.5 3.5 0 0 1 1 11.5V4.5A3.5 3.5 0 0 1 4.5 1ZM5.75 3.25V10.25L11.75 6.75ZM3.5 11.75V13H7.25V11.75ZM8.75 11.75V13H12.5V11.75Z"/>
+</svg>

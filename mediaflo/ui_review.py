@@ -298,7 +298,7 @@ class ReviewTabs:
 
     def build_poster_group(self):
         """Artwork for media servers: a tile for each kind of image, previewing the one that will be saved."""
-        self.poster_group = Card(tr("Artwork for media servers"), tr("Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi. Click a picture to choose another."),
+        self.poster_group = Card(tr("Artwork for media servers"), tr("Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi®. Click a picture to choose another."),
                                  label_width=0)
         # The best image of each kind, found in the background when a file is shown: {preview key: (path, thumbnail)}.
         self.art_previews, self.art_loading, self.art_unavailable = {}, set(), set()
