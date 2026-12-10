@@ -1,5 +1,18 @@
 # Change notes
 
+## 1.10.5
+
+Automation says what it passed over and why, and can look again.
+
+### Changes you'll notice
+
+- **What automation passed over, and why.** A look used to say only "Automation: 1 still being written", while other files waited without a word. The Automation activity window now lists each file a look passes over: **Still being written**, with the time it will be looked at; **In your list**, as automation leaves the files in your list to you; or **Set aside**, with when and why an earlier look left it, such as the top match having a different title. The status bar counts them too, as in "Automation: 1 still being written, 2 set aside earlier, 1 in your list." A look that passes over the same files as the one before replaces it in the list rather than adding another.
+- **Look again.** The new **Look again** button in the Automation activity window has automation try the files it set aside as if they were new, now, rather than once they change or a day has passed.
+
+### Fixes
+
+- **A file dated in the future.** A file whose modified time was further ahead than the wait, as on a network drive whose clock is off, counted as still being written at every look and was never applied. It is now looked at.
+
 ## 1.10.4
 
 Posters in your artwork language, show and season posters saved on their own, a Textless choice, and shows with the same title told apart.
