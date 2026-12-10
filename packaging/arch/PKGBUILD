@@ -11,7 +11,7 @@
 # in /etc/pacman.conf has sudo pacman -Syu keep MediaFlo up to date.
 
 pkgname=mediaflo
-pkgver=1.10.6
+pkgver=1.10.5
 pkgrel=1
 pkgdesc='Review, rename, and tag your movie and TV files'
 arch=('any')

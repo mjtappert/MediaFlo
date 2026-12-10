@@ -2,10 +2,13 @@
 
 ## 1.10.5
 
-Automation says what it passed over and why, and can look again.
+Automation says what it passed over and why, and can look again, and a pacman package for Arch Linux and Omarchy keeps MediaFlo up to date with the rest of the system.
 
 ### Changes you'll notice
 
+- **pacman package.** Each release now has `mediaflo-<version>-1-any.pkg.tar.zst` for Arch Linux, Omarchy, and other Arch-based systems. It uses the system's own Python, PySide6, and FFmpeg, so it is under 1 MB. Add the `[mediaflo]` repository to `/etc/pacman.conf`, as the README shows, and `sudo pacman -Syu` or `omarchy update` keeps MediaFlo up to date; or install a release's package with `sudo pacman -U`. The release's `PKGBUILD` builds the same package with `makepkg`.
+- **Updates for a pacman install.** When a new version is out, a copy pacman installed downloads the new package and shows the `sudo pacman -U` command for it, rather than a .deb.
+- **mediaflo-cli without questionary.** Where the `questionary` library is not installed, as with the pacman package, `mediaflo-cli` works as with `--auto` rather than stopping when it would ask a question.
 - **What automation passed over, and why.** A look used to say only "Automation: 1 still being written", while other files waited without a word. The Automation activity window now lists each file a look passes over: **Still being written**, with the time it will be looked at; **In your list**, as automation leaves the files in your list to you; or **Set aside**, with when and why an earlier look left it, such as the top match having a different title. The status bar counts them too, as in "Automation: 1 still being written, 2 set aside earlier, 1 in your list." A look that passes over the same files as the one before replaces it in the list rather than adding another.
 - **Look again.** The new **Look again** button in the Automation activity window has automation try the files it set aside as if they were new, now, rather than once they change or a day has passed.
 
