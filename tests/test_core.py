@@ -42,6 +42,35 @@ class NamingTests(unittest.TestCase):
         self.assertEqual([option["file_path"] for option in ranked], ["/english.jpg", "/textless.jpg", "/french.jpg"])
         self.assertEqual(rank_artwork_options(options, "/french.jpg")[-1]["file_path"], "/french.jpg")
 
+    def test_textless_any_language_and_a_language_with_no_images_rank_as_they_say(self):
+        from mediaflo.core import TEXTLESS
+
+        options = [
+            {"file_path": "/french.jpg", "width": 4000, "height": 6000, "iso_639_1": "fr"},
+            {"file_path": "/english.jpg", "width": 1000, "height": 1500, "iso_639_1": "en"},
+            {"file_path": "/textless.jpg", "width": 2000, "height": 3000, "iso_639_1": None},
+        ]
+
+        def ranked(language):
+            return [option["file_path"] for option in rank_artwork_options(options, preferred_language=language)]
+
+        self.assertEqual(ranked(TEXTLESS), ["/textless.jpg", "/french.jpg", "/english.jpg"])
+        self.assertEqual(ranked(""), ["/french.jpg", "/english.jpg", "/textless.jpg"])
+        # Japanese, with no Japanese images: the textless ones, then the rest, rather than only textless ones.
+        self.assertEqual(ranked("ja"), ["/textless.jpg", "/french.jpg", "/english.jpg"])
+
+    def test_the_year_comes_from_the_name_or_the_shows_folder(self):
+        from mediaflo.core import known_year
+
+        cases = {"Magnum P.I. (1980)/Season 07/Magnum, P.I. - S07E01 - L.A. (1).mp4": "1980",
+                 "Downloads/Magnum.P.I.S07E01.1080p.mkv": "",
+                 "Downloads/Doctor.Who.2005.S01E01.mkv": "2005",
+                 "Show/Season 01/Show - S01E01 - 1984.mkv": "",
+                 "Movies/Dune.2021.2160p.mkv": "2021"}
+        for name, year in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(known_year(guess(Path("/media") / name)), year)
+
     def test_highest_resolution_artwork_is_selected_for_movies_and_episodes(self):
         client = TMDB("test-key")
         options = [

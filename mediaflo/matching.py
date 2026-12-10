@@ -1,6 +1,6 @@
 """Searching every source for a file and using the result chosen for it, shared by the window and the command line."""
 
-from .core import CONFIDENCE_ORDER, SOURCE_NAMES, find_candidates, proposed_filename
+from .core import CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename
 from .i18n import tr
 from .providers import make_client
 
@@ -23,9 +23,29 @@ def gather_candidates(clients, item, match_by_title=False):
             candidates += [(index, candidate) for candidate in find_candidates(client, item, match_by_title)]
         except Exception as error:
             errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[source], v1=client.redact(error)))
-    candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
+    # Among results as sure of the title, one from the year the name gives comes first, so Magnum P.I. (1980) is not
+    # taken for the 2018 remake.
+    year = known_year(item)
+    candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], bool(year) and pair[1].year != year, pair[0]))
     ordered = [candidate for _, candidate in candidates]
     return item, ordered, "" if ordered else "; ".join(errors)
+
+
+# How many results with the same title are tried for an episode the first ones do not have.
+TRIES = 4
+
+
+def fetch_first(clients, item, candidates, tvmaze=None, orders=None, kind="aired"):
+    """fetch_candidate() for the top result, or, when its show has no episode with the file's numbers, for the next
+    one as sure of the title that has, as for Magnum P.I., whose 2018 remake is found first and has five of the 1980
+    show's eight seasons. Returns (candidate, result); raises the top result's error when none has the episode."""
+    top, first_error = candidates[0], None
+    for candidate in [top, *(other for other in candidates[1:] if other.confidence == top.confidence)][:TRIES]:
+        try:
+            return candidate, fetch_candidate(clients[candidate.source], item, candidate, tvmaze, orders, kind)
+        except EpisodeMissing as error:
+            first_error = first_error or error
+    raise first_error
 
 
 def set_match(item, result, naming):

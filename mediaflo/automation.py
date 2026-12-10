@@ -339,7 +339,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         from .cli import history
 
         # Posters and the other artwork chosen in Settings, as Apply in the window saves them; Undo removes them too.
-        posters, kinds = settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(settings)
+        posters, kinds = appsettings.poster_kinds(settings), appsettings.art_kinds(settings)
         if posters or kinds:
             art_warnings = write_server_artwork(applied_items, apply["layout"], appsettings.source_keys(settings),
                                                 appsettings.language_settings(settings), {}, posters, kinds, appsettings.art_names(settings))

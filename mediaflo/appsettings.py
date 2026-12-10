@@ -57,6 +57,23 @@ def folder_layout(settings):
                         tuple(parse_labels(settings.value("output/collections", "", type=str))), index, specials, known, existing)
 
 
+# Show posters and season posters are saved or not on their own; before 1.10.4 one setting, output/write_posters, covered
+# both, and it still does until either is changed.
+POSTER_SETTINGS = {"show": "output/write_show_posters", "season": "output/write_season_posters"}
+
+
+def poster_kinds(settings):
+    """The posters saved for media servers when TV files are applied: ("show", "season"), one of them, or neither."""
+    both = settings.value("output/write_posters", False, type=bool)
+    return tuple(key for key, name in POSTER_SETTINGS.items() if settings.value(name, both, type=bool))
+
+
+def set_poster_kinds(settings, kinds):
+    for key, name in POSTER_SETTINGS.items():
+        settings.setValue(name, key in kinds)
+    settings.remove("output/write_posters")
+
+
 def art_kinds(settings):
     """The kinds of artwork, besides posters, saved for media servers when files are applied, such as background and
     logo. None unless chosen in Settings → Save location."""

@@ -337,7 +337,9 @@ class ReviewTabs:
     def art_switched(self, which, on):
         """A tile's Save switch: the same choices as Settings → Artwork, kept straight away."""
         if which in ("show", "season"):
-            self.settings.setValue("output/write_posters", on)
+            # Each poster has its own switch; turning one on or off leaves the other as it is.
+            kinds = [key for key in appsettings.poster_kinds(self.settings) if key != which] + ([which] if on else [])
+            appsettings.set_poster_kinds(self.settings, kinds)
         else:
             kinds = [key for key in appsettings.art_kinds(self.settings) if key != which] + ([which] if on else [])
             self.settings.setValue("output/write_art", " ".join(kind.key for kind in ART_KINDS if kind.key in kinds))
@@ -359,7 +361,7 @@ class ReviewTabs:
         self.poster_group.setVisible(visible)
         if not visible:
             return
-        posters_on = self.settings.value("output/write_posters", False, type=bool)
+        posters_on = appsettings.poster_kinds(self.settings)
         kinds_on, names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
         target, layout = self.planned_target(item)
         show = show_folder(target.path, layout) if item.kind == "tv" else None
@@ -371,7 +373,7 @@ class ReviewTabs:
                 if item.kind != "tv":
                     continue
                 name = tr("Show poster") if which == "show" else tr("Season {v0} poster").format(v0=item.season)
-                servers, on, extension = naming_title(appsettings.art_naming(self.settings)), posters_on, "jpg"
+                servers, on, extension = naming_title(appsettings.art_naming(self.settings)), which in posters_on, "jpg"
             else:
                 kind = ART[which]
                 name, servers, on, extension = kind.name, kind.servers, which in kinds_on, "png" if which == "logo" else "jpg"

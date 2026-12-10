@@ -8,7 +8,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings
 
 from mediaflo import keystore
-from mediaflo.core import TMDB, Candidate, Item, SubtitleEntry, episode_title_query, fetch_candidate, find_candidates, image_size, match_confidence, subtitle_concern, tvmaze_still_option
+from mediaflo.core import TMDB, Candidate, Item, guess, SubtitleEntry, episode_title_query, fetch_candidate, find_candidates, image_size, match_confidence, subtitle_concern, tvmaze_still_option
 from mediaflo.providers import TVMaze
 
 
@@ -40,6 +40,59 @@ class FindCandidatesTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0].inferred, inferred)
         self.assertEqual(candidates[0].confidence, "exact")
+
+
+class SameTitleTests(unittest.TestCase):
+    """Magnum P.I.: TMDB finds the 2018 remake first, which has five of the 1980 show's eight seasons."""
+
+    REMAKE = {"id": 79593, "name": "Magnum P.I.", "first_air_date": "2018-09-24"}
+    ORIGINAL = {"id": 734, "name": "Magnum, P.I.", "first_air_date": "1980-12-11"}
+
+    def test_the_year_of_the_shows_folder_picks_between_shows_with_the_same_title(self):
+        from mediaflo.matching import gather_candidates
+
+        item = guess(Path("/tmp/none/Magnum P.I. (1980)/Season 01/Magnum, P.I. - S01E03 - China Doll.mp4"))
+        client = TMDB("key")
+        with patch.object(client, "episode_by_title", return_value=None), patch.object(client, "search", return_value=[self.REMAKE, self.ORIGINAL]):
+            _, candidates, _ = gather_candidates({"tmdb": client}, item)
+        self.assertEqual([candidate.result["id"] for candidate in candidates], [734, 79593])
+
+    def test_a_show_without_the_episode_gives_way_to_the_next_with_the_same_title(self):
+        from mediaflo.core import EpisodeMissing
+        from mediaflo.matching import fetch_first
+
+        item = guess(Path("/tmp/none/Magnum.P.I.S07E01.mkv"))
+        client = TMDB("key")
+        remake, original = Candidate(self.REMAKE, "exact"), Candidate(self.ORIGINAL, "exact")
+
+        def details(target, result):
+            if result["id"] == 79593:
+                raise EpisodeMissing("TMDB has no episode S07E01 for Magnum P.I. (2018).")
+            return {"title": "L.A. (1)"}, None
+
+        with patch.object(client, "details", side_effect=details), patch.object(client, "best_artwork", return_value=(None, "")):
+            chosen, result = fetch_first({"tmdb": client}, item, [remake, original])
+            self.assertIs(chosen, original)
+            self.assertEqual(result[0]["title"], "L.A. (1)")
+            # A result less sure of the title is not tried; the first show's reason is given.
+            with self.assertRaisesRegex(EpisodeMissing, r"Magnum P\.I\. \(2018\)"):
+                fetch_first({"tmdb": client}, item, [remake, Candidate(self.ORIGINAL, "close")])
+
+    def test_tmdb_says_which_show_has_no_such_episode(self):
+        import requests
+        from types import SimpleNamespace
+        from mediaflo.core import EpisodeMissing
+
+        client = TMDB("key")
+
+        def get(endpoint, **params):
+            if "/episode/" in endpoint:
+                raise requests.HTTPError("404 Client Error", response=SimpleNamespace(status_code=404))
+            return self.REMAKE
+
+        with patch.object(client, "get", side_effect=get), \
+             self.assertRaisesRegex(EpisodeMissing, r"TMDB has no episode S07E01 for Magnum P\.I\. \(2018\)\."):
+            client.details(guess(Path("/tmp/none/Magnum.P.I.S07E01.mkv")), self.REMAKE)
 
 
 class EpisodeTitleMatchTests(unittest.TestCase):

@@ -7,7 +7,7 @@ from . import appsettings
 from .core import SOURCE_NAMES, fetch_candidate
 from .dialogs import MatchReviewDialog, ResultsDialog
 from .providers import make_client
-from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
+from .matching import fetch_first, gather_candidates, make_clients, set_match, use_candidate_identity
 
 
 class Matching:
@@ -129,12 +129,11 @@ class Matching:
                 if not candidates:
                     outcomes.append((item, None, error or "No matches found"))
                     continue
-                candidate = candidates[0]
-                client = clients[candidate.source]
                 try:
-                    outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze, orders, kind)))
+                    candidate, result = fetch_first(clients, item, candidates, tvmaze, orders, kind)
+                    outcomes.append((item, candidate, result))
                 except Exception as error:
-                    outcomes.append((item, None, client.redact(error)))
+                    outcomes.append((item, None, clients[candidates[0].source].redact(error)))
             control.report(len(items), len(items))
             return outcomes
 

@@ -178,7 +178,7 @@ class WriteTests(unittest.TestCase):
         self.addCleanup(self.make.stop)
 
     def write(self, kinds, choices=None):
-        return artwork.write_server_artwork([self.item], None, {"tmdb": "key"}, ("en", "US"), choices or {}, False, kinds)
+        return artwork.write_server_artwork([self.item], None, {"tmdb": "key"}, ("en", "US"), choices or {}, (), kinds)
 
     def test_the_chosen_kinds_are_saved_in_the_show_folder_and_noted_for_undo(self):
         self.assertEqual(self.write(("background", "logo", "banner")), {})
@@ -297,7 +297,7 @@ class ReplacingTests(unittest.TestCase):
 
         self.assertFalse(self.pick(QDialog.DialogCode.Rejected))
         self.assertNotIn(artwork.art_choice_key(self.item, "logo"), self.window.poster_choices)
-        self.assertEqual(artwork.planned_artwork(self.item, None, False, ("logo",), self.window.poster_choices), [])
+        self.assertEqual(artwork.planned_artwork(self.item, None, (), ("logo",), self.window.poster_choices), [])
 
     def test_replacing_is_said_in_the_tile_the_list_and_the_review(self):
         from PySide6.QtWidgets import QDialog
@@ -306,7 +306,7 @@ class ReplacingTests(unittest.TestCase):
         self.window.current = self.item
         self.window.update_poster_controls()
         self.assertIn("Replaces the existing clearlogo.png", self.window.poster_rows["logo"].status.text())
-        self.assertEqual(artwork.planned_artwork(self.item, None, False, ("logo",), self.window.poster_choices),
+        self.assertEqual(artwork.planned_artwork(self.item, None, (), ("logo",), self.window.poster_choices),
                          [("Clear logo", "clearlogo.png", True)])
 
 

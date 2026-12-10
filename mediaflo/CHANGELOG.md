@@ -1,5 +1,19 @@
 # Change notes
 
+## 1.10.4
+
+Posters in your artwork language, show and season posters saved on their own, a Textless choice, and shows with the same title told apart.
+
+### Changes you'll notice
+
+- **Show and season posters each have their own switch.** Turning the show poster's **Save** on or off in the Artwork tab no longer turns the season poster's with it. Settings → Artwork has **Save show posters** and **Save season posters**. If you had posters on before, both stay on until you change one.
+- **Textless artwork.** Settings → Metadata → Artwork has a new **Textless (no words)** choice, for posters without their title on them. **Any language** now prefers images with words, in any language. Square art is still cut from a poster without words when there is one.
+
+### Fixes
+
+- **Posters in your artwork language, or the next best.** MediaFlo asked TMDB only for images in your artwork language and ones without words. With a language TMDB has no posters in, every show and season poster came back textless, often the same picture for the show and a season, and the clear logo was missing. MediaFlo now looks at images in every language and picks your language first, then textless, then the rest, as Settings says.
+- **Shows with the same title.** Magnum P.I. (1980) episodes were matched to the 2018 remake, which TMDB lists first, and seasons the remake does not have failed with "404 Client Error". The year in a file's name or its show's folder, such as Magnum P.I. (1980), now picks between shows with the same title. When Match all, automation, or `mediaflo-cli` takes the top result on its own and that show has no such episode, the next show with the same title is tried. A show missing an episode is now named with its year: "TMDB has no episode S07E01 for Magnum P.I. (2018)."
+
 ## 1.10.3
 
 Automation works again on Windows, and you can now see what it is doing.

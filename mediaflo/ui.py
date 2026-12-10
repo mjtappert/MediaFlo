@@ -680,7 +680,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/fast_start", dialog.keep_fast_start.isChecked())
             self.history.keep_fast_start = dialog.keep_fast_start.isChecked()
-            self.settings.setValue("output/write_posters", dialog.write_posters.isChecked())
+            appsettings.set_poster_kinds(self.settings, dialog.poster_kinds())
             self.settings.setValue("output/write_art", " ".join(dialog.art_kinds()))
             self.settings.setValue("artwork/naming", dialog.art_naming.currentData())
             for key, name in dialog.art_names().items():
@@ -872,7 +872,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         destination, layout = self.output_location()
         collections = layout if layout and layout.collections else None
         keep_fast_start = appsettings.keep_fast_start(self.settings)
-        posters_on, art_kinds = self.settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(self.settings)
+        posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         art_names = appsettings.art_names(self.settings)
         for row, item in enumerate(self.items):
             check = QTableWidgetItem()
