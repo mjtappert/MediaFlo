@@ -71,6 +71,22 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(installer_name("9.9.9", "linux", appimage="/home/me/MediaFlo.AppImage"), "MediaFlo-9.9.9-x86_64.AppImage")
         self.assertEqual(installer_name("9.9.9", "linux", appimage="", package="deb"), "MediaFlo-9.9.9-amd64.deb")
         self.assertEqual(installer_name("9.9.9", "linux", appimage="", package="rpm"), "MediaFlo-9.9.9-x86_64.rpm")
+        self.assertEqual(installer_name("9.9.9", "linux", appimage="", package="pacman"), "mediaflo-9.9.9-1-any.pkg.tar.zst")
+
+    def test_a_copy_pacman_installed_says_so_and_updates_with_a_pacman_package(self):
+        import mediaflo
+        from mediaflo.updates import installer_name
+
+        self.assertEqual(mediaflo.system_package(), "")
+        # A copy of the package's folder with the file pacman's package adds, rather than this checkout, which may be
+        # running.
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "PACKAGED").write_text("pacman\n", encoding="utf-8")
+        with patch.object(mediaflo, "__file__", str(folder / "__init__.py")):
+            self.assertEqual(mediaflo.system_package(), "pacman")
+            with patch.dict(os.environ, {"APPIMAGE": ""}):
+                self.assertEqual(installer_name("9.9.9", "linux"), "mediaflo-9.9.9-1-any.pkg.tar.zst")
 
     def test_an_installed_linux_copy_updates_with_the_kind_of_package_it_came_in(self):
         from mediaflo.updates import linux_package

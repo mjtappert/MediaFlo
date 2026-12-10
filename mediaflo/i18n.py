@@ -1799,6 +1799,8 @@ FRENCH.update({
     "Click to see each file automation is working on.": "Cliquez pour voir chaque fichier que traite l'automatisation.",
     "Clear": "Effacer",
     "TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.": "TMDB n'a pas d'épisode S{v0:02d}E{v1:02d} pour {v2}.",
+    "The package for the new version is saved at:\n{v0}\n\nInstall it from a terminal with:\n\n{v1}\n\nWith the MediaFlo repository in pacman.conf, sudo pacman -Syu updates MediaFlo along with everything else.":
+        "Le paquet de la nouvelle version est enregistré dans :\n{v0}\n\nInstallez-le depuis un terminal avec :\n\n{v1}\n\nAvec le dépôt MediaFlo dans pacman.conf, sudo pacman -Syu met à jour MediaFlo avec tout le reste.",
     # Automation: what a look passes over
     "{v0} set aside earlier": "{v0} mis de côté plus tôt",
     "{v0} in your list": "{v0} dans votre liste",

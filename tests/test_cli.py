@@ -7,13 +7,27 @@ import tempfile
 import unittest
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from mediaflo import cli
 
 
 def make_video(path):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1", "-c:v", "mpeg4", "-y", str(path)], check=True)
+
+
+class InteractiveTests(unittest.TestCase):
+    def test_questions_need_a_terminal_and_questionary(self):
+        terminal = MagicMock(**{"isatty.return_value": True})
+        with patch("sys.stdin", terminal), patch("sys.stdout", terminal):
+            with patch("importlib.util.find_spec", return_value=object()):
+                self.assertTrue(cli.interactive())
+            # Some systems' packages leave questionary out; mediaflo-cli then works as with --auto.
+            with patch("importlib.util.find_spec", return_value=None):
+                self.assertFalse(cli.interactive())
+        # A window started without a console, as on Windows, has no stdin or stdout at all.
+        with patch("sys.stdin", None), patch("sys.stdout", None):
+            self.assertFalse(cli.interactive())
 
 
 class CommandLineTests(unittest.TestCase):

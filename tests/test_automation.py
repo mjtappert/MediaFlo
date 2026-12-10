@@ -569,6 +569,15 @@ class StartAtLoginTests(unittest.TestCase):
                 self.assertEqual(autostart.command(), ["/home/me/Apps/MediaFlo.AppImage", "--tray"])
                 self.assertIsNone(autostart.project_folder())
 
+    def test_a_copy_pacman_installed_starts_with_its_command(self):
+        from mediaflo import autostart
+
+        with patch.object(autostart, "system_package", return_value="pacman"), \
+             patch.object(autostart.shutil, "which", return_value="/usr/bin/mediaflo"):
+            self.assertEqual(autostart.command(), ["/usr/bin/mediaflo", "--tray"])
+            # Not Python's own folder for MediaFlo, which moves when Python is upgraded.
+            self.assertIsNone(autostart.project_folder())
+
     def test_a_mac_gets_a_launch_agent(self):
         import plistlib
 

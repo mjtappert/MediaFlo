@@ -4,8 +4,11 @@ wrote are changed or removed."""
 
 import os
 import plistlib
+import shutil
 import sys
 from pathlib import Path
+
+from . import system_package
 
 NAME = "MediaFlo"
 MARKER = "X-MediaFlo-Managed=true"
@@ -15,7 +18,11 @@ WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 def command():
     """The program and arguments that start this copy of MediaFlo in the tray: the AppImage it runs from, the packaged
-    program, or Python with the MediaFlo folder, without a console window on Windows."""
+    program, the mediaflo command a system package installed, or Python with the MediaFlo folder, without a console
+    window on Windows."""
+    if system_package():
+        # The command, not Python's own folder for MediaFlo, which moves when Python is upgraded.
+        return [shutil.which("mediaflo") or "/usr/bin/mediaflo", "--tray"]
     if os.environ.get("APPIMAGE"):
         return [os.environ["APPIMAGE"], "--tray"]
     if getattr(sys, "frozen", False):
@@ -28,7 +35,9 @@ def command():
 
 def project_folder():
     """The folder to start in when MediaFlo runs from its folder, so `-m mediaflo` finds it."""
-    return None if getattr(sys, "frozen", False) or os.environ.get("APPIMAGE") else Path(__file__).resolve().parents[1]
+    if getattr(sys, "frozen", False) or os.environ.get("APPIMAGE") or system_package():
+        return None
+    return Path(__file__).resolve().parents[1]
 
 
 def linux_entry_path():

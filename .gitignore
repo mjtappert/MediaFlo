@@ -8,3 +8,5 @@ dist/
 workspace.code-workspace
 # Built on macOS by packaging/macos/build_ffmpeg.sh, in CI; not kept in the repository.
 mediaflo/vendor/ffprobe/macos-arm64/
+# Written by system packages, such as the pacman one, never in the repository.
+mediaflo/PACKAGED

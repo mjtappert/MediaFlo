@@ -31,8 +31,13 @@ class Stop(Exception):
 
 
 def interactive():
-    # A window started without a console, as on Windows, has no stdin or stdout at all.
-    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
+    # A window started without a console, as on Windows, has no stdin or stdout at all. The questions are asked with
+    # questionary, which some systems' packages leave out; without it, mediaflo-cli works as with --auto.
+    if not all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout)):
+        return False
+    import importlib.util
+
+    return importlib.util.find_spec("questionary") is not None
 
 
 def load_items(paths):
