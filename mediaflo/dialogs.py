@@ -22,7 +22,7 @@ from .batch_rename import pattern_names, rename_plan, show_from_names
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
-from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
+from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
 from .artwork import ART_KINDS, DEFAULT_NAMING, NAMING, kind_name, name_template_error, naming_title
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .inplace import fast_start as is_fast_start
@@ -1331,11 +1331,13 @@ class SettingsDialog(QDialog):
         sidecars.add_row("", self.warn_overwrite)
         # Artwork for media servers
         servers = Card(tr("For media servers"), tr("Images Plex, Jellyfin, and Kodi read from beside your files, saved when files are applied."))
-        self.write_posters = QCheckBox(tr("Save show and season posters"))
-        self.write_posters.setChecked(settings.value("output/write_posters", False, type=bool))
-        self.write_posters.setToolTip(tr("Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
-        servers.add_row("", self.write_posters, tr("The show poster in the show folder, and each season's where the server chosen below looks for it. "
-                                                   "Existing posters are kept unless you pick one in the Artwork tab."))
+        chosen_posters = appsettings.poster_kinds(settings)
+        self.poster_boxes = {"show": QCheckBox(tr("Save show posters")), "season": QCheckBox(tr("Save season posters"))}
+        for key, box in self.poster_boxes.items():
+            box.setChecked(key in chosen_posters)
+            box.setToolTip(tr("Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab."))
+        servers.add_row("", row_of(*self.poster_boxes.values()), tr("The show poster in the show folder, and each season's where the server chosen below looks for it. "
+                                                                    "Existing posters are kept unless you pick one in the Artwork tab."))
         chosen_art = appsettings.art_kinds(settings)
         art_list = QWidget()
         art_rows = QVBoxLayout(art_list)
@@ -1415,10 +1417,14 @@ class SettingsDialog(QDialog):
         languages.add_row(tr("Country"), self.metadata_country, tr("Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries."))
         self.artwork_language = QComboBox()
         self.artwork_language.addItem(tr("Any language"), "")
+        self.artwork_language.addItem(tr("Textless (no words)"), TEXTLESS)
         for code, name in LANGUAGES:
             self.artwork_language.addItem(tr(name), code)
         self.artwork_language.setCurrentIndex(max(0, self.artwork_language.findData(settings.value("artwork/language", "en", type=str))))
-        languages.add_row(tr("Artwork"), self.artwork_language, tr("Prefers this language, then images without text, then the rest; the largest wins within each."))
+        languages.add_row(tr("Artwork"), self.artwork_language,
+                          tr("Prefers this language, then images without text, then the rest; the largest wins within each. "
+                             "Textless prefers images without words; Any language prefers ones with words, in any language. "
+                             "Square art is cut from a poster without words when there is one, whatever this says."))
         keys = Card(tr("API keys"), tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
         self.tmdb_key = QLineEdit(keystore.load_key(settings))
         self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -1784,6 +1790,9 @@ class SettingsDialog(QDialog):
 
     def art_names(self):
         return {key: box.text().strip() for key, box in self.art_name_boxes.items()}
+
+    def poster_kinds(self):
+        return tuple(key for key, box in self.poster_boxes.items() if box.isChecked())
 
     def art_kinds(self):
         return tuple(key for key, box in self.art_boxes.items() if box.isChecked())

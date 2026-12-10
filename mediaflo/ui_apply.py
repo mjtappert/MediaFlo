@@ -271,7 +271,7 @@ class Applying:
         write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
         backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
         fast_start = appsettings.keep_fast_start(self.settings)
-        write_posters = self.settings.value("output/write_posters", False, type=bool)
+        write_posters = appsettings.poster_kinds(self.settings)
         art_kinds, art_names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
         keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
         peers = [replace(item, values=item.values.copy()) for item in self.items]
@@ -315,7 +315,7 @@ class Applying:
         destination. Returns None if the user does not go ahead, or else {id(item): the existing files it may replace}."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
-        posters_on, art_kinds = self.settings.value("output/write_posters", False, type=bool), appsettings.art_kinds(self.settings)
+        posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         rows = []
         # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
         listings = {}

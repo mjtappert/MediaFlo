@@ -345,6 +345,23 @@ def _guess(path):
     return Item(path=path, query=query, filename=path.name, release_tags=tags)
 
 
+def known_year(item):
+    """The year a file's name gives, or for an episode the name of its show's folder, as 1980 for
+    Magnum P.I. (1980)/Season 07/Magnum, P.I. - S07E01.mp4; "" when neither has one. An episode's own title is left
+    out, as a year there says nothing about the show."""
+    stem = sidecar_stem(item.path)
+    if item.kind == "tv":
+        match = EPISODE_PATTERN.search(stem)
+        names = [stem[:match.start()] if match else "", series_folder(item.path)[0]]
+    else:
+        names = [stem]
+    for name in names:
+        years = YEAR_PATTERN.findall(re.sub(r"[._]+", " ", name))
+        if years:
+            return years[-1]
+    return ""
+
+
 def release_tags(stem):
     """Release tags in a filename, in order, without repeats (for example 1080p, 4K, pt1, [H265]).
 
@@ -674,13 +691,18 @@ def name_ending(item, subtitle_options=None):
 
 
 PREFERRED_LANGUAGE = "en"
+# The Artwork language that asks for images without words, such as posters with no title on them.
+TEXTLESS = "textless"
 
 
 def language_rank(code, preferred=PREFERRED_LANGUAGE):
-    """The preferred language first, then images without a language (often textless), then other languages.
-    An empty preference ranks by resolution alone."""
+    """The preferred language first, then images without a language (often textless), then other languages. With
+    TEXTLESS, images without a language come first and the rest are alike; with any language (""), images in any
+    language come before ones without, as a poster usually has its title on it."""
+    if preferred == TEXTLESS:
+        return 2 if not code else 0
     if not preferred:
-        return 0
+        return 1 if code else 0
     if code == preferred:
         return 2
     return 1 if not code else 0
@@ -895,7 +917,13 @@ class TMDB:
         else:
             series = self.get(f"tv/{identifier}")
             season, episode = self.aired_episode(identifier, item)
-            data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}")
+            try:
+                data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}")
+            except Exception as error:
+                if not is_not_found(error):
+                    raise
+                show = show_words(series.get("name") or result.get("name") or "", (series.get("first_air_date") or "")[:4])
+                raise EpisodeMissing(tr("TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=season, v1=episode, v2=show)) from None
             values = {"title": data.get("name"), "date": data.get("air_date"),
                       "description": data.get("overview"), "series": series.get("name"),
                       "series_year": (series.get("first_air_date") or result.get("first_air_date") or "")[:4],
@@ -932,7 +960,8 @@ class TMDB:
 
     def artwork_options(self, kind, identifier, season=0, episode=0):
         if kind == "movie":
-            return self.get(f"movie/{identifier}/images").get("posters", [])
+            # Every language, not only the metadata language, so the Artwork language can choose among them.
+            return self.get(f"movie/{identifier}/images", language=None).get("posters", [])
         return self.get(f"tv/{identifier}/season/{season}/episode/{episode}/images").get("stills", [])
 
     def best_artwork(self, item, identifier, preferred_path=None):
@@ -960,6 +989,20 @@ class Candidate:
 
 
 CONFIDENCE_ORDER = {"exact": 0, "close": 1, "weak": 2}
+
+
+class EpisodeMissing(ValueError):
+    """The show chosen has no episode with the file's numbers, as when a remake with the same title has fewer seasons."""
+
+
+def is_not_found(error):
+    response = getattr(error, "response", None)
+    return getattr(response, "status_code", None) == 404
+
+
+def show_words(name, year):
+    """A show as it is told apart from a remake with the same title: Magnum P.I. (2018)."""
+    return f"{name} ({year})" if year else name
 
 
 def find_candidates(client, item, match_by_title=False):

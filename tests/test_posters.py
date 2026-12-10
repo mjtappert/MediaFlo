@@ -17,12 +17,13 @@ def client(source, responses, artwork_language="en"):
 
 
 class PosterOptionTests(unittest.TestCase):
-    def test_tmdb_show_and_season_posters_include_images_without_a_language(self):
+    def test_tmdb_show_and_season_posters_include_images_in_every_language(self):
         tmdb = client("tmdb", {"tv/5/images": {"posters": [{"file_path": "/show.jpg", "width": 1000, "height": 1500}]},
                                "tv/5/season/2/images": {"posters": [{"file_path": "/s2.jpg"}]}})
         self.assertEqual(poster_options(tmdb, 5), [{"file_path": "/show.jpg", "width": 1000, "height": 1500, "source": "tmdb"}])
         self.assertEqual(poster_options(tmdb, 5, 2)[0]["file_path"], "/s2.jpg")
-        self.assertEqual(tmdb.get.call_args_list[0].kwargs, {"include_image_language": "en,null"})
+        # Every language is asked for, and the Artwork language ranks them, so a language with none still gets posters.
+        self.assertEqual(tmdb.get.call_args_list[0].kwargs, {"language": None})
 
     def test_tvdb_uses_series_posters_and_the_official_seasons_posters(self):
         tvdb = client("tvdb", {
@@ -49,6 +50,21 @@ class PosterOptionTests(unittest.TestCase):
         tmdb.artwork.return_value = (b"image", "jpeg")
         self.assertEqual(best_poster(tmdb, 5), (b"image", "jpeg"))
         tmdb.artwork.assert_called_once_with("/large.jpg")
+
+
+class PosterSettingTests(unittest.TestCase):
+    def test_the_one_poster_setting_from_before_covers_both_until_either_is_changed(self):
+        from PySide6.QtCore import QSettings
+        from mediaflo import appsettings
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            self.assertEqual(appsettings.poster_kinds(settings), ())
+            settings.setValue("output/write_posters", True)
+            self.assertEqual(appsettings.poster_kinds(settings), ("show", "season"))
+            appsettings.set_poster_kinds(settings, ("season",))
+            self.assertEqual(appsettings.poster_kinds(settings), ("season",))
+            self.assertFalse(settings.contains("output/write_posters"))
 
 
 class PosterFileTests(unittest.TestCase):
@@ -103,7 +119,7 @@ class WriteShowPostersTests(unittest.TestCase):
                 item.undo_log = {"created": [], "replaced": []}
             choices = {("tmdb", 5, None): (b"chosen", "jpeg", "file.jpg")}
             with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"best", "png")) as best:
-                warnings = write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), choices, True, ())
+                warnings = write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), choices, ("show", "season"), ())
             self.assertEqual(warnings, {})
             # Named for Plex, unless chosen otherwise: poster in the show folder, SeasonNN in the season folder.
             self.assertEqual((season.parent / "poster.jpg").read_bytes(), b"chosen")
@@ -113,7 +129,7 @@ class WriteShowPostersTests(unittest.TestCase):
             self.assertEqual(sorted(Path(path).name for path in items[0].undo_log["created"]), ["Season02.png", "poster.jpg"])
             self.assertEqual(items[1].undo_log["created"], [])
             with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"other", "png")) as best:
-                write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), {}, True, ())
+                write_server_artwork(items, None, {"tmdb": "key"}, ("en", "en", "US"), {}, ("show", "season"), ())
             # Already there: nothing is downloaded or replaced.
             best.assert_not_called()
             self.assertEqual((season / "Season02.png").read_bytes(), b"best")
@@ -128,7 +144,7 @@ class WriteShowPostersTests(unittest.TestCase):
             item = Item(path=season / "e1.mp4", kind="tv", season=2, tmdb_id=5, match_source="tmdb")
             item.undo_log = {}
             with patch("mediaflo.providers.make_client"), patch("mediaflo.artwork.best_poster", return_value=(b"best", "jpeg")):
-                write_server_artwork([item], None, {"tmdb": "key"}, ("en", "en", "US"), {}, True, (), NAMING["mediaflo"])
+                write_server_artwork([item], None, {"tmdb": "key"}, ("en", "en", "US"), {}, ("show", "season"), (), NAMING["mediaflo"])
             self.assertEqual((season.parent / "POSTER.JPG").read_bytes(), b"mine")
             # The season poster goes in its season folder.
             self.assertEqual((season / "Season 02.jpg").read_bytes(), b"best")

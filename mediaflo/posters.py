@@ -21,7 +21,8 @@ def poster_options(client, series_id, season=None):
     """Artwork options for a show's poster, or for one season's poster, from the client's source."""
     if client.source == "tmdb":
         endpoint = f"tv/{series_id}/images" if season is None else f"tv/{series_id}/season/{season}/images"
-        options = client.get(endpoint, include_image_language=f"{client.artwork_language},null").get("posters", [])
+        # Every language (None leaves the metadata language out of the request), ranked by the Artwork language after.
+        options = client.get(endpoint, language=None).get("posters", [])
     elif client.source == "tvdb":
         options = tvdb_posters(client, series_id, season)
     elif client.source == "tvmaze":

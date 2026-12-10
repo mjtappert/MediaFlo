@@ -383,6 +383,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.update_poster_controls()
         self.assertFalse(self.window.poster_group.isHidden())
         self.assertEqual(self.window.poster_rows["season"].name.text(), "Season 1 poster")
+        # The show and season posters are saved or not on their own.
+        self.window.poster_rows["show"].switch.setChecked(True)
+        self.assertEqual(appsettings.poster_kinds(self.window.settings), ("show",))
+        self.assertFalse(self.window.poster_rows["season"].switch.isChecked())
+        self.window.poster_rows["season"].switch.setChecked(True)
+        self.window.poster_rows["show"].switch.setChecked(False)
+        self.assertEqual(appsettings.poster_kinds(self.window.settings), ("season",))
         image = QImage(4, 6, QImage.Format.Format_RGB32)
         image.fill(0)
         poster = self.folder / "poster.png"
@@ -1469,6 +1476,8 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.warn_overwrite.setChecked(False)
         dialog.episode_order_kind.setCurrentIndex(dialog.episode_order_kind.findData("dvd"))
         dialog.tmdb_key.setText("new-key")
+        dialog.poster_boxes["season"].setChecked(True)
+        dialog.artwork_language.setCurrentIndex(dialog.artwork_language.findData("textless"))
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Rejected):
             self.window.configure()
@@ -1484,10 +1493,14 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.subtitle_options(), SubtitleOptions(default_language="fr", rename_standard=False))
         self.assertFalse(self.window.settings.value("artwork/warn_overwrite", True, type=bool))
         self.assertEqual(appsettings.episode_order_kind(self.window.settings), "dvd")
+        self.assertEqual(appsettings.poster_kinds(self.window.settings), ("season",))
+        self.assertEqual(appsettings.language_settings(self.window.settings)[1], "textless")
         restored = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual(restored.appearance.currentData(), "dark")
         self.assertEqual(restored.tmdb_key.text(), "new-key")
         self.assertFalse(restored.warn_overwrite.isChecked())
+        self.assertEqual([box.isChecked() for box in restored.poster_boxes.values()], [False, True])
+        self.assertEqual(restored.artwork_language.currentData(), "textless")
 
     def test_artwork_warning_can_cancel_before_writing(self):
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", tmdb_artwork=b"new", tmdb_artwork_type="jpeg")

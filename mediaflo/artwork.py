@@ -90,8 +90,7 @@ def art_options(client, media, identifier, key):
     kind = ART[key]
     options = []
     if client.source == "tmdb":
-        images = client.get(f"{'tv' if media == 'tv' else 'movie'}/{identifier}/images",
-                            include_image_language=f"{client.artwork_language},null")
+        images = client.get(f"{'tv' if media == 'tv' else 'movie'}/{identifier}/images", language=None)
         if key == "background":
             # Without words on it, so it works behind any title.
             options = [option for option in images.get("backdrops", []) if not option.get("iso_639_1")]
@@ -325,15 +324,15 @@ def fetch_previews(client, media, identifier, season, keys):
     return previews
 
 
-def planned_artwork(item, layout, posters=False, kinds=(), choices=None, unavailable=(), names=None):
+def planned_artwork(item, layout, posters=(), kinds=(), choices=None, unavailable=(), names=None):
     """The artwork applying `item` will save, as [(kind name, file name, replaces a file already there)], given the
-    target it will have: posters and the kinds chosen, leaving out ones already there unless one was picked, and ones
-    whose choice key `unavailable` holds because the source has none."""
+    target it will have: the posters ("show", "season") and the kinds chosen, leaving out ones already there unless one
+    was picked, and ones whose choice key `unavailable` holds because the source has none."""
     choices = choices or {}
     planned = []
     if item.tmdb_id is None or item.kind not in ("tv", "movie"):
         return planned
-    for key in (POSTER_KEYS if posters else ()) + tuple(kinds):
+    for key in tuple(posters) + tuple(kinds):
         place = art_place(item, layout, key, names)
         if place is None:
             continue
@@ -345,8 +344,8 @@ def planned_artwork(item, layout, posters=False, kinds=(), choices=None, unavail
     return planned
 
 
-def write_server_artwork(applied, layout, source_keys, languages, choices, posters=True, kinds=(), names=None):
-    """Write the posters and the other artwork chosen in Settings for files just applied, once for each show, season,
+def write_server_artwork(applied, layout, source_keys, languages, choices, posters=POSTER_KEYS, kinds=(), names=None):
+    """Write the posters ("show", "season") and the other artwork chosen in Settings for files just applied, once for each show, season,
     or movie, named as `names` says, and record what was created and replaced in the undo log of the first file that
     needed it. `choices` holds images picked in the Artwork tab. Returns {id(item): warnings}."""
     from .providers import make_client
@@ -358,7 +357,7 @@ def write_server_artwork(applied, layout, source_keys, languages, choices, poste
             clients[source] = make_client(source, source_keys[source], *languages)
         return clients[source]
 
-    for folder, stem, choice_key, media, key, item in art_jobs(applied, layout, (POSTER_KEYS if posters else ()) + tuple(kinds), names):
+    for folder, stem, choice_key, media, key, item in art_jobs(applied, layout, tuple(posters) + tuple(kinds), names):
         choice, source, identifier = choices.get(choice_key), choice_key[0], choice_key[1]
         if source not in source_keys and not choice:
             continue

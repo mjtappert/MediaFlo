@@ -16,7 +16,7 @@ from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collec
 from .history import History, blocked_by, undo_steps
 from .subtitle_cleanup import FIXES, clean, clean_applied, encoded, name_language
 from .i18n import plural
-from .matching import gather_candidates, make_clients, set_match, use_candidate_identity
+from .matching import fetch_first, gather_candidates, make_clients, set_match, use_candidate_identity
 from .providers import make_client
 
 CONFIDENCE_WORDS = {"exact": "exact title", "close": "similar title", "weak": "different title"}
@@ -141,9 +141,13 @@ def match_items(items, settings, args, out, starting=lambda item: None):
             item.query = ask(questionary.text("Title to search for:", default=item.query)).strip() or item.query
         if choice is None:
             continue
+        orders, kind = appsettings.episode_orders(settings), args.episode_order or appsettings.episode_order_kind(settings)
         try:
-            result = fetch_candidate(clients[choice.source], item, choice, tvmaze, appsettings.episode_orders(settings),
-                                     args.episode_order or appsettings.episode_order_kind(settings))
+            if asking:
+                result = fetch_candidate(clients[choice.source], item, choice, tvmaze, orders, kind)
+            else:
+                # Taken on its own, the top result gives way to the next with the same title if it lacks the episode.
+                choice, result = fetch_first(clients, item, candidates, tvmaze, orders, kind)
         except Exception as error:
             out(f"✗ {item.path.name}: {clients[choice.source].redact(error)}")
             continue

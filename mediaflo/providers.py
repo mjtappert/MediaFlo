@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from .core import TMDB
+from .core import TMDB, EpisodeMissing, show_words
 from .i18n import tr
 
 
@@ -135,7 +135,8 @@ class TVMaze:
             episode = self.get(f"shows/{result['id']}/episodebynumber", season=item.season, number=item.episode)
         except requests.HTTPError as error:
             if error.response is not None and error.response.status_code == 404:
-                raise ValueError(tr("TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=show['name'])) from error
+                raise EpisodeMissing(tr("TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(
+                    v0=item.season, v1=item.episode, v2=show_words(show.get("name", ""), (show.get("premiered") or "")[:4]))) from error
             raise
         return self.episode_values(item, show, episode)
 
@@ -235,7 +236,8 @@ class TVDB:
         if not matches:
             if item.episode_order:
                 raise ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=item.season, v1=item.episode))
-            raise ValueError(tr("TheTVDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=item.season, v1=item.episode, v2=series.get('name', 'this series')))
+            raise EpisodeMissing(tr("TheTVDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(
+                v0=item.season, v1=item.episode, v2=show_words(series.get("name", "this series"), year_of(series.get("firstAired")))))
         episode = matches[0]
         values = {"title": episode.get("name"), "date": episode.get("aired"), "description": episode.get("overview"),
                   "series": series.get("name"), "series_year": year_of(series.get("firstAired")),

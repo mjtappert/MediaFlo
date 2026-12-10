@@ -1798,6 +1798,13 @@ FRENCH.update({
         "Voir ce que fait l'automatisation en ce moment, fichier par fichier, et ce qu'ont fait ses derniers passages.",
     "Click to see each file automation is working on.": "Cliquez pour voir chaque fichier que traite l'automatisation.",
     "Clear": "Effacer",
+    "TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.": "TMDB n'a pas d'épisode S{v0:02d}E{v1:02d} pour {v2}.",
+    # Artwork language and posters
+    "Save show posters": "Enregistrer les affiches de série",
+    "Save season posters": "Enregistrer les affiches de saison",
+    "Textless (no words)": "Sans texte (aucun mot)",
+    "Prefers this language, then images without text, then the rest; the largest wins within each. Textless prefers images without words; Any language prefers ones with words, in any language. Square art is cut from a poster without words when there is one, whatever this says.":
+        "Préfère cette langue, puis les images sans texte, puis les autres ; la plus grande l'emporte dans chaque groupe. Sans texte préfère les images sans mots ; Toutes les langues préfère celles avec des mots, dans n'importe quelle langue. L'image carrée est découpée dans une affiche sans mots quand il y en a une, quel que soit ce choix.",
     "Remove the finished looks from the list. Files and Undo are not changed.":
         "Retirer de la liste les passages terminés. Les fichiers et l'annulation ne sont pas modifiés.",
 })
