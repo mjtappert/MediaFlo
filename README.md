@@ -64,8 +64,17 @@ The AppImage, the .deb, and the .rpm from the [latest release](https://github.co
 - **AppImage, for any distribution:** download `MediaFlo-<version>-x86_64.AppImage`, make it executable with `chmod +x MediaFlo-*.AppImage` or in your file manager's properties, and run it. Nothing is installed; keep it somewhere such as `~/Applications`. Add it to your menu with a tool like Gear Lever or AppImageLauncher if you want. For the command line, run it with `--cli`, as in `./MediaFlo-<version>-x86_64.AppImage --cli --help`, or link it as `mediaflo-cli`. When a new version is out, MediaFlo downloads it, puts it in place of the one you run, and restarts.
 - **.deb, for Debian, Ubuntu, Linux Mint, and Pop!_OS:** download `MediaFlo-<version>-amd64.deb` and run `sudo apt install ./MediaFlo-<version>-amd64.deb`, or open it in your software installer. This adds **MediaFlo** to your applications menu and the `mediaflo` and `mediaflo-cli` commands. When a new version is out, MediaFlo downloads its package and opens it in your software installer. Remove it with `sudo apt remove mediaflo`.
 - **.rpm, for Fedora:** download `MediaFlo-<version>-x86_64.rpm` and run `sudo dnf install ./MediaFlo-<version>-x86_64.rpm`, or open it in GNOME Software. It adds the same menu entry and commands as the .deb, and updates the same way. Remove it with `sudo dnf remove mediaflo`. For MKV tags, `sudo dnf install mkvtoolnix`.
+- **pacman, for Arch Linux, Omarchy, and other Arch-based systems:** this package uses your system's Python, PySide6, and FFmpeg rather than its own copies, so it is small and needs an up-to-date system. To have `sudo pacman -Syu` (or `omarchy update`) keep MediaFlo up to date, add this to the end of `/etc/pacman.conf`:
 
-Your settings, undo history, and file list are kept in your home folder, and are shared by the AppImage, the .deb, the .rpm, and a copy run from its folder, so you can switch from one to another.
+  ```ini
+  [mediaflo]
+  SigLevel = Optional TrustAll
+  Server = https://github.com/mjtappert/MediaFlo/releases/latest/download
+  ```
+
+  Then run `sudo pacman -Sy mediaflo`. Or install a release's package directly, without the repository, with `sudo pacman -U https://github.com/mjtappert/MediaFlo/releases/download/v<version>/mediaflo-<version>-1-any.pkg.tar.zst`; run the same with a newer release to update, or let MediaFlo download it and show you the command when a new version is out. It adds the same menu entry and commands as the .deb. Remove it with `sudo pacman -R mediaflo`. For MKV tags, `sudo pacman -S mkvtoolnix-cli`. The release's `PKGBUILD` builds the same package with `makepkg`. The packages are not signed, so pacman trusts them as GitHub serves them.
+
+Your settings, undo history, and file list are kept in your home folder, and are shared by the AppImage, the .deb, the .rpm, the pacman package, and a copy run from its folder, so you can switch from one to another.
 
 To run MediaFlo from its folder instead, extract or copy the complete MediaFlo folder from `MediaFlo-<version>.zip` to a permanent, writable location. Open a terminal in that folder and run:
 
@@ -164,7 +173,7 @@ WantedBy=default.target
 
 On a server without a login session, run `loginctl enable-linger` once so the service keeps running after you log out. To set a server up, choose your settings in the app on a computer with a display and copy its settings file, `~/.config/MediaFlo/MediaFlo.conf` on Linux, to the server. API keys are not in that file when they are kept in the keyring; a server with no keyring reads them from it, as `tmdb_key=` and `tvdb_key=` lines in its `[General]` section. Without a key, TV is still matched with TVmaze.
 
-The .deb and .rpm add the `mediaflo-cli` command, the AppImage runs it with `--cli` or when linked as `mediaflo-cli`, and the Linux folder installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
+The .deb, .rpm, and pacman package add the `mediaflo-cli` command, the AppImage runs it with `--cli` or when linked as `mediaflo-cli`, and the Linux folder installer adds `mediaflo-cli` to `~/.local/bin`. The Windows installer adds `mediaflo-cli.exe` beside MediaFlo and, unless you untick it, puts that folder on your PATH; open a new terminal afterwards. On a Mac it is inside the app: `/Applications/MediaFlo.app/Contents/MacOS/mediaflo-cli`, which you can link into a folder on your PATH. From a MediaFlo folder, `.venv/bin/python -m mediaflo.cli` works too.
 
 ## Workflow
 
@@ -261,7 +270,7 @@ Without the window, `mediaflo-cli watch` does the same, with the folders from Se
 
 ## Development
 
-For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app; the Windows installer workflow, which attaches `MediaFlo-<version>-Setup.exe`; the macOS app workflow, which attaches `MediaFlo-<version>-macOS.dmg`; and the Linux packages workflow, which attaches `MediaFlo-<version>-x86_64.AppImage`, `MediaFlo-<version>-amd64.deb`, and `MediaFlo-<version>-x86_64.rpm`. The Tests workflow runs the suite on every pull request.
+For a release, update `__version__` in `mediaflo/__init__.py` and add a matching section at the top of `mediaflo/CHANGELOG.md`. Publishing a GitHub release tagged `v<version>` runs the Release package workflow, which attaches `MediaFlo-<version>.zip` containing only the app; the Windows installer workflow, which attaches `MediaFlo-<version>-Setup.exe`; the macOS app workflow, which attaches `MediaFlo-<version>-macOS.dmg`; the Linux packages workflow, which attaches `MediaFlo-<version>-x86_64.AppImage`, `MediaFlo-<version>-amd64.deb`, and `MediaFlo-<version>-x86_64.rpm`; and the Arch package workflow, which builds `packaging/arch/PKGBUILD` from the tag's source archive in an Arch container and attaches `mediaflo-<version>-1-any.pkg.tar.zst`, the `PKGBUILD` with that release's checksum, and `mediaflo.db` and `mediaflo.files`, the pacman repository the latest release serves. The Tests workflow runs the suite on every pull request.
 
 The Linux packages are built on Ubuntu 22.04, so they run on systems with its glibc or newer. To build them yourself on x86-64 Linux, install [appimagetool](https://github.com/AppImage/appimagetool), `dpkg-deb`, and `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), then run `python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"` and `python packaging/linux/build.py`. It writes the packages to `dist`, and starts the app, the AppImage, and the unpacked .deb and .rpm to check they work; `--no-appimage`, `--no-deb`, or `--no-rpm` skips one.
 

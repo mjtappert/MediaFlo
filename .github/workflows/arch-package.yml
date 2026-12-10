@@ -1,0 +1,91 @@
+name: Arch package
+
+# Builds mediaflo-<version>-1-any.pkg.tar.zst for Arch Linux and Omarchy from packaging/arch/PKGBUILD, in an Arch
+# container, installs it with pacman, and starts it; it must find Arch's FFmpeg, its icon, and the spelling word lists.
+# Published releases get the package, the PKGBUILD with that release's checksum, and mediaflo.db and mediaflo.files,
+# which make the releases a pacman repository: with
+#
+#     [mediaflo]
+#     SigLevel = Optional TrustAll
+#     Server = https://github.com/mjtappert/MediaFlo/releases/latest/download
+#
+# in /etc/pacman.conf, sudo pacman -Syu updates MediaFlo. A release builds from GitHub's archive of its tag, as anyone
+# building the PKGBUILD does; a push to a branch builds from the commit instead and keeps the package for a week.
+on:
+  push:
+    branches-ignore: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install the build tools and MediaFlo's dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli desktop-file-utils pacman-contrib \
+            ffmpeg hicolor-icon-theme pyside6 python python-keyring python-mutagen python-pyspellchecker python-requests qt6-svg qt6-wayland
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - name: Read the app version
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' mediaflo/__init__.py)"
+          tag="${{ github.event.release.tag_name }}"
+          if [ -n "$tag" ] && [ "v$version" != "$tag" ]; then echo "Tag $tag does not match version $version"; exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # makepkg will not run as root.
+      - name: Set up the PKGBUILD for this version
+        run: |
+          useradd -m builder
+          mkdir /build
+          sed "s/^pkgver=.*/pkgver=$VERSION/" packaging/arch/PKGBUILD > /build/PKGBUILD
+          if [ "${{ github.event_name }}" != release ]; then
+            git config --global --add safe.directory "$PWD"
+            git archive --prefix="MediaFlo-$VERSION/" -o "/build/mediaflo-$VERSION.tar.gz" HEAD
+          fi
+          chown -R builder /build
+          if [ "${{ github.event_name }}" = release ]; then
+            su builder -c 'cd /build && updpkgsums'
+          fi
+          grep -E '^(pkgver|sha256sums)=' /build/PKGBUILD
+      - name: Build the package
+        run: su builder -c 'cd /build && makepkg --noconfirm'
+      - name: Install it with pacman and start it
+        run: |
+          pacman -U --noconfirm "/build/mediaflo-$VERSION-1-any.pkg.tar.zst"
+          test "$(mediaflo-cli --version)" = "MediaFlo $VERSION"
+          su builder -c 'cd /tmp && QT_QPA_PLATFORM=offscreen mediaflo --smoke-test /tmp/report.json; status=$?; cat /tmp/report.json; exit $status'
+          desktop-file-validate /usr/share/applications/MediaFlo.desktop
+          pacman -R --noconfirm mediaflo
+          test ! -e /usr/bin/mediaflo
+      - name: Make the pacman repository files
+        run: |
+          cd /build
+          repo-add mediaflo.db.tar.gz "mediaflo-$VERSION-1-any.pkg.tar.zst"
+          # Release files cannot be links, so the database goes up under the name pacman asks for.
+          mkdir /release
+          cp "mediaflo-$VERSION-1-any.pkg.tar.zst" PKGBUILD /release/
+          cp mediaflo.db.tar.gz /release/mediaflo.db
+          cp mediaflo.files.tar.gz /release/mediaflo.files
+          ls -l /release
+      - name: Keep the package
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediaflo-${{ env.VERSION }}-arch
+          path: /release/
+          retention-days: 7
+      - name: Attach it to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" --clobber \
+            "/release/mediaflo-$VERSION-1-any.pkg.tar.zst" /release/PKGBUILD /release/mediaflo.db /release/mediaflo.files

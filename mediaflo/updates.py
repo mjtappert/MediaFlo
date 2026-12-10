@@ -7,7 +7,7 @@ from pathlib import Path
 
 import requests
 
-from . import __version__
+from . import __version__, system_package
 
 
 REPO = "mjtappert/MediaFlo"
@@ -55,7 +55,8 @@ def linux_package():
 
 def installer_name(version, system=None, appimage=None, package=None):
     """The release file an installed copy updates with: the Windows installer, the Mac disk image, or on Linux the
-    AppImage when MediaFlo runs from one, which sets APPIMAGE, and otherwise a package of the kind it came in."""
+    AppImage when MediaFlo runs from one, which sets APPIMAGE, and otherwise a package of the kind it came in: a
+    .deb, an .rpm, or a pacman package."""
     system = system or sys.platform
     if system == "darwin":
         return f"MediaFlo-{version}-macOS.dmg"
@@ -63,6 +64,8 @@ def installer_name(version, system=None, appimage=None, package=None):
         appimage = os.environ.get("APPIMAGE") if appimage is None else appimage
         if appimage:
             return f"MediaFlo-{version}-x86_64.AppImage"
+        if (package or system_package()) == "pacman":
+            return f"mediaflo-{version}-1-any.pkg.tar.zst"
         return f"MediaFlo-{version}-x86_64.rpm" if (package or linux_package()) == "rpm" else f"MediaFlo-{version}-amd64.deb"
     return f"MediaFlo-{version}-Setup.exe"
 

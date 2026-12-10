@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -413,9 +413,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     @staticmethod
     def installed():
-        """Whether this copy is a packaged MediaFlo.exe, MediaFlo.app, AppImage, or .deb rather than run from the
-        MediaFlo folder; packaged copies update with the release file of the same kind."""
-        return bool(getattr(sys, "frozen", False))
+        """Whether this copy is a packaged MediaFlo.exe, MediaFlo.app, AppImage, .deb, or pacman package rather than
+        run from the MediaFlo folder; packaged copies update with the release file of the same kind."""
+        return bool(getattr(sys, "frozen", False)) or bool(system_package())
 
     def download_update(self, latest):
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or Path.home() / "Downloads")
@@ -436,6 +436,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         path = Path(path)
         if path.suffix == ".AppImage":
             self.replace_appimage(path)
+            return
+        if path.name.endswith(".pkg.tar.zst"):
+            # pacman needs root, so MediaFlo says how rather than starting it.
+            box = QMessageBox(QMessageBox.Icon.Information, tr("Update downloaded"),
+                              tr("The package for the new version is saved at:\n{v0}\n\nInstall it from a terminal with:\n\n{v1}\n\n"
+                                 "With the MediaFlo repository in pacman.conf, sudo pacman -Syu updates MediaFlo along with everything else.").format(
+                                  v0=path, v1=f"sudo pacman -U {shlex.quote(str(path))}"), parent=self)
+            box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            box.exec()
             return
         if path.suffix in (".deb", ".rpm"):
             if QMessageBox.question(self, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
@@ -602,6 +611,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.automation_worker.start(self.pool)
         if manual and self.isVisible():
             self.show_automation_activity()
+
+    def look_again(self):
+        """Run a look now that tries the files earlier looks set aside, as if they were new."""
+        if self.automation_worker is not None:
+            return
+        try:
+            automation.forget_set_aside()
+        except OSError as error:
+            QMessageBox.warning(self, tr("Automation"), tr("The files set aside could not be forgotten: {v0}").format(v0=error))
+            return
+        self.run_automation(manual=True)
 
     def automation_done(self, result, manual=False, look=None):
         self.automation_worker = None
