@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.10.6
+
+MediaFlo says it is not affiliated with Plex, Jellyfin, or Kodi.
+
+### Changes you'll notice
+
+- **Media servers credited.** The About page and the README now say MediaFlo is an independent project, not affiliated with, endorsed, or sponsored by Plex, Inc., the Jellyfin project, or the XBMC Foundation, with the trademark notices for Plex and Kodi®. MediaFlo only saves artwork and .nfo files with the names those media servers read.
+
 ## 1.10.5
 
 Automation says what it passed over and why, and can look again, and a pacman package for Arch Linux and Omarchy keeps MediaFlo up to date with the rest of the system.
