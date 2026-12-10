@@ -603,6 +603,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if manual and self.isVisible():
             self.show_automation_activity()
 
+    def look_again(self):
+        """Run a look now that tries the files earlier looks set aside, as if they were new."""
+        if self.automation_worker is not None:
+            return
+        try:
+            automation.forget_set_aside()
+        except OSError as error:
+            QMessageBox.warning(self, tr("Automation"), tr("The files set aside could not be forgotten: {v0}").format(v0=error))
+            return
+        self.run_automation(manual=True)
+
     def automation_done(self, result, manual=False, look=None):
         self.automation_worker = None
         if look is not None:

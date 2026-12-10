@@ -134,6 +134,26 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual([state for name, state, _ in reports if name == fresh.name], ["settling"])
         self.assertTrue(reports[-1][2].endswith("Dune (2021).mp4"))
 
+    def test_files_passed_over_are_reported_with_why(self):
+        listed, mystery, fresh, ahead = (self.inbox / name for name in ("Dune.2021.mp4", "Mystery.Film.2003.mp4", "Fresh.Film.2024.mp4", "Ahead.Film.2020.mp4"))
+        for video in (listed, mystery, fresh, ahead):
+            make_video(video)
+        age(listed)
+        age(mystery)
+        # Two hours ahead, as from a network drive whose clock is off: not a file being written, so it is not waited for.
+        age(ahead, -7200)
+        first = self.run_pass(skip=[listed])
+        self.assertEqual(sorted(path.name for path, _ in first.left), [ahead.name, mystery.name])
+        reports = []
+        result = self.run_pass(skip=[listed], report=lambda path, state, why="": reports.append((path.name, state, why)))
+        states = {name: (state, why) for name, state, why in reports}
+        self.assertEqual(states[listed.name][0], "listed")
+        self.assertEqual(states[fresh.name][0], "settling")
+        self.assertEqual(states[mystery.name][0], "set_aside")
+        self.assertRegex(states[mystery.name][1], r"^Set aside at \d\d:\d\d: skipped, the top result has a different title \(Something Else Entirely\)\.$")
+        self.assertEqual((result.waiting, result.set_aside, result.listed), (1, 2, 1))
+        self.assertEqual(result.summary(), "Automation: 1 still being written, 2 set aside earlier, 1 in your list.")
+
     def test_a_file_still_being_written_waits_for_a_later_look(self):
         video = self.inbox / "Dune.2021.mp4"
         make_video(video)
@@ -422,6 +442,19 @@ class AutomationSettingTests(unittest.TestCase):
             self.assertEqual(window.automation_button.text(), "Automation paused")
             self.assertEqual(dialog.pause_button.text(), "Resume automation")
 
+    def test_look_again_forgets_the_files_set_aside_and_looks_now(self):
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
+            window = self.make_window(folder)
+            video = Path(folder) / "Mystery.mp4"
+            video.write_bytes(b"")
+            memory = automation.Memory(automation.memory_path())
+            memory.remember(video, why="no match it was sure of")
+            memory.save()
+            with patch.object(window, "run_automation") as run:
+                window.look_again()
+            run.assert_called_once_with(manual=True)
+            self.assertEqual(automation.Memory(automation.memory_path()).left, {})
+
     def test_without_a_tray_closing_the_window_quits_as_before(self):
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
             window = self.make_window(folder)
@@ -443,19 +476,38 @@ class AutomationSettingTests(unittest.TestCase):
 
 
 class ActivityTests(unittest.TestCase):
-    def test_a_look_that_found_nothing_new_is_not_listed_but_is_the_last_look(self):
+    def test_a_look_that_found_nothing_is_not_listed_but_is_the_last_look(self):
         from mediaflo.automation_activity import ActivityLog, status
 
         log = ActivityLog()
         look = log.start()
         self.assertIs(log.current, look)
         self.assertEqual(status(log, True, False, True, None)[3], "Automation: looking…")
-        log.report(look, {"path": "/in/Dune.mp4", "state": "settling"})
-        log.finish(look, automation.PassResult(waiting=1))
+        log.finish(look, automation.PassResult())
         self.assertEqual(log.looks, [])
         level, headline, details, words = status(log, True, False, True, datetime(2026, 1, 1, 14, 30))
         self.assertEqual((headline, words), ("Next look at 14:30", "Automation: next look 14:30"))
-        self.assertIn("1 still being written", details)
+        self.assertIn("nothing new", details)
+
+    def test_files_passed_over_are_listed_once_until_something_changes(self):
+        from mediaflo.automation_activity import ActivityLog
+
+        log = ActivityLog()
+        passed_over = [{"path": "/in/Dune.mp4", "state": "settling", "why": "Looked at after 14:30"},
+                       {"path": "/in/Alien.mp4", "state": "listed", "why": ""},
+                       {"path": "/in/Mystery.mp4", "state": "set_aside", "why": "Set aside at 03:49: no match it was sure of"}]
+        for _ in range(3):
+            look = log.start()
+            for detail in passed_over:
+                log.report(look, detail)
+            log.finish(look, automation.PassResult(waiting=1, listed=1, set_aside=1))
+        self.assertEqual(len(log.looks), 1)
+        self.assertEqual(log.looks[0].progress(), (0, 0))
+        self.assertIn("1 still being written, 1 set aside earlier, 1 in your list", log.looks[0].summary)
+        look = log.start()
+        log.report(look, passed_over[1])
+        log.finish(look, automation.PassResult(listed=1))
+        self.assertEqual(len(log.looks), 2)
 
     def test_files_show_how_far_the_look_has_got_and_a_failed_look_marks_the_unfinished_ones(self):
         from mediaflo.automation_activity import ActivityLog, status

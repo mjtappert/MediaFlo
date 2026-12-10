@@ -99,6 +99,8 @@ class PassResult:
     left: list = field(default_factory=list)  # (path, why it was left)
     failed: list = field(default_factory=list)  # (path, error)
     waiting: int = 0  # files changed too recently to touch yet
+    set_aside: int = 0  # files an earlier look left that have not changed since
+    listed: int = 0  # files in the window's list, which are left to you
     problem: str = ""  # why the pass did not run at all
 
     def summary(self):
@@ -113,6 +115,10 @@ class PassResult:
             parts.append(plural(len(self.failed), "{v0} failed", "{v0} failed").format(v0=len(self.failed)))
         if self.waiting:
             parts.append(plural(self.waiting, "{v0} still being written", "{v0} still being written").format(v0=self.waiting))
+        if self.set_aside:
+            parts.append(plural(self.set_aside, "{v0} set aside earlier", "{v0} set aside earlier").format(v0=self.set_aside))
+        if self.listed:
+            parts.append(plural(self.listed, "{v0} in your list", "{v0} in your list").format(v0=self.listed))
         return tr("Automation: {v0}.").format(v0=", ".join(parts)) if parts else tr("Automation: nothing new.")
 
 
@@ -121,8 +127,8 @@ REMEMBER_FOR = 24 * 60 * 60
 
 
 class Memory:
-    """The files a pass left alone, with their size and time, so later passes skip them until they change or a day
-    has passed."""
+    """The files a pass left alone, with their size, when, and why, so later passes skip them until they change or a
+    day has passed."""
 
     def __init__(self, path):
         self.path = path
@@ -138,18 +144,24 @@ class Memory:
 
     def unchanged(self, path, now=None):
         entry = self.left.get(path_key(path))
-        if not entry or len(entry) != 3 or (time.time() if now is None else now) - entry[2] > REMEMBER_FOR:
+        # [size, modified, when] or, since 1.10.5, [size, modified, when, why].
+        if not entry or len(entry) not in (3, 4) or (time.time() if now is None else now) - entry[2] > REMEMBER_FOR:
             return False
         try:
             return entry[:2] == self.stamp(path)
         except OSError:
             return False
 
-    def remember(self, path, now=None):
+    def remember(self, path, now=None, why=""):
         try:
-            self.left[path_key(path)] = self.stamp(path) + [time.time() if now is None else now]
+            self.left[path_key(path)] = self.stamp(path) + [time.time() if now is None else now, why]
         except OSError:
             pass
+
+    def reason(self, path):
+        """(when, why) a file was set aside; why is "" for one set aside before 1.10.5 kept it."""
+        entry = self.left.get(path_key(path)) or [0, 0, 0]
+        return entry[2], (entry[3] if len(entry) > 3 else "")
 
     def save(self):
         # Forget files that are gone, so the record does not grow for ever.
@@ -187,40 +199,64 @@ def memory_path():
     return appsettings.state_root() / "automation.json"
 
 
+def forget_set_aside():
+    """Have the next look try the files earlier looks set aside, as if they were new."""
+    memory = Memory(memory_path())
+    memory.left = {}
+    memory.save()
+
+
+def clock(moment):
+    return time.strftime("%H:%M", time.localtime(moment))
+
+
 def candidates(chosen, destination, skip, memory, now):
-    """The videos in the watched folders a pass should look at, and the ones still being written. Files already in
-    the save location are left alone, unless they are in a watched folder inside it, such as Media/Inbox."""
+    """The videos in the watched folders a pass should look at, and the ones it leaves this time as [(path, state,
+    why)]: "settling" while still being written, "listed" when in `skip`, and "set_aside" when an earlier look left it
+    and it has not changed. Files already in the save location are left alone without a word, unless they are in a
+    watched folder inside it, such as Media/Inbox."""
     destination = Path(destination).absolute()
     skip = {path_key(path) for path in skip}
-    ready, waiting, seen = [], [], set()
+    ready, others, seen = [], [], set()
     for folder in (Path(folder).absolute() for folder in chosen.folders):
         if not folder.is_dir():
             continue
         inbox = destination in folder.parents
         for path in collect([folder]):
             key = path_key(path)
-            if path.suffix.lower() not in (".mp4", ".m4v", ".mkv") or key in seen or key in skip:
+            if path.suffix.lower() not in (".mp4", ".m4v", ".mkv") or key in seen:
                 continue
             seen.add(key)
             absolute = path.absolute()
-            if (not inbox and (absolute == destination or destination in absolute.parents)) or memory.unchanged(path, now):
+            if not inbox and (absolute == destination or destination in absolute.parents):
+                continue
+            if key in skip:
+                others.append((path, "listed", tr("Automation leaves the files in your list to you.")))
+                continue
+            if memory.unchanged(path, now):
+                when, why = memory.reason(path)
+                others.append((path, "set_aside", tr("Set aside at {v0}: {v1}").format(v0=clock(when), v1=why) if why
+                               else tr("Set aside at {v0}").format(v0=clock(when))))
                 continue
             try:
                 changed = path.stat().st_mtime
             except OSError:
                 continue
-            if now - changed < chosen.settle * 60:
-                waiting.append(path)
+            # A time further ahead than the wait is a clock that is off, as on some network drives, not a file being
+            # written; waiting for it would wait for ever.
+            wait = chosen.settle * 60
+            if -wait < changed - now <= wait:
+                others.append((path, "settling", tr("Looked at after {v0}").format(v0=clock(changed + wait))))
                 continue
             ready.append(path)
-    return ready, waiting
+    return ready, others
 
 
 def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None, report=lambda path, state, why="": None):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
     touch, such as the ones in the window's list; `chosen` replaces the options in Settings. `report(path, state, why)`
-    is told as each file moves through the pass: "settling" (still being written), "queued", "matching", "applying",
-    "applied" (`why` is where it went), "left", or "failed". Returns a PassResult."""
+    is told as each file moves through the pass: "settling" (still being written), "listed", "set_aside", "queued",
+    "matching", "applying", "applied" (`why` is where it went), "left", or "failed". Returns a PassResult."""
     from .cli import apply_options, match_items, preview, read_details
 
     chosen = chosen or options(settings)
@@ -236,10 +272,11 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         result.problem = tr("Automation has no folders to watch; add them in Settings → Automation.")
         return result
     memory = memory or Memory(memory_path())
-    paths, settling = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
-    result.waiting = len(settling)
-    for path in settling:
-        report(path, "settling")
+    paths, others = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
+    states = [state for _, state, _ in others]
+    result.waiting, result.set_aside, result.listed = states.count("settling"), states.count("set_aside"), states.count("listed")
+    for path, state, why in others:
+        report(path, state, why)
     guessed = [item for item in map(guess, paths) if (chosen.tv if item.kind == "tv" else chosen.movies)]
     for item in guessed:
         report(item.path, "queued")
@@ -251,7 +288,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         except Exception as error:
             result.failed.append((path, str(error)))
             report(path, "failed", str(error))
-            memory.remember(path)
+            memory.remember(path, why=str(error))
             continue
         item.values = item.existing.copy()
         items.append(item)
@@ -264,7 +301,8 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         out(text)
         # match_items reports skipped files as "✗ name: why" or "? name: why"; keep the reason for the list.
         name, _, why = text[2:].partition(": ")
-        notes[name] = why
+        # The command line's advice means nothing here, where similar titles are a choice in Settings.
+        notes[name] = why.replace(" Use --accept-weak to take it.", "")
 
     arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, json=False, episode_order=None, sidecar=False,
                                 here=False, replace=False)
@@ -281,7 +319,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
             why = notes.get(item.path.name) or tr("no match it was sure of")
             result.left.append((item.path, why))
             report(item.path, "left", why)
-            memory.remember(item.path)
+            memory.remember(item.path, why=why)
     if not confident:
         memory.save()
         return result
@@ -313,7 +351,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         if plan is None:
             result.left.append((item.path, error))
             report(item.path, "left", error)
-            memory.remember(item.path)
+            memory.remember(item.path, why=error)
             continue
         original = item.path
         report(original, "applying")
@@ -331,7 +369,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         except Exception as error:
             result.failed.append((original, str(error)))
             report(original, "failed", str(error))
-            memory.remember(original)
+            memory.remember(original, why=str(error))
             out(f"✗ {original.name}: {error}")
     if logs:
         from . import library

@@ -1799,6 +1799,19 @@ FRENCH.update({
     "Click to see each file automation is working on.": "Cliquez pour voir chaque fichier que traite l'automatisation.",
     "Clear": "Effacer",
     "TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.": "TMDB n'a pas d'épisode S{v0:02d}E{v1:02d} pour {v2}.",
+    # Automation: what a look passes over
+    "{v0} set aside earlier": "{v0} mis de côté plus tôt",
+    "{v0} in your list": "{v0} dans votre liste",
+    "Automation leaves the files in your list to you.": "L'automatisation vous laisse les fichiers de votre liste.",
+    "Set aside at {v0}: {v1}": "Mis de côté à {v0} : {v1}",
+    "Set aside at {v0}": "Mis de côté à {v0}",
+    "Looked at after {v0}": "Examiné après {v0}",
+    "In your list": "Dans votre liste",
+    "Set aside": "Mis de côté",
+    "Look again": "Regarder à nouveau",
+    "Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you.":
+        "Regarder maintenant, en essayant les fichiers mis de côté lors des passages précédents comme s'ils étaient nouveaux. Les fichiers de votre liste vous restent laissés.",
+    "The files set aside could not be forgotten: {v0}": "Les fichiers mis de côté n'ont pas pu être oubliés : {v0}",
     # Artwork language and posters
     "Save show posters": "Enregistrer les affiches de série",
     "Save season posters": "Enregistrer les affiches de saison",

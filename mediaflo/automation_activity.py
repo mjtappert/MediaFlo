@@ -14,10 +14,13 @@ from .i18n import plural, tr
 from .queue_table import PILL_ROLE, QueueDelegate
 
 # The colour and words for each state automation.run_pass reports, and "stopped" for a file a failed look left.
-STATES = {"settling": ("muted", "Still being written"), "queued": ("muted", "Waiting"), "matching": ("rename", "Matching"),
-          "applying": ("rename", "Applying"), "applied": ("ready", "Applied"), "left": ("orange", "Left for you"),
-          "failed": ("red", "Failed"), "stopped": ("muted", "Not finished")}
+STATES = {"settling": ("muted", "Still being written"), "listed": ("muted", "In your list"), "set_aside": ("orange", "Set aside"),
+          "queued": ("muted", "Waiting"), "matching": ("rename", "Matching"), "applying": ("rename", "Applying"),
+          "applied": ("ready", "Applied"), "left": ("orange", "Left for you"), "failed": ("red", "Failed"),
+          "stopped": ("muted", "Not finished")}
 UNFINISHED = ("queued", "matching", "applying")
+# Files a look leaves as they are this time without trying them.
+PASSED_OVER = ("settling", "listed", "set_aside")
 KEEP = 25
 
 
@@ -39,9 +42,15 @@ class Look:
         return self.ended is None
 
     def progress(self):
-        """(files done, files to do), leaving out the ones still being written."""
-        states = [state for _, state, _ in self.files.values() if state != "settling"]
+        """(files done, files to do), leaving out the ones passed over this time."""
+        states = [state for _, state, _ in self.files.values() if state not in PASSED_OVER]
         return sum(state not in UNFINISHED for state in states), len(states)
+
+    def passed_over(self):
+        """What a look that only passed over files did, to tell it is the same as the one before; None if it did more."""
+        if any(state not in PASSED_OVER for _, state, _ in self.files.values()):
+            return None
+        return self.problem, sorted((key, state, why) for key, (_, state, why) in self.files.items())
 
 
 class ActivityLog(QObject):
@@ -77,10 +86,11 @@ class ActivityLog(QObject):
                       else "muted")
         self.last = look
         earlier = self.looks[1] if len(self.looks) > 1 else None
-        if all(state == "settling" for _, state, _ in look.files.values()) and not look.problem:
+        if not look.files and not look.problem:
             self.looks.remove(look)
-        elif earlier is not None and look.problem and earlier.problem == look.problem and not earlier.files:
-            # The same problem again, such as a share that is still not mounted, replaces the earlier one.
+        elif earlier is not None and look.passed_over() is not None and look.passed_over() == earlier.passed_over():
+            # The same again, such as a file still in the list or a share that is still not mounted, replaces the
+            # earlier one, so the list shows what changed rather than every quarter of an hour.
             self.looks.remove(earlier)
         del self.looks[KEEP:]
         self.changed.emit()
@@ -162,6 +172,9 @@ class ActivityDialog(QDialog):
         self.run_button.clicked.connect(lambda: window.run_automation(manual=True))
         self.pause_button = QPushButton()
         self.pause_button.clicked.connect(lambda: window.pause_automation(not window.automation_paused))
+        self.retry_button = QPushButton(tr("Look again"))
+        self.retry_button.setToolTip(tr("Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you."))
+        self.retry_button.clicked.connect(window.look_again)
         self.clear_button = QPushButton(tr("Clear"))
         self.clear_button.setToolTip(tr("Remove the finished looks from the list. Files and Undo are not changed."))
         self.clear_button.clicked.connect(window.automation_log.clear)
@@ -169,6 +182,7 @@ class ActivityDialog(QDialog):
         buttons.rejected.connect(self.close)
         bar.addWidget(self.run_button)
         bar.addWidget(self.pause_button)
+        bar.addWidget(self.retry_button)
         bar.addWidget(self.clear_button)
         bar.addStretch()
         bar.addWidget(buttons)
@@ -181,6 +195,7 @@ class ActivityDialog(QDialog):
         enabled = self.window.automation_action.isEnabled()
         self.run_button.setEnabled(enabled and self.window.automation_log.current is None)
         self.pause_button.setEnabled(enabled)
+        self.retry_button.setEnabled(self.run_button.isEnabled())
         self.pause_button.setText(tr("Resume automation") if self.window.automation_paused else tr("Pause automation"))
         self.clear_button.setEnabled(any(not look.running for look in self.window.automation_log.looks))
         scroll = self.tree.verticalScrollBar().value()
