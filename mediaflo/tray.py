@@ -31,6 +31,7 @@ class Tray(QObject):
         self.menu = QMenu()
         self.menu.addAction(tr("Open MediaFlo"), self.show_window)
         self.run_action = self.menu.addAction(tr("Run automation now"), lambda: window.run_automation(manual=True))
+        self.menu.addAction(tr("Automation activity…"), window.show_automation_activity)
         self.pause_action = self.menu.addAction(tr("Pause automation"))
         self.pause_action.setCheckable(True)
         self.pause_action.toggled.connect(window.pause_automation)

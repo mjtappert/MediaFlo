@@ -343,12 +343,12 @@ class ThemeController(QObject):
             QTableWidget#queue {{ border-radius: 8px; background: {panel}; selection-background-color: {selected};
                                   selection-color: {foreground.name()}; }}
             QPushButton#chip {{ border-radius: 10px; padding: 3px 12px; }}
-            QTableWidget#reviewTable, QTableWidget#applyPreview, QTableWidget#resultsTable, QTreeWidget#undoTable, QTreeWidget#undoDetails, QTableWidget#trackTable,
+            QTableWidget#reviewTable, QTableWidget#applyPreview, QTableWidget#resultsTable, QTreeWidget#undoTable, QTreeWidget#undoDetails, QTreeWidget#automationActivity, QTableWidget#trackTable,
             QListWidget#reviewList, QListWidget#matchFiles, QListWidget#matchCandidates, QListWidget#artworkOptions {{ border: 1px solid {border}; border-radius: 8px;
                 background: {panel}; outline: 0; selection-background-color: {selected}; selection-color: {foreground.name()}; }}
             QPushButton#chip:checked {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
             QHeaderView::section {{ padding: 7px; border: 0; border-bottom: 1px solid {border}; font-weight: 600; }}
-            QTableWidget#resultsTable::item, QTreeWidget#undoTable::item, QTableWidget#trackTable::item {{ padding: 4px 8px; }}
+            QTableWidget#resultsTable::item, QTreeWidget#undoTable::item, QTreeWidget#automationActivity::item, QTableWidget#trackTable::item {{ padding: 4px 8px; }}
             QTreeWidget#undoDetails::item {{ padding: 2px 4px; }}
             QListWidget#applySteps {{ border: 1px solid {border}; border-radius: 8px; background: {panel}; padding: 4px; }}
             QListWidget#applySteps::item {{ padding: 5px 6px; }}

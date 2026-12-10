@@ -5,6 +5,7 @@ import os
 import shlex
 import shutil
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
@@ -19,6 +20,7 @@ from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, c
 from .cards import set_banner
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
 from .artwork import planned_artwork
+from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .history import History
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -67,6 +69,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.automation_paused = False
         self.tray = None
         self.automation_owner = automation.Owner()
+        self.automation_owned = False
+        # What the running look and the recent ones did, for the status bar and the Automation activity window.
+        self.automation_log = ActivityLog(self)
+        self.activity_dialog = None
         self.quitting = False
         self.automation_timer = QTimer(self)
         self.automation_timer.timeout.connect(self.run_automation)
@@ -223,6 +229,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.cancel_button.clicked.connect(self.cancel_task)
         self.statusBar().addPermanentWidget(self.progress)
         self.statusBar().addPermanentWidget(self.cancel_button)
+        # What automation is doing, or when it looks next; clicking it shows each file of the recent looks.
+        self.automation_button = QToolButton()
+        self.automation_button.setAccessibleDescription(tr("What automation is doing. Click to see each file it is working on."))
+        self.automation_button.clicked.connect(self.show_automation_activity)
+        self.automation_button.setVisible(False)
+        self.statusBar().addPermanentWidget(self.automation_button)
+        self.automation_log.changed.connect(self.update_automation_status)
         # The write queue: what is being written now and what waits its turn.
         self.jobs_progress = QProgressBar()
         self.jobs_progress.setMaximumWidth(160)
@@ -283,6 +296,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
         self.automation_action = more_menu.addAction(tr("Run automation now"), lambda: self.run_automation(manual=True))
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
+        more_menu.addAction(tr("Automation activity…"), self.show_automation_activity).setToolTip(
+            tr("See what automation is doing now, file by file, and what its recent looks did."))
         self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
         self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
         self.batch_edit_action.setToolTip(tr("Set the same series, season, genre, or other field in every selected file."))
@@ -479,6 +494,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         owner = wanted and self.automation_owner.claim()
         if not wanted:
             self.automation_owner.release()
+        self.automation_owned = owner
         self.automation_action.setEnabled(chosen.enabled and (owner or not self.automate))
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own.") if owner or not wanted
                                           else tr("Automation is running in another MediaFlo window."))
@@ -487,6 +503,31 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         else:
             self.automation_timer.stop()
         self.update_tray(chosen, owner)
+        self.update_automation_status()
+
+    def automation_status(self):
+        """(level, headline, details, words for the status bar) for what automation is doing."""
+        chosen = automation.options(self.settings)
+        next_look = (datetime.now() + timedelta(milliseconds=self.automation_timer.remainingTime())
+                     if self.automation_timer.isActive() else None)
+        return automation_words(self.automation_log, chosen.enabled, self.automation_paused, self.automation_owned or not self.automate, next_look)
+
+    def update_automation_status(self):
+        _, headline, details, words = self.automation_status()
+        self.automation_button.setText(words)
+        self.automation_button.setToolTip("\n".join(filter(None, [headline, details, tr("Click to see each file automation is working on.")])))
+        on = self.automate and self.automation_owned and automation.options(self.settings).enabled
+        self.automation_button.setVisible(on or self.automation_log.current is not None)
+        if self.activity_dialog is not None and self.activity_dialog.isVisible():
+            self.activity_dialog.refresh()
+
+    def show_automation_activity(self):
+        if self.activity_dialog is None:
+            self.activity_dialog = ActivityDialog(self)
+        self.activity_dialog.refresh()
+        self.activity_dialog.show()
+        self.activity_dialog.raise_()
+        self.activity_dialog.activateWindow()
 
     def prepare_library(self):
         """Read the save location's shows and movies in the background if MediaFlo has not yet, so the first file
@@ -539,33 +580,45 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if self.busy or self.jobs.active:
             if manual:
                 QMessageBox.information(self, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
+            # The look waits for the next interval, which the status bar says.
+            self.update_automation_status()
             return
         skip = [item.path for item in self.items]
-        # A settings object of its own, as QSettings is not shared between threads.
-        self.automation_worker = Worker(lambda: automation.run_pass(QSettings(), skip=skip))
-        self.automation_worker.signals.finished.connect(lambda result: self.automation_done(result, manual))
-        self.automation_worker.signals.failed.connect(self.automation_failed)
+        look = self.automation_log.start(manual)
+
+        def run(control):
+            # Each file's progress goes to the window as it happens.
+            def report(path, state, why=""):
+                control.describe(path=str(path), state=state, why=why)
+
+            # A settings object of its own, as QSettings is not shared between threads.
+            return automation.run_pass(QSettings(), skip=skip, report=report)
+
+        self.automation_worker = Worker(run, reports_progress=True)
+        self.automation_worker.signals.detail.connect(lambda detail: self.automation_log.report(look, detail))
+        self.automation_worker.signals.finished.connect(lambda result: self.automation_done(result, manual, look))
+        self.automation_worker.signals.failed.connect(lambda message: self.automation_failed(message, look))
         self.statusBar().showMessage(tr("Automation is looking for new files…"))
         self.automation_worker.start(self.pool)
+        if manual and self.isVisible():
+            self.show_automation_activity()
 
-    def automation_done(self, result, manual=False):
+    def automation_done(self, result, manual=False, look=None):
         self.automation_worker = None
+        if look is not None:
+            self.automation_log.finish(look, result)
         self.statusBar().showMessage(result.summary(), 20_000)
         hidden = self.tray is not None and not self.isVisible()
         if hidden and (result.applied or result.left or result.failed or result.problem or manual):
             self.tray.notify(result.summary())
-        if manual and not hidden:
-            lines = [result.summary()]
-            lines += [tr("✓ {v0} → {v1}").format(v0=old.name, v1=new) for old, new, _ in result.applied]
-            lines += [tr("? {v0}: {v1}").format(v0=path.name, v1=why) for path, why in result.left]
-            lines += [tr("✗ {v0}: {v1}").format(v0=path.name, v1=error) for path, error in result.failed]
-            QMessageBox.information(self, tr("Automation"), "\n".join(lines[:40]))
         left = [str(path) for path, _ in result.left if path.exists()]
         if left and automation.options(self.settings).list_left and not self.busy:
             self.add_paths(left)
 
-    def automation_failed(self, message):
+    def automation_failed(self, message, look=None):
         self.automation_worker = None
+        if look is not None:
+            self.automation_log.fail(look, message)
         if self.tray is not None and not self.isVisible():
             self.tray.notify(tr("Automation stopped: {v0}").format(v0=message))
         self.statusBar().showMessage(tr("Automation stopped: {v0}").format(v0=message), 20_000)
