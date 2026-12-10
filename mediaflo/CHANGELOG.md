@@ -1,5 +1,17 @@
 # Change notes
 
+## 1.10.3
+
+Automation works again on Windows, and you can now see what it is doing.
+
+### Changes you'll notice
+
+- **Automation activity.** While automation is on, a button in the status bar says what it is doing: looking through the watched folders and how many files it has done, when it looks next, or that it is paused. Click it, or choose **More ▾ → Automation activity…** or **Automation activity…** in the tray's menu, to see each look of this session and every file in it, as Waiting, Matching, Applying, Applied, Left for you, Failed, or Still being written, with why a file was left or where it went. The window updates as a look goes, and has **Run now**, **Pause automation**, and **Clear** for the finished looks. Looks that found nothing new are not listed. **Run automation now** opens it rather than showing a message once it is done.
+
+### Fixes
+
+- **Automation on Windows.** In the MediaFlo app on Windows, a look through the watched folders that found a new file stopped with "Automation stopped: 'NoneType' object has no attribute 'isatty'", so nothing was applied. It now matches and applies files as it does elsewhere. `mediaflo-cli watch` was not affected.
+
 ## 1.10.2
 
 Fast start MP4s now have their index straight after the start of the file, as Plex wants.
