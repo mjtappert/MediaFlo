@@ -3,6 +3,7 @@ The icon is shown when Settings → Automation → Keep MediaFlo running in the 
 hides it, and Quit in the icon's menu ends MediaFlo."""
 
 from PySide6.QtCore import QObject
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .i18n import tr
@@ -22,11 +23,22 @@ def available():
     return QSystemTrayIcon.isSystemTrayAvailable()
 
 
+# The one-color icon the packages install beside MediaFlo's own. Trays that recolor symbolic icons, such as the
+# Omarchy bar's, draw it in their own text color, as they do the other apps' icons; they know it by its name.
+SYMBOLIC = "mediaflo-symbolic"
+
+
+def icon(window):
+    """The symbolic icon when the icon theme has it, and MediaFlo's own icon otherwise, as on Windows, a Mac, or from
+    an AppImage."""
+    return QIcon.fromTheme(SYMBOLIC, window.windowIcon())
+
+
 class Tray(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.icon = QSystemTrayIcon(window.windowIcon(), self)
+        self.icon = QSystemTrayIcon(icon(window), self)
         self.icon.setToolTip(tr("MediaFlo"))
         self.menu = QMenu()
         self.menu.addAction(tr("Open MediaFlo"), self.show_window)

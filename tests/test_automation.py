@@ -455,6 +455,30 @@ class AutomationSettingTests(unittest.TestCase):
             run.assert_called_once_with(manual=True)
             self.assertEqual(automation.Memory(automation.memory_path()).left, {})
 
+    def test_the_tray_uses_the_symbolic_icon_when_the_icon_theme_has_it(self):
+        from PySide6.QtGui import QIcon
+        from mediaflo import tray
+
+        with tempfile.TemporaryDirectory() as folder:
+            window = self.make_window(folder)
+            # An icon theme with MediaFlo's symbolic icon, as the packages install it.
+            theme = Path(folder) / "icons" / "hicolor"
+            (theme / "scalable" / "apps").mkdir(parents=True)
+            (theme / "index.theme").write_text("[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=16\nMinSize=8\nMaxSize=512\nType=Scalable\n", encoding="utf-8")
+            symbolic = Path(tray.__file__).with_name("assets") / "mediaflo-symbolic.svg"
+            (theme / "scalable" / "apps" / "mediaflo-symbolic.svg").write_bytes(symbolic.read_bytes())
+            # Set as a desktop's platform theme sets them; the offscreen platform the tests use has none.
+            paths, name = QIcon.themeSearchPaths(), QIcon.themeName()
+            self.addCleanup(QIcon.setThemeSearchPaths, paths)
+            self.addCleanup(QIcon.setThemeName, name)
+            QIcon.setThemeSearchPaths([str(theme.parent)] + paths)
+            QIcon.setThemeName("hicolor")
+            self.assertEqual(tray.icon(window).name(), "mediaflo-symbolic")
+            # Without it, as on Windows, a Mac, or from an AppImage, MediaFlo's own icon.
+            QIcon.setThemeSearchPaths([str(Path(folder) / "none")])
+            self.assertEqual(tray.icon(window).name(), "")
+            self.assertFalse(tray.icon(window).isNull())
+
     def test_without_a_tray_closing_the_window_quits_as_before(self):
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
             window = self.make_window(folder)

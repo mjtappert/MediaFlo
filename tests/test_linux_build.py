@@ -107,6 +107,8 @@ class LinuxBuildTests(unittest.TestCase):
             self.assertEqual((root / "usr" / build.INSTALL_DIR / "package").read_text(encoding="utf-8"), "rpm\n")
             self.assertTrue(os.access(root / "usr" / "bin" / "mediaflo", os.X_OK))
             self.assertTrue((root / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "mediaflo.svg").is_file())
+            # The one-color tray icon, which the Omarchy bar and others draw in their own text color.
+            self.assertTrue((root / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "mediaflo-symbolic.svg").is_file())
 
 
 if __name__ == "__main__":

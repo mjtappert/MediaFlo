@@ -62,6 +62,8 @@ jobs:
           test "$(mediaflo-cli --version)" = "MediaFlo $VERSION"
           su builder -c 'cd /tmp && QT_QPA_PLATFORM=offscreen mediaflo --smoke-test /tmp/report.json; status=$?; cat /tmp/report.json; exit $status'
           desktop-file-validate /usr/share/applications/MediaFlo.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/mediaflo.svg
+          test -f /usr/share/icons/hicolor/scalable/apps/mediaflo-symbolic.svg
           pacman -R --noconfirm mediaflo
           test ! -e /usr/bin/mediaflo
       - name: Make the pacman repository files
