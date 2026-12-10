@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -110,6 +111,28 @@ class AutomationTests(unittest.TestCase):
         age(video)
         result = self.run_pass()
         self.assertEqual([new.name for _, new, _ in result.applied], ["Dune (2021).Director's Cut.mp4"])
+
+    def test_a_window_started_without_a_console_still_applies_files(self):
+        # Started from a shortcut on Windows, MediaFlo has no stdin or stdout at all.
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        age(video)
+        with patch("sys.stdin", None), patch("sys.stdout", None):
+            result = self.run_pass()
+        self.assertEqual(len(result.applied), 1)
+
+    def test_each_file_is_reported_as_it_moves_through_the_look(self):
+        dune, mystery, fresh = self.inbox / "Dune.2021.1080p.mp4", self.inbox / "Mystery.Film.2003.mp4", self.inbox / "Fresh.Film.2024.mp4"
+        for video in (dune, mystery, fresh):
+            make_video(video)
+        age(dune)
+        age(mystery)
+        reports = []
+        self.run_pass(report=lambda path, state, why="": reports.append((path.name, state, why)))
+        self.assertEqual([state for name, state, _ in reports if name == dune.name], ["queued", "matching", "queued", "applying", "applied"])
+        self.assertEqual([state for name, state, _ in reports if name == mystery.name], ["queued", "matching", "left"])
+        self.assertEqual([state for name, state, _ in reports if name == fresh.name], ["settling"])
+        self.assertTrue(reports[-1][2].endswith("Dune (2021).mp4"))
 
     def test_a_file_still_being_written_waits_for_a_later_look(self):
         video = self.inbox / "Dune.2021.mp4"
@@ -364,6 +387,41 @@ class AutomationSettingTests(unittest.TestCase):
             self.assertIsNotNone(second.tray)
             self.assertTrue(second.automation_timer.isActive())
 
+    def test_the_status_bar_and_activity_window_show_what_automation_is_doing(self):
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
+            window = self.make_window(folder)
+            video, target = Path(folder) / "Downloads" / "Dune.mp4", Path(folder) / "Media" / "Dune.mp4"
+            window.settings.setValue("automation/enabled", True)
+            window.schedule_automation()
+            self.assertTrue(window.automation_button.isVisibleTo(window))
+            self.assertIn("next look", window.automation_button.text())
+            look = window.automation_log.start(manual=True)
+            window.automation_log.report(look, {"path": str(video), "state": "applying"})
+            self.assertEqual(window.automation_button.text(), "Automation: 0 of 1")
+            window.show_automation_activity()
+            dialog = window.activity_dialog
+            self.addCleanup(dialog.close)
+            row = dialog.tree.topLevelItem(0).child(0)
+            self.assertEqual((row.text(0), row.text(1)), ("Dune.mp4", "Applying"))
+            self.assertFalse(dialog.run_button.isEnabled())
+            window.automation_log.report(look, {"path": str(video), "state": "applied", "why": str(target)})
+            window.automation_done(automation.PassResult(applied=[(video, target, [])]), True, look)
+            self.assertIn("applied 1 file", dialog.tree.topLevelItem(0).text(0))
+            self.assertEqual(dialog.tree.topLevelItem(0).child(0).text(1), "Applied")
+            self.assertIn("next look", window.automation_button.text())
+            self.assertTrue(dialog.run_button.isEnabled())
+            running = window.automation_log.start()
+            self.assertTrue(dialog.clear_button.isEnabled())
+            dialog.clear_button.click()
+            self.assertEqual(window.automation_log.looks, [running])
+            self.assertFalse(dialog.clear_button.isEnabled())
+            self.assertIs(window.automation_log.last, look)  # Still said as the last look.
+            window.automation_log.finish(running, automation.PassResult())
+            dialog.pause_button.click()
+            self.assertTrue(window.automation_paused)
+            self.assertEqual(window.automation_button.text(), "Automation paused")
+            self.assertEqual(dialog.pause_button.text(), "Resume automation")
+
     def test_without_a_tray_closing_the_window_quits_as_before(self):
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
             window = self.make_window(folder)
@@ -382,6 +440,47 @@ class AutomationSettingTests(unittest.TestCase):
             window.show()
             window.session_ending(None)
             self.assertTrue(window.close())
+
+
+class ActivityTests(unittest.TestCase):
+    def test_a_look_that_found_nothing_new_is_not_listed_but_is_the_last_look(self):
+        from mediaflo.automation_activity import ActivityLog, status
+
+        log = ActivityLog()
+        look = log.start()
+        self.assertIs(log.current, look)
+        self.assertEqual(status(log, True, False, True, None)[3], "Automation: looking…")
+        log.report(look, {"path": "/in/Dune.mp4", "state": "settling"})
+        log.finish(look, automation.PassResult(waiting=1))
+        self.assertEqual(log.looks, [])
+        level, headline, details, words = status(log, True, False, True, datetime(2026, 1, 1, 14, 30))
+        self.assertEqual((headline, words), ("Next look at 14:30", "Automation: next look 14:30"))
+        self.assertIn("1 still being written", details)
+
+    def test_files_show_how_far_the_look_has_got_and_a_failed_look_marks_the_unfinished_ones(self):
+        from mediaflo.automation_activity import ActivityLog, status
+
+        log = ActivityLog()
+        look = log.start(manual=True)
+        log.report(look, {"path": "/in/A.mp4", "state": "applied", "why": "/library/A.mp4"})
+        log.report(look, {"path": "/in/B.mp4", "state": "matching"})
+        log.report(look, {"path": "/in/C.mp4", "state": "settling"})
+        self.assertEqual(status(log, True, False, True, None)[3], "Automation: 1 of 2")
+        log.fail(look, "no connection")
+        self.assertEqual([state for _, state, _ in look.files.values()], ["applied", "stopped", "settling"])
+        self.assertEqual(log.looks, [look])
+        self.assertIsNone(log.current)
+        self.assertIn("no connection", look.summary)
+
+    def test_the_same_problem_again_replaces_the_one_before(self):
+        from mediaflo.automation_activity import ActivityLog
+
+        log = ActivityLog()
+        for _ in range(3):
+            log.finish(log.start(), automation.PassResult(problem="The share is not mounted."))
+        self.assertEqual(len(log.looks), 1)
+        log.finish(log.start(), automation.PassResult(problem="Something else."))
+        self.assertEqual([look.problem for look in log.looks], ["Something else.", "The share is not mounted."])
 
 
 class StartAtLoginTests(unittest.TestCase):

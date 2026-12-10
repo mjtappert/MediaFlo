@@ -1759,3 +1759,45 @@ FRENCH.update({
     "{v0} is fast start already.": "{v0} est déjà fast start.",
     "{v0} are fast start already.": "{v0} sont déjà fast start.",
 })
+
+FRENCH.update({
+    # Automation activity
+    "matched; waiting to be applied": "correspondance trouvée ; en attente d'application",
+    "Still being written": "Encore en cours d'écriture",
+    "Applied": "Appliqué",
+    "Left for you": "Laissé à vérifier",
+    "Not finished": "Non terminé",
+    "Last look at {v0}: {v1}": "Dernier passage à {v0} : {v1}",
+    "No look yet since MediaFlo opened.": "Aucun passage depuis l'ouverture de MediaFlo.",
+    "{v0} of {v1} file done": "{v0} fichier sur {v1} traité",
+    "{v0} of {v1} files done": "{v0} fichiers sur {v1} traités",
+    "Automation: {v0} of {v1}": "Automatisation : {v0} sur {v1}",
+    "Finding new files…": "Recherche de nouveaux fichiers…",
+    "Automation: looking…": "Automatisation : recherche…",
+    "Looking through the watched folders": "Parcours des dossiers surveillés",
+    "Automation is off": "L'automatisation est désactivée",
+    "Turn it on in Settings → Automation.": "Activez-la dans Paramètres → Automatisation.",
+    "Automation elsewhere": "Automatisation ailleurs",
+    "Automation is paused": "L'automatisation est en pause",
+    "Automation is waiting": "L'automatisation attend",
+    "Automation on": "Automatisation activée",
+    "Next look at {v0}": "Prochain passage à {v0}",
+    "Automation: next look {v0}": "Automatisation : prochain passage à {v0}",
+    "Automation activity": "Activité de l'automatisation",
+    "What automation is doing now, file by file, and what its recent looks through the watched folders did. Looks that found nothing new are not listed. Kept until MediaFlo is closed.":
+        "Ce que fait l'automatisation en ce moment, fichier par fichier, et ce qu'ont fait ses derniers passages dans les dossiers surveillés. Les passages qui n'ont rien trouvé de nouveau ne sont pas listés. Conservé jusqu'à la fermeture de MediaFlo.",
+    "Run now": "Lancer maintenant",
+    "Resume automation": "Reprendre l'automatisation",
+    "Looking now…": "Passage en cours…",
+    "{v0} (run by hand)": "{v0} (lancé manuellement)",
+    "Nothing yet. Each look that finds new files is listed here.": "Rien pour l'instant. Chaque passage qui trouve de nouveaux fichiers est listé ici.",
+    "What automation is doing. Click to see each file it is working on.":
+        "Ce que fait l'automatisation. Cliquez pour voir chaque fichier qu'elle traite.",
+    "Automation activity…": "Activité de l'automatisation…",
+    "See what automation is doing now, file by file, and what its recent looks did.":
+        "Voir ce que fait l'automatisation en ce moment, fichier par fichier, et ce qu'ont fait ses derniers passages.",
+    "Click to see each file automation is working on.": "Cliquez pour voir chaque fichier que traite l'automatisation.",
+    "Clear": "Effacer",
+    "Remove the finished looks from the list. Files and Undo are not changed.":
+        "Retirer de la liste les passages terminés. Les fichiers et l'annulation ne sont pas modifiés.",
+})

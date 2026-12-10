@@ -188,11 +188,11 @@ def memory_path():
 
 
 def candidates(chosen, destination, skip, memory, now):
-    """The videos in the watched folders a pass should look at, and how many are still being written. Files already in
+    """The videos in the watched folders a pass should look at, and the ones still being written. Files already in
     the save location are left alone, unless they are in a watched folder inside it, such as Media/Inbox."""
     destination = Path(destination).absolute()
     skip = {path_key(path) for path in skip}
-    ready, waiting, seen = [], 0, set()
+    ready, waiting, seen = [], [], set()
     for folder in (Path(folder).absolute() for folder in chosen.folders):
         if not folder.is_dir():
             continue
@@ -210,15 +210,17 @@ def candidates(chosen, destination, skip, memory, now):
             except OSError:
                 continue
             if now - changed < chosen.settle * 60:
-                waiting += 1
+                waiting.append(path)
                 continue
             ready.append(path)
     return ready, waiting
 
 
-def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None):
+def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None, report=lambda path, state, why="": None):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
-    touch, such as the ones in the window's list; `chosen` replaces the options in Settings. Returns a PassResult."""
+    touch, such as the ones in the window's list; `chosen` replaces the options in Settings. `report(path, state, why)`
+    is told as each file moves through the pass: "settling" (still being written), "queued", "matching", "applying",
+    "applied" (`why` is where it went), "left", or "failed". Returns a PassResult."""
     from .cli import apply_options, match_items, preview, read_details
 
     chosen = chosen or options(settings)
@@ -234,16 +236,21 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         result.problem = tr("Automation has no folders to watch; add them in Settings → Automation.")
         return result
     memory = memory or Memory(memory_path())
-    paths, result.waiting = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
+    paths, settling = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
+    result.waiting = len(settling)
+    for path in settling:
+        report(path, "settling")
+    guessed = [item for item in map(guess, paths) if (chosen.tv if item.kind == "tv" else chosen.movies)]
+    for item in guessed:
+        report(item.path, "queued")
     items = []
-    for path in paths:
-        item = guess(path)
-        if (item.kind == "tv" and not chosen.tv) or (item.kind != "tv" and not chosen.movies):
-            continue
+    for item in guessed:
+        path = item.path
         try:
             read_existing(item)
         except Exception as error:
             result.failed.append((path, str(error)))
+            report(path, "failed", str(error))
             memory.remember(path)
             continue
         item.values = item.existing.copy()
@@ -261,7 +268,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
 
     arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, json=False, episode_order=None, sidecar=False,
                                 here=False, replace=False)
-    matched = match_items(items, settings, arguments, note)
+    matched = match_items(items, settings, arguments, note, starting=lambda item: report(item.path, "matching"))
     confident = []
     for item in matched:
         if item.match_confidence == "exact" or (chosen.similar_titles and item.match_confidence == "close"):
@@ -271,7 +278,9 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     matched_ids = {id(item) for item in confident}
     for item in items:
         if id(item) not in matched_ids:
-            result.left.append((item.path, notes.get(item.path.name) or tr("no match it was sure of")))
+            why = notes.get(item.path.name) or tr("no match it was sure of")
+            result.left.append((item.path, why))
+            report(item.path, "left", why)
             memory.remember(item.path)
     if not confident:
         memory.save()
@@ -281,6 +290,8 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
                  sidecar=settings.value("artwork/save_sidecar", False, type=bool))
     index = apply["layout"].index
     naming = appsettings.naming(settings)
+    for item in confident:
+        report(item.path, "queued", tr("matched; waiting to be applied"))
     for item in confident:
         # The labels chosen for its kind, in its new name as More ▾ → Labels would put them.
         labels = chosen.tv_labels if item.kind == "tv" else chosen.movie_labels
@@ -301,9 +312,11 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     for item, plan, error in rows:
         if plan is None:
             result.left.append((item.path, error))
+            report(item.path, "left", error)
             memory.remember(item.path)
             continue
         original = item.path
+        report(original, "applying")
         try:
             subtitle_paths = [old for old, _ in plan.subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, apply["sidecar"], apply["subtitles"], apply["subtitle_options"], peers,
@@ -313,9 +326,11 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
             logs.append(item.undo_log)
             applied_items.append(item)
             result.applied.append((original, item.path, warnings))
+            report(original, "applied", str(item.path))
             out(f"✓ {original.name} → {item.path}")
         except Exception as error:
             result.failed.append((original, str(error)))
+            report(original, "failed", str(error))
             memory.remember(original)
             out(f"✗ {original.name}: {error}")
     if logs:

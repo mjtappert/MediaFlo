@@ -31,7 +31,8 @@ class Stop(Exception):
 
 
 def interactive():
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    # A window started without a console, as on Windows, has no stdin or stdout at all.
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
 
 
 def load_items(paths):
@@ -101,8 +102,9 @@ def read_details(item, naming):
         pass
 
 
-def match_items(items, settings, args, out):
-    """Match each file, asking which result to use or taking the top one with --auto. Returns the matched files."""
+def match_items(items, settings, args, out, starting=lambda item: None):
+    """Match each file, asking which result to use or taking the top one with --auto. Returns the matched files.
+    `starting(item)` is called as each file's turn comes."""
     keys = appsettings.source_keys(settings)
     if args.source:
         if args.source not in keys:
@@ -114,6 +116,7 @@ def match_items(items, settings, args, out):
     asking = interactive() and not args.auto and not args.json
     matched = []
     for item in items:
+        starting(item)
         while True:
             _, candidates, error = gather_candidates(clients, item, by_title)
             if not candidates:
