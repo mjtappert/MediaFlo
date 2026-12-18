@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, tray
-from .audio_tracks import plan_tracks, track_kind, track_kinds, track_text
+from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
@@ -267,6 +267,89 @@ class AudioTracksDialog(QDialog):
                         plural(count, "Yes, change {v0} file", "Yes, change {v0} files").format(v0=count)):
             return
         self.accept()
+
+
+class AudioLanguagesDialog(QDialog):
+    """Choose a new language for each kind of audio track in the selected files, such as making the AC3 5.1 track of
+    every episode in a season German. The files are changed in place, without re-encoding or copying anything."""
+
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Audio languages"))
+        self.resize(720, 480)
+        # `files` holds (name, tracks) for each readable selected file.
+        self.files = files
+        self.kinds = track_kinds([tracks for _, tracks in files])
+        summary = files[0][0] if len(files) == 1 else plural(len(files), "{v0} selected file", "{v0} selected files").format(v0=len(files))
+        layout, bar = dialog_shell(self, tr("Audio languages"), summary)
+        self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
+        card = Card(tr("Audio tracks"), tr("Choose each track's language, or type a three-letter ISO 639-2 code such as eng."), label_width=0)
+        self.choosers = []
+        for kind, example, count, _ in self.kinds:
+            text = track_text(example, bitrate=len(files) == 1)
+            if len(files) > 1:
+                text += " · " + tr("in {v0} of {v1} files").format(v0=count, v1=len(files))
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            chooser = QComboBox()
+            chooser.setEditable(True)
+            chooser.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            chooser.setAccessibleName(tr("Language of {v0}").format(v0=text))
+            chooser.addItem(tr("Unknown language"), "")
+            for code, name in sorted(AUDIO_LANGUAGES, key=lambda language: tr(language[1])):
+                chooser.addItem(f"{tr(name)} ({code})", code)
+            current = chooser.findData(example["language"])
+            if current < 0:
+                chooser.addItem(example["language"], example["language"])
+                current = chooser.count() - 1
+            chooser.setCurrentIndex(current)
+            chooser.setMinimumWidth(200)
+            chooser.currentTextChanged.connect(lambda *_args: self.update_choices())
+            card.add_wide(row_of(chooser, label))
+            self.choosers.append(chooser)
+        layout.addWidget(card)
+        layout.addWidget(hint(tr("Nothing is re-encoded or copied: only the language of each track is changed, in the file itself.")))
+        layout.addStretch()
+        self.summary = hint("")
+        layout.addWidget(self.summary)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.change_button = self.buttons.addButton(tr("Change languages"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
+        self.update_choices()
+
+    @staticmethod
+    def chosen_code(chooser):
+        """The language code a chooser holds: a listed language, or a typed code. None when it is neither."""
+        text = chooser.currentText().strip()
+        index = chooser.findText(text)
+        if index >= 0:
+            return chooser.itemData(index)
+        code = text.lower()
+        return code if code and valid_language(code) else None
+
+    def choices(self):
+        """{track kind: new language code} for the kinds whose chooser holds a valid language."""
+        codes = [self.chosen_code(chooser) for chooser in self.choosers]
+        return {kind: code for (kind, *_), code in zip(self.kinds, codes) if code is not None}
+
+    def plans(self):
+        """(name, {stream index: new language}, why it is left alone) for each file."""
+        choices = self.choices()
+        return [(name, *plan_languages(tracks, choices)) for name, tracks in self.files]
+
+    def update_choices(self):
+        invalid = [chooser for chooser in self.choosers if self.chosen_code(chooser) is None]
+        changing = sum(not reason for *_, reason in self.plans())
+        if invalid:
+            self.summary.setText(tr("Type a three-letter language code, such as eng, or choose a language from the list."))
+        elif not changing:
+            self.summary.setText(tr("Choose a different language for a track to change it."))
+        else:
+            self.summary.setText(plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing))
+        self.change_button.setEnabled(bool(changing) and not invalid)
 
 
 def tile_icon(pixmap, size=150):

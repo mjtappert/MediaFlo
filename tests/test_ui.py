@@ -2915,7 +2915,8 @@ class WindowTests(unittest.TestCase):
                 self.app.processEvents()
                 time.sleep(0.01)
             self.app.processEvents()
-            self.assertEqual(window.file_summary.text(), "1080p · H264 · AC3 5.1 · ENG · Becomes fast start")
+            self.assertEqual(window.file_summary.text(),
+                             f"1080p · H264 · AC3 5.1 · ENG · {video.stat().st_size / 1024:,.0f} KiB · Becomes fast start")
             self.assertFalse(window.busy)
             # Shown again, it is not read a second time.
             with patch("mediaflo.ui_review.read_media_details") as read:

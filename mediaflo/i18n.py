@@ -1825,3 +1825,44 @@ FRENCH.update({
     "Remove the finished looks from the list. Files and Undo are not changed.":
         "Retirer de la liste les passages terminés. Les fichiers et l'annulation ne sont pas modifiés.",
 })
+
+FRENCH.update({
+    "Audio languages": "Langues audio",
+    "Audio languages…": "Langues audio…",
+    "Change the language of audio tracks, without re-encoding or copying the file.":
+        "Changer la langue des pistes audio, sans réencoder ni copier le fichier.",
+    "Choose each track's language, or type a three-letter ISO 639-2 code such as eng.":
+        "Choisissez la langue de chaque piste, ou saisissez un code ISO 639-2 de trois lettres comme fre.",
+    "Language of {v0}": "Langue de {v0}",
+    "Nothing is re-encoded or copied: only the language of each track is changed, in the file itself.":
+        "Rien n'est réencodé ni copié : seule la langue de chaque piste est modifiée, dans le fichier lui-même.",
+    "Change languages": "Changer les langues",
+    "Type a three-letter language code, such as eng, or choose a language from the list.":
+        "Saisissez un code de langue de trois lettres, comme fre, ou choisissez une langue dans la liste.",
+    "Choose a different language for a track to change it.": "Choisissez une autre langue pour une piste afin de la modifier.",
+    "Change the audio languages of {v0} file": "Changer les langues audio de {v0} fichier",
+    "Change the audio languages of {v0} files": "Changer les langues audio de {v0} fichiers",
+    "Changed the audio languages of {v0} file.": "Langues audio de {v0} fichier changées.",
+    "Changed the audio languages of {v0} files.": "Langues audio de {v0} fichiers changées.",
+    "Its audio tracks already have these languages.": "Ses pistes audio ont déjà ces langues.",
+    "The MP4 structure of {v0} could not be read.": "La structure MP4 de {v0} n'a pas pu être lue.",
+    "The audio track {v0} could not be found in the file.": "La piste audio {v0} est introuvable dans le fichier.",
+    "Choose a language for each track: a three-letter code such as eng.":
+        "Choisissez une langue pour chaque piste : un code de trois lettres comme fre.",
+    "The file's audio tracks changed since they were read. Try again.":
+        "Les pistes audio du fichier ont changé depuis leur lecture. Réessayez.",
+    "mkvpropedit from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo.":
+        "mkvpropedit de MKVToolNix est nécessaire pour modifier les fichiers MKV. Installez MKVToolNix, puis rouvrez MediaFlo.",
+    "The new languages did not read back as expected, so the file was put back as it was.":
+        "Les nouvelles langues ne se relisent pas comme prévu ; le fichier a donc été remis tel qu'il était.",
+    "The new languages did not read back as expected. Open Media properties to check the file.":
+        "Les nouvelles langues ne se relisent pas comme prévu. Ouvrez Propriétés du média pour vérifier le fichier.",
+    "Swedish": "Suédois", "Norwegian": "Norvégien", "Danish": "Danois", "Finnish": "Finnois", "Icelandic": "Islandais",
+    "Polish": "Polonais", "Czech": "Tchèque", "Slovak": "Slovaque", "Hungarian": "Hongrois", "Romanian": "Roumain",
+    "Bulgarian": "Bulgare", "Croatian": "Croate", "Serbian": "Serbe", "Slovenian": "Slovène", "Estonian": "Estonien",
+    "Latvian": "Letton", "Lithuanian": "Lituanien", "Greek": "Grec", "Turkish": "Turc", "Russian": "Russe",
+    "Ukrainian": "Ukrainien", "Hebrew": "Hébreu", "Arabic": "Arabe", "Persian": "Persan", "Hindi": "Hindi",
+    "Tamil": "Tamoul", "Telugu": "Télougou", "Thai": "Thaï", "Vietnamese": "Vietnamien", "Indonesian": "Indonésien",
+    "Malay": "Malais", "Filipino": "Filipino", "Catalan": "Catalan", "Basque": "Basque", "Galician": "Galicien",
+    "Welsh": "Gallois", "Irish": "Irlandais", "Latin": "Latin",
+})

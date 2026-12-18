@@ -15,9 +15,9 @@ from .i18n import plural, tr
 from . import appsettings, keystore
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, output_path,
                    sidecar_kind, subtitle_entries, tvmaze_still_option)
-from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks
-from .dialogs import ArtworkPicker, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
-from .properties import probe_media, read_media_details, read_track_languages
+from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks, set_audio_languages
+from .dialogs import ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
+from .properties import file_size_text, probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .art_tiles import ArtTile, ReplaceArtworkDialog
@@ -192,7 +192,11 @@ class ReviewTabs:
         self.audio_tracks_button = QPushButton(tr("Remove audio tracks…"))
         self.audio_tracks_button.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
         self.audio_tracks_button.clicked.connect(self.change_audio_tracks)
-        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button, self.audio_tracks_button))
+        self.audio_languages_button = QPushButton(tr("Audio languages…"))
+        self.audio_languages_button.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
+        self.audio_languages_button.clicked.connect(self.change_audio_languages)
+        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button))
+        file_card.add_wide(row_of(self.audio_tracks_button, self.audio_languages_button))
         self.file_summary = hint("")
         file_card.add_wide(self.file_summary)
         return self.inspector_page(self.match_banner, self.match_card, search, file_card)
@@ -959,6 +963,7 @@ class ReviewTabs:
         kind = sidecar_kind(item.path)
         self.properties_button.setEnabled(not kind)
         self.audio_tracks_button.setEnabled(not kind)
+        self.audio_languages_button.setEnabled(not kind)
         if kind:
             self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
                                       else tr("An image listed on its own: applying it only renames it."))
@@ -971,7 +976,8 @@ class ReviewTabs:
         layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
         summary = " · ".join(part for part in (details.get("resolution"), details.get("codec"), details.get("hdr"),
                                                " ".join(filter(None, (details.get("audio"), details.get("channels")))),
-                                               details.get("language"), layout_state[1] if layout_state else "") if part)
+                                               details.get("language"), file_size_text(item.path),
+                                               layout_state[1] if layout_state else "") if part)
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
         self.file_summary.setToolTip(layout_state[2] if layout_state else "")
 
@@ -1424,8 +1430,9 @@ class ReviewTabs:
         self.run_worker(lambda: read_track_languages(files), lambda results: TrackComparisonDialog(results, self).exec(),
                         message="Comparing audio and subtitle tracks…")
 
-    def change_audio_tracks(self):
-        """Remove audio tracks from the selected files, or choose their default track; every file gets the same choice."""
+    def read_audio_tracks(self, then):
+        """Read the audio tracks of the selected files, or the current one, in the background, then call `then` with
+        (item, tracks or None, error) for each."""
         self.save_current()
         targets = self.target_items() or ([self.current] if self.current is not None else [])
         targets = [target for target in targets if not sidecar_kind(target.path)]
@@ -1444,7 +1451,56 @@ class ReviewTabs:
                     results.append((target, None, str(error)))
             return results
 
-        self.run_worker(read_all, self.show_audio_tracks, message=tr("Reading audio tracks…"), progress=True)
+        self.run_worker(read_all, then, message=tr("Reading audio tracks…"), progress=True)
+
+    def change_audio_tracks(self):
+        """Remove audio tracks from the selected files, or choose their default track; every file gets the same choice."""
+        self.read_audio_tracks(self.show_audio_tracks)
+
+    def change_audio_languages(self):
+        """Change the language of audio tracks in the selected files, in place; every file gets the same choice."""
+        self.read_audio_tracks(self.show_audio_languages)
+
+    def show_audio_languages(self, results):
+        if not results or self.last_cancelled:
+            return
+        readable = [(target, tracks) for target, tracks, _ in results if tracks]
+        skipped = [(target.path.name, tr("Not changed"), error or tr("It has no audio tracks."))
+                   for target, tracks, error in results if not tracks]
+        if not readable:
+            QMessageBox.warning(self, tr("Audio languages"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            return
+        dialog = AudioLanguagesDialog([(target.path.name, tracks) for target, tracks in readable], self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        work = []
+        for (target, _), (name, changes, reason) in zip(readable, dialog.plans()):
+            if reason:
+                skipped.append((name, tr("Not changed"), reason))
+            else:
+                work.append((target, changes))
+
+        def change_all(control):
+            outcomes = []
+            for number, (target, changes) in enumerate(work):
+                if control.cancelled:
+                    break
+                control.report(number, len(work))
+                control.describe(file=target.path.name, index=number, count=len(work), percent=0)
+                try:
+                    set_audio_languages(target.path, changes)
+                except RuntimeError as error:
+                    outcomes.append((target, tr("Failed"), str(error), None))
+                    continue
+                outcomes.append((target, tr("Done"), "", read_media_details(target.path)))
+            return outcomes
+
+        self.run_job(plural(len(work), "Change the audio languages of {v0} file", "Change the audio languages of {v0} files").format(v0=len(work)),
+                     [target for target, _ in work], change_all, lambda outcomes, cancelled: self.audio_languages_changed(outcomes, skipped))
+
+    def audio_languages_changed(self, outcomes, skipped):
+        self.audio_tracks_changed(outcomes, skipped, "Audio languages",
+                                  ("Changed the audio languages of {v0} file.", "Changed the audio languages of {v0} files."))
 
     def show_audio_tracks(self, results):
         if not results or self.last_cancelled:
@@ -1491,7 +1547,8 @@ class ReviewTabs:
         self.run_job(plural(len(work), "Remove audio tracks from {v0} file", "Remove audio tracks from {v0} files").format(v0=len(work)),
                      [target for target, _, _ in work], change_all, lambda outcomes, cancelled: self.audio_tracks_changed(outcomes, skipped))
 
-    def audio_tracks_changed(self, outcomes, skipped):
+    def audio_tracks_changed(self, outcomes, skipped, title="Remove audio tracks",
+                             words=("Changed the audio tracks of {v0} file.", "Changed the audio tracks of {v0} files.")):
         for target, result, _, details in outcomes:
             if result == tr("Done") and details is not None:
                 old = self.proposal(target)
@@ -1501,9 +1558,9 @@ class ReviewTabs:
                     target.filename = new
         self.finish_job([target for target, *_ in outcomes])
         done = sum(result == tr("Done") for _, result, _, _ in outcomes)
-        summary = plural(done, "Changed the audio tracks of {v0} file.", "Changed the audio tracks of {v0} files.").format(v0=done)
+        summary = plural(done, *words).format(v0=done)
         rows = [(target.path.name, result, details) for target, result, details, _ in outcomes] + skipped
         if len(rows) > 1 or done != len(rows):
-            self.show_results("Remove audio tracks", summary, rows)
+            self.show_results(title, summary, rows)
         else:
             self.statusBar().showMessage(summary, 8000)

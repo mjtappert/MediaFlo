@@ -1098,6 +1098,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
+        menu.addAction(tr("Audio languages…"), self.change_audio_languages)
         menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         self.fill_episode_order_menu(menu.addMenu(tr("Episode order")))
