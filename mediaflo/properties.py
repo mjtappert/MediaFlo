@@ -75,6 +75,23 @@ def bitrate_text(value):
         return "Unknown"
 
 
+def size_text(size):
+    """A file size such as 4.37 GiB, 734.2 MiB, or 12 KiB."""
+    if size >= 1024 ** 3:
+        return f"{size / 1024 ** 3:,.2f} GiB"
+    if size >= 1024 ** 2:
+        return f"{size / 1024 ** 2:,.1f} MiB"
+    return f"{size / 1024:,.0f} KiB"
+
+
+def file_size_text(path):
+    """The size of the file at `path`, or "" when it cannot be read."""
+    try:
+        return size_text(os.path.getsize(path))
+    except OSError:
+        return ""
+
+
 def media_property_sections(data):
     container = data.get("format") or {}
     try:

@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.10.7
+
+Change the language of audio tracks without re-encoding, and see each video's file size.
+
+### Changes you'll notice
+
+- **Audio languages.** The new **Audio languages…** button in the Match tab's File card, also in the file list's right-click menu, changes the language of audio tracks, such as a German track marked English or a track with no language. Choose a language for each kind of track in the selected files, or type a three-letter code such as `jpn`; every selected file with that kind of track gets it. Nothing is re-encoded or copied: an MP4 has only the bytes holding each language rewritten and keeps its size, and an MKV is edited in place with mkvpropedit. MediaFlo reads the languages back afterwards, and puts an MP4 back as it was if they are not right.
+- **File size.** The File card's summary now ends with the video's size, such as `1080p · H264 · AC3 5.1 · ENG · 4.37 GiB`.
+
 ## 1.10.6
 
 A tray icon in the bar's own color, and MediaFlo says it is not affiliated with Plex, Jellyfin, or Kodi.

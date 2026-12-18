@@ -14,7 +14,7 @@ from mutagen.mp4 import MP4, MP4Cover
 from PySide6.QtWidgets import QApplication, QDialog, QLabel
 
 from mediaflo import audio_tracks
-from mediaflo.dialogs import AudioTracksDialog
+from mediaflo.dialogs import AudioLanguagesDialog, AudioTracksDialog
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.mkv import tool as mkv_tool
 from mediaflo.properties import probe_media
@@ -170,6 +170,64 @@ class RemoveAudioTracksTests(unittest.TestCase):
                          ["video", "audio"])
 
 
+@unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
+class AudioLanguageTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    def languages(self, path):
+        return [track["language"] for track in audio_tracks.audio_tracks(probe_media(path))]
+
+    def test_mp4_has_only_its_language_bytes_changed(self):
+        video = make_video(self.folder / "movie.mp4")
+        tags = MP4(video)
+        tags["©nam"] = ["Pilot"]
+        tags.save()
+        original = video.read_bytes()
+        aac, ac3 = audio_tracks.audio_tracks(probe_media(video))
+        audio_tracks.set_audio_languages(video, {aac["index"]: "ger", ac3["index"]: ""})
+        self.assertEqual(self.languages(video), ["ger", ""])
+        changed = video.read_bytes()
+        self.assertEqual(len(changed), len(original))
+        self.assertLessEqual(sum(a != b for a, b in zip(original, changed)), 4)
+        self.assertEqual(MP4(video)["©nam"], ["Pilot"])
+        self.assertEqual(list(self.folder.iterdir()), [video])
+
+    def test_mp4_is_put_back_when_the_languages_do_not_read_back(self):
+        video = make_video(self.folder / "movie.mp4")
+        original = video.read_bytes()
+        data = probe_media(video)
+        with patch("mediaflo.audio_tracks.probe_media", side_effect=[data, data]), self.assertRaisesRegex(RuntimeError, "put back"):
+            audio_tracks.set_audio_languages(video, {1: "jpn"})
+        self.assertEqual(video.read_bytes(), original)
+
+    def test_bad_codes_and_unknown_tracks_change_nothing(self):
+        video = make_video(self.folder / "movie.mp4")
+        original = video.read_bytes()
+        for changes in ({1: "English"}, {1: "EN"}, {9: "jpn"}):
+            with self.assertRaises(RuntimeError):
+                audio_tracks.set_audio_languages(video, changes)
+        self.assertEqual(video.read_bytes(), original)
+
+    @unittest.skipUnless(mkv_tool("mkvpropedit"), "mkvpropedit is needed")
+    def test_mkv_is_edited_in_place(self):
+        video = make_video(self.folder / "movie.mkv", ["-metadata", "title=Pilot"])
+        aac, ac3 = audio_tracks.audio_tracks(probe_media(video))
+        audio_tracks.set_audio_languages(video, {ac3["index"]: "fre"})
+        self.assertEqual(self.languages(video), ["eng", "fre"])
+        self.assertEqual(list(self.folder.iterdir()), [video])
+        self.assertEqual((probe_media(video)["format"].get("tags") or {}).get("title"), "Pilot")
+
+    def test_only_tracks_whose_language_changes_are_planned(self):
+        aac = {"index": 1, "codec": "aac", "language": "eng", "channels": 2, "title": ""}
+        ac3 = {"index": 2, "codec": "ac3", "language": "", "channels": 6, "title": ""}
+        kind = audio_tracks.track_kind
+        self.assertEqual(audio_tracks.plan_languages([aac, ac3], {kind(aac): "eng", kind(ac3): "spa"}), ({2: "spa"}, ""))
+        self.assertEqual(audio_tracks.plan_languages([aac], {kind(ac3): "spa"})[0], {})
+
+
 class AudioTracksDialogTests(unittest.TestCase):
     AAC = {"index": 1, "codec": "aac", "codec_text": "AAC", "language": "eng", "channels": 2, "channels_text": "2.0", "title": "",
            "bitrate": "", "default": True}
@@ -241,6 +299,20 @@ class AudioTracksDialogTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
 
+    def test_languages_dialog_applies_one_choice_per_kind_to_every_file(self):
+        dialog = AudioLanguagesDialog(self.season())
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual([chooser.currentData() for chooser in dialog.choosers], ["eng", "eng"])
+        self.assertFalse(dialog.change_button.isEnabled())
+        dialog.choosers[1].setCurrentIndex(dialog.choosers[1].findData("ger"))
+        self.assertEqual([plan[1:] for plan in dialog.plans()], [({2: "ger"}, "")] * 3 + [({}, "Its audio tracks already have these languages.")])
+        self.assertEqual(dialog.summary.text(), "3 files will change.")
+        dialog.choosers[0].setEditText("JPN")
+        self.assertEqual(dialog.plans()[3][1], {1: "jpn"})
+        dialog.choosers[0].setEditText("Klingon")
+        self.assertFalse(dialog.change_button.isEnabled())
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
 class WindowTests(unittest.TestCase):
     @classmethod
@@ -294,6 +366,29 @@ class WindowTests(unittest.TestCase):
         rows = results.call_args.args[2]
         self.assertEqual([row[:2] for row in rows], [("e01.mp4", "Done"), ("e02.mp4", "Done"), ("e03.mp4", "Not changed")])
         self.assertEqual(rows[2][2], "It would have no audio tracks left.")
+
+
+    def test_selected_files_get_the_chosen_audio_language_and_the_file_card_shows_their_size(self):
+        from mediaflo.core import Item
+        first, second = make_video(self.folder / "e01.mp4"), make_video(self.folder / "e02.mkv")
+        self.window.items = [Item(first), Item(second)]
+        self.window.refresh()
+        self.window.table.selectAll()
+        self.window.current = self.window.items[0]
+
+        def choose(dialog):
+            dialog.choosers[1].setCurrentIndex(dialog.choosers[1].findData("spa"))
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(AudioLanguagesDialog, "exec", new=choose), patch("mediaflo.ui.ResultsDialog"):
+            self.window.change_audio_languages()
+            self.wait()
+            self.wait()
+        expected = ["eng", "spa"] if mkv_tool("mkvpropedit") else ["eng", "eng"]
+        self.assertEqual([track["language"] for track in audio_tracks.audio_tracks(probe_media(first))], ["eng", "spa"])
+        self.assertEqual([track["language"] for track in audio_tracks.audio_tracks(probe_media(second))], expected)
+        self.window.update_file_summary()
+        self.assertIn(f"{first.stat().st_size / 1024:,.0f} KiB", self.window.file_summary.text())
 
 
 if __name__ == "__main__":
