@@ -62,6 +62,7 @@ class ArtTile(QFrame):
         more.setToolTip(tr("More ways to choose this image"))
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
+        self.menu = menu
         if crops:
             menu.addAction(tr("Adjust the square…"), lambda: self.adjust.emit(self.key))
         menu.addAction(tr("Choose from the matched source…"), lambda: self.browse.emit(self.key))

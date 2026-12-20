@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
+from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -311,6 +311,51 @@ class BatchWorkflowTests(unittest.TestCase):
             self.app.processEvents()
             time.sleep(0.01)
         self.assertFalse(self.window.busy or self.window.jobs.active, "Background task did not finish")
+
+    def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
+        from PySide6.QtQuickWidgets import QQuickWidget
+
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path)
+        self.window.items = [item]
+        self.window.current = item
+        self.window.refresh()
+        self.window.load_current()
+        self.app.processEvents()
+
+        self.assertEqual(self.window.inspector_view.status(), QQuickWidget.Status.Ready)
+        self.assertEqual(self.window.inspector_view.errors(), [])
+        self.assertTrue(self.window.review_bridge.state["hasItem"])
+        self.assertEqual(len(self.window.review_bridge.state["metadata"]["fields"]), len(self.window.editors))
+
+        self.window.review_bridge.setField("title", "Updated title")
+        self.window.review_bridge.setLocked("genre", True)
+        self.window.review_bridge.setTab(1)
+        self.window.save_current()
+        self.assertEqual(item.values["title"], "Updated title")
+        self.assertIn("genre", item.locks)
+        self.assertEqual(self.window.review_bridge.state["tab"], 1)
+
+        for index in (2, 3, 0):
+            self.window.review_bridge.setTab(index)
+            self.app.processEvents()
+            self.assertEqual(self.window.review_bridge.state["tab"], index)
+
+        self.window.resize(1400, 850)
+        self.window.review_bridge.setTab(1)
+        self.app.processEvents()
+        scroll = self.window.inspector_view.root.findChild(QQuickItem, "inspectorScroll")
+        self.assertIsNotNone(scroll)
+        self.assertGreater(scroll.property("contentHeight"), scroll.height())
+        position = QPointF(self.window.inspector_view.width() - 40, self.window.inspector_view.height() - 50)
+        global_position = QPointF(self.window.inspector_view.mapToGlobal(QPoint(int(position.x()), int(position.y()))))
+        event = QWheelEvent(position, global_position, QPoint(0, 0), QPoint(0, -120),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.ScrollUpdate, False)
+        QApplication.sendEvent(self.window.inspector_view, event)
+        self.app.processEvents()
+        self.assertGreaterEqual(scroll.property("contentY"), 100)
 
     def test_input_folder_is_shared_persisted_and_cancellation_does_not_change_it(self):
         videos = self.folder / "Videos"
@@ -638,7 +683,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("has no DVD order for this show", results.call_args.args[2][0][2])
         self.window.table.selectRow(0)
         self.assertEqual(self.window.episode_order_label.text(), "Episode order: DVD release")
-        self.assertTrue(self.window.episode_order_label.isVisibleTo(self.window))
+        self.assertEqual(self.window.review_bridge.state["match"]["episodeOrder"], "Episode order: DVD release")
         # With one show's files selected, the menu also lists every order that show has.
         menu = QMenu()
         self.window.fill_episode_order_menu(menu)

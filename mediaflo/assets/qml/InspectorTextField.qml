@@ -1,0 +1,35 @@
+import QtQuick
+
+Rectangle {
+    id: root
+    property string text: ""
+    property string placeholder: ""
+    property bool enabled: true
+    property int preferredHeight: 36
+    signal accepted(string value)
+    implicitHeight: preferredHeight
+    radius: 8
+    color: theme.window
+    border.width: input.activeFocus ? 1 : 0
+    border.color: theme.accent
+    opacity: enabled ? 1 : 0.48
+    TextInput {
+        id: input
+        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+        text: root.text
+        color: theme.text
+        font.pixelSize: 13
+        verticalAlignment: TextInput.AlignVCenter
+        selectByMouse: true
+        enabled: root.enabled
+        clip: true
+        onEditingFinished: root.accepted(text)
+    }
+    Text {
+        anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+        visible: input.text === "" && !input.activeFocus
+        text: root.placeholder
+        color: theme.muted
+        font.pixelSize: 13
+    }
+}

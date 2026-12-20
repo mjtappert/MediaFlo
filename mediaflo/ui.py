@@ -1570,6 +1570,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             headline = {"running": tr("Being written"), "written": tr("Written")}.get(writing, tr("Waiting to be written"))
             set_banner(self.lock_banner, "ready" if writing == "written" else "rename", headline,
                        tr("You can edit this file again once its job finishes."))
+        self.sync_review()
 
     @Slot()
     def jobs_changed(self):

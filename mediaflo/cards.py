@@ -21,6 +21,9 @@ def banner_label():
 
 def set_banner(label, level, headline, details=""):
     from .subtitle_cards import tint
+    label.setProperty("bannerLevel", level)
+    label.setProperty("bannerHeadline", headline)
+    label.setProperty("bannerDetails", details)
     label.setText(f"<b>{html.escape(headline)}</b>" + (f"<br>{html.escape(details).replace(chr(10), '<br>')}" if details else ""))
     label.setStyleSheet(f"QLabel {{ background: {tint(level, 0.16)}; border-left: 4px solid {tint(level, 1)};"
                         f" border-radius: 6px; padding: 9px 12px; }}")

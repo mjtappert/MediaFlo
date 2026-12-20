@@ -33,10 +33,15 @@ from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
                          match_url, read_image_file, subtitle_kind)
+from .quick import QuickPanel
+from .review_view import ReviewBridge
 
 
 class ReviewTabs:
     def build_inspector(self):
+        self.review_controls = QWidget(self)
+        self.review_controls.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        self.review_controls.hide()
         self.details = QTabWidget()
         self.details.setObjectName("inspector")
         self.details.tabBar().setObjectName("inspectorTabs")
@@ -68,7 +73,23 @@ class ReviewTabs:
         self.review_stack = QStackedWidget()
         self.review_stack.addWidget(self.placeholder)
         self.review_stack.addWidget(self.review_page)
-        return self.review_stack
+        controller_layout = QVBoxLayout(self.review_controls)
+        controller_layout.setContentsMargins(0, 0, 0, 0)
+        controller_layout.addWidget(self.review_stack)
+        self.review_controls.setFixedSize(1, 1)
+
+        self.review_bridge = ReviewBridge(self, self)
+        self.details.currentChanged.connect(self.review_bridge.sync)
+        self.inspector_view = QuickPanel("Inspector", "review", {"review": self.review_bridge})
+        self.inspector_view.setAccessibleName(tr("File review"))
+        self.review_bridge.panel = self.inspector_view
+        self.review_bridge.sync()
+        return self.inspector_view
+
+    def sync_review(self):
+        bridge = getattr(self, "review_bridge", None)
+        if bridge is not None:
+            bridge.sync()
 
     def mark_inspector_tab(self, index=None):
         """Show the active inspector tab in the full text colour and the others muted."""
@@ -200,6 +221,7 @@ class ReviewTabs:
         self.track_names_action = tracks_menu.addAction(tr("Track names…"), self.change_track_names)
         self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
         tracks_menu.setToolTipsVisible(True)
+        self.tracks_menu = tracks_menu
         self.tracks_button = QPushButton(tr("Tracks ▾"))
         self.tracks_button.setToolTip(tr("Remove audio tracks, or change track languages, flags, and names, without re-encoding."))
         self.tracks_button.setMenu(tracks_menu)
@@ -371,6 +393,7 @@ class ReviewTabs:
         visible = item is not None and item.matched and item.kind in ("tv", "movie") and item.tmdb_id is not None and not sidecar_kind(item.path)
         self.poster_group.setVisible(visible)
         if not visible:
+            self.sync_review()
             return
         posters_on = appsettings.poster_kinds(self.settings)
         kinds_on, names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
@@ -426,6 +449,7 @@ class ReviewTabs:
             tile.show_state(name, caption, status, on, image, placeholder)
         if missing:
             self.load_art_previews(item, missing)
+        self.sync_review()
 
     def art_destination(self, item, which):
         """(folder, stem) where `item`'s image of the kind `which` goes once applied, or None."""
@@ -603,6 +627,7 @@ class ReviewTabs:
         """The Match tab's banner and match card: what the file is matched to, and how sure the match is."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         source = SOURCE_NAMES.get(item.match_source, "")
         self.match_card.setVisible(item.matched)
@@ -644,6 +669,7 @@ class ReviewTabs:
         self.episode_order_label.setText(tr("Episode order: {v0}").format(v0=item.episode_order_name or tr("Chosen order")) if ordered else "")
         self.episode_order_label.setVisible(ordered)
         self.update_file_summary()
+        self.sync_review()
 
     def fill_cleanup_menu(self, menu):
         """Clean up the selected files' subtitles: the usual fixes together, or one fix at a time."""
@@ -966,6 +992,7 @@ class ReviewTabs:
         background the first time the file is shown, so its media properties need not be opened to see them."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         kind = sidecar_kind(item.path)
         self.properties_button.setEnabled(not kind)
@@ -973,10 +1000,12 @@ class ReviewTabs:
         if kind:
             self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
                                       else tr("An image listed on its own: applying it only renames it."))
+            self.sync_review()
             return
         if item.media is None:
             self.file_summary.setText(tr("Reading video details…"))
             self.read_file_details(item)
+            self.sync_review()
             return
         details = item.media
         layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
@@ -986,6 +1015,7 @@ class ReviewTabs:
                                                layout_state[1] if layout_state else "") if part)
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
         self.file_summary.setToolTip(layout_state[2] if layout_state else "")
+        self.sync_review()
 
     def read_file_details(self, item):
         """Read one file's video details without stopping the window; a file being written waits until it is done."""
@@ -1012,6 +1042,7 @@ class ReviewTabs:
     def update_field_states(self):
         item = self.current
         if item is None:
+            self.sync_review()
             return
         # A subtitle or image has no tags, so its fields only show what it was matched to.
         sidecar = bool(sidecar_kind(item.path))
@@ -1052,6 +1083,7 @@ class ReviewTabs:
                        ", ".join(changed) + ". " + tr("Keep leaves a field as it is in the file."))
         else:
             set_banner(self.metadata_banner, "muted", tr("The file's tags stay as they are"), tr("Edit a field to change it, or match the file to fill them in."))
+        self.sync_review()
 
     def reset_field(self, name):
         item = self.current
@@ -1106,6 +1138,7 @@ class ReviewTabs:
         self.update_poster_controls()
         self.update_artwork_scope()
         if item is None:
+            self.sync_review()
             return
         sidecar = bool(sidecar_kind(item.path))
         self.artwork_lock.setEnabled(not sidecar)
@@ -1118,6 +1151,7 @@ class ReviewTabs:
             self.artwork_hint.setText("")
             set_banner(self.artwork_banner, "muted", tr("No artwork for this file"),
                        tr("Subtitles and images listed on their own are only renamed."))
+            self.sync_review()
             return
         locked = self.artwork_lock.isChecked()
         choice = item.artwork_choice
@@ -1167,6 +1201,7 @@ class ReviewTabs:
         else:
             set_banner(self.artwork_banner, "muted", tr("The artwork stays as it is") if item.existing_artwork else tr("No artwork"),
                        tr("Browse, choose a file, or grab a frame to add one.") if not item.existing_artwork else "")
+        self.sync_review()
 
     def choose_local_artwork(self):
         item = self.current
@@ -1322,11 +1357,13 @@ class ReviewTabs:
         else:
             self.subtitle_hint.setText(tr("If a subtitle's language, CC/SDH, or Forced was read wrongly, change it on its card."))
         self.subtitle_list.set_entries(entries, self.current.subtitle_overrides)
+        self.sync_review()
 
     def update_inspector_header(self):
         """Name the file being reviewed, what it will be called, and what it is matched to."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         parts = []
         if item.filename and item.filename != item.path.name:
@@ -1337,9 +1374,11 @@ class ReviewTabs:
             parts.append(html.escape(tr("not matched yet")))
         muted = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
         self.inspector_header.setText(f"<b>{html.escape(item.path.name)}</b><br><span style='color: {muted}'>{' · '.join(parts)}</span>")
+        self.sync_review()
 
     def show_subtitle_banner(self, level, headline, details=""):
         set_banner(self.subtitle_banner, level, headline, details)
+        self.sync_review()
 
     def override_subtitle(self, entry, **changes):
         """Use a language or CC/SDH chosen by hand for a subtitle of the current file. With several files selected,

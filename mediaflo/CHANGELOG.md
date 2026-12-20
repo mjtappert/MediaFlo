@@ -20,6 +20,7 @@ Change subtitle flags and track names in place, find and fix common problems wit
 - **Smoother artwork chooser.** Artwork is shown as cards that lift as you point at them, with each image's size and language, and thumbnails and the large preview fade in as they arrive.
 - **Clearer match results.** Each result in **Choose matches** is a card with its poster, title and year, source, the start of its overview, and a coloured badge for how well its title matches; the selection slides from one result to the next.
 - **Refreshed main window.** The file list sits in a darker rounded well with quiet uppercase headings; each file is a card, and the selected one has an accent outline. The step trail shows numbered steps with the current one filled in, and buttons, chips, tabs, and cards have softer outlines and slightly smaller text.
+- **QML review inspector.** Match, Metadata, Artwork, and Subtitles now use the same QML presentation, while the existing Python workflows remain in place. The File card keeps track edits in one **Tracks ▾** menu, artwork-save options use pill switches, and mouse-wheel scrolling moves a useful distance per notch.
 - **Works in a half-screen window.** When the window is narrow, as when it is tiled to half a screen, the details go under the file list, the buttons above the list wrap onto a second row instead of being squeezed until their text is cut off, the step trail shows only the current step's name, and the name column narrows so Size and Subtitles stay in view. The window can now be made much narrower.
 
 ## 1.10.7
