@@ -1,6 +1,7 @@
 """The main window: the file list, its toolbar and filters, settings, and background tasks. The review tabs,
 naming, matching, and applying live in the ui_* modules it is built from."""
 
+import html
 import os
 import shlex
 import shutil
@@ -18,10 +19,13 @@ from . import __version__, appsettings, automation, autostart, keystore, library
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, ResultsDialog
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, ResultsDialog
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .history import History
+from .fileops import same_drive
+from .inplace import fast_start as is_fast_start
+from .properties import size_text
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout, size_words
@@ -41,6 +45,14 @@ from .ui_review import ReviewTabs
 
 # Other modules and tests import these helpers from here.
 __all__ = ["MainWindow", "gather_candidates", "linked_subtitle_labels"]
+
+
+def file_size(item):
+    """A listed file's size in bytes, or 0 when it cannot be read."""
+    try:
+        return item.path.stat().st_size
+    except OSError:
+        return 0
 
 
 class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
@@ -134,9 +146,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         title.setObjectName("appTitle")
         header.addWidget(title)
         header.addSpacing(18)
-        steps = QLabel(tr("1 Add files  ›  2 Match  ›  3 Review names, artwork, and subtitles  ›  4 Apply"))
-        steps.setObjectName("subtitle")
-        header.addWidget(steps)
+        # Each step shows the files at that step, with how many there are; the first one with files is in bold.
+        self.steps = QLabel()
+        self.steps.setObjectName("subtitle")
+        self.steps.setTextFormat(Qt.TextFormat.RichText)
+        self.steps.setToolTip(tr("Click a step to show the files at that step"))
+        self.steps.linkActivated.connect(self.go_to_step)
+        header.addWidget(self.steps)
+        self.update_steps(self.group_counts())
         header.addStretch()
         undo_button = QPushButton(tr("Undo…"))
         undo_button.setToolTip(tr("Undo changes MediaFlo made to files"))
@@ -289,6 +306,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.fast_start_action = more_menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fast_start_action.setToolTip(tr("Write the selected MP4s again with their index first, so they play while they download or stream. "
                                              "No match is needed, and nothing else about them changes."))
+        self.health_action = more_menu.addAction(tr("Health check…"), self.health_check)
+        self.health_action.setToolTip(tr("Look for files that are not fast start, audio with no language, no single default audio track, "
+                                         "or duplicates, and fix them in one go."))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
@@ -338,6 +358,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.sort_combo.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
         for label, value in (("Original name A–Z", "original_asc"), ("Original name Z–A", "original_desc"),
                              ("Proposed name A–Z", "new_asc"), ("Proposed name Z–A", "new_desc"),
+                             ("Size, largest first", "size_desc"), ("Size, smallest first", "size_asc"),
                              ("Queue order", "queue")):
             self.sort_combo.addItem(tr(label), value)
         self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
@@ -361,6 +382,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         header_state = self.settings.value("queue/header_state_v2")
         if isinstance(header_state, QByteArray):
             table_header.restoreState(header_state)
+            # A layout saved before the Size column existed gets it at its end; it goes before Subtitles instead, once.
+            if not self.settings.value("queue/size_column", False, type=bool):
+                table_header.moveSection(table_header.visualIndex(5), table_header.visualIndex(3))
+        self.settings.setValue("queue/size_column", True)
         # A layout saved by 1.0.0 still shows the check box column, which selecting files replaced.
         table_header.setMinimumSectionSize(24)
         self.table.setColumnHidden(0, True)
@@ -646,9 +671,69 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
-                          ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit)):
+                          ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(slot)
+
+    def palette_actions(self):
+        """(name, shortcut, function) for each command the command palette offers."""
+        return [
+            (tr("Add files…"), "Ctrl+O", self.add_files), (tr("Scan folder…"), "Ctrl+Shift+O", self.add_folder),
+            (tr("Match selected…"), "Ctrl+M", self.find_matches), (tr("Match all"), "Ctrl+Shift+M", self.match_all),
+            (tr("Apply selected files"), "Ctrl+Return", self.apply_checked), (tr("Undo…"), "", self.undo_changes),
+            (tr("Edit fields…"), "Ctrl+E", self.batch_edit), (tr("Batch rename…"), "Ctrl+B", self.batch_rename),
+            (tr("Media properties…"), "", self.show_media_properties), (tr("Compare tracks…"), "", self.show_track_comparison),
+            (tr("Remove audio tracks…"), "", self.change_audio_tracks), (tr("Audio languages…"), "", self.change_audio_languages),
+            (tr("Subtitle tracks…"), "", self.change_subtitle_tracks), (tr("Track names…"), "", self.change_track_names),
+            (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
+            (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
+            (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
+            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Settings"), "Ctrl+,", self.configure),
+            *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
+        ]
+
+    def show_command_palette(self):
+        if self.busy:
+            return
+        palette = CommandPalette(self.palette_actions(), self)
+        palette.move(self.geometry().center().x() - palette.width() // 2, self.geometry().top() + 80)
+        if palette.exec() == QDialog.DialogCode.Accepted and palette.chosen is not None:
+            palette.chosen()
+
+    def show_filter(self, key):
+        self.filter_buttons[key].setChecked(True)
+        self.apply_queue_filter()
+
+    def go_to_step(self, step):
+        """Show the files at a step of the trail: Add files opens the file picker; the others filter the list."""
+        if step == "add":
+            self.add_files()
+        elif step == "review":
+            counts = self.group_counts()
+            self.show_filter("attention" if counts["attention"] and not counts["check"] else "check")
+        else:
+            self.show_filter(step)
+
+    def group_counts(self):
+        counts = {key: 0 for key, _ in QUEUE_FILTERS}
+        for item in self.items:
+            counts["all"] += 1
+            counts[getattr(self, "queue_groups", {}).get(id(item), "match")] += 1
+        return counts
+
+    def update_steps(self, counts):
+        steps = [("add", tr("Add files"), counts["all"]), ("match", tr("Match"), counts["match"]),
+                 ("review", tr("Review names, artwork, and subtitles"), counts["check"] + counts["attention"]),
+                 ("ready", tr("Apply"), counts["ready"])]
+        # The step to work on next: the first after adding that has files, or adding when the list is empty.
+        current = next((key for key, _, count in steps[1:] if count), "add" if not counts["all"] else "")
+        parts = []
+        for number, (key, words, count) in enumerate(steps, 1):
+            text = f"{number} {html.escape(words)}" + (f" · {count}" if count and key != "add" else "")
+            color = self.palette().color(QPalette.ColorRole.Text if key == current else QPalette.ColorRole.PlaceholderText).name()
+            style = f"color: {color}; text-decoration: none;" + (" font-weight: 700;" if key == current else "")
+            parts.append(f"<a href='{key}' style='{style}'>{text}</a>")
+        self.steps.setText("&nbsp;&nbsp;›&nbsp;&nbsp;".join(parts))
 
     def save_queue_splitter(self, *args):
         self.settings.setValue("layout/split_state", self.splitter.saveState())
@@ -979,6 +1064,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 if column == 4:
                     cell.setData(PILL_ROLE, (level, state))
                 self.table.setItem(row, column, cell)
+            size = file_size(item)
+            size_cell = QTableWidgetItem(size_text(size) if size else "")
+            size_cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            size_cell.setToolTip(tr("{v0} bytes").format(v0=f"{size:,}") if size else "")
+            self.table.setItem(row, 5, size_cell)
         self.table.blockSignals(False)
         self.table.set_empty(not self.items)
         self.clear_queue_action.setEnabled(bool(self.items))
@@ -1038,10 +1128,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def apply_queue_filter(self, *_args):
         """Show only the files in the chosen group whose names contain the filter text, and count each group."""
-        counts = {key: 0 for key, _ in QUEUE_FILTERS}
-        for item in self.items:
-            counts["all"] += 1
-            counts[self.queue_groups.get(id(item), "match")] += 1
+        counts = self.group_counts()
+        self.update_steps(counts)
         for key, label in QUEUE_FILTERS:
             button = self.filter_buttons[key]
             button.setText(f"{tr(label)}  {counts[key]}")
@@ -1079,6 +1167,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.apply_count.setText(tr("{v0} of {v1} selected · Ctrl+A selects all").format(v0=len(selected), v1=len(self.items)) if self.items else "")
         self.apply_button.setText(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)) if selected else tr("Apply selected files"))
         self.apply_button.setEnabled(bool(selected))
+        rewrites = self.full_writes(selected)
+        tip = tr("Write the selected files (Ctrl+Return)")
+        if rewrites:
+            total = sum(size for _, size in rewrites)
+            tip += "\n\n" + plural(len(rewrites), "{v0} file is written again in full, {v1} in all:", "{v0} files are written again in full, {v1} in all:").format(
+                v0=len(rewrites), v1=size_text(total)) + "\n" + "\n".join(f"• {reason}" for reason in sorted({reason for reason, _ in rewrites}))
+            self.apply_count.setText(self.apply_count.text() + " · " + tr("copies {v0}").format(v0=size_text(total)))
+        elif selected:
+            tip += "\n\n" + tr("Every selected file is changed in place or renamed; nothing is copied.")
+        self.apply_button.setToolTip(tip)
         if not self.items:
             self.summary_label.setText(tr("No files in the list"))
             return
@@ -1088,6 +1186,28 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if needs_check:
             text += tr(" · {v0} to check").format(v0=needs_check)
         self.summary_label.setText(text)
+
+    def full_writes(self, items):
+        """[(why, size)] for the files applying writes again in full rather than changing in place or renaming: tags
+        written to a copy (Settings → Save location), MP4s made fast start, and files moved to another drive. Rare MP4
+        layouts that cannot be changed in place are copied too, and are only found when applying."""
+        in_place = self.settings.value("output/write_in_place", True, type=bool)
+        keep_fast_start = appsettings.keep_fast_start(self.settings)
+        destination, _layout = self.output_location()
+        found = []
+        for item in items:
+            if sidecar_kind(item.path) or not item.matched:
+                continue
+            size = file_size(item)
+            if not size:
+                continue
+            if destination and not same_drive(item.path, destination):
+                found.append((tr("moved to another drive"), size))
+            elif not in_place:
+                found.append((tr("tags are written to a copy, as Settings → Save location says"), size))
+            elif keep_fast_start and is_fast_start(item.path) is False:
+                found.append((tr("made fast start"), size))
+        return found
 
     def show_queue_menu(self, position):
         rows = self.selected_rows()
@@ -1099,6 +1219,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         menu.addAction(tr("Audio languages…"), self.change_audio_languages)
+        menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
+        menu.addAction(tr("Track names…"), self.change_track_names)
         menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         self.fill_episode_order_menu(menu.addMenu(tr("Episode order")))
@@ -1200,6 +1322,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.items.sort(key=lambda item: positions.get(id(item), len(positions)))
         elif choice.startswith("original"):
             self.items.sort(key=lambda item: natural_filename_key(item.path.name), reverse=choice.endswith("desc"))
+        elif choice.startswith("size"):
+            self.items.sort(key=file_size, reverse=choice.endswith("desc"))
         else:
             self.items.sort(key=lambda item: natural_filename_key(item.filename), reverse=choice.endswith("desc"))
         self.refresh_queue_order()

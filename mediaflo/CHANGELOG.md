@@ -1,5 +1,23 @@
 # Change notes
 
+## 1.11.0
+
+Change subtitle flags and track names in place, find and fix common problems with a health check, run any command from Ctrl+K, and see file sizes and progress at a glance.
+
+### Changes you'll notice
+
+- **Tracks menu.** The File card's audio buttons are now one **Tracks ▾** menu: Remove audio tracks, Audio languages, Subtitle tracks, and Track names.
+- **Subtitle tracks.** Change the language of embedded subtitles and turn their Default, Forced, and SDH flags on or off, in place with nothing re-encoded. MP4 files keep a language and default only; forced and SDH need an MKV.
+- **Track names.** Rename or clear the names of audio and subtitle tracks in MKV files, such as `Encoded by …`, in place.
+- **Undo for track changes.** Changes to audio languages, subtitle tracks, and track names now appear in **Undo…**, which puts the earlier values back.
+- **Languages from subtitles.** When an audio track has no language and a file's subtitles are all in one language, Audio languages offers to use it.
+- **Health check.** **More ▾ → Health check…** finds MP4s that are not fast start, audio with no language, no single default audio track, and likely duplicates, with a button to fix or select each kind.
+- **Command palette.** Press **Ctrl+K**, type part of a command, and press Enter.
+- **Size column.** The file list shows each video's size and can be sorted by size.
+- **Step trail.** The steps at the top show how many files are at each step and take you to them when clicked.
+- **What Apply copies.** The count beside Apply says how much will be written again in full, and its tooltip says which files and why.
+- **Drop zone.** The empty list is a clear drop target that lights up while you drag files over it.
+
 ## 1.10.7
 
 Change the language of audio tracks without re-encoding, and see each video's file size.

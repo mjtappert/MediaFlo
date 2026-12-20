@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mutagen.mp4 import MP4
 
@@ -112,6 +113,17 @@ class UndoTests(unittest.TestCase):
         _, problems = self.undo_latest()
         self.assertEqual(problems, [])
         self.assertTrue(original.exists())
+
+    def test_track_changes_can_be_undone(self):
+        video = self.folder / "movie.mp4"
+        video.touch()
+        self.history.record("Changed tracks of 1 file(s)", [{"original": str(video), "current": str(video), "renames": [], "created": [],
+                                                            "tags": None, "had_artwork": False, "artwork": None,
+                                                            "tracks": {1: {"language": "eng", "default": True}}}])
+        with patch("mediaflo.audio_tracks.edit_tracks") as edit:
+            _, problems = self.undo_latest()
+        self.assertEqual(problems, [])
+        edit.assert_called_once_with(video, {1: {"language": "eng", "default": True}})
 
     def test_changes_are_kept_for_thirty_days_by_default(self):
         for number in range(12):

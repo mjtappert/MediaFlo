@@ -1866,3 +1866,119 @@ FRENCH.update({
     "Malay": "Malais", "Filipino": "Filipino", "Catalan": "Catalan", "Basque": "Basque", "Galician": "Galicien",
     "Welsh": "Gallois", "Irish": "Irlandais", "Latin": "Latin",
 })
+
+# Tracks menu, subtitle tracks, track names, health check, command palette, step trail, and Size column.
+FRENCH.update({
+    "Click a step to show the files at that step": "Cliquez sur une étape pour afficher ses fichiers",
+    "Health check…": "Bilan de santé…",
+    "Health check": "Bilan de santé",
+    "Look for files that are not fast start, audio with no language, no single default audio track, or duplicates, and fix them in one go.":
+        "Repérer les fichiers non optimisés pour la lecture rapide, l'audio sans langue, l'absence d'une seule piste audio par défaut ou les doublons, et les corriger d'un coup.",
+    "Subtitle tracks…": "Pistes de sous-titres…",
+    "Track names…": "Noms des pistes…",
+    "Subtitle tracks": "Pistes de sous-titres",
+    "Track names": "Noms des pistes",
+    "Match all": "Tout associer",
+    "Add files": "Ajouter des fichiers",
+    "Review names, artwork, and subtitles": "Vérifier les noms, les images et les sous-titres",
+    "Every selected file is changed in place or renamed; nothing is copied.":
+        "Chaque fichier sélectionné est modifié sur place ou renommé ; rien n'est copié.",
+    "moved to another drive": "déplacé vers un autre disque",
+    "copies {v0}": "copie {v0}",
+    "tags are written to a copy, as Settings → Save location says":
+        "les balises sont écrites dans une copie, comme l'indique Paramètres → Emplacement d'enregistrement",
+    "Show: {v0}": "Afficher : {v0}",
+    "{v0} file is written again in full, {v1} in all:": "{v0} fichier est réécrit en entier, {v1} au total :",
+    "{v0} files are written again in full, {v1} in all:": "{v0} fichiers sont réécrits en entier, {v1} au total :",
+    "made fast start": "optimisé pour la lecture rapide",
+    "Set the language and the default, forced, and SDH flags of embedded subtitles, in place.":
+        "Définir la langue et les indicateurs par défaut, forcé et SDH des sous-titres intégrés, sur place.",
+    "Rename or clear the names of audio and subtitle tracks in MKV files, in place.":
+        "Renommer ou effacer les noms des pistes audio et de sous-titres des fichiers MKV, sur place.",
+    "Tracks ▾": "Pistes ▾",
+    "Remove audio tracks, or change track languages, flags, and names, without re-encoding.":
+        "Supprimer des pistes audio, ou changer la langue, les indicateurs et les noms des pistes, sans réencodage.",
+    "It has no embedded subtitle tracks.": "Il n'a aucune piste de sous-titres intégrée.",
+    "Add videos to the list to check them.": "Ajoutez des vidéos à la liste pour les vérifier.",
+    "Checking files…": "Vérification des fichiers…",
+    "Same length and size or proposed name as {v0}": "Même durée et même taille ou même nom proposé que {v0}",
+    "Selected {v0} file that looks like a duplicate.": "{v0} fichier qui semble être un doublon a été sélectionné.",
+    "Selected {v0} files that look like duplicates.": "{v0} fichiers qui semblent être des doublons ont été sélectionnés.",
+    "Embedded subtitles": "Sous-titres intégrés",
+    "Change a track's language or flags; what you leave as it is stays as it is in each file.":
+        "Changez la langue ou les indicateurs d'une piste ; ce que vous ne touchez pas reste tel quel dans chaque fichier.",
+    "Change subtitle tracks": "Modifier les pistes de sous-titres",
+    "Clear all names": "Effacer tous les noms",
+    "Remove every track name, so players show each track's language and format instead.":
+        "Supprimer tous les noms de piste, pour que les lecteurs affichent plutôt la langue et le format de chaque piste.",
+    "Change names": "Modifier les noms",
+    "Every file looks fine: fast start, with audio languages, one default audio track, and no duplicates.":
+        "Tous les fichiers semblent corrects : lecture rapide, langues audio, une seule piste audio par défaut et aucun doublon.",
+    "Commands": "Commandes",
+    "Type a command…": "Tapez une commande…",
+    "Search commands": "Rechercher des commandes",
+    "Nothing is re-encoded or copied: only the track details are changed, in the file itself. MP4 files keep a language and default only; forced and SDH need an MKV.":
+        "Rien n'est réencodé ni copié : seuls les détails des pistes changent, dans le fichier lui-même. Les MP4 ne gardent qu'une langue et l'indicateur par défaut ; forcé et SDH exigent un MKV.",
+    "Change a language or flag to change the files.": "Changez une langue ou un indicateur pour modifier les fichiers.",
+    "Track name": "Nom de piste",
+    "Tracks": "Pistes",
+    "No name": "Sans nom",
+    "Nothing is re-encoded or copied: only the names are changed, in the file itself.":
+        "Rien n'est réencodé ni copié : seuls les noms changent, dans le fichier lui-même.",
+    "None of the tracks in these files has a name.": "Aucune piste de ces fichiers n'a de nom.",
+    "Type a new name, or clear one, to change the files.": "Tapez un nouveau nom, ou effacez-en un, pour modifier les fichiers.",
+    "Problem": "Problème",
+    "The subtitles of these files are all in this language, so the audio may be too.":
+        "Les sous-titres de ces fichiers sont tous dans cette langue, l'audio l'est donc peut-être aussi.",
+    "An MP4 cannot hold forced or SDH flags.": "Un MP4 ne peut pas contenir les indicateurs forcé ou SDH.",
+    "Its subtitle tracks already are this way.": "Ses pistes de sous-titres sont déjà ainsi.",
+    "MP4 files are left alone: their track names cannot be changed without copying the file.":
+        "Les fichiers MP4 ne sont pas touchés : leurs noms de piste ne peuvent pas changer sans copier le fichier.",
+    "Found something to fix in {v0} file.": "Il y a quelque chose à corriger dans {v0} fichier.",
+    "Found something to fix in {v0} files.": "Il y a quelque chose à corriger dans {v0} fichiers.",
+    "Each fix acts on the files with that problem. Nothing is re-encoded; fixing the default audio track changes the file in place and can be undone.":
+        "Chaque correction agit sur les fichiers concernés. Rien n'est réencodé ; corriger la piste audio par défaut modifie le fichier sur place et peut être annulé.",
+    "MP4 files cannot hold this flag; it is set in the MKV files only.":
+        "Les fichiers MP4 ne peuvent pas contenir cet indicateur ; il n'est défini que dans les MKV.",
+    "New name for {v0}": "Nouveau nom pour {v0}",
+    "Track names in MP4 files cannot be changed in place.": "Les noms de piste des fichiers MP4 ne peuvent pas changer sur place.",
+    "None of its tracks has these names.": "Aucune de ses pistes ne porte ces noms.",
+    "Use {v0} (from subtitles)": "Utiliser {v0} (d'après les sous-titres)",
+    "Its index is at the end, so it cannot play until it has downloaded.":
+        "Son index est à la fin, il ne peut donc pas être lu avant d'être téléchargé.",
+    "None of its audio tracks is the default.": "Aucune de ses pistes audio n'est par défaut.",
+    "{v0} of its {v1} audio tracks have no language.": "{v0} de ses {v1} pistes audio n'ont pas de langue.",
+    "{v0} of its audio tracks are marked default.": "{v0} de ses pistes audio sont marquées par défaut.",
+    "Nothing to change.": "Rien à modifier.",
+    "An MP4 keeps only each track's language and default in a form that can be changed in place. Forced, hearing impaired, and track names can be changed in MKV files.":
+        "Un MP4 ne garde que la langue et l'indicateur par défaut de chaque piste sous une forme modifiable sur place. Forcé, malentendants et noms de piste se modifient dans les MKV.",
+    "The file's tracks changed since they were read. Try again.": "Les pistes du fichier ont changé depuis leur lecture. Réessayez.",
+    "The changes did not read back as expected. Open Media properties to check the file.":
+        "Les modifications ne se relisent pas comme prévu. Ouvrez Propriétés du média pour vérifier le fichier.",
+    "The changes did not read back as expected, so the file was put back as it was.":
+        "Les modifications ne se relisent pas comme prévu, le fichier a donc été remis comme avant.",
+    "The track {v0} could not be found in the file.": "La piste {v0} est introuvable dans le fichier.",
+    "Put back the earlier languages, flags, and names of its audio and subtitle tracks":
+        "Remettre les langues, indicateurs et noms précédents de ses pistes audio et de sous-titres",
+    "Could not put back the tracks of {v0}: {v1}": "Impossible de remettre les pistes de {v0} : {v1}",
+    "Audio with no language": "Audio sans langue",
+    "No single default audio track": "Pas une seule piste audio par défaut",
+    "Looks like a duplicate": "Semble être un doublon",
+    "Default": "Par défaut",
+    "SDH": "SDH",
+    "Fix default audio": "Corriger l'audio par défaut",
+    "Size, largest first": "Taille, les plus gros d'abord",
+    "Size, smallest first": "Taille, les plus petits d'abord",
+    "Fix the default audio track of {v0} file": "Corriger la piste audio par défaut de {v0} fichier",
+    "Fix the default audio track of {v0} files": "Corriger la piste audio par défaut de {v0} fichiers",
+    "Fixed the default audio track of {v0} file.": "Piste audio par défaut corrigée dans {v0} fichier.",
+    "Fixed the default audio track of {v0} files.": "Piste audio par défaut corrigée dans {v0} fichiers.",
+    "Change the subtitle tracks of {v0} file": "Modifier les pistes de sous-titres de {v0} fichier",
+    "Change the subtitle tracks of {v0} files": "Modifier les pistes de sous-titres de {v0} fichiers",
+    "Changed the subtitle tracks of {v0} file.": "Pistes de sous-titres modifiées dans {v0} fichier.",
+    "Changed the subtitle tracks of {v0} files.": "Pistes de sous-titres modifiées dans {v0} fichiers.",
+    "Change the track names of {v0} file": "Modifier les noms des pistes de {v0} fichier",
+    "Change the track names of {v0} files": "Modifier les noms des pistes de {v0} fichiers",
+    "Changed the track names of {v0} file.": "Noms des pistes modifiés dans {v0} fichier.",
+    "Changed the track names of {v0} files.": "Noms des pistes modifiés dans {v0} fichiers.",
+})

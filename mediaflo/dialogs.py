@@ -269,11 +269,45 @@ class AudioTracksDialog(QDialog):
         self.accept()
 
 
+def language_name(code):
+    """English (eng) for a listed code, or the code itself."""
+    name = dict(AUDIO_LANGUAGES).get(code)
+    return f"{tr(name)} ({code})" if name else code
+
+
+def language_chooser(current, accessible_name):
+    """An editable list of track languages, with Unknown language first, showing `current`."""
+    chooser = QComboBox()
+    chooser.setEditable(True)
+    chooser.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+    chooser.setAccessibleName(accessible_name)
+    chooser.addItem(tr("Unknown language"), "")
+    for code, _ in sorted(AUDIO_LANGUAGES, key=lambda language: tr(language[1])):
+        chooser.addItem(language_name(code), code)
+    index = chooser.findData(current)
+    if index < 0:
+        chooser.addItem(current, current)
+        index = chooser.count() - 1
+    chooser.setCurrentIndex(index)
+    chooser.setMinimumWidth(200)
+    return chooser
+
+
+def chosen_language(chooser):
+    """The language code a chooser holds: a listed language, or a typed code. None when it is neither."""
+    text = chooser.currentText().strip()
+    index = chooser.findText(text)
+    if index >= 0:
+        return chooser.itemData(index)
+    code = text.lower()
+    return code if code and valid_language(code) else None
+
+
 class AudioLanguagesDialog(QDialog):
     """Choose a new language for each kind of audio track in the selected files, such as making the AC3 5.1 track of
     every episode in a season German. The files are changed in place, without re-encoding or copying anything."""
 
-    def __init__(self, files, parent=None):
+    def __init__(self, files, parent=None, suggestions=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Audio languages"))
         self.resize(720, 480)
@@ -285,27 +319,25 @@ class AudioLanguagesDialog(QDialog):
         self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
         card = Card(tr("Audio tracks"), tr("Choose each track's language, or type a three-letter ISO 639-2 code such as eng."), label_width=0)
         self.choosers = []
+        self.suggestion_buttons = []
         for kind, example, count, _ in self.kinds:
             text = track_text(example, bitrate=len(files) == 1)
             if len(files) > 1:
                 text += " · " + tr("in {v0} of {v1} files").format(v0=count, v1=len(files))
             label = QLabel(text)
             label.setTextFormat(Qt.TextFormat.PlainText)
-            chooser = QComboBox()
-            chooser.setEditable(True)
-            chooser.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-            chooser.setAccessibleName(tr("Language of {v0}").format(v0=text))
-            chooser.addItem(tr("Unknown language"), "")
-            for code, name in sorted(AUDIO_LANGUAGES, key=lambda language: tr(language[1])):
-                chooser.addItem(f"{tr(name)} ({code})", code)
-            current = chooser.findData(example["language"])
-            if current < 0:
-                chooser.addItem(example["language"], example["language"])
-                current = chooser.count() - 1
-            chooser.setCurrentIndex(current)
-            chooser.setMinimumWidth(200)
+            chooser = language_chooser(example["language"], tr("Language of {v0}").format(v0=text))
             chooser.currentTextChanged.connect(lambda *_args: self.update_choices())
-            card.add_wide(row_of(chooser, label))
+            widgets = [chooser, label]
+            # A track of unknown language is offered the language its file's subtitles share, which is often right.
+            suggested = (suggestions or {}).get(kind, "")
+            if suggested and not example["language"]:
+                use = QPushButton(tr("Use {v0} (from subtitles)").format(v0=language_name(suggested)))
+                use.setToolTip(tr("The subtitles of these files are all in this language, so the audio may be too."))
+                use.clicked.connect(lambda _checked=False, box=chooser, code=suggested: box.setCurrentIndex(box.findData(code)))
+                self.suggestion_buttons.append(use)
+                widgets.insert(1, use)
+            card.add_wide(row_of(*widgets))
             self.choosers.append(chooser)
         layout.addWidget(card)
         layout.addWidget(hint(tr("Nothing is re-encoded or copied: only the language of each track is changed, in the file itself.")))
@@ -322,13 +354,7 @@ class AudioLanguagesDialog(QDialog):
 
     @staticmethod
     def chosen_code(chooser):
-        """The language code a chooser holds: a listed language, or a typed code. None when it is neither."""
-        text = chooser.currentText().strip()
-        index = chooser.findText(text)
-        if index >= 0:
-            return chooser.itemData(index)
-        code = text.lower()
-        return code if code and valid_language(code) else None
+        return chosen_language(chooser)
 
     def choices(self):
         """{track kind: new language code} for the kinds whose chooser holds a valid language."""
@@ -350,6 +376,305 @@ class AudioLanguagesDialog(QDialog):
         else:
             self.summary.setText(plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing))
         self.change_button.setEnabled(bool(changing) and not invalid)
+
+
+class SubtitleTracksDialog(QDialog):
+    """Set the language and the default, forced, and hearing impaired (SDH) flags of the subtitle tracks embedded in
+    the selected files, in place. Only what is changed here is written, so tracks that differ from file to file keep
+    what they have otherwise. An MP4 holds only a language and whether the track is on by default."""
+
+    FLAGS = (("default", "Default"), ("forced", "Forced"), ("hearing_impaired", "SDH"))
+
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Subtitle tracks"))
+        self.resize(780, 480)
+        # `files` holds (name, subtitle tracks, whether it is an MKV) for each readable selected file.
+        self.files = files
+        self.kinds = {}
+        for _, tracks, _ in files:
+            for track in tracks:
+                key = (track["codec"], track["language"], track["title"])
+                self.kinds.setdefault(key, [track, 0])[1] += 1
+        summary = files[0][0] if len(files) == 1 else plural(len(files), "{v0} selected file", "{v0} selected files").format(v0=len(files))
+        layout, bar = dialog_shell(self, tr("Subtitle tracks"), summary)
+        self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
+        card = Card(tr("Embedded subtitles"), tr("Change a track's language or flags; what you leave as it is stays as it is in each file."), label_width=0)
+        self.rows = []
+        any_mp4 = any(not mkv for *_, mkv in files)
+        for key, (example, count) in self.kinds.items():
+            text = " · ".join(part for part in (example["language"].upper() or tr("Unknown language"), example["codec_text"],
+                                                 f"“{example['title']}”" if example["title"] else "") if part)
+            if len(files) > 1:
+                text += " · " + tr("in {v0} of {v1} files").format(v0=count, v1=len(files))
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            chooser = language_chooser(example["language"], tr("Language of {v0}").format(v0=text))
+            row = {"key": key, "chooser": chooser, "boxes": {}, "touched": set()}
+            chooser.currentTextChanged.connect(lambda *_args, row=row: self.touch(row, "language"))
+            widgets = [chooser]
+            for field, words in self.FLAGS:
+                box = QCheckBox(tr(words))
+                box.setChecked(bool(example[field]))
+                box.toggled.connect(lambda _checked, row=row, field=field: self.touch(row, field))
+                if field != "default" and any_mp4:
+                    box.setToolTip(tr("MP4 files cannot hold this flag; it is set in the MKV files only."))
+                row["boxes"][field] = box
+                widgets.append(box)
+            widgets.append(label)
+            card.add_wide(row_of(*widgets))
+            self.rows.append(row)
+        layout.addWidget(card)
+        layout.addWidget(hint(tr("Nothing is re-encoded or copied: only the track details are changed, in the file itself. "
+                                 "MP4 files keep a language and default only; forced and SDH need an MKV.")))
+        layout.addStretch()
+        self.summary = hint("")
+        layout.addWidget(self.summary)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.change_button = self.buttons.addButton(tr("Change subtitle tracks"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
+        self.update_choices()
+
+    def touch(self, row, field):
+        row["touched"].add(field)
+        self.update_choices()
+
+    def chosen(self):
+        """{track kind: {field: value}} for what was changed; None when a typed language is not a valid code."""
+        chosen = {}
+        for row in self.rows:
+            values = {}
+            for field in row["touched"]:
+                if field == "language":
+                    code = chosen_language(row["chooser"])
+                    if code is None:
+                        return None
+                    values[field] = code
+                else:
+                    values[field] = row["boxes"][field].isChecked()
+            if values:
+                chosen[row["key"]] = values
+        return chosen
+
+    def plans(self):
+        """(name, {stream index: {field: value}}, why it is left alone) for each file."""
+        chosen = self.chosen() or {}
+        plans = []
+        for name, tracks, mkv in self.files:
+            edits, dropped = {}, False
+            for track in tracks:
+                wanted = chosen.get((track["codec"], track["language"], track["title"]), {})
+                edit = {field: value for field, value in wanted.items() if track[field] != value}
+                if not mkv and set(edit) - {"language", "default"}:
+                    dropped = True
+                    edit = {field: value for field, value in edit.items() if field in ("language", "default")}
+                if edit:
+                    edits[track["index"]] = edit
+            reason = "" if edits else tr("An MP4 cannot hold forced or SDH flags.") if dropped else tr("Its subtitle tracks already are this way.")
+            plans.append((name, edits, reason))
+        return plans
+
+    def update_choices(self):
+        if self.chosen() is None:
+            self.summary.setText(tr("Type a three-letter language code, such as eng, or choose a language from the list."))
+            self.change_button.setEnabled(False)
+            return
+        changing = sum(not reason for *_, reason in self.plans())
+        self.summary.setText(plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing) if changing
+                             else tr("Change a language or flag to change the files."))
+        self.change_button.setEnabled(bool(changing))
+
+
+class TrackNamesDialog(QDialog):
+    """Rename or clear the names of audio and subtitle tracks in the selected MKV files, in place: release groups
+    often leave names such as “Encoded by …” or “English-SDH-FULL” that players show in their track menus. Every
+    track with the same name gets the same new name."""
+
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Track names"))
+        self.resize(720, 520)
+        # `files` holds (name, [track state with its "index"], whether it is an MKV) for each readable selected file.
+        self.files = files
+        counts = {}
+        for _, tracks, mkv in files:
+            for track in tracks:
+                if track["name"] and mkv:
+                    counts[track["name"]] = counts.get(track["name"], 0) + 1
+        self.names = sorted(counts, key=str.casefold)
+        summary = files[0][0] if len(files) == 1 else plural(len(files), "{v0} selected file", "{v0} selected files").format(v0=len(files))
+        layout, bar = dialog_shell(self, tr("Track names"), summary)
+        self.shell_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.table = QTableWidget(len(self.names), 3)
+        self.table.setHorizontalHeaderLabels([tr("Track name"), tr("Tracks"), tr("New name")])
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.editors = []
+        for row, name in enumerate(self.names):
+            cell = QTableWidgetItem(name)
+            cell.setToolTip(name)
+            self.table.setItem(row, 0, cell)
+            self.table.setItem(row, 1, QTableWidgetItem(str(counts[name])))
+            editor = QLineEdit(name)
+            editor.setPlaceholderText(tr("No name"))
+            editor.setAccessibleName(tr("New name for {v0}").format(v0=name))
+            editor.textChanged.connect(lambda *_args: self.update_choices())
+            self.table.setCellWidget(row, 2, editor)
+            self.editors.append(editor)
+        layout.addWidget(self.table, 1)
+        clear = QPushButton(tr("Clear all names"))
+        clear.setToolTip(tr("Remove every track name, so players show each track's language and format instead."))
+        clear.clicked.connect(lambda: [editor.clear() for editor in self.editors])
+        layout.addWidget(row_of(clear))
+        if any(not mkv for *_, mkv in files):
+            layout.addWidget(hint(tr("MP4 files are left alone: their track names cannot be changed without copying the file.")))
+        layout.addWidget(hint(tr("Nothing is re-encoded or copied: only the names are changed, in the file itself.")))
+        self.summary = hint("")
+        layout.addWidget(self.summary)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.change_button = self.buttons.addButton(tr("Change names"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        bar.addStretch()
+        bar.addWidget(self.buttons)
+        self.update_choices()
+
+    def renames(self):
+        """{old name: new name} for the names that change."""
+        return {name: editor.text().strip() for name, editor in zip(self.names, self.editors) if editor.text().strip() != name}
+
+    def plans(self):
+        """(name, {stream index: {"name": new name}}, why it is left alone) for each file."""
+        renames = self.renames()
+        plans = []
+        for name, tracks, mkv in self.files:
+            if not mkv:
+                plans.append((name, {}, tr("Track names in MP4 files cannot be changed in place.")))
+                continue
+            edits = {track["index"]: {"name": renames[track["name"]]} for track in tracks if track["name"] in renames}
+            plans.append((name, edits, "" if edits else tr("None of its tracks has these names.")))
+        return plans
+
+    def update_choices(self):
+        if not self.names:
+            self.summary.setText(tr("None of the tracks in these files has a name."))
+            self.change_button.setEnabled(False)
+            return
+        changing = sum(not reason for *_, reason in self.plans())
+        self.summary.setText(plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing) if changing
+                             else tr("Type a new name, or clear one, to change the files."))
+        self.change_button.setEnabled(bool(changing))
+
+
+class HealthCheckDialog(QDialog):
+    """What the health check found in the list, with a button for each kind of fix. The fix chosen is in `action`."""
+
+    def __init__(self, rows, parent=None):
+        super().__init__(parent)
+        from .health import ISSUES
+        self.setWindowTitle(tr("Health check"))
+        self.resize(820, 520)
+        self.action = None
+        files = len({name for name, _, _ in rows})
+        summary = plural(files, "Found something to fix in {v0} file.", "Found something to fix in {v0} files.").format(v0=files) if rows \
+            else tr("Every file looks fine: fast start, with audio languages, one default audio track, and no duplicates.")
+        layout, bar = dialog_shell(self, tr("Health check"), summary)
+        self.table = QTableWidget(len(rows), 3)
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("Problem"), tr("Details")])
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        for row, (name, kind, details) in enumerate(rows):
+            for column, text in enumerate((name, tr(ISSUES[kind]), details)):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnToContents(1)
+        self.table.setColumnWidth(0, 300)
+        layout.addWidget(self.table, 1)
+        self.fix_buttons = {}
+        buttons = []
+        for kind, words in (("faststart", "Make fast start ({v0})"), ("languages", "Audio languages… ({v0})"),
+                            ("default", "Fix default audio ({v0})"), ("duplicate", "Select duplicates ({v0})")):
+            count = len({name for name, found, _ in rows if found == kind})
+            if not count:
+                continue
+            button = QPushButton(tr(words).format(v0=count))
+            button.clicked.connect(lambda _checked=False, kind=kind: self.choose(kind))
+            self.fix_buttons[kind] = button
+            buttons.append(button)
+        if buttons:
+            layout.addWidget(hint(tr("Each fix acts on the files with that problem. Nothing is re-encoded; fixing the default audio "
+                                     "track changes the file in place and can be undone.")))
+            layout.addWidget(row_of(*buttons))
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        bar.addStretch()
+        bar.addWidget(close)
+
+    def choose(self, kind):
+        self.action = kind
+        self.accept()
+
+
+class CommandPalette(QDialog):
+    """Ctrl+K: type a few letters of a command and press Enter to run it. `actions` holds (name, shortcut, function)."""
+
+    def __init__(self, actions, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Commands"))
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
+        self.resize(520, 380)
+        self.actions = actions
+        self.chosen = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Type a command…"))
+        self.search.setAccessibleName(tr("Search commands"))
+        self.search.textChanged.connect(self.fill)
+        self.search.installEventFilter(self)
+        layout.addWidget(self.search)
+        self.list = QListWidget()
+        self.list.itemActivated.connect(self.run)
+        layout.addWidget(self.list, 1)
+        self.fill()
+
+    def matching(self, text):
+        """The actions whose names hold every word typed, in their order."""
+        words = text.casefold().split()
+        return [action for action in self.actions if all(word in action[0].casefold() for word in words)]
+
+    def fill(self, *_args):
+        self.list.clear()
+        for name, shortcut, function in self.matching(self.search.text()):
+            entry = QListWidgetItem(f"{name}\t{shortcut}" if shortcut else name)
+            entry.setData(Qt.ItemDataRole.UserRole, function)
+            self.list.addItem(entry)
+        self.list.setCurrentRow(0)
+
+    def eventFilter(self, watched, event):
+        # Up and Down move through the list while typing, and Enter runs the command picked.
+        if watched is self.search and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+                step = 1 if event.key() == Qt.Key.Key_Down else -1
+                self.list.setCurrentRow(max(0, min(self.list.count() - 1, self.list.currentRow() + step)))
+                return True
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if self.list.currentItem() is not None:
+                    self.run(self.list.currentItem())
+                return True
+        return super().eventFilter(watched, event)
+
+    def run(self, entry):
+        self.chosen = entry.data(Qt.ItemDataRole.UserRole)
+        self.accept()
 
 
 def tile_icon(pixmap, size=150):
