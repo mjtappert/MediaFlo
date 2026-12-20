@@ -42,14 +42,14 @@ MediaFlo follows your desktop's light or dark theme, and on Omarchy its colour p
 | Choosing matches, with each result's poster, overview, how well its title matches, and the source it comes from. | |
 | ![Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected, in the dark theme](docs/screenshots/episode-order-dark.png) | ![Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected, in the light theme](docs/screenshots/episode-order-light.png) |
 | Matching files numbered in DVD order: each show uses its own DVD order, and every order the show has is listed under Selected. | |
-| ![Cleaning up subtitles: the fixes to run, and every change they make, before and after, each of which can be unticked, in the dark theme](docs/screenshots/clean-up-subtitles-dark.png) | ![Cleaning up subtitles: the fixes to run, and every change they make, before and after, each of which can be unticked, in the light theme](docs/screenshots/clean-up-subtitles-light.png) |
-| Cleaning up subtitles: the fixes to run, and every change they make, before and after, each of which can be unticked. | |
+| ![Subtitle cleanup: find and replace across subtitles, with a change preview and Show every line on, in the dark theme](docs/screenshots/clean-up-subtitles-dark.png) | ![Subtitle cleanup: find and replace across subtitles, with a change preview and Show every line on, in the light theme](docs/screenshots/clean-up-subtitles-light.png) |
+| Subtitle cleanup: find and replace across subtitles, with a change preview and Show every line on. | |
 | ![Settings: name templates with a live example, and labels filled in from each video, in the dark theme](docs/screenshots/settings-dark.png) | ![Settings: name templates with a live example, and labels filled in from each video, in the light theme](docs/screenshots/settings-light.png) |
 | Settings: name templates with a live example, and labels filled in from each video. | |
 | ![About: the credit each metadata source asks for, with its logo, in the dark theme](docs/screenshots/about-dark.png) | ![About: the credit each metadata source asks for, with its logo, in the light theme](docs/screenshots/about-light.png) |
 | About: the credit each metadata source asks for, with its logo. | |
-| ![Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches, in the dark theme](docs/screenshots/automation-dark.png) | ![Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches, in the light theme](docs/screenshots/automation-light.png) |
-| Settings → Automation: keep MediaFlo running in the tray, start it at login, and the folders it watches. | |
+| ![Settings → General: choose a theme and interface language, and control tray and startup behavior, in the dark theme](docs/screenshots/automation-dark.png) | ![Settings → General: choose a theme and interface language, and control tray and startup behavior, in the light theme](docs/screenshots/automation-light.png) |
+| Settings → General: choose a theme and interface language, and control tray and startup behavior. | |
 | ![Compare tracks, with the files that differ from the rest listed first, in the dark theme](docs/screenshots/compare-tracks-dark.png) | ![Compare tracks, with the files that differ from the rest listed first, in the light theme](docs/screenshots/compare-tracks-light.png) |
 | Compare tracks, with the files that differ from the rest listed first. | |
 
