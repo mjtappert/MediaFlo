@@ -273,7 +273,7 @@ class ThemeController(QObject):
         base = QApplication.font().pointSizeF() if QApplication.instance() and QApplication.font().pointSizeF() > 0 else 10
         selected = mix(background, QColor(accent), 0.28).name()
         field = palette.color(QPalette.ColorRole.Base).name()
-        handle = mix(background, foreground, 0.32).name()
+        handle = mix(background, foreground, 0.62).name()
         arrow = mix(background, foreground, 0.78).name()
         up = chevron_image(arrow, "up").as_posix()
         tick = check_image(accent).as_posix()
@@ -385,11 +385,12 @@ class ThemeController(QObject):
             QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {panel}; }}
             QSpinBox::up-arrow {{ image: url({up}); width: 12px; height: 12px; }}
             QSpinBox::down-arrow {{ image: url({down}); width: 12px; height: 12px; }}
-            QScrollBar:vertical {{ background: transparent; width: 14px; margin: 2px 2px 2px 0; }}
-            QScrollBar:horizontal {{ background: transparent; height: 14px; margin: 0 2px 2px 2px; }}
-            QScrollBar::handle:vertical {{ background: {handle}; min-height: 36px; margin: 0 3px; border-radius: 4px; }}
-            QScrollBar::handle:horizontal {{ background: {handle}; min-width: 36px; margin: 3px 0; border-radius: 4px; }}
+            QScrollBar:vertical {{ background: {border}; width: 18px; margin: 2px 2px 2px 0; border-radius: 8px; }}
+            QScrollBar:horizontal {{ background: {border}; height: 18px; margin: 0 2px 2px 2px; border-radius: 8px; }}
+            QScrollBar::handle:vertical {{ background: {handle}; min-height: 36px; margin: 0 2px; border-radius: 6px; }}
+            QScrollBar::handle:horizontal {{ background: {handle}; min-width: 36px; margin: 2px 0; border-radius: 6px; }}
             QScrollBar::handle:hover {{ background: {muted}; }}
+            QScrollBar::handle:pressed {{ background: {foreground.name()}; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: 0; background: none; }}
             QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
             QLineEdit[changed="true"], QTextEdit[changed="true"] {{ border: 2px solid {accent}; }}

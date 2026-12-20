@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The file list. `files` holds a row per file (see queue_view.py); `queue` carries clicks, keys, drops, and column
 // changes back to Python, and gives the columns in their order with their widths. `bolts` maps a level to the
@@ -177,7 +178,7 @@ FocusScope {
         ListView {
             id: list
             objectName: "files"
-            anchors { fill: parent; topMargin: root.headerHeight; leftMargin: root.inset; rightMargin: root.inset; bottomMargin: root.inset }
+            anchors { fill: parent; topMargin: root.headerHeight; leftMargin: root.inset; rightMargin: root.inset + queueBar.implicitWidth; bottomMargin: root.inset }
             clip: true
             focus: true
             model: files
@@ -186,6 +187,14 @@ FocusScope {
             cacheBuffer: 400
             onHeightChanged: if (root.keptRow >= 0 && root.keptRow < count) positionViewAtIndex(root.keptRow, ListView.Contain)
             onMovementStarted: root.keptRow = -1
+            ScrollBar.vertical: MediaScrollBar {
+                id: queueBar
+                objectName: "queueScrollbar"
+                parent: list.parent
+                x: list.x + list.width
+                y: list.y
+                height: list.height
+            }
 
             Keys.onPressed: event => {
                 event.accepted = queue.key(event.key, event.modifiers, Math.floor(list.height / root.rowHeight) - 1)
@@ -270,7 +279,10 @@ FocusScope {
                                 anchors { fill: parent; topMargin: 6; bottomMargin: 6; rightMargin: 6 }
                                 radius: 8
                                 visible: cell.key === "subtitles" && row.concern
-                                color: row.concernTint
+                                // A faint wash and outline, so the pill drawn on it in the same colour stays readable.
+                                color: Qt.rgba(row.concernTint.r, row.concernTint.g, row.concernTint.b, subtitleHover.hovered ? 0.16 : 0.09)
+                                border.width: 1
+                                border.color: Qt.rgba(row.concernTint.r, row.concernTint.g, row.concernTint.b, 0.45)
                             }
 
                             Pill {
@@ -439,40 +451,12 @@ FocusScope {
             }
         }
 
-        // A thin scroll bar that shows while the list moves.
-        Rectangle {
-            anchors.right: parent.right
-            anchors.rightMargin: 2
-            width: 4
-            radius: 2.5
-            color: theme.muted
-            visible: list.visibleArea.heightRatio < 1
-            opacity: list.moving || scrollHover.containsMouse ? 0.75 : 0.35
-            y: root.headerHeight + 4 + list.visibleArea.yPosition * (list.height - 8)
-            height: Math.max(24, list.visibleArea.heightRatio * (list.height - 8))
-            Behavior on opacity { NumberAnimation { duration: 200 } }
-            MouseArea {
-                id: scrollHover
-                anchors.fill: parent
-                anchors.margins: -4
-                hoverEnabled: true
-                property real startY: 0
-                property real startContent: 0
-                onPressed: mouse => { startY = mapToItem(root, 0, mouse.y).y; startContent = list.contentY }
-                onPositionChanged: mouse => {
-                    if (pressed) {
-                        var moved = mapToItem(root, 0, mouse.y).y - startY
-                        list.contentY = Math.max(0, Math.min(list.contentHeight - list.height,
-                                                             startContent + moved / list.visibleArea.heightRatio))
-                    }
-                }
-            }
-        }
-
         // The empty list: a dashed outline around how to start, which lights up while files are dragged over it.
         Item {
+            id: empty
             anchors.fill: parent
             anchors.topMargin: root.headerHeight
+            clip: true
             visible: list.count === 0
             opacity: visible ? 1 : 0
             Canvas {
@@ -503,13 +487,22 @@ FocusScope {
                     function onDroppingChanged() { outline.requestPaint() }
                 }
             }
+            // The whole welcome, measured to see whether it fits inside the outline.
+            Text {
+                id: fullWelcome
+                visible: false
+                width: parent.width - 60
+                textFormat: Text.RichText
+                wrapMode: Text.WordWrap
+                text: queue.welcome
+            }
             Text {
                 anchors.centerIn: parent
                 width: parent.width - 60
                 horizontalAlignment: Text.AlignHCenter
                 textFormat: Text.RichText
                 wrapMode: Text.WordWrap
-                text: queue.welcome
+                text: fullWelcome.implicitHeight <= empty.height - 56 ? queue.welcome : queue.welcomeShort
                 color: root.dropping ? theme.text : theme.muted
                 scale: root.dropping ? 1.04 : 1
                 Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }

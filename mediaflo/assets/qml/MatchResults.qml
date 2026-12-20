@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The results for one file in the match review: "Leave unchanged" first, then each result as a card with its poster,
 // title, source, overview, and how closely it matches. Python fills `results` (title, detail, overview, level, pill,
@@ -27,6 +28,7 @@ Item {
         currentIndex: -1
         keyNavigationEnabled: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: MediaScrollBar { id: resultsBar }
         highlightMoveDuration: 180
         highlightResizeDuration: 180
         onCurrentIndexChanged: if (currentIndex >= 0) root.picked(currentIndex)
@@ -50,7 +52,7 @@ Item {
             required property string poster
             required property bool leave
             readonly property bool current: ListView.isCurrentItem
-            width: list.width
+            width: list.width - resultsBar.implicitWidth - 4
             height: leave ? 56 : 92
 
             Rectangle {

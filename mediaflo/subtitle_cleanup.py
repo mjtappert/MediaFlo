@@ -47,6 +47,10 @@ class Cleaned:
     text: str
     changes: list = field(default_factory=list)
     utf8: bool = True
+    # The cues as they end up, each keeping its number from the file as read.
+    cues: list = field(default_factory=list)
+    # Each cue's text as read, by number, before any fix.
+    originals: dict = field(default_factory=dict)
 
 
 def parse(text):
@@ -452,16 +456,35 @@ def timestamp(value):
 
 
 def fix_name(key):
-    """What a change is called: a fix's name, or Your edit for text typed in the preview."""
-    return FIXES[key][0] if key in FIXES else "Your edit"
+    """What a change is called: a fix's name, Find and replace, or Your edit for text typed in the preview."""
+    return FIXES[key][0] if key in FIXES else "Find and replace" if key == "find_replace" else "Your edit"
+
+
+def find_pattern(find, match_case=False, whole_word=False):
+    """A pattern for `find` as typed: literal text, any case unless `match_case`, and only as a whole word when
+    `whole_word`."""
+    pattern = re.escape(find)
+    if whole_word:
+        pattern = r"(?<!\w)" + pattern + r"(?!\w)"
+    return re.compile(pattern, 0 if match_case else re.IGNORECASE)
+
+
+def find_and_replace(lines, pairs):
+    """`lines` with each of `pairs`, [(find, replace, match_case, whole_word)], replaced in turn, a line at a time."""
+    for find, replacement, match_case, whole_word in pairs:
+        if find:
+            pattern = find_pattern(find, match_case, whole_word)
+            lines = [pattern.sub(lambda _match: replacement, line) for line in lines]
+    return lines
 
 
 def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
     """Clean SRT bytes with the fixes in `fixes`, keys of FIXES, leaving out the (cue, fix) pairs in `skip`. Returns
     Cleaned with the new text and every change. `options` holds what some fixes need: "ignored_words", a set of
     words spelling leaves alone; "replacements", [(find, replace)]; and for timing, "shift_ms" and "frame_rates",
-    (from, to). `edits` holds text typed for cues, by cue number, which becomes their text after the fixes, as a change
-    of its own, "edit"."""
+    (from, to); and "find_replace", [(find, replace, match_case, whole_word)], run after the fixes as a change of its
+    own, "find_replace". `edits` holds text typed for cues, by cue number, which becomes their text after the fixes,
+    as a change of its own, "edit"."""
     options = options or {}
     text, utf8 = decode(data)
     changes = []
@@ -472,6 +495,7 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
             text, utf8 = repaired, True
     newline = "\r\n" if "\r\n" in text else "\n"
     cues = parse(text)
+    originals = {cue.number: "\n".join(cue.lines) for cue in cues}
     context = {"language": language, "note_evidence": note_evidence(cues) if "music" in fixes else set(),
                "repeated_words": repeated_unknown_words(cues, language) if "spelling" in fixes else set(),
                "ignored_words": {word.lower() for word in options.get("ignored_words", ())},
@@ -484,6 +508,11 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
             if fixed != cue.lines:
                 changes.append(Change(cue.number, key, "\n".join(cue.lines), "\n".join(fixed)))
                 cue.lines = fixed
+        if (cue.number, "find_replace") not in skip:
+            replaced = find_and_replace(cue.lines, options.get("find_replace", ()))
+            if replaced != cue.lines:
+                changes.append(Change(cue.number, "find_replace", "\n".join(cue.lines), "\n".join(replaced)))
+                cue.lines = replaced
         # Text typed for the cue comes last, right after its fixes, so it is listed with them.
         edited = (edits or {}).get(cue.number)
         if edited is not None and (cue.number, "edit") not in skip:
@@ -515,7 +544,7 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
                 continue
             kept.append(cue)
         cues = kept
-    return Cleaned(render(cues, newline) if changes else text, changes, utf8)
+    return Cleaned(render(cues, newline) if changes else text, changes, utf8, cues, originals)
 
 
 def repair_mojibake(text):

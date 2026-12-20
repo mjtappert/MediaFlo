@@ -5,8 +5,10 @@ Rectangle {
     property string text: ""
     property string placeholder: ""
     property bool enabled: true
+    property bool echoMode: false
     property int preferredHeight: 36
     signal accepted(string value)
+    signal submitted(string value)
     implicitHeight: preferredHeight
     radius: 8
     color: theme.window
@@ -23,7 +25,9 @@ Rectangle {
         selectByMouse: true
         enabled: root.enabled
         clip: true
+        echoMode: root.echoMode ? TextInput.Password : TextInput.Normal
         onEditingFinished: root.accepted(text)
+        onAccepted: root.submitted(text)
     }
     Text {
         anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }

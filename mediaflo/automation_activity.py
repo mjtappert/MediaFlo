@@ -5,13 +5,12 @@ window; a look that found nothing new is only mentioned as the last look, so a q
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QDialogButtonBox, QPushButton, QTreeWidget, QTreeWidgetItem
+from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
-from .cards import banner_label, dialog_shell, set_banner
 from .core import path_key
 from .i18n import plural, tr
-from .queue_table import PILL_ROLE, QueueDelegate
+from .quick import QuickPanel, RowModel
 
 # The colour and words for each state automation.run_pass reports, and "stopped" for a file a failed look left.
 STATES = {"settling": ("muted", "Still being written"), "listed": ("muted", "In your list"), "set_aside": ("orange", "Set aside"),
@@ -141,90 +140,122 @@ def status(log, enabled, paused, owner, next_look):
 
 
 class ActivityDialog(QDialog):
-    """The looks of this session and each file in them, updated as they go. Run now and Pause act as the same items in
-    the tray's menu do."""
+    """Hosts the QML activity view and keeps actions on the existing automation controller."""
+
+    changed = Signal()
 
     def __init__(self, window):
         super().__init__(window)
         self.window = window
         self.setWindowTitle(tr("Automation activity"))
         self.resize(940, 540)
-        layout, bar = dialog_shell(self, tr("Automation activity"),
-                                   tr("What automation is doing now, file by file, and what its recent looks through the watched folders did. "
-                                      "Looks that found nothing new are not listed. Kept until MediaFlo is closed."))
-        self.banner = banner_label()
-        layout.addWidget(self.banner)
-        self.tree = QTreeWidget()
-        self.tree.setObjectName("automationActivity")
-        self.tree.setItemDelegate(QueueDelegate(self.tree))
-        self.tree.setHeaderLabels([tr("File"), tr("Status"), tr("Details")])
-        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.tree.setUniformRowHeights(True)
-        self.tree.setColumnWidth(0, 340)
-        self.tree.setColumnWidth(1, 160)
-        self.tree.itemExpanded.connect(lambda item: self.collapsed.discard(item.data(0, Qt.ItemDataRole.UserRole)))
-        self.tree.itemCollapsed.connect(lambda item: self.collapsed.add(item.data(0, Qt.ItemDataRole.UserRole)))
-        layout.addWidget(self.tree, 1)
-        # The looks closed by hand, by id(); the newest and the running one open otherwise.
-        self.collapsed = set()
-        self.run_button = QPushButton(tr("Run now"))
-        self.run_button.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
-        self.run_button.clicked.connect(lambda: window.run_automation(manual=True))
-        self.pause_button = QPushButton()
-        self.pause_button.clicked.connect(lambda: window.pause_automation(not window.automation_paused))
-        self.retry_button = QPushButton(tr("Look again"))
-        self.retry_button.setToolTip(tr("Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you."))
-        self.retry_button.clicked.connect(window.look_again)
-        self.clear_button = QPushButton(tr("Clear"))
-        self.clear_button.setToolTip(tr("Remove the finished looks from the list. Files and Undo are not changed."))
-        self.clear_button.clicked.connect(window.automation_log.clear)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.close)
-        bar.addWidget(self.run_button)
-        bar.addWidget(self.pause_button)
-        bar.addWidget(self.retry_button)
-        bar.addWidget(self.clear_button)
-        bar.addStretch()
-        bar.addWidget(buttons)
-        # The window refreshes it as automation moves on.
+        self.setMinimumSize(510, 390)
+        self.expanded = {}
+        self.override_paths = {}
+        self._state = {}
+        self.labels = {key: tr(text) for key, text in {
+            "title": "Automation activity",
+            "intro": "What automation is doing now, file by file, and what its recent looks through the watched folders did. "
+                     "Looks that found nothing new are not listed. Kept until MediaFlo is closed.",
+            "empty": "Nothing yet. Each look that finds new files is listed here.",
+            "run": "Run now", "retry": "Look again", "clear": "Clear", "close": "Close", "override": "Try now…",
+            "runTip": "Look through the watched folders now and apply what can be applied on its own.",
+            "retryTip": "Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you.",
+            "clearTip": "Remove the finished looks from the list. Files and Undo are not changed.",
+            "overrideTip": "Skip the waiting period for this file once.",
+        }.items()}
+        self.model = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canOverride"), self)
         self.refresh()
+        self.view = QuickPanel("AutomationActivity", "automation", {
+            "activity": self, "activityRows": self.model, "words": self.labels,
+        }, self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        return self._state
 
     def refresh(self):
         level, headline, details, _ = self.window.automation_status()
-        set_banner(self.banner, level, headline, details)
+        log = self.window.automation_log
         enabled = self.window.automation_action.isEnabled()
-        self.run_button.setEnabled(enabled and self.window.automation_log.current is None)
-        self.pause_button.setEnabled(enabled)
-        self.retry_button.setEnabled(self.run_button.isEnabled())
-        self.pause_button.setText(tr("Resume automation") if self.window.automation_paused else tr("Pause automation"))
-        self.clear_button.setEnabled(any(not look.running for look in self.window.automation_log.looks))
-        scroll = self.tree.verticalScrollBar().value()
-        self.tree.blockSignals(True)
-        self.tree.clear()
-        for number, look in enumerate(self.window.automation_log.looks):
+        idle = log.current is None and self.window.automation_worker is None
+        state = {"level": level, "headline": headline, "details": details, "canRun": enabled and idle,
+                 "canPause": enabled, "pause": tr("Resume automation") if self.window.automation_paused else tr("Pause automation"),
+                 "canClear": any(not look.running for look in log.looks)}
+        self.expanded = {look: self.expanded[look] for look in log.looks if look in self.expanded}
+        seen = set()
+        self.override_paths.clear()
+        rows = []
+        for number, look in enumerate(log.looks):
+            expanded = self.expanded.get(look, number == 0 or look.running)
             words = tr("Looking now…") if look.running else look.summary
             if look.manual:
                 words = tr("{v0} (run by hand)").format(v0=words)
-            heading = QTreeWidgetItem([f"{clock(look.started)}  ·  {words}", "", ""])
-            heading.setData(0, Qt.ItemDataRole.UserRole, id(look))
-            heading.setToolTip(0, words)
-            font = heading.font(0)
-            font.setBold(True)
-            heading.setFont(0, font)
-            for path, state, why in look.files.values():
-                state_level, state_words = STATES.get(state, ("muted", state))
-                row = QTreeWidgetItem([path.name, tr(state_words), why])
-                row.setData(1, PILL_ROLE, (state_level, tr(state_words)))
-                row.setToolTip(0, str(path))
-                row.setToolTip(2, why)
-                heading.addChild(row)
-            self.tree.addTopLevelItem(heading)
-            heading.setFirstColumnSpanned(True)
-            heading.setExpanded((number == 0 or look.running) and id(look) not in self.collapsed)
-        if not self.window.automation_log.looks:
-            empty = QTreeWidgetItem([tr("Nothing yet. Each look that finds new files is listed here.")])
-            empty.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.tree.addTopLevelItem(empty)
-            empty.setFirstColumnSpanned(True)
-        self.tree.blockSignals(False)
-        self.tree.verticalScrollBar().setValue(scroll)
+            rows.append(dict(heading=True, key=str(id(look)), label=f"{clock(look.started)}  ·  {words}",
+                             expanded=expanded, level=look.level, status="", details="", path="", canOverride=False))
+            for key, (path, file_state, why) in look.files.items():
+                can_override = file_state == "settling" and key not in seen
+                seen.add(key)
+                if not expanded:
+                    continue
+                if can_override:
+                    self.override_paths[str(path)] = path
+                state_level, state_words = STATES.get(file_state, ("muted", file_state))
+                rows.append(dict(heading=False, key="", label=path.name, expanded=False, level=state_level,
+                                 status=tr(state_words), details=why, path=str(path), canOverride=can_override))
+        if rows != self.model.rows:
+            self.model.set_rows(rows)
+        if state != self._state:
+            self._state = state
+            self.changed.emit()
+
+    @Slot(str)
+    def toggleLook(self, key):
+        for number, look in enumerate(self.window.automation_log.looks):
+            if str(id(look)) == key:
+                self.expanded[look] = not self.expanded.get(look, number == 0 or look.running)
+                self.refresh()
+                break
+
+    @Slot()
+    def runNow(self):
+        self.window.run_automation(manual=True)
+
+    @Slot()
+    def lookAgain(self):
+        self.window.look_again()
+
+    @Slot()
+    def togglePause(self):
+        self.window.pause_automation(not self.window.automation_paused)
+
+    @Slot()
+    def clearHistory(self):
+        self.window.automation_log.clear()
+
+    @Slot(str)
+    def tryNow(self, name):
+        self.refresh()
+        path = self.override_paths.get(name)
+        if path is None or not self._state["canRun"]:
+            self.overrideUnavailable()
+            return
+        answer = QMessageBox.question(
+            self, tr("Skip the waiting period?"),
+            tr("Only continue if this file is finished copying or downloading:\n\n{v0}\n\n"
+               "Automation will run a normal look, but skip the waiting period for this file once. "
+               "It may rename, move, or edit the file.").format(v0=path),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.refresh()
+            if self._state["canRun"] and name in self.override_paths:
+                self.window.run_automation(manual=True, bypass_settle=path)
+            else:
+                self.overrideUnavailable()
+
+    def overrideUnavailable(self):
+        QMessageBox.information(self, tr("Automation"), tr("This file can no longer be tried now. Check its latest status."))

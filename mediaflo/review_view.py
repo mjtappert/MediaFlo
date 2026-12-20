@@ -40,9 +40,11 @@ class ReviewBridge(QObject):
 
     @staticmethod
     def banner(label):
+        # A hidden banner keeps the text it last showed, so it is passed on only while shown.
+        shown = not label.isHidden()
         return {
             "level": label.property("bannerLevel") or "muted",
-            "headline": label.property("bannerHeadline") or "",
+            "headline": (label.property("bannerHeadline") or "") if shown else "",
             "details": label.property("bannerDetails") or "",
         }
 
@@ -115,9 +117,9 @@ class ReviewBridge(QObject):
                 "meta": meta, "overview": w.match_overview.text(), "poster": self.image("match-poster", w.match_poster.pixmap()),
                 "episodeOrder": w.episode_order_label.text(), "query": w.query.text(),
                 "kind": w.kind.currentData(), "season": w.season.value(), "episode": w.episode.value(),
-                "episodeVisible": item.kind == "tv", "fileSummary": w.file_summary.text(),
+                "episodeVisible": w.kind.currentData() == "tv", "fileSummary": w.file_summary.text(),
                 "source": source, "matchUrl": match_url(item) or "",
-                "propertiesEnabled": w.properties_button.isEnabled(), "compareEnabled": w.compare_tracks_button.isEnabled(),
+                "propertiesEnabled": w.properties_button.isEnabled(), "audioLanguagesEnabled": w.audio_languages_button.isEnabled(),
                 "tracksEnabled": w.tracks_button.isEnabled(),
             },
             "metadata": {
@@ -304,8 +306,8 @@ class ReviewBridge(QObject):
         self.window.show_media_properties()
 
     @Slot()
-    def compareTracks(self):
-        self.window.show_track_comparison()
+    def audioLanguages(self):
+        self.window.change_audio_languages()
 
     @Slot()
     def showTracks(self):

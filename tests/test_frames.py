@@ -109,10 +109,10 @@ class FrameGrabDialogTests(unittest.TestCase):
 
     def test_starts_a_fifth_of_the_way_in_shows_a_preview_and_takes_the_full_frame(self):
         dialog = self.dialog()
-        self.assertEqual(dialog.slider.value(), int(self.info["duration"] * 0.2))
-        self.assertTrue(dialog.scope_choice.isHidden())
-        self.wait(lambda: dialog.preview.pixmap() is not None and not dialog.preview.pixmap().isNull())
-        dialog.slider.setValue(3)
+        self.assertEqual(dialog.state["position"], int(self.info["duration"] * 0.2))
+        self.assertEqual(len(dialog.scopes), 1)
+        self.wait(lambda: dialog.state["preview"] != "")
+        dialog.set_position(3)
         dialog.use_frame()
         self.wait(lambda: dialog.result() == QDialog.DialogCode.Accepted)
         data, kind = dialog.selection
@@ -121,11 +121,9 @@ class FrameGrabDialogTests(unittest.TestCase):
 
     def test_the_same_time_can_be_used_for_the_selected_files_or_the_whole_list(self):
         dialog = self.dialog(selected=4, total=10)
-        self.assertFalse(dialog.scope_choice.isHidden())
-        self.assertEqual([dialog.scope_choice.itemText(index) for index in range(dialog.scope_choice.count())],
-                         ["This file", "Selected files (4)", "All files in the list (10)"])
-        dialog.scope_choice.setCurrentIndex(dialog.scope_choice.findData("all"))
-        dialog.slider.setValue(2)
+        self.assertEqual([scope["label"] for scope in dialog.scopes], ["This file", "Selected files (4)", "All files in the list (10)"])
+        dialog.choose_scope("all")
+        dialog.set_position(2)
         dialog.use_frame()
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
         self.assertEqual(dialog.scope(), "all")
@@ -134,8 +132,7 @@ class FrameGrabDialogTests(unittest.TestCase):
 
     def test_the_whole_list_is_offered_with_one_file_selected(self):
         dialog = self.dialog(selected=1, total=3)
-        self.assertEqual(dialog.scope_choice.count(), 2)
-        self.assertEqual(dialog.scope_choice.itemData(1), "all")
+        self.assertEqual([scope["value"] for scope in dialog.scopes], ["current", "all"])
 
 
 if __name__ == "__main__":

@@ -3,12 +3,13 @@ will be saved, a switch to save that kind or not, and a click on the preview to 
 before a picked image replaces one already there."""
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton,
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMenu, QToolButton,
                                QVBoxLayout)
 
-from .cards import dialog_shell, hint
+from .cards import hint
 from .i18n import tr
+from .quick import QuickDialog, RowModel
 
 PREVIEW = QSize(156, 88)
 
@@ -107,40 +108,19 @@ def image_facts(data):
     return f"{pixmap.width()} × {pixmap.height()} · {size}" if pixmap.loadFromData(data) else size
 
 
-class ReplaceArtworkDialog(QDialog):
+class ReplaceArtworkDialog(QuickDialog):
     """Ask before an image chosen in the Artwork tab replaces one already beside the videos, showing both. Accepted
     means replace it."""
 
     def __init__(self, existing, chosen, name, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Replace {v0}?").format(v0=name))
-        layout, bar = dialog_shell(self, tr("Replace {v0}?").format(v0=name),
-                                   tr("There is already a {v0} beside your videos. It is kept unless you replace it; Undo puts it back if you change your mind.").format(v0=name))
-        pictures = QHBoxLayout()
-        pictures.setSpacing(18)
-        for title, data in ((tr("On disk now"), existing), (tr("Your choice"), chosen)):
-            column = QVBoxLayout()
-            heading = QLabel(title)
-            heading.setStyleSheet("font-weight: 600;")
-            picture = QLabel()
-            picture.setObjectName("artworkPreview")
-            picture.setFixedSize(280, 280)
-            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            pixmap = QPixmap()
-            if pixmap.loadFromData(data):
-                picture.setPixmap(pixmap.scaled(QSize(268, 268), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-            else:
-                picture.setText(tr("Cannot be shown"))
-            column.addWidget(heading)
-            column.addWidget(picture)
-            column.addWidget(hint(image_facts(data)))
-            pictures.addLayout(column)
-        layout.addLayout(pictures)
-        keep = QPushButton(tr("Keep the existing one"))
-        keep.setDefault(True)
-        keep.clicked.connect(self.reject)
-        replace = QPushButton(tr("Replace it"))
-        replace.clicked.connect(self.accept)
-        bar.addStretch()
-        bar.addWidget(keep)
-        bar.addWidget(replace)
+        super().__init__(tr("Replace {v0}?").format(v0=name), parent, size=(660, 520), minimum=(600, 480))
+        words = {"title": tr("Replace {v0}?").format(v0=name),
+                 "summary": tr("There is already a {v0} beside your videos. It is kept unless you replace it; Undo puts it back if you change your mind.").format(v0=name),
+                 "keep": tr("Keep the existing one"), "replace": tr("Replace it"), "unreadable": tr("Cannot be shown")}
+        self.pictures = RowModel(("key", "title", "source", "facts"), self)
+        self.show_qml("ReplaceArtwork", words, pictures=self.pictures)
+        rows = []
+        for key, title, data in (("existing", tr("On disk now"), existing), ("chosen", tr("Your choice"), chosen)):
+            image = QImage.fromData(data)
+            rows.append({"key": key, "title": title, "source": self.view.images.put(key, image) if not image.isNull() else "", "facts": image_facts(data)})
+        self.pictures.set_rows(rows)

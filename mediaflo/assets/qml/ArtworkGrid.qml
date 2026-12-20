@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The artwork chooser: a grid of thumbnails on the left and the selected image, at full resolution, on the right.
 // Python fills `tiles` (path, size, language, thumb) and sets currentIndex, previewSource, and previewText.
@@ -29,7 +30,9 @@ Item {
             currentIndex: -1
             keyNavigationEnabled: true
             boundsBehavior: Flickable.StopAtBounds
-            cellWidth: Math.floor(width / Math.max(1, Math.floor(width / 172)))
+            ScrollBar.vertical: MediaScrollBar { id: artworkBar }
+            readonly property real tileWidth: width - artworkBar.implicitWidth
+            cellWidth: Math.floor(tileWidth / Math.max(1, Math.floor(tileWidth / 172)))
             cellHeight: 236
             highlightFollowsCurrentItem: false
             onCurrentIndexChanged: if (currentIndex >= 0) root.picked(currentIndex)

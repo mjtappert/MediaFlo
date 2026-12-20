@@ -68,6 +68,8 @@ FRENCH.update({
     "Metadata": "Métadonnées",
     "Artwork": "Images",
     "Subtitles": "Sous-titres",
+    "File review": "Vérification du fichier",
+    "Select a file to review": "Sélectionnez un fichier à vérifier",
     'Select a file to review its match, metadata, artwork, and subtitles.': 'Sélectionnez un fichier pour vérifier sa correspondance, ses métadonnées, son illustration et ses sous-titres.',
     "Choose matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.":
         "Choisissez les correspondances des fichiers sélectionnés, ou associez d'un coup tous les fichiers non associés. Rien n'est écrit avant que vous n'appliquiez les fichiers.",
@@ -105,7 +107,6 @@ FRENCH.update({
     "Check or uncheck": "Cocher ou décocher",
     "Move up": "Monter",
     "Move down": "Descendre",
-    "Show in folder": "Afficher dans le dossier",
     "Remove from list": "Retirer de la liste",
     "Sort": "Trier",
     "Sort:": "Trier :",
@@ -281,6 +282,28 @@ FRENCH.update({
     "All": "Tous",
     "Checked files are written when you press Apply. Drag the heading to reorder columns; drag its edge to change the width.": "Les fichiers cochés sont écrits quand vous appuyez sur Appliquer. Faites glisser l'en-tête pour réordonner les colonnes ; faites glisser son bord pour changer la largeur.",
     "How MediaFlo looks.": "L'apparence de MediaFlo.",
+    "General": "Général",
+    "Show original in folder": "Afficher l'original dans son dossier",
+    "Open destination folder": "Ouvrir le dossier de destination",
+    "Match the file first to see where it goes.": "Associez d'abord le fichier pour savoir où il ira.",
+    "{v0} is made when the file is applied; opened {v1}.": "{v0} sera créé à l'application du fichier ; {v1} a été ouvert.",
+    "Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling change to always leave a word alone.": "Cliquez sur l'étiquette d'une modification pour l'écarter seule, ou décochez le sous-titre pour toutes les écarter. Double-cliquez sur un sous-titre pour le corriger vous-même. Faites un clic droit sur une correction d'orthographe pour toujours laisser un mot tel quel.",
+    "Leave this change out": "Écarter cette modification",
+    "Make this change": "Faire cette modification",
+    "Find in every subtitle": "Chercher dans tous les sous-titres",
+    "Replace with": "Remplacer par",
+    "Replace all": "Tout remplacer",
+    "Replace what you searched for in every subtitle. Each subtitle it changes is listed as a change you can untick.": "Remplace ce que vous avez cherché dans tous les sous-titres. Chaque sous-titre modifié est listé comme une modification que vous pouvez décocher.",
+    "Match case": "Respecter la casse",
+    "Whole words": "Mots entiers",
+    "Show every line": "Afficher toutes les lignes",
+    "List every subtitle, not only the ones something changes, so any line can be corrected by double-clicking it.": "Liste tous les sous-titres, pas seulement ceux qui sont modifiés, pour pouvoir corriger n'importe quelle ligne d'un double-clic.",
+    "Replacing:": "Remplacements :",
+    "Stop this replacement": "Annuler ce remplacement",
+    "No subtitle has that text.": "Aucun sous-titre ne contient ce texte.",
+    "Clear the search": "Effacer la recherche",
+    "How MediaFlo looks, and whether it keeps running in the background.": "L'apparence de MediaFlo, et s'il reste ouvert en arrière-plan.",
+    "Turning automation on keeps MediaFlo running in the tray. The tray and log-in options are in Settings → General.": "Activer l'automatisation garde MediaFlo ouvert dans la zone de notification. Les options de la zone de notification et du démarrage à la connexion sont dans Paramètres → Général.",
     "When MediaFlo opens": "À l'ouverture de MediaFlo",
     "After applying": "Après l'application",
     "What the list holds when MediaFlo opens, and after files are applied.":
@@ -1133,6 +1156,26 @@ FRENCH.update({
 })
 
 FRENCH.update({
+    "Renumber episodes": "Renuméroter les épisodes",
+    "Renumber episodes…": "Renuméroter les épisodes…",
+    "Number the embedded episode tags of the selected files in list order. The match and filenames are not changed.":
+        "Numéroter les balises d'épisode des fichiers sélectionnés dans l'ordre de la liste. La correspondance et les noms de fichier ne changent pas.",
+    "Number the episode tag in {v0} selected file, in list order. The match and filename are not changed.":
+        "Numéroter la balise d'épisode du fichier sélectionné, dans l'ordre de la liste. La correspondance et le nom de fichier ne changent pas.",
+    "Number the episode tags in {v0} selected files, in list order. The match and filenames are not changed.":
+        "Numéroter les balises d'épisode des {v0} fichiers sélectionnés, dans l'ordre de la liste. La correspondance et les noms de fichier ne changent pas.",
+    "Start at": "Commencer à",
+    "Count by": "Pas",
+    "Now": "Actuel",
+    "New": "Nouveau",
+    "Renumber": "Renuméroter",
+    "Renumbered the episode tag in {v0} file. Apply to write it.": "Balise d'épisode renumérotée dans {v0} fichier. Appliquez pour l'écrire.",
+    "Renumbered the episode tags in {v0} files. Apply to write them.": "Balises d'épisode renumérotées dans {v0} fichiers. Appliquez pour les écrire.",
+    "Edit, renumber, or rename the selected files, fix them on disk, run automation, or clear the queue":
+        "Modifier, renuméroter ou renommer les fichiers sélectionnés, les corriger sur le disque, lancer l'automatisation ou vider la liste",
+})
+
+FRENCH.update({
     "Edit fields": "Modifier les champs",
     "Edit fields…": "Modifier les champs…",
     "Set fields for {v0} selected file. Blank fields are left as they are.": "Définir les champs du fichier sélectionné. Les champs vides restent inchangés.",
@@ -1813,6 +1856,12 @@ FRENCH.update({
     "In your list": "Dans votre liste",
     "Set aside": "Mis de côté",
     "Look again": "Regarder à nouveau",
+    "Try now…": "Essayer maintenant…",
+    "Skip the waiting period for this file once.": "Ignorer une fois le délai d’attente pour ce fichier.",
+    "Skip the waiting period?": "Ignorer le délai d’attente ?",
+    "Only continue if this file is finished copying or downloading:\n\n{v0}\n\nAutomation will run a normal look, but skip the waiting period for this file once. It may rename, move, or edit the file.":
+        "Ne continuez que si la copie ou le téléchargement de ce fichier est terminé :\n\n{v0}\n\nL’automatisation effectuera un passage normal, mais ignorera une fois le délai d’attente pour ce fichier. Elle peut le renommer, le déplacer ou le modifier.",
+    "This file can no longer be tried now. Check its latest status.": "Ce fichier ne peut plus être traité maintenant. Vérifiez son dernier état.",
     "Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you.":
         "Regarder maintenant, en essayant les fichiers mis de côté lors des passages précédents comme s'ils étaient nouveaux. Les fichiers de votre liste vous restent laissés.",
     "The files set aside could not be forgotten: {v0}": "Les fichiers mis de côté n'ont pas pu être oubliés : {v0}",
@@ -1896,8 +1945,8 @@ FRENCH.update({
     "Rename or clear the names of audio and subtitle tracks in MKV files, in place.":
         "Renommer ou effacer les noms des pistes audio et de sous-titres des fichiers MKV, sur place.",
     "Tracks ▾": "Pistes ▾",
-    "Remove audio tracks, or change track languages, flags, and names, without re-encoding.":
-        "Supprimer des pistes audio, ou changer la langue, les indicateurs et les noms des pistes, sans réencodage.",
+    "Remove audio tracks, change subtitle flags and track names without re-encoding, or compare the tracks of the files in the list.":
+        "Supprimer des pistes audio, changer les indicateurs des sous-titres et les noms des pistes sans réencodage, ou comparer les pistes des fichiers de la liste.",
     "It has no embedded subtitle tracks.": "Il n'a aucune piste de sous-titres intégrée.",
     "Add videos to the list to check them.": "Ajoutez des vidéos à la liste pour les vérifier.",
     "Checking files…": "Vérification des fichiers…",
@@ -1981,4 +2030,47 @@ FRENCH.update({
     "Change the track names of {v0} files": "Modifier les noms des pistes de {v0} fichiers",
     "Changed the track names of {v0} file.": "Noms des pistes modifiés dans {v0} fichier.",
     "Changed the track names of {v0} files.": "Noms des pistes modifiés dans {v0} fichiers.",
+})
+
+FRENCH.update({
+    "Nothing to fix.": "Rien à corriger.",
+})
+
+# Text for the dialogs drawn in QML, one block per group of dialogs.
+FRENCH.update({  # QML: track tools
+    "No language matches.": "Aucune langue ne correspond.",
+    "Show languages": "Afficher les langues",
+})
+
+FRENCH.update({  # QML: subtitle cleanup
+    'Save (Ctrl+Enter)': 'Enregistrer (Ctrl+Entrée)',
+    'Correct…': 'Corriger…',
+    "Hide this file's changes": 'Masquer les modifications de ce fichier',
+    "Show this file's changes": 'Afficher les modifications de ce fichier',
+})
+
+FRENCH.update({  # QML: information windows
+    "Close": "Fermer",
+})
+
+FRENCH.update({  # QML: batch editing
+    "Counter": "Compteur",
+    "Start": "Début",
+    "Digits": "Chiffres",
+    "Step": "Pas",
+    "Matching subtitles: renamed with each video, using your subtitle settings.": "Sous-titres correspondants : renommés avec chaque vidéo, selon vos réglages de sous-titres.",
+    "Matching subtitles: left unchanged; turn subtitle renaming on in the main window.": "Sous-titres correspondants : laissés tels quels ; activez le renommage des sous-titres dans la fenêtre principale.",
+})
+
+FRENCH.update({  # QML: apply and undo
+})
+
+FRENCH.update({  # QML: artwork and frames
+    "Moment in the video": "Moment dans la vidéo",
+})
+
+FRENCH.update({  # QML: match review and welcome
+    "No overview available.": "Aucun résumé disponible.",
+    "Loading poster…": "Chargement de l'affiche…",
+    "Match files": "Associer les fichiers",
 })

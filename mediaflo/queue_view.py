@@ -163,6 +163,11 @@ class QueueBridge(QObject):
         return tr(WELCOME_HTML)
 
     @Property(str, constant=True)
+    def welcomeShort(self):
+        """The welcome without its numbered steps and shortcuts, for a list too short for them."""
+        return tr(WELCOME_HTML).split("<div>")[0]
+
+    @Property(str, constant=True)
     def headerTip(self):
         return tr("Drag the heading to reorder columns; drag its edge to change the width.")
 

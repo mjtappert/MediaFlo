@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 
 Item {
     id: root
@@ -101,19 +102,25 @@ Item {
             contentWidth: width
             contentHeight: content.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: MediaScrollBar {
+                id: inspectorBar
+                objectName: "inspectorPageScrollbar"
+            }
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: event => {
-                    var delta = event.pixelDelta.y || event.angleDelta.y
-                    if (event.pixelDelta.y === 0)
-                        delta = event.angleDelta.y / 120 * 120
+                    var delta = event.pixelDelta.y
+                    if (delta === 0)
+                        delta = event.angleDelta.y / 120 * 240
+                    else
+                        delta *= 2
                     scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY - delta))
                     event.accepted = true
                 }
             }
             Column {
                 id: content
-                width: scroll.width
+                width: scroll.width - inspectorBar.implicitWidth
                 spacing: 10
                 Loader {
                     width: parent.width
@@ -219,61 +226,83 @@ Item {
             }
             InspectorCard {
                 width: parent.width
-                title: qsTr("Search")
-                description: qsTr("Change these and search again if the match is wrong.")
-                RowLayout {
+                title: qsTr("Search for a match")
+                GridLayout {
+                    id: searchFields
                     width: parent.width
-                    Text { text: qsTr("Type"); color: theme.muted; font.pixelSize: 12 }
-                    Item { Layout.fillWidth: true }
-                    InspectorSelect {
-                        selected: root.state.match.kind
-                        options: [{value: "movie", label: qsTr("Movie")}, {value: "tv", label: qsTr("TV episode")}]
-                        enabled: root.state.enabled
-                        preferredWidth: 180
-                        onChosen: review.setKind(value)
-                    }
-                }
-                RowLayout {
-                    width: parent.width
-                    Text { text: qsTr("Title"); color: theme.muted; font.pixelSize: 12 }
-                    InspectorTextField {
+                    columns: width >= 360 ? 2 : 1
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: root.state.match.query
-                        placeholder: qsTr("Movie or series title")
-                        enabled: root.state.enabled
-                        onAccepted: review.setQuery(value)
+                        spacing: 4
+                        Text { text: qsTr("Title"); color: theme.muted; font.pixelSize: 12 }
+                        InspectorTextField {
+                            objectName: "matchSearchTitle"
+                            Layout.fillWidth: true
+                            text: root.state.match.query
+                            placeholder: qsTr("Movie or series title")
+                            enabled: root.state.enabled
+                            onAccepted: review.setQuery(value)
+                            onSubmitted: {
+                                review.setQuery(value)
+                                review.searchAgain()
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: searchFields.columns === 1
+                        spacing: 4
+                        Text { text: qsTr("Type"); color: theme.muted; font.pixelSize: 12 }
+                        InspectorSelect {
+                            objectName: "matchSearchType"
+                            Layout.fillWidth: true
+                            preferredWidth: 140
+                            selected: root.state.match.kind
+                            options: [{value: "movie", label: qsTr("Movie")}, {value: "tv", label: qsTr("TV episode")}]
+                            enabled: root.state.enabled
+                            onChosen: review.setKind(value)
+                        }
                     }
                 }
                 RowLayout {
                     visible: root.state.match.episodeVisible
                     width: parent.width
-                    Text { text: qsTr("Episode"); color: theme.muted; font.pixelSize: 12 }
-                    Item { Layout.fillWidth: true }
+                    spacing: 8
                     InspectorNumber {
-                        Layout.preferredWidth: 108
+                        objectName: "matchSearchSeason"
                         value: root.state.match.season
-                        prefix: qsTr("Season")
+                        label: qsTr("Season")
                         maximum: 999
                         enabled: root.state.enabled
                         onAccepted: review.setSeason(value)
                     }
                     InspectorNumber {
-                        Layout.preferredWidth: 108
+                        objectName: "matchSearchEpisode"
                         value: root.state.match.episode
-                        prefix: qsTr("Episode")
+                        label: qsTr("Episode")
                         maximum: 9999
                         enabled: root.state.enabled
                         onAccepted: review.setEpisode(value)
                     }
+                    Item { Layout.fillWidth: true }
                 }
-                Row {
+                Flow {
+                    width: parent.width
                     spacing: 8
                     InspectorButton {
+                        id: searchButton
+                        objectName: "matchSearchButton"
                         label: qsTr("Search again…")
+                        primary: true
                         enabled: root.state.enabled
-                        onClicked: review.searchAgain()
+                        onClicked: {
+                            searchButton.forceActiveFocus()
+                            review.searchAgain()
+                        }
                     }
                     InspectorButton {
+                        objectName: "matchSearchUnmatch"
                         label: qsTr("Unmatch")
                         enabled: root.state.enabled && root.state.match.matched
                         onClicked: review.unmatch()
@@ -294,7 +323,7 @@ Item {
                     width: parent.width
                     spacing: 8
                     InspectorButton { label: qsTr("Media properties…"); enabled: root.state.enabled && root.state.match.propertiesEnabled; onClicked: review.showProperties() }
-                    InspectorButton { label: qsTr("Compare tracks…"); enabled: root.state.enabled && root.state.match.compareEnabled; onClicked: review.compareTracks() }
+                    InspectorButton { label: qsTr("Audio languages…"); enabled: root.state.enabled && root.state.match.audioLanguagesEnabled; onClicked: review.audioLanguages() }
                     InspectorButton { label: qsTr("Tracks ▾"); enabled: root.state.enabled && root.state.match.tracksEnabled; onClicked: review.showTracks() }
                 }
             }
@@ -393,22 +422,36 @@ Item {
     Component {
         id: descriptionInput
         Rectangle {
+            id: descriptionBox
+            objectName: "descriptionBox"
             property var field
             radius: 8
             color: theme.window
             border.width: input.activeFocus ? 1 : 0
             border.color: theme.accent
-            TextEdit {
+            clip: true
+            Flickable {
                 id: input
+                objectName: "descriptionScroll"
                 anchors.fill: parent
                 anchors.margins: 8
-                text: parent.field ? parent.field.value : ""
-                color: theme.text
-                font.pixelSize: 13
-                wrapMode: TextEdit.Wrap
-                selectByMouse: true
-                enabled: root.state.enabled && parent.field && parent.field.enabled
-                onEditingFinished: review.setField(parent.field.key, text)
+                clip: true
+                contentWidth: width
+                contentHeight: Math.max(height, editor.contentHeight)
+                boundsBehavior: Flickable.StopAtBounds
+                TextEdit {
+                    id: editor
+                    width: input.width - descriptionBar.implicitWidth
+                    height: Math.max(input.height, contentHeight)
+                    text: descriptionBox.field ? descriptionBox.field.value : ""
+                    color: theme.text
+                    font.pixelSize: 13
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    enabled: root.state.enabled && descriptionBox.field && descriptionBox.field.enabled
+                    onEditingFinished: review.setField(descriptionBox.field.key, text)
+                }
+                ScrollBar.vertical: MediaScrollBar { id: descriptionBar }
             }
         }
     }
@@ -431,8 +474,9 @@ Item {
                     width: parent.width
                     spacing: 12
                     Image {
-                        Layout.preferredWidth: 120
-                        Layout.preferredHeight: 140
+                        objectName: "coverArtworkImage"
+                        Layout.preferredWidth: Math.min(170, parent.width * 0.45)
+                        Layout.preferredHeight: Math.min(225, Layout.preferredWidth * 1.35)
                         source: root.state.artwork.preview
                         fillMode: Image.PreserveAspectFit
                         Rectangle {
@@ -444,9 +488,11 @@ Item {
                         }
                     }
                     ColumnLayout {
+                        objectName: "coverArtworkControls"
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 7
                         InspectorSelect {
+                            objectName: "coverArtworkMode"
                             Layout.fillWidth: true
                             selected: root.state.artwork.mode
                             options: root.state.artwork.modeChoices.filter(option => option.value !== "custom" || root.state.artwork.customEnabled)
@@ -458,6 +504,24 @@ Item {
                             checked: root.state.artwork.lock
                             enabled: root.state.enabled && root.state.artwork.lockEnabled
                             onToggled: review.setArtworkLock(checked)
+                        }
+                        Flow {
+                            objectName: "coverArtworkActions"
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 6
+                            InspectorButton { label: qsTr("Browse matched art…"); enabled: root.state.enabled && root.state.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
+                            InspectorButton { label: qsTr("Choose file…"); enabled: root.state.enabled && root.state.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
+                            InspectorButton { label: qsTr("Grab frame…"); enabled: root.state.enabled && root.state.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
+                        }
+                        SettingsToggle {
+                            objectName: "coverSidecarToggle"
+                            visible: root.state.artwork.sidecarVisible
+                            Layout.fillWidth: true
+                            label: qsTr("Save artwork as an image beside the video")
+                            checked: root.state.artwork.sidecar
+                            enabled: root.state.enabled && root.state.artwork.sidecarEnabled
+                            onToggled: review.setSidecar(checked)
                         }
                     }
                 }
@@ -475,20 +539,6 @@ Item {
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
-                Flow {
-                    width: parent.width
-                    spacing: 8
-                    InspectorButton { label: qsTr("Browse matched art…"); enabled: root.state.enabled && root.state.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
-                    InspectorButton { label: qsTr("Choose file…"); enabled: root.state.enabled && root.state.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
-                    InspectorButton { label: qsTr("Grab frame…"); enabled: root.state.enabled && root.state.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
-                }
-                InspectorSwitch {
-                    visible: root.state.artwork.sidecarVisible
-                    label: qsTr("Save artwork as an image beside the video")
-                    checked: root.state.artwork.sidecar
-                    enabled: root.state.enabled && root.state.artwork.sidecarEnabled
-                    onToggled: review.setSidecar(checked)
-                }
                 InspectorSwitch {
                     visible: root.state.artwork.allVisible
                     label: root.state.artwork.allText
@@ -504,12 +554,14 @@ Item {
                 visible: root.state.artwork.tilesVisible
                 Grid {
                     id: artworkGrid
+                    objectName: "artworkGrid"
                     width: parent.width
                     columns: width < 460 ? 2 : 3
                     spacing: 10
                     Repeater {
                     model: root.state.artwork.tiles.filter(tile => tile.visible)
                     delegate: Rectangle {
+                        objectName: "artworkTile"
                         required property var modelData
                         width: (artworkGrid.width - artworkGrid.spacing * (artworkGrid.columns - 1)) / artworkGrid.columns
                         implicitHeight: tileColumn.implicitHeight + 18
@@ -564,7 +616,9 @@ Item {
                                 wrapMode: Text.WordWrap
                                 elide: Text.ElideRight
                             }
-                            Row {
+                            Flow {
+                                objectName: "artworkTileActions"
+                                width: parent.width
                                 spacing: 6
                                 InspectorSwitch {
                                     label: qsTr("Save")
@@ -573,6 +627,7 @@ Item {
                                     onToggled: review.setPosterSave(modelData.key, checked)
                                 }
                                 InspectorButton {
+                                    objectName: "artworkMore"
                                     label: qsTr("More ▾")
                                     enabled: root.state.enabled && modelData.enabled
                                     onClicked: review.showArtworkMenu(modelData.key)

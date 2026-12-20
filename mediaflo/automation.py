@@ -210,13 +210,14 @@ def clock(moment):
     return time.strftime("%H:%M", time.localtime(moment))
 
 
-def candidates(chosen, destination, skip, memory, now):
+def candidates(chosen, destination, skip, memory, now, *, bypass_settle=None):
     """The videos in the watched folders a pass should look at, and the ones it leaves this time as [(path, state,
     why)]: "settling" while still being written, "listed" when in `skip`, and "set_aside" when an earlier look left it
     and it has not changed. Files already in the save location are left alone without a word, unless they are in a
     watched folder inside it, such as Media/Inbox."""
     destination = Path(destination).absolute()
     skip = {path_key(path) for path in skip}
+    bypass_key = path_key(bypass_settle) if bypass_settle is not None else None
     ready, others, seen = [], [], set()
     for folder in (Path(folder).absolute() for folder in chosen.folders):
         if not folder.is_dir():
@@ -245,18 +246,20 @@ def candidates(chosen, destination, skip, memory, now):
             # A time further ahead than the wait is a clock that is off, as on some network drives, not a file being
             # written; waiting for it would wait for ever.
             wait = chosen.settle * 60
-            if -wait < changed - now <= wait:
+            if key != bypass_key and -wait < changed - now <= wait:
                 others.append((path, "settling", tr("Looked at after {v0}").format(v0=clock(changed + wait))))
                 continue
             ready.append(path)
     return ready, others
 
 
-def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None, report=lambda path, state, why="": None):
+def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None,
+             report=lambda path, state, why="": None, *, bypass_settle=None):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
     touch, such as the ones in the window's list; `chosen` replaces the options in Settings. `report(path, state, why)`
     is told as each file moves through the pass: "settling" (still being written), "listed", "set_aside", "queued",
-    "matching", "applying", "applied" (`why` is where it went), "left", or "failed". Returns a PassResult."""
+    "matching", "applying", "applied" (`why` is where it went), "left", or "failed". `bypass_settle` skips only the
+    modified-time wait for one path during this pass. Returns a PassResult."""
     from .cli import apply_options, match_items, preview, read_details
 
     chosen = chosen or options(settings)
@@ -272,7 +275,8 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         result.problem = tr("Automation has no folders to watch; add them in Settings → Automation.")
         return result
     memory = memory or Memory(memory_path())
-    paths, others = candidates(chosen, destination, skip, memory, time.time() if now is None else now)
+    paths, others = candidates(chosen, destination, skip, memory, time.time() if now is None else now,
+                               bypass_settle=bypass_settle)
     states = [state for _, state, _ in others]
     result.waiting, result.set_aside, result.listed = states.count("settling"), states.count("set_aside"), states.count("listed")
     for path, state, why in others:

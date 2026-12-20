@@ -21,9 +21,10 @@ from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, c
 from .cards import set_banner
 from .header_view import AppHeader
 from .queue_view import QueueView
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, ResultsDialog
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
+from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
 from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
@@ -84,6 +85,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         # Automation runs only in the real app, not in tests or the smoke test, and only when turned on in Settings.
         self.automate = automate
         self.automation_worker = None
+        self.taskbar_progress = TaskbarProgress(self)
         self.automation_paused = False
         self.tray = None
         self.automation_owner = automation.Owner()
@@ -297,11 +299,24 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.remove_button = QPushButton(tr("Remove"))
         self.remove_button.setToolTip(tr("Remove the selected files from the list (Delete). Files on disk are not changed."))
         self.remove_button.clicked.connect(self.remove_selected)
+        # The More menu is grouped by what each option touches: the selected files' details, the files on disk,
+        # automation, and the list itself.
         more_menu = QMenu(self)
+        more_menu.setToolTipsVisible(True)
+        self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
+        self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
+        self.batch_edit_action.setToolTip(tr("Set the same series, season, genre, or other field in every selected file."))
+        self.renumber_action = more_menu.addAction(tr("Renumber episodes…"), self.renumber_episodes)
+        self.renumber_action.setToolTip(tr("Number the embedded episode tags of the selected files in list order. "
+                                           "The match and filenames are not changed."))
+        self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
+        self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
+        self.batch_rename_action.setEnabled(False)
         self.labels_menu = more_menu.addMenu(tr("Labels"))
         self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
         self.episode_order_menu = more_menu.addMenu(tr("Episode order"))
         self.episode_order_menu.aboutToShow.connect(lambda: self.fill_episode_order_menu(self.episode_order_menu))
+        more_menu.addSeparator()
         self.cleanup_menu = more_menu.addMenu(tr("Clean up subtitles"))
         self.cleanup_menu.aboutToShow.connect(lambda: self.fill_cleanup_menu(self.cleanup_menu))
         self.fast_start_action = more_menu.addAction(tr("Make fast start"), self.make_fast_start)
@@ -311,22 +326,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.health_action.setToolTip(tr("Look for files that are not fast start, audio with no language, no single default audio track, "
                                          "or duplicates, and fix them in one go."))
         more_menu.addSeparator()
-        self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
-        self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
-        self.clear_queue_action.setEnabled(False)
-        self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
         self.automation_action = more_menu.addAction(tr("Run automation now"), lambda: self.run_automation(manual=True))
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         more_menu.addAction(tr("Automation activity…"), self.show_automation_activity).setToolTip(
             tr("See what automation is doing now, file by file, and what its recent looks did."))
-        self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
-        self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
-        self.batch_edit_action.setToolTip(tr("Set the same series, season, genre, or other field in every selected file."))
-        self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
-        self.batch_rename_action.setEnabled(False)
+        more_menu.addSeparator()
+        self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
+        self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
+        self.clear_queue_action.setEnabled(False)
         more = QPushButton()
         more.setText(tr("More ▾"))
-        more.setToolTip(tr("Add labels, edit fields, or batch rename the selected files, or clear the queue"))
+        more.setToolTip(tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, or clear the queue"))
         more.setMenu(more_menu)
         toolbar.addWidget(self.remove_button)
         # The overflow menu comes last.
@@ -564,6 +574,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.automation_button.setVisible(on or self.automation_log.current is not None)
         if self.activity_dialog is not None and self.activity_dialog.isVisible():
             self.activity_dialog.refresh()
+        self.update_taskbar_progress()
 
     def show_automation_activity(self):
         if self.activity_dialog is None:
@@ -616,7 +627,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         else:
             self.quitting = False
 
-    def run_automation(self, manual=False):
+    def run_automation(self, manual=False, *, bypass_settle=None):
         """One look through the watched folders, in the background. Files in the list are left to you; a look waits
         for the next interval if the window is busy or writing files."""
         if self.automation_worker is not None or not automation.options(self.settings).enabled or (self.automation_paused and not manual):
@@ -636,7 +647,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 control.describe(path=str(path), state=state, why=why)
 
             # A settings object of its own, as QSettings is not shared between threads.
-            return automation.run_pass(QSettings(), skip=skip, report=report)
+            return automation.run_pass(QSettings(), skip=skip, report=report, bypass_settle=bypass_settle)
 
         self.automation_worker = Worker(run, reports_progress=True)
         self.automation_worker.signals.detail.connect(lambda detail: self.automation_log.report(look, detail))
@@ -691,7 +702,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             (tr("Add files…"), "Ctrl+O", self.add_files), (tr("Scan folder…"), "Ctrl+Shift+O", self.add_folder),
             (tr("Match selected…"), "Ctrl+M", self.find_matches), (tr("Match all"), "Ctrl+Shift+M", self.match_all),
             (tr("Apply selected files"), "Ctrl+Return", self.apply_checked), (tr("Undo…"), "", self.undo_changes),
-            (tr("Edit fields…"), "Ctrl+E", self.batch_edit), (tr("Batch rename…"), "Ctrl+B", self.batch_rename),
+            (tr("Edit fields…"), "Ctrl+E", self.batch_edit), (tr("Renumber episodes…"), "", self.renumber_episodes),
+            (tr("Batch rename…"), "Ctrl+B", self.batch_rename),
             (tr("Media properties…"), "", self.show_media_properties), (tr("Compare tracks…"), "", self.show_track_comparison),
             (tr("Remove audio tracks…"), "", self.change_audio_tracks), (tr("Audio languages…"), "", self.change_audio_languages),
             (tr("Subtitle tracks…"), "", self.change_subtitle_tracks), (tr("Track names…"), "", self.change_track_names),
@@ -764,6 +776,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         stacked = self.width() < STACK_BELOW_WIDTH
         orientation = Qt.Orientation.Vertical if stacked else Qt.Orientation.Horizontal
         if self.splitter.orientation() == orientation:
+            self.fit_review_pane()
             return
         self.splitter.setOrientation(orientation)
         state = self.settings.value("layout/split_state_stacked" if stacked else "layout/split_state")
@@ -773,6 +786,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         else:
             total = sum(self.splitter.sizes())
             self.splitter.setSizes([total * 11 // 20, total * 9 // 20] if stacked else [total * 5 // 11, total * 6 // 11])
+        self.fit_review_pane()
+
+    def fit_review_pane(self):
+        """With the details under the list and no files yet, they have nothing to show: the list takes their room."""
+        if hasattr(self, "splitter"):
+            stacked = self.splitter.orientation() == Qt.Orientation.Vertical
+            self.splitter.widget(1).setVisible(not (stacked and not self.items))
 
     def save_queue_header(self, *args):
         self.settings.setValue("queue/header_state_v2", self.table.horizontalHeader().saveState())
@@ -1107,10 +1127,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.table.setItem(row, 5, size_cell)
         self.table.blockSignals(False)
         self.table.set_empty(not self.items)
+        self.fit_review_pane()
         self.clear_queue_action.setEnabled(bool(self.items))
         self.batch_rename_action.setEnabled(bool(self.items))
-        self.compare_tracks_button.setEnabled(bool(self.items))
+        self.compare_tracks_action.setEnabled(bool(self.items))
         self.batch_edit_action.setEnabled(bool(self.items))
+        self.renumber_action.setEnabled(bool(self.items))
         self.fit_pill_columns()
         self.apply_queue_filter()
         self.update_summary()
@@ -1253,6 +1275,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Match selected…"), self.find_matches)
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
+        menu.addAction(tr("Renumber episodes…"), self.renumber_episodes)
         menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         menu.addAction(tr("Audio languages…"), self.change_audio_languages)
         menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
@@ -1267,10 +1290,35 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         menu.addAction(tr("Move up"), lambda: self.move_queue_selected(-1))
         menu.addAction(tr("Move down"), lambda: self.move_queue_selected(1))
         menu.addSeparator()
-        folder = self.items[rows[0]].path.parent
-        menu.addAction(tr("Show in folder"), lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+        item = self.items[rows[0]]
+        folder = item.path.parent
+        menu.addAction(tr("Show original in folder"), lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+        destination = self.destination_folder(item)
+        go = menu.addAction(tr("Open destination folder"), lambda: self.open_destination_folder(item))
+        go.setEnabled(destination is not None)
+        go.setToolTip(str(destination) if destination else tr("Match the file first to see where it goes."))
+        menu.setToolTipsVisible(True)
         menu.addAction(tr("Remove from list"), self.remove_selected)
         menu.exec(self.table.viewport().mapToGlobal(position))
+
+    def destination_folder(self, item):
+        """The folder `item` goes to when applied, from the save location and its folders, or None before it is
+        matched, when where it goes is not known yet."""
+        if not item.matched or not item.filename:
+            return None
+        target, _layout = self.planned_target(item)
+        return target.path.parent
+
+    def open_destination_folder(self, item):
+        """Open the folder `item` goes to. A folder Apply has not made yet opens the nearest one that is there."""
+        wanted = folder = self.destination_folder(item)
+        if folder is None:
+            return
+        while not folder.is_dir() and folder.parent != folder:
+            folder = folder.parent
+        if folder != wanted:
+            self.statusBar().showMessage(tr("{v0} is made when the file is applied; opened {v1}.").format(v0=wanted, v1=folder), 8000)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def selection_changed(self):
         """Apply and the batch options act on the selected files, so their counts follow the selection."""
@@ -1322,6 +1370,36 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.refresh()
         self.load_current()
         self.statusBar().showMessage(plural(len(items), "Updated fields in {v0} file.", "Updated fields in {v0} files.").format(v0=len(items)), 8000)
+
+    @staticmethod
+    def tag_number(item, name, fallback):
+        value = item.values.get(name, "").strip()
+        return int(value) if value.isdecimal() else fallback
+
+    def renumber_episodes(self):
+        """Number the embedded episode tags of the selected files in list order. The match and filenames are left
+        alone, so nothing has to be searched again."""
+        if self.busy:
+            return
+        self.save_current()
+        items = [item for item in self.target_items() if not sidecar_kind(item.path)]
+        if not items:
+            return
+        rows = []
+        for item in items:
+            current = item.values.get("episode", "").strip()
+            rows.append((item.path.name, self.tag_number(item, "season", item.season), int(current) if current.isdecimal() else None))
+        dialog = RenumberEpisodesDialog(rows, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        for item, (_, season, _), number in zip(items, rows, dialog.numbers()):
+            item.values["episode"] = str(number)
+            item.values["episode_id"] = RenumberEpisodesDialog.episode_id(season, number)
+            item.locks -= {"episode", "episode_id"}
+        self.refresh()
+        self.load_current()
+        self.statusBar().showMessage(plural(len(items), "Renumbered the episode tag in {v0} file. Apply to write it.",
+                                            "Renumbered the episode tags in {v0} files. Apply to write them.").format(v0=len(items)), 8000)
 
     def target_items(self):
         """The selected files that can be changed: files waiting to be written, or being written, are left out."""
@@ -1500,6 +1578,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.worker.signals.progress.connect(self.update_progress)
         self.progress.setRange(0, 0)
         self.progress.setVisible(True)
+        self.update_taskbar_progress()
         self.cancel_button.setVisible(progress)
         self.cancel_button.setEnabled(True)
         self.cancel_button.setText(tr("Cancel"))
@@ -1509,6 +1588,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def update_progress(self, done, total):
         self.progress.setRange(0, max(total, 1))
         self.progress.setValue(done)
+        self.update_taskbar_progress()
 
     def cancel_task(self):
         if self.worker is not None:
@@ -1522,6 +1602,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.progress.setVisible(False)
         self.cancel_button.setVisible(False)
         self.set_busy(False)
+        self.update_taskbar_progress()
 
     @Slot(object)
     def worker_finished(self, result):
@@ -1588,6 +1669,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_progress.setVisible(job is not None)
         if not self.jobs.active:
             self.jobs_flyout.hide()
+            self.update_taskbar_progress()
             return
         waiting = len(self.jobs.jobs) - (1 if job else 0)
         text = job.description if job else tr("Waiting")
@@ -1600,6 +1682,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.jobs_progress.setValue(done * 100 + moving)
         else:
             self.jobs_progress.setRange(0, 0)
+        self.update_taskbar_progress()
         if detail.get("size") and detail.get("speed"):
             text += " · " + tr("{v0}/s").format(v0=size_words(detail["speed"]))
         if waiting:
@@ -1607,6 +1690,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_button.setText(text + " ▾")
         if self.jobs_flyout.isVisible():
             self.jobs_flyout.show_queue(self.jobs)
+
+    def update_taskbar_progress(self, *, force=False):
+        # Prefer work initiated in this window to unattended automation.
+        if self.worker is not None or self.jobs.active:
+            bar = self.progress if self.worker is not None else self.jobs_progress
+            progress = TASKBAR_BUSY if bar.maximum() == 0 else max(0.0, min(1.0, bar.value() / bar.maximum()))
+        elif (look := self.automation_log.current) is not None:
+            done, total = look.progress()
+            progress = done / total if total else TASKBAR_BUSY
+        else:
+            progress = None
+        self.taskbar_progress.update(progress, force=force)
 
     def fill_jobs_menu(self):
         self.jobs_menu.clear()
@@ -1709,6 +1804,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         super().showEvent(event)
         self.fit_pill_columns()
         self.fit_layout_to_width()
+        self.update_taskbar_progress(force=True)
+
+    def nativeEvent(self, event_type, message):
+        progress = self.taskbar_progress.backend if hasattr(self, "taskbar_progress") else None
+        if isinstance(progress, WindowsProgress) and event_type == b"windows_generic_MSG" and progress.is_button_created(message):
+            QTimer.singleShot(0, self, lambda: self.update_taskbar_progress(force=True))
+        return super().nativeEvent(event_type, message)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

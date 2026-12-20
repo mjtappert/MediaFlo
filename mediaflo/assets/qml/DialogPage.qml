@@ -1,0 +1,79 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// The frame of every QML dialog: a title, an optional summary and status banner, the dialog's own content filling
+// the middle, and a row of buttons at the bottom (`footer`, laid out right-aligned after `footerStart`).
+Rectangle {
+    id: page
+    property string title: ""
+    property string summary: ""
+    property string bannerLevel: ""
+    property string bannerHeadline: ""
+    property string bannerDetails: ""
+    property bool closeOnEscape: true
+    default property alias contentData: body.data
+    property alias footer: footerEnd.data
+    property alias footerStart: footerStartRow.data
+    color: theme.window
+
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: page.closeOnEscape
+        onActivated: dialog.close_dialog()
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 18
+        spacing: 12
+
+        Text {
+            Layout.fillWidth: true
+            visible: page.title !== ""
+            text: page.title
+            textFormat: Text.PlainText
+            color: theme.text
+            font.pixelSize: 21
+            font.weight: Font.Bold
+            elide: Text.ElideRight
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: page.summary !== ""
+            text: page.summary
+            textFormat: Text.PlainText
+            color: theme.muted
+            font.pixelSize: 13
+            wrapMode: Text.Wrap
+        }
+        InspectorBanner {
+            Layout.fillWidth: true
+            visible: page.bannerHeadline !== ""
+            level: page.bannerLevel || "muted"
+            headline: page.bannerHeadline
+            details: page.bannerDetails
+        }
+        Item {
+            id: body
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            implicitHeight: childrenRect.height
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: footerStartRow.children.length > 0 || footerEnd.children.length > 0
+            Flow {
+                id: footerStartRow
+                Layout.fillWidth: true
+                spacing: 8
+            }
+            Row {
+                id: footerEnd
+                Layout.alignment: Qt.AlignRight | Qt.AlignBottom
+                spacing: 8
+            }
+        }
+    }
+}

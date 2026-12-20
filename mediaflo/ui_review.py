@@ -206,26 +206,27 @@ class ReviewTabs:
         self.properties_button = QPushButton(tr("Media properties…"))
         self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
         self.properties_button.clicked.connect(self.show_media_properties)
-        self.compare_tracks_button = QPushButton(tr("Compare tracks…"))
-        self.compare_tracks_button.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
-        self.compare_tracks_button.clicked.connect(self.show_track_comparison)
-        self.compare_tracks_button.setEnabled(False)
+        self.audio_languages_button = QPushButton(tr("Audio languages…"))
+        self.audio_languages_button.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
+        self.audio_languages_button.clicked.connect(self.change_audio_languages)
         # Every change to a file's tracks, none of which re-encodes anything, in one menu.
         tracks_menu = QMenu(self)
         self.audio_tracks_action = tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         self.audio_tracks_action.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
-        self.audio_languages_action = tracks_menu.addAction(tr("Audio languages…"), self.change_audio_languages)
-        self.audio_languages_action.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
         self.subtitle_tracks_action = tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
         self.subtitle_tracks_action.setToolTip(tr("Set the language and the default, forced, and SDH flags of embedded subtitles, in place."))
         self.track_names_action = tracks_menu.addAction(tr("Track names…"), self.change_track_names)
         self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
+        tracks_menu.addSeparator()
+        self.compare_tracks_action = tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
+        self.compare_tracks_action.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
+        self.compare_tracks_action.setEnabled(False)
         tracks_menu.setToolTipsVisible(True)
         self.tracks_menu = tracks_menu
         self.tracks_button = QPushButton(tr("Tracks ▾"))
-        self.tracks_button.setToolTip(tr("Remove audio tracks, or change track languages, flags, and names, without re-encoding."))
+        self.tracks_button.setToolTip(tr("Remove audio tracks, change subtitle flags and track names without re-encoding, or compare the tracks of the files in the list."))
         self.tracks_button.setMenu(tracks_menu)
-        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button, self.tracks_button))
+        file_card.add_wide(row_of(self.properties_button, self.audio_languages_button, self.tracks_button))
         self.file_summary = hint("")
         file_card.add_wide(self.file_summary)
         return self.inspector_page(self.match_banner, self.match_card, search, file_card)
@@ -996,7 +997,10 @@ class ReviewTabs:
             return
         kind = sidecar_kind(item.path)
         self.properties_button.setEnabled(not kind)
-        self.tracks_button.setEnabled(not kind)
+        self.audio_languages_button.setEnabled(not kind)
+        # Comparing tracks looks at the whole list, so the menu stays open to it beside a subtitle or image.
+        for action in (self.audio_tracks_action, self.subtitle_tracks_action, self.track_names_action):
+            action.setEnabled(not kind)
         if kind:
             self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
                                       else tr("An image listed on its own: applying it only renames it."))

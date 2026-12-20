@@ -6,12 +6,16 @@ Change subtitle flags and track names in place, find and fix common problems wit
 
 ### Changes you'll notice
 
-- **Tracks menu.** The File card's audio buttons are now one **Tracks ▾** menu: Remove audio tracks, Audio languages, Subtitle tracks, and Track names.
+- **General settings.** Settings → Appearance is now **General**, and the options to keep MediaFlo in the tray and start it at log-in moved there from Automation.
+- **Open destination folder.** Right-click a matched file to open the folder it goes to when applied, or the nearest one there before Apply makes it. **Show original in folder** still opens where it is now.
+- **Tracks menu.** The File card has **Audio languages…** as its own button, and a **Tracks ▾** menu for Remove audio tracks, Subtitle tracks, Track names, and Compare tracks.
 - **Subtitle tracks.** Change the language of embedded subtitles and turn their Default, Forced, and SDH flags on or off, in place with nothing re-encoded. MP4 files keep a language and default only; forced and SDH need an MKV.
 - **Track names.** Rename or clear the names of audio and subtitle tracks in MKV files, such as `Encoded by …`, in place.
 - **Undo for track changes.** Changes to audio languages, subtitle tracks, and track names now appear in **Undo…**, which puts the earlier values back.
 - **Languages from subtitles.** When an audio track has no language and a file's subtitles are all in one language, Audio languages offers to use it.
 - **Health check.** **More ▾ → Health check…** finds MP4s that are not fast start, audio with no language, no single default audio track, and likely duplicates, with a button to fix or select each kind.
+- **Renumber episodes.** **More ▾ → Renumber episodes…** numbers the embedded episode tags of the selected files in list order, from any start number and step, with a preview. The match and filenames are left as they are; Apply writes the new tags.
+- **Tidier More menu.** **More ▾** is grouped by what each option touches: the selected files' details (Edit fields, Renumber episodes, Batch rename, Labels, Episode order), the files on disk (Clean up subtitles, Make fast start, Health check), automation, and finally Clear queue.
 - **Command palette.** Press **Ctrl+K**, type part of a command, and press Enter.
 - **Size column.** The file list shows each video's size and can be sorted by size.
 - **Step trail.** The steps at the top show how many files are at each step and take you to them when clicked.
@@ -20,8 +24,21 @@ Change subtitle flags and track names in place, find and fix common problems wit
 - **Smoother artwork chooser.** Artwork is shown as cards that lift as you point at them, with each image's size and language, and thumbnails and the large preview fade in as they arrive.
 - **Clearer match results.** Each result in **Choose matches** is a card with its poster, title and year, source, the start of its overview, and a coloured badge for how well its title matches; the selection slides from one result to the next.
 - **Refreshed main window.** The file list sits in a darker rounded well with quiet uppercase headings; each file is a card, and the selected one has an accent outline. The step trail shows numbered steps with the current one filled in, and buttons, chips, tabs, and cards have softer outlines and slightly smaller text.
-- **QML review inspector.** Match, Metadata, Artwork, and Subtitles now use the same QML presentation, while the existing Python workflows remain in place. The File card keeps track edits in one **Tracks ▾** menu, artwork-save options use pill switches, and mouse-wheel scrolling moves a useful distance per notch.
-- **Works in a half-screen window.** When the window is narrow, as when it is tiled to half a screen, the details go under the file list, the buttons above the list wrap onto a second row instead of being squeezed until their text is cut off, the step trail shows only the current step's name, and the name column narrows so Size and Subtitles stay in view. The window can now be made much narrower.
+- **QML review inspector.** Match, Metadata, Artwork, and Subtitles now use the same QML presentation, while the existing Python workflows remain in place. Artwork-save options use pill switches, and mouse-wheel scrolling moves a useful distance per notch. A write notice no longer stays visible after writing finishes and the queue empties.
+- **Simpler match search.** Title and type sit side by side when there is room and stack in narrow windows. The type menu opens above neighboring cards. Click **Search again…** or press Enter in the title field. **Unmatch** sits next to **Search again…** and is enabled when the file has a match.
+- **Compact TV episode fields.** Season and episode only appear when **TV episode** is selected. Type the numbers directly or adjust them with the minus and plus buttons.
+- **QML Settings.** Settings now uses QML for its navigation and pages, while existing Python validation and save behavior remain in place.
+- **Refreshed dialogs.** Apply preview, Undo, match review, batch editing and renaming, track tools, artwork and frame tools, Health check, and results now use QML.
+- **Subtitle cleanup.** Find and replace across every subtitle line, with optional case matching and whole-word matching. Turn on **Show every line** to review and edit even lines MediaFlo didn't flag. Each subtitle has one row, with a tag for each proposed change you can leave out.
+- **Settings layout.** Long Settings pages keep a visible scrollbar, dropdowns and number controls use compact widths, keyboard shortcuts show each key in a bordered keycap beside its action, and menus open beside the button that opened them. A menu or dropdown closes when you click anywhere outside it, click its button again, or scroll, and one that opens upward no longer covers its button.
+- **Easy-to-find metadata keys.** TMDB and TheTVDB API key fields now appear first in Settings → Metadata.
+- **Settings templates and artwork names.** Template fields stay closely spaced, and Artwork filename labels, inputs, and extensions remain together on each row.
+- **Clearer Settings controls.** Undo history's retention controls line up, and the fast-start legend shows small icons beside their descriptions.
+- **Easier-to-grab scrollbars.** Scrollable views have wider, higher-contrast thumbs that stay visible when there is more content.
+- **Automation activity.** The refreshed window shows live file status and collapsible history. If a file marked **Still being written** is actually ready, **Try now…** skips the waiting period for that file for one look.
+- **Taskbar progress.** Active work shows on the Windows taskbar, in the macOS Dock, and in Linux taskbars that support the LauncherEntry progress API, such as KDE Plasma.
+- **Artwork controls.** Cover-art actions and the sidecar-image switch sit beside the preview under its image-mode setting, leaving room for a larger poster.
+- **Works in a half-screen window.** When the window is narrow, the details go under the file list and stay hidden when it is empty. Toolbar buttons wrap instead of clipping, the step trail shows only the current step's name, and the name column narrows so Size and Subtitles stay in view.
 
 ## 1.10.7
 

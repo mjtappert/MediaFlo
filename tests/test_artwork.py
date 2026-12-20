@@ -122,11 +122,11 @@ class SquareCropTests(unittest.TestCase):
         dialog = SquareCropDialog(bytes(buffer.data()))
         start = dialog.crop
         self.assertGreater(start[1], 0.25)
-        dialog.view.set_square(0, 0, 200)
+        dialog.set_square(0, 0, 200)
         self.assertEqual(dialog.crop, (0, 0, 1))
-        dialog.view.set_square(0, 500, 100)
+        dialog.set_square(0, 500, 100)
         self.assertAlmostEqual(dialog.crop[1], 200 / 300)
-        self.assertEqual(dialog.size.value(), 50)
+        self.assertEqual(dialog.state["size"], 50)
 
 
 def episode(path, series="Bluey"):

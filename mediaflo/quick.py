@@ -4,11 +4,11 @@ draws the panel and reports what was picked."""
 
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, Qt, QUrl
+from PySide6.QtCore import Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout
 
 from .subtitle_cards import LEVEL_COLORS
 from .theme import contrast_text, mix
@@ -116,3 +116,47 @@ class QuickPanel(QQuickWidget):
             self.rootContext().setContextProperty("theme", colors)
             self.prepare()
         return super().event(event)
+
+
+class QuickDialog(QDialog):
+    """A dialog drawn entirely in QML. The Python class keeps the dialog's logic and its interface to callers; QML
+    gets the dialog as `dialog`, its translated text as `words`, and whatever models the subclass passes to show().
+    QML reads `dialog.state`, which set_state() updates, and calls the dialog's slots, accept(), and reject()."""
+
+    changed = Signal()
+
+    def __init__(self, title, parent=None, size=(820, 520), minimum=(480, 320)):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(*size)
+        self.setMinimumSize(*minimum)
+        self._state = {}
+        self.view = None
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        return self._state
+
+    def set_state(self, **values):
+        state = {**self._state, **values}
+        if state != self._state:
+            self._state = state
+            self.changed.emit()
+
+    def show_qml(self, name, words=None, scheme="dialog", **properties):
+        """Load assets/qml/<name>.qml as the dialog's whole contents."""
+        self.view = QuickPanel(name, scheme, {"dialog": self, "words": words or {}, **properties}, self)
+        self.view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+        self.setFocusProxy(self.view)
+        return self.view
+
+    @Slot()
+    def close_dialog(self):
+        self.reject()
+
+    @Slot()
+    def accept_dialog(self):
+        self.accept()

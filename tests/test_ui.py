@@ -20,7 +20,7 @@ from mediaflo import __version__, appsettings
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
-from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, RenumberEpisodesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.library import LazyIndex
@@ -164,11 +164,23 @@ class QueueLayoutTests(unittest.TestCase):
                 window.items = [Item(path=Path(directory) / f"Movie {number}.mp4") for number in range(30)]
                 window.refresh()
                 window.show()
+                window.resize(1200, 650)
                 self.app.processEvents()
 
                 files = window.queue_view.root.findChild(QQuickItem, "files")
                 self.assertGreaterEqual(files.height(), 4 * window.queue_view.root.property("rowHeight"))
                 self.assertGreater(files.property("contentHeight"), files.height())
+                scrollbar = window.queue_view.root.findChild(QQuickItem, "queueScrollbar")
+                self.assertIsNotNone(scrollbar)
+                self.assertTrue(scrollbar.isVisible())
+                self.assertGreaterEqual(scrollbar.width(), 16)
+                thumb = scrollbar.property("contentItem")
+                start = thumb.mapToScene(QPointF(thumb.width() / 2, thumb.height() / 2)).toPoint()
+                end = start + QPoint(0, round(scrollbar.height() / 2))
+                QTest.mousePress(window.queue_view, Qt.MouseButton.LeftButton, pos=start)
+                QTest.mouseMove(window.queue_view, end)
+                QTest.mouseRelease(window.queue_view, Qt.MouseButton.LeftButton, pos=end)
+                self.assertGreater(files.property("contentY"), 0)
                 header = window.queue_view.root.property("headerHeight")
                 QTest.mouseClick(window.queue_view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(120, header + 10))
                 QTest.keyClick(window.queue_view, Qt.Key.Key_End)
@@ -217,10 +229,18 @@ class QueueLayoutTests(unittest.TestCase):
                 for button in buttons:
                     self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
                 self.assertGreater(window.queue_filter_text.geometry().top(), window.add_button.geometry().top())
+                # With no files, the empty details under the list give their room to it; a file brings them back.
+                self.assertFalse(window.splitter.widget(1).isVisible())
+                window.items = [Item(path=Path(directory) / "Movie.mp4")]
+                window.refresh()
+                self.assertTrue(window.splitter.widget(1).isVisible())
 
                 window.resize(1400, 700)
                 QTest.qWait(50)
                 self.assertEqual(window.splitter.orientation(), Qt.Orientation.Horizontal)
+                window.items = []
+                window.refresh()
+                self.assertTrue(window.splitter.widget(1).isVisible())
             finally:
                 window.close()
                 window.deleteLater()
@@ -288,7 +308,8 @@ class BatchWorkflowTests(unittest.TestCase):
         settings = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
         settings.setValue("tmdb_key", "test-key")
         for dialog_patch in (patch.object(ResultsDialog, "exec", return_value=0),
-                             patch("mediaflo.providers.TVMaze.search", return_value=[])):
+                             patch("mediaflo.providers.TVMaze.search", return_value=[]),
+                             patch("mediaflo.keystore._keyring", return_value=None)):
             dialog_patch.start()
             self.addCleanup(dialog_patch.stop)
         with patch("mediaflo.ui.QSettings", return_value=settings):
@@ -321,6 +342,16 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.items = [item]
         self.window.current = item
         self.window.refresh()
+        # The "Being written" banner goes away once its job is done, and is not shown with nothing selected.
+        with patch.object(self.window.jobs, "state", return_value="running"):
+            self.window.update_lock_state()
+        self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "Being written")
+        self.window.update_lock_state()
+        self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "")
+        self.window.current = None
+        self.window.update_lock_state()
+        self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "")
+        self.window.current = item
         self.window.load_current()
         self.app.processEvents()
 
@@ -332,10 +363,24 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.review_bridge.setField("title", "Updated title")
         self.window.review_bridge.setLocked("genre", True)
         self.window.review_bridge.setTab(1)
+        self.window.review_bridge.setField("description", "A long description with enough text to scroll. " * 80)
         self.window.save_current()
         self.assertEqual(item.values["title"], "Updated title")
         self.assertIn("genre", item.locks)
         self.assertEqual(self.window.review_bridge.state["tab"], 1)
+        self.app.processEvents()
+        def find_quick_item(item, name):
+            if item.objectName() == name:
+                return item
+            for child in item.childItems():
+                found = find_quick_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        description = find_quick_item(self.window.inspector_view.root, "descriptionScroll")
+        self.assertIsNotNone(description)
+        self.assertGreater(description.property("contentHeight"), description.height())
 
         for index in (2, 3, 0):
             self.window.review_bridge.setTab(index)
@@ -356,6 +401,414 @@ class BatchWorkflowTests(unittest.TestCase):
         QApplication.sendEvent(self.window.inspector_view, event)
         self.app.processEvents()
         self.assertGreaterEqual(scroll.property("contentY"), 100)
+
+    def test_qml_match_search_reflows_and_submits_current_title(self):
+        item = Item(path=self.folder / "Movie.mp4")
+        self.window.items = [item]
+        self.window.current = item
+        self.window.refresh()
+        self.window.load_current()
+        self.window.resize(1400, 850)
+        self.app.processEvents()
+
+        panel = self.window.inspector_view
+        title = panel.root.findChild(QQuickItem, "matchSearchTitle")
+        kind = panel.root.findChild(QQuickItem, "matchSearchType")
+        button = panel.root.findChild(QQuickItem, "matchSearchButton")
+        unmatch = panel.root.findChild(QQuickItem, "matchSearchUnmatch")
+        season = panel.root.findChild(QQuickItem, "matchSearchSeason")
+        episode = panel.root.findChild(QQuickItem, "matchSearchEpisode")
+
+        def center(control):
+            return control.mapToScene(QPointF(control.width() / 2, control.height() / 2)).toPoint()
+
+        def option(value):
+            # The open list sits in the window's overlay, above or below the button depending on the room.
+            QTest.qWait(50)
+            pending = [panel.quickWindow().contentItem()]
+            while pending:
+                item = pending.pop()
+                if item.objectName() == "selectOption_" + value and item.isVisible():
+                    return center(item)
+                pending.extend(item.childItems())
+            self.fail(value)
+
+        self.assertEqual(center(title).y(), center(kind).y())
+        self.assertGreater(title.width(), kind.width())
+        self.assertFalse(season.isVisible())
+        self.assertFalse(episode.isVisible())
+        self.assertTrue(unmatch.isVisible())
+        self.assertFalse(unmatch.property("enabled"))
+        self.assertEqual(center(button).y(), center(unmatch).y())
+        self.assertGreater(center(unmatch).x(), center(button).x())
+
+        submitted = []
+        with patch.object(self.window, "find_matches", side_effect=lambda: submitted.append(self.window.query.text())):
+            for text, submit_with_enter in (("First", False), ("Second", True)):
+                QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(title))
+                QTest.keyClick(panel, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+                QTest.keyClicks(panel, text)
+                if submit_with_enter:
+                    QTest.keyClick(panel, Qt.Key.Key_Return)
+                else:
+                    QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(button))
+        self.assertEqual(submitted, ["First", "Second"])
+
+        panel.setFixedWidth(315)
+        self.app.processEvents()
+        self.assertGreater(center(kind).y(), center(title).y())
+        self.assertEqual(center(kind).x(), center(title).x())
+
+        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(kind))
+        self.app.processEvents()
+        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=option("tv"))
+        self.assertEqual(self.window.kind.currentData(), "tv")
+
+        QTest.qWait(50)
+        self.assertTrue(season.isVisible())
+        self.assertTrue(episode.isVisible())
+        self.assertLess(season.width() + episode.width(), kind.width())
+        episode_input = episode.findChild(QQuickItem, "numberInput")
+        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(episode_input))
+        QTest.keyClick(panel, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClicks(panel, "12")
+        self.assertEqual(episode_input.property("text"), "12")
+        QTest.keyClick(panel, Qt.Key.Key_Return)
+        self.assertEqual(self.window.episode.value(), 12)
+        for x, expected in ((episode.width() - 16, 13), (16, 12)):
+            point = episode.mapToScene(QPointF(x, episode.height() - 18)).toPoint()
+            QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=point)
+            self.assertEqual(self.window.episode.value(), expected)
+
+        # A list closed a moment ago ignores the next click on its button, so wait as a person would.
+        QTest.qWait(300)
+        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(kind))
+        self.app.processEvents()
+        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=option("movie"))
+        self.assertEqual(self.window.kind.currentData(), "movie")
+        self.assertFalse(season.isVisible())
+        self.assertFalse(episode.isVisible())
+
+        item.matched = True
+        self.window.load_current()
+        self.app.processEvents()
+        self.assertTrue(unmatch.property("enabled"))
+
+    def test_artwork_tile_actions_wrap_in_narrow_inspector(self):
+        from PySide6.QtQuickWidgets import QQuickWidget
+
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, kind="movie", filename="Movie (2020).mkv", matched=True, tmdb_id=1, match_source="tmdb")
+        self.window.items = [item]
+        self.window.current = item
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        self.window.review_bridge.setTab(2)
+        self.window.resize(1400, 850)
+        self.app.processEvents()
+
+        panel = self.window.inspector_view
+        self.assertEqual(panel.status(), QQuickWidget.Status.Ready)
+        panel.setFixedWidth(315)
+        QTest.qWait(100)
+        grid = panel.root.findChild(QQuickItem, "artworkGrid")
+        self.assertIsNotNone(grid, (panel.root.childItems(), panel.status()))
+        tiles = [child for child in grid.childItems() if child.objectName() == "artworkTile" and child.width() > 0]
+        self.assertTrue(tiles)
+        tile = tiles[0]
+        def find_item(item, name):
+            for child in item.childItems():
+                if child.objectName() == name:
+                    return child
+                found = find_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        poster = find_item(panel.root, "coverArtworkImage")
+        mode = find_item(panel.root, "coverArtworkMode")
+        artwork_actions = find_item(panel.root, "coverArtworkActions")
+        sidecar = find_item(panel.root, "coverSidecarToggle")
+        self.assertIsNotNone(poster)
+        self.assertIsNotNone(mode)
+        self.assertIsNotNone(artwork_actions)
+        self.assertIsNotNone(sidecar)
+        self.assertGreater(poster.width(), 120)
+        self.assertGreater(artwork_actions.y(), mode.y())
+        self.assertGreater(sidecar.y(), artwork_actions.y())
+
+        actions = find_item(tile, "artworkTileActions")
+        more = find_item(actions, "artworkMore")
+        self.assertIsNotNone(more)
+        right = more.mapToItem(tile, QPointF(more.width(), more.height() / 2)).x()
+        self.assertLessEqual(right, tile.width())
+
+    def test_settings_qml_loads_all_pages_and_updates_python_controls(self):
+        from PySide6.QtQuickWidgets import QQuickWidget
+
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.settings_view.status(), QQuickWidget.Status.Ready)
+        self.assertEqual(dialog.settings_view.errors(), [])
+        self.assertEqual(len(dialog.settings_bridge.state["pages"]), dialog.tabs.count())
+        self.assertGreater(sum(len(page["cards"]) for page in dialog.settings_bridge.state["pages"]), 20)
+
+        bridge = dialog.settings_bridge
+        bridge.selectPage(5)
+        self.assertEqual(dialog.tabs.currentIndex(), 5)
+        key = next(key for key, widget in bridge.controls.items() if widget is dialog.default_language)
+        bridge.setText(key, "fr")
+        self.assertEqual(dialog.default_language.text(), "fr")
+        key = next(key for key, widget in bridge.controls.items() if widget is dialog.rename_standard)
+        bridge.setChecked(key, False)
+        self.assertFalse(dialog.rename_standard.isChecked())
+        key = next(key for key, widget in bridge.controls.items() if widget is dialog.tv_template)
+        bridge.setText(key, "Series")
+        key = next(key for key, widget in bridge.controls.items() if widget is dialog.field_button)
+        action = next(index for index, value in enumerate(dialog.field_button.menu().actions()) if "{title}" in value.text())
+        bridge.triggerMenu(key, action)
+        self.assertEqual(dialog.tv_template.text(), "Series{title}")
+
+        dialog.show()
+        QTest.qWait(50)
+        save = dialog.settings_view.root.findChild(QQuickItem, "settingsSave")
+        self.assertIsNotNone(save)
+        center = save.mapToScene(QPointF(save.width() / 2, save.height() / 2)).toPoint()
+        QTest.mouseClick(dialog.settings_view, Qt.MouseButton.LeftButton, pos=center)
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def test_settings_layouts_keep_fields_compact_and_menus_anchored(self):
+        from PySide6.QtCore import QPointF
+        from PySide6.QtQuickWidgets import QQuickWidget
+
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        view = dialog.settings_view
+        self.assertEqual(view.status(), QQuickWidget.Status.Ready, view.errors())
+        dialog.resize(720, 600)
+        dialog.show()
+        QTest.qWait(50)
+
+        def find_items(item, name):
+            found = [child for child in item.childItems() if child.objectName() == name]
+            for child in item.childItems():
+                found.extend(find_items(child, name))
+            return found
+
+        def find_item(item, name):
+            return next(
+                (child for child in find_items(item, name) if child.isVisible() and child.width() > 0 and child.height() > 0),
+                None,
+            )
+
+        bridge = dialog.settings_bridge
+        pages = bridge.state["pages"]
+        root = view.root
+
+        save_page = next(index for index, page in enumerate(pages) if page["title"] == "Save location")
+        collection_key = next(key for key, widget in bridge.controls.items() if widget is dialog.collections)
+        collection_field = next(
+            control
+            for card in pages[save_page]["cards"]
+            for row in card["rows"]
+            for control in row["controls"]
+            if control["key"] == collection_key
+        )
+        self.assertEqual(collection_field["height"], 80)
+        bridge.selectPage(save_page)
+        QTest.qWait(30)
+        collection_input = find_item(root, collection_key)
+        self.assertIsNotNone(collection_input)
+        self.assertEqual(collection_input.height(), 80)
+        settings_scroll = find_item(root, "settingsScroll")
+        scrollbar = find_item(root, "settingsPageScrollbar")
+        self.assertGreater(settings_scroll.property("contentHeight"), settings_scroll.height())
+        self.assertIsNotNone(scrollbar)
+        self.assertGreater(scrollbar.height(), 0)
+        self.assertGreater(scrollbar.opacity(), 0.5)
+        settings_scroll.setProperty("contentY", 0)
+        scroll_point = QPointF(view.width() - 24, view.height() - 80)
+        scroll_event = QWheelEvent(
+            scroll_point,
+            QPointF(view.mapToGlobal(QPoint(int(scroll_point.x()), int(scroll_point.y())))),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+        QApplication.sendEvent(view, scroll_event)
+        self.app.processEvents()
+        self.assertGreaterEqual(settings_scroll.property("contentY"), 200)
+        legend_entries = find_items(root, "settingsLegendEntry")
+        self.assertEqual(len(legend_entries), 3)
+        for entry in legend_entries:
+            icon = find_item(entry, "settingsLegendIcon")
+            caption = find_item(entry, "settingsLegendCaption")
+            self.assertIsNotNone(icon)
+            self.assertIsNotNone(caption)
+            self.assertLessEqual(icon.width(), 20)
+            icon_center = icon.mapToItem(entry, QPointF(icon.width(), icon.height() / 2))
+            caption_center = caption.mapToItem(entry, QPointF(0, caption.height() / 2))
+            self.assertGreater(caption_center.x(), icon_center.x())
+            self.assertAlmostEqual(caption_center.y(), icon_center.y(), delta=1)
+
+        select_page, select_key = next(
+            (index, control["key"])
+            for index, page in enumerate(pages)
+            for card in page["cards"]
+            for row in card["rows"]
+            for control in row["controls"]
+            if control["type"] == "select"
+        )
+        bridge.selectPage(select_page)
+        QTest.qWait(30)
+        select_field = find_item(root, select_key)
+        select_control = find_item(select_field, "settingsSelectControl")
+        self.assertIsNotNone(select_control)
+        self.assertLessEqual(select_control.width(), 360)
+
+        automation_page = next(index for index, page in enumerate(pages) if page["title"] == "Automation")
+        bridge.selectPage(automation_page)
+        QTest.qWait(30)
+        interval_key = next(key for key, widget in bridge.controls.items() if widget is dialog.automation_interval)
+        interval_field = find_item(root, interval_key)
+        interval_control = find_item(interval_field, "settingsNumberControl")
+        self.assertIsNotNone(interval_control)
+        self.assertLessEqual(interval_control.width(), 200)
+        collection_key = next(key for key, widget in bridge.controls.items() if widget is dialog.automation_movie_collection)
+        collection_control = find_item(find_item(root, collection_key), "settingsSelectControl")
+        # Short choices such as "The usual one" get a dropdown about as wide as the words, not a fixed wide box.
+        self.assertLess(collection_control.width(), 260)
+
+        undo_page = next(index for index, page in enumerate(pages) if page["title"] == "Undo history")
+        bridge.selectPage(undo_page)
+        QTest.qWait(30)
+        self.assertIsNone(find_item(root, "settingsPageScrollbar"))
+        undo_select = find_item(root, "settingsSelectControl")
+        undo_number = find_item(root, "numberInput")
+        self.assertIsNotNone(undo_select)
+        self.assertIsNotNone(undo_number)
+        select_center = undo_select.mapToScene(QPointF(0, undo_select.height() / 2))
+        number_center = undo_number.mapToScene(QPointF(0, undo_number.height() / 2))
+        self.assertAlmostEqual(select_center.y(), number_center.y(), delta=1)
+        self.assertGreater(number_center.x(), select_center.x() + undo_select.width())
+
+        metadata_page = next(index for index, page in enumerate(pages) if page["title"] == "Metadata")
+        bridge.selectPage(metadata_page)
+        QTest.qWait(30)
+        metadata_cards = pages[metadata_page]["cards"]
+        self.assertEqual(metadata_cards[0]["title"], "API keys")
+        key_control_keys = {
+            key for key, widget in bridge.controls.items()
+            if widget in (dialog.tmdb_key, dialog.tvdb_key)
+        }
+        first_card_keys = {
+            control["key"]
+            for row in metadata_cards[0]["rows"]
+            for control in row["controls"]
+        }
+        self.assertEqual(first_card_keys, key_control_keys)
+        logo_flow = next(item for item in find_items(root, "settingsStaticFlow") if item.isVisible())
+        logos = [item for item in find_items(logo_flow, "settingsStaticFlowImage") if item.width() > 0]
+        self.assertEqual(len(logos), 3)
+        logo_positions = [item.mapToItem(logo_flow, QPointF(0, 0)) for item in logos]
+        self.assertEqual(len({round(point.y()) for point in logo_positions}), 1)
+        self.assertEqual([point.x() for point in logo_positions], sorted(point.x() for point in logo_positions))
+
+        artwork_page = next(index for index, page in enumerate(pages) if page["title"] == "Artwork")
+        bridge.selectPage(artwork_page)
+        QTest.qWait(30)
+        artwork_names = next(
+            row
+            for card in pages[artwork_page]["cards"]
+            for row in card["rows"]
+            if row["label"] == "File names"
+        )
+        self.assertEqual(len(artwork_names["gridRows"]), 7)
+        self.assertEqual(artwork_names["gridRows"][0]["suffix"], ".jpg")
+        artwork_fields = [find_item(root, row["field"]["key"]) for row in artwork_names["gridRows"]]
+        self.assertTrue(all(field is not None for field in artwork_fields))
+        field_positions = [field.mapToItem(root, QPointF(0, 0)) for field in artwork_fields]
+        self.assertEqual([point.x() for point in field_positions], sorted(point.x() for point in field_positions))
+        self.assertEqual(len({round(point.x()) for point in field_positions}), 1)
+
+        shortcut_page = next(index for index, page in enumerate(pages) if page["title"] == "Keyboard shortcuts")
+        bridge.selectPage(shortcut_page)
+        QTest.qWait(30)
+        shortcut_rows = [item for item in find_items(root, "settingsShortcutPair") if item.isVisible()]
+        self.assertEqual(len(shortcut_rows), sum(len(card["rows"]) for card in pages[shortcut_page]["cards"]))
+        for row in shortcut_rows:
+            keycap = find_item(row, "settingsShortcutKeycap")
+            action = find_item(row, "settingsShortcutAction")
+            self.assertIsNotNone(keycap)
+            self.assertIsNotNone(action)
+            self.assertTrue(action.property("text"))
+            self.assertGreater(action.mapToItem(row, QPointF(0, 0)).x(), keycap.mapToItem(row, QPointF(keycap.width(), 0)).x())
+
+        about_page = next(index for index, page in enumerate(pages) if page["title"] == "About")
+        bridge.selectPage(about_page)
+        QTest.qWait(30)
+        about_header = next(item for item in find_items(root, "settingsAboutHeader") if item.isVisible())
+        about_title = find_item(about_header, "settingsAboutTitle")
+        self.assertIsNotNone(about_title)
+        self.assertGreater(about_title.mapToItem(about_header, QPointF(0, 0)).x(), 72)
+
+        filename_page = next(index for index, page in enumerate(pages) if page["title"] == "Filenames")
+        bridge.selectPage(filename_page)
+        QTest.qWait(30)
+        movie_key = next(key for key, widget in bridge.controls.items() if widget is dialog.movie_template)
+        episode_key = next(key for key, widget in bridge.controls.items() if widget is dialog.tv_template)
+        movie_field = find_item(root, movie_key)
+        episode_field = find_item(root, episode_key)
+        self.assertLessEqual(
+            episode_field.mapToItem(root, QPointF(0, 0)).y()
+            - movie_field.mapToItem(root, QPointF(0, movie_field.height())).y(),
+            36,
+        )
+
+        insert_key = next(key for key, widget in bridge.controls.items() if widget is dialog.field_button)
+        insert_field = find_item(root, insert_key)
+        menu_button = find_item(insert_field, "settingsMenuButton")
+        menu_root = find_item(insert_field, "settingsMenuRoot")
+        self.assertIsNotNone(menu_button)
+        self.assertIsNotNone(menu_root)
+        point = menu_button.mapToScene(QPointF(menu_button.width() / 2, menu_button.height() / 2)).toPoint()
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=point)
+        self.app.processEvents()
+        self.assertTrue(menu_root.property("popupOpen"))
+        popup_y = menu_root.property("popupY")
+        popup_height = menu_root.property("popupHeight")
+        self.assertGreaterEqual(menu_root.property("popupWidth"), 220)
+        self.assertLessEqual(menu_root.property("popupWidth"), view.width())
+        button_top = menu_button.mapToItem(root, QPointF(0, 0)).y()
+        button_bottom = button_top + menu_button.height()
+        # The list opens just below the button, or just above it, and never covers it.
+        self.assertTrue(popup_y >= button_bottom or popup_y + popup_height <= button_top, (popup_y, popup_height, button_top))
+        self.assertLessEqual(min(abs(popup_y - button_bottom - 2), abs(popup_y + popup_height - button_top + 2)), 4)
+        self.assertAlmostEqual(menu_root.property("popupX"), menu_button.mapToItem(root, QPointF(0, 0)).x(), delta=4)
+        # Without choosing a field: a click elsewhere, a second click on the button, or scrolling closes the list.
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(view.width() - 40, 20))
+        self.app.processEvents()
+        self.assertFalse(menu_root.property("popupOpen"))
+        QTest.qWait(300)
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=point)
+        self.app.processEvents()
+        self.assertTrue(menu_root.property("popupOpen"))
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=point)
+        self.app.processEvents()
+        self.assertFalse(menu_root.property("popupOpen"))
+        QTest.qWait(300)
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=point)
+        self.app.processEvents()
+        self.assertTrue(menu_root.property("popupOpen"))
+        scroll = find_item(root, "settingsScroll")
+        scroll.setProperty("contentY", scroll.property("contentY") + 60)
+        QTest.qWait(120)
+        self.assertFalse(menu_root.property("popupOpen"))
 
     def test_input_folder_is_shared_persisted_and_cancellation_does_not_change_it(self):
         videos = self.folder / "Videos"
@@ -536,8 +989,8 @@ class BatchWorkflowTests(unittest.TestCase):
                                                        self.window.table.selectionModel().SelectionFlag.Select | self.window.table.selectionModel().SelectionFlag.Rows)
 
         def fill(dialog):
-            dialog.editors["series"].setText("Show")
-            dialog.editors["genre"].setText("Drama")
+            dialog.set_value("series", "Show")
+            dialog.set_value("genre", "Drama")
             return QDialog.DialogCode.Accepted
 
         with patch.object(BatchEditDialog, "exec", fill):
@@ -549,17 +1002,77 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertNotIn("series", self.window.items[rows["Other.mp4"]].values)
         self.assertIn("Updated fields in 2 files", self.window.statusBar().currentMessage())
 
+    def test_renumber_episodes_numbers_the_selected_tags_in_list_order_and_keeps_the_match(self):
+        videos = [self.folder / "Show - S02E07.mp4", self.folder / "Show - S02E03.mp4", self.folder / "Other.mp4"]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        rows = {item.path.name: row for row, item in enumerate(self.window.items)}
+        first, second = (self.window.items[rows[name]] for name in ("Show - S02E07.mp4", "Show - S02E03.mp4"))
+        first.values.update(season="2", episode="7")
+        first.locks.add("episode")
+        first.matched, first.match_signature = True, (first.kind, first.query, first.season, first.episode)
+        self.window.table.clearSelection()
+        for name in ("Show - S02E07.mp4", "Show - S02E03.mp4"):
+            self.window.table.selectionModel().select(self.window.table.model().index(rows[name], 1),
+                                                       self.window.table.selectionModel().SelectionFlag.Select | self.window.table.selectionModel().SelectionFlag.Rows)
+        order = [item for item in self.window.items if item in (first, second)]
+        self.window.load_current()
+        seen = {}
+
+        def fill(dialog):
+            seen["now"] = [row["now"] for row in dialog.model.rows]
+            dialog.set_start(10)
+            dialog.set_step(2)
+            seen["new"] = [row["new"] for row in dialog.model.rows]
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(RenumberEpisodesDialog, "exec", fill):
+            self.window.renumber_episodes()
+        self.assertEqual(seen["new"], ["S02E10", "S02E12"])
+        self.assertEqual(seen["now"][order.index(first)], "S02E07")
+        self.assertEqual([(item.values["episode"], item.values["episode_id"]) for item in order], [("10", "S02E10"), ("12", "S02E12")])
+        self.assertNotIn("episode", first.locks)
+        self.assertTrue(first.matched)
+        self.assertEqual(first.path.name, "Show - S02E07.mp4")
+        self.assertNotIn("episode", self.window.items[rows["Other.mp4"]].values)
+
     def test_batch_edit_rejects_a_season_that_is_not_a_number(self):
         dialog = BatchEditDialog(2, {"series": "Series", "season": "Season", "genre": "Genres", "network": "Network",
                                      "album": "Album", "artist": "Artist", "comment": "Comment"}, self.window)
         self.addCleanup(dialog.deleteLater)
-        dialog.editors["season"].setText("two")
+        dialog.set_value("season", "two")
         with patch.object(QMessageBox, "warning") as warning:
             dialog.accept()
         warning.assert_called_once()
         self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
-        dialog.editors["season"].setText("2")
+        dialog.set_value("season", "2")
         self.assertEqual(dialog.values(), {"season": "2"})
+
+    def test_the_destination_folder_opens_where_the_file_will_go(self):
+        library = self.folder / "Library"
+        library.mkdir()
+        self.window.settings.setValue("output/directory", str(library))
+        self.window.settings.setValue("output/organize_tv", True)
+        self.window.refresh_move_option()
+        self.window.move_files.setChecked(True)
+        episode = Item(path=self.folder / "e.mkv", kind="tv", season=1, episode=2, filename="Severance - S01E02.mkv", matched=True,
+                       values={"series": "Severance", "series_year": "2022"})
+        unmatched = Item(path=self.folder / "x.mkv")
+        self.assertIsNone(self.window.destination_folder(unmatched))
+        wanted = self.window.destination_folder(episode)
+        self.assertTrue(wanted.is_relative_to(library))
+        self.assertNotEqual(wanted, library)
+        # The show's folders are made by Apply, so until then the nearest folder that is there opens.
+        with patch("mediaflo.ui.QDesktopServices.openUrl") as open_url:
+            self.window.open_destination_folder(episode)
+        open_url.assert_called_once_with(QUrl.fromLocalFile(str(library)))
+        self.assertIn(str(wanted), self.window.statusBar().currentMessage())
+        wanted.mkdir(parents=True)
+        with patch("mediaflo.ui.QDesktopServices.openUrl") as open_url:
+            self.window.open_destination_folder(episode)
+        open_url.assert_called_once_with(QUrl.fromLocalFile(str(wanted)))
 
     def test_files_can_be_retagged_in_their_current_folders_despite_a_save_location(self):
         self.assertTrue(self.window.move_files.isHidden())
@@ -737,16 +1250,15 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch.object(MatchReviewDialog, "request_orders"):
             dialog = MatchReviewDialog([(episode, [candidate])], {"tvmaze": ""}, self.window, kind="dvd")
         self.addCleanup(dialog.deleteLater)
-        self.assertEqual(dialog.kind_box.currentData(), "dvd")
+        self.assertEqual(dialog.state["kind"], "dvd")
         dialog.orders_loaded("tvmaze-180", [("1", "DVD release", "dvd"), ("2", "Streaming premiere", "")])
-        self.assertEqual(dialog.order_box.currentText(), "DVD release")
-        dialog.kind_box.setCurrentIndex(dialog.kind_box.findData("absolute"))
-        self.assertEqual(dialog.order_box.currentText(), "Usual order (as aired)")
-        self.assertIn("no absolute order", dialog.order_note.text())
-        dialog.order_box.setCurrentIndex(2)
+        self.assertEqual(dialog.state["orderLabel"], "DVD release")
+        dialog.set_kind("absolute")
+        self.assertEqual(dialog.state["orderLabel"], "Usual order (as aired)")
+        self.assertIn("no absolute order", dialog.state["orderNote"])
         dialog.order_picked(2)
         self.assertEqual((dialog.order_kind(), dialog.chosen_orders()), ("absolute", {"tvmaze-180": ("2", "Streaming premiere")}))
-        self.assertFalse(dialog.order_note.isVisibleTo(dialog))
+        self.assertEqual(dialog.state["orderNote"], "")
 
     def test_subtitles_are_cleaned_up_after_a_preview_and_undo_puts_them_back(self):
         from mediaflo.cleanup_dialog import SubtitleCleanupDialog
@@ -769,12 +1281,11 @@ class BatchWorkflowTests(unittest.TestCase):
             while not dialog.results and time.monotonic() < deadline:
                 self.app.processEvents()
                 time.sleep(0.01)
-            node = dialog.changes.topLevelItem(0)
-            changes = [node.child(row).text(0) for row in range(node.childCount())]
-            self.assertEqual(changes, ["#1 · Fix music notes (♪)", "#2 · Remove font colors", "#2 · Fix common OCR errors", "#2 · Fix missing spaces"])
-            # The OCR fix is left out.
-            node.child(2).setCheckState(0, Qt.CheckState.Unchecked)
-            self.assertEqual(dialog.apply_button.text(), "Apply to 1 file")
+            changes = [entry["label"] for entry in dialog.change_entries()]
+            self.assertEqual(changes, ["#1 · Fix music notes (♪)", "#2 · Remove font colors, Fix common OCR errors, Fix missing spaces"])
+            # Just the OCR fix is left out, by its tag.
+            dialog.set_change(dialog.entries.index(dialog.change_entries()[1]), "ocr", False)
+            self.assertEqual(dialog.state["applyText"], "Apply to 1 file")
             return QDialog.DialogCode.Accepted
 
         with patch.object(SubtitleCleanupDialog, "exec", preview):
@@ -794,8 +1305,8 @@ class BatchWorkflowTests(unittest.TestCase):
         window = CorrectionDialog(3, "lt's late", "It's late,\nisn't it?", self.window)
         self.addCleanup(window.deleteLater)
         self.assertEqual(window.windowTitle(), "Correct subtitle #3")
-        self.assertEqual(window.text.toPlainText(), "It's late,\nisn't it?")
-        window.text.setPlainText("\nIt is late,  \nisn't it?\n\n")
+        self.assertEqual(window.text, "It's late,\nisn't it?")
+        window.set_text("\nIt is late,  \nisn't it?\n\n")
         with patch.object(QDialog, "exec", return_value=QDialog.DialogCode.Accepted):
             self.assertEqual(window.ask(), "It is late,\nisn't it?")
         with patch.object(QDialog, "exec", return_value=QDialog.DialogCode.Rejected):
@@ -812,38 +1323,39 @@ class BatchWorkflowTests(unittest.TestCase):
         while not dialog.results and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
-        node = dialog.changes.topLevelItem(0)
-        rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
-        self.assertEqual(list(rows), ["#1 · Fix common OCR errors", "#1 · Fix missing spaces", "#2 · Fix music notes (♪)"])
-        rows["#2 · Fix music notes (♪)"].setCheckState(0, Qt.CheckState.Unchecked)
+        rows = {entry["label"]: dialog.entries.index(entry) for entry in dialog.change_entries()}
+        # Each subtitle is one row, naming every change made to it.
+        self.assertEqual(list(rows), ["#1 · Fix common OCR errors, Fix missing spaces", "#2 · Fix music notes (♪)"])
+        dialog.set_checked(rows["#2 · Fix music notes (♪)"], False)
         dialog.results = {}
         asked = []
 
         def ask(window):
             # The correction window shows the subtitle as it was read and as the fixes leave it, with its line breaks.
-            asked.append((window.windowTitle(), window.text.toPlainText()))
+            asked.append((window.windowTitle(), window.text))
             return "It's late, isn't it?\nYes."
 
         from mediaflo.cleanup_dialog import CorrectionDialog
         with patch.object(CorrectionDialog, "ask", ask):
-            dialog.changes.itemDoubleClicked.emit(rows["#1 · Fix missing spaces"], 2)
+            dialog.correct(rows["#1 · Fix common OCR errors, Fix missing spaces"])
         self.assertEqual(asked, [("Correct subtitle #1", "It's late, isn't it?")])
+        # Apply waits until the changes have been worked out again.
+        self.assertFalse(dialog.state["canApply"])
         deadline = time.monotonic() + 10
         while not dialog.results and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(0.01)
-        node = dialog.changes.topLevelItem(0)
-        rows = {node.child(row).text(0): node.child(row) for row in range(node.childCount())}
-        self.assertEqual(rows["#1 · Your edit"].text(2), "It's late, isn't it? / Yes.")
-        # It is listed with the subtitle's other changes, stands out, and is shown at once.
-        self.assertEqual([node.child(row).text(0) for row in range(node.childCount())],
-                         ["#1 · Fix common OCR errors", "#1 · Fix missing spaces", "#1 · Your edit", "#2 · Fix music notes (♪)"])
-        self.assertTrue(rows["#1 · Your edit"].font(2).bold())
-        self.assertIs(dialog.changes.currentItem(), rows["#1 · Your edit"])
-        # Apply waits until the changes have been worked out again.
-        self.assertTrue(dialog.apply_button.isEnabled())
+        rows = {entry["cue"]: entry for entry in dialog.change_entries()}
+        edited = rows[1]
+        self.assertEqual(edited["after"], "It's late, isn't it? / Yes.")
+        # The edit joins the subtitle's other changes as one more tag, stands out, and is shown at once.
+        self.assertEqual([chip["fix"] for chip in edited["chips"]][-1:], ["edit"])
+        self.assertTrue(edited["edit"])
+        self.assertEqual(dialog.current_entry, dialog.entries.index(edited))
+        self.assertEqual(dialog.model.rows[dialog.state["current"]]["label"], edited["label"])
+        self.assertTrue(dialog.state["canApply"])
         # The change left out stays left out once the changes are worked out again.
-        self.assertEqual(rows["#2 · Fix music notes (♪)"].checkState(0), Qt.CheckState.Unchecked)
+        self.assertFalse(rows[2]["checked"])
         (path, data, language, fixes, skip, options, edits), = dialog.chosen()
         self.assertEqual((edits, skip), ({1: "It's late, isn't it?\nYes."}, frozenset({(2, "music")})))
         cleaned = clean(data, fixes, language, skip, options, edits)
@@ -858,16 +1370,16 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
         dialog.show()
         self.app.processEvents()
-        dialog.full_screen.click()
+        dialog.toggle_full_screen()
         self.app.processEvents()
         self.assertTrue(dialog.isFullScreen())
-        self.assertEqual(dialog.full_screen.text(), "Exit full screen")
+        self.assertTrue(dialog.state["fullScreen"])
         # Esc puts it back rather than closing it.
-        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        dialog.close_dialog()
         self.app.processEvents()
         self.assertFalse(dialog.isFullScreen())
         self.assertTrue(dialog.isVisible())
-        self.assertEqual(dialog.full_screen.text(), "Full screen")
+        self.assertFalse(dialog.state["fullScreen"])
         QTest.keyClick(dialog, Qt.Key.Key_F11)
         self.app.processEvents()
         self.assertTrue(dialog.isFullScreen())
@@ -951,22 +1463,22 @@ class BatchWorkflowTests(unittest.TestCase):
         settings = self.window.settings
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window, settings)
         self.addCleanup(dialog.deleteLater)
-        self.assertTrue(dialog.show_from_names.isChecked())
-        self.assertEqual(dialog.pattern.text(), "The Office US - S02E<Inc Nr:03>")
-        self.assertEqual(dialog.start.value(), 3)
+        self.assertTrue(dialog.show_from_names)
+        self.assertEqual(dialog.pattern, "The Office US - S02E<Inc Nr:03>")
+        self.assertEqual(dialog.start, 3)
         self.assertEqual([entry.target.name for entry in dialog.plan],
                          ["The Office US - S02E03.mkv", "The Office US - S02E04.mkv"])
         # Turned off, an unchanged suggestion goes, and the choice is kept for next time.
-        dialog.show_from_names.setChecked(False)
-        self.assertEqual(dialog.pattern.text(), "")
+        dialog.set_show_from_names(False)
+        self.assertEqual(dialog.pattern, "")
         self.assertFalse(settings.value("batch_rename/show_from_names", True, type=bool))
         reopened = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window, settings)
         self.addCleanup(reopened.deleteLater)
-        self.assertEqual((reopened.show_from_names.isChecked(), reopened.pattern.text()), (False, ""))
+        self.assertEqual((reopened.show_from_names, reopened.pattern), (False, ""))
         # A pattern typed by hand is never replaced.
-        reopened.pattern.setText("Mine <Inc Nr:01>")
-        reopened.show_from_names.setChecked(True)
-        self.assertEqual(reopened.pattern.text(), "Mine <Inc Nr:01>")
+        reopened.set_pattern("Mine <Inc Nr:01>")
+        reopened.set_show_from_names(True)
+        self.assertEqual(reopened.pattern, "Mine <Inc Nr:01>")
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
@@ -977,8 +1489,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectRow(0)
 
         def choose_same_time(dialog):
-            dialog.scope_choice.setCurrentIndex(dialog.scope_choice.findData("all"))
-            dialog.slider.setValue(80)
+            dialog.choose_scope("all")
+            dialog.set_position(80)
             dialog.seconds = 80.0
             return QDialog.DialogCode.Accepted
 
@@ -1098,8 +1610,8 @@ class BatchWorkflowTests(unittest.TestCase):
         data = {"streams": [{"codec_type": "video", "width": 1920, "height": 1080},
                             {"codec_type": "audio", "codec_name": "aac", "tags": {"language": "fra"}}]}
         dialog = MediaPropertiesDialog(video, data, self.window)
-        self.assertIn("Audio track 1", [title.text() for title in dialog.findChildren(QLabel, "cardTitle")])
-        self.assertTrue(any(label.text() == "1920 × 1080" for label in dialog.findChildren(QLabel)))
+        self.assertIn("Audio track 1", [section["title"] for section in dialog.sections])
+        self.assertIn("1920 × 1080", [field["value"] for section in dialog.sections for field in section["fields"]])
         dialog.deleteLater()
         with patch("mediaflo.ui_review.probe_media", return_value=data) as probe, \
              patch("mediaflo.ui_review.MediaPropertiesDialog.exec", return_value=0) as show:
@@ -1182,10 +1694,10 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual(dialog.tiles.rowCount(), 102)
             self.assertEqual(dialog.tiles.rows[0]["size"], "102 × 200")
             self.assertEqual(dialog.tiles.rows[0]["path"], "/102.png")
-            self.assertEqual(dialog.panel.root.property("currentIndex"), 0)
-            self.assertEqual(dialog.buttons.button(dialog.buttons.StandardButton.Ok).text(), "Use this image")
+            self.assertEqual(dialog.state["currentIndex"], 0)
+            self.assertEqual(dialog.words["use"], "Use this image")
             download.assert_called_once_with("/102.png")
-            self.assertIn("40 × 20", dialog.info.text())
+            self.assertIn("40 × 20", dialog.state["info"])
             dialog.reject()
 
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", matched=True, tmdb_id=10,
@@ -1274,7 +1786,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["Appearance", "File list", "Save location", "Automation", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
+                         ["General", "File list", "Save location", "Automation", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
@@ -1315,19 +1827,19 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
-        self.assertEqual(dialog.pattern.text(), "Flintstones - S01E<Inc Nr:01>")
-        dialog.pattern.clear()
-        self.assertFalse(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled())
-        dialog.pattern.setText("The Flintstones - S02E")
-        dialog.start.setValue(8)
-        dialog.width.setValue(2)
-        dialog.step.setValue(2)
+        self.assertEqual(dialog.pattern, "Flintstones - S01E<Inc Nr:01>")
+        dialog.set_pattern("")
+        self.assertFalse(dialog.state["ready"])
+        dialog.set_pattern("The Flintstones - S02E")
+        dialog.set_start(8)
+        dialog.set_digits(2)
+        dialog.set_step(2)
         dialog.insert_counter()
-        self.assertEqual(dialog.pattern.text(), "The Flintstones - S02E<Inc Nr:08>")
-        self.assertEqual(dialog.preview.item(0, 1).text(), "The Flintstones - S02E08.mp4")
-        self.assertEqual(dialog.preview.item(1, 1).text(), "The Flintstones - S02E10.mp4")
+        self.assertEqual(dialog.pattern, "The Flintstones - S02E<Inc Nr:08>")
+        self.assertEqual(dialog.model.rows[0]["target"], "The Flintstones - S02E08.mp4")
+        self.assertEqual(dialog.model.rows[1]["target"], "The Flintstones - S02E10.mp4")
         self.assertTrue(all(path.exists() for path in paths))
-        self.assertTrue(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled())
+        self.assertTrue(dialog.state["ready"])
 
     def test_batch_sorting_and_dragging_update_counter_and_subtitle_preview(self):
         paths = [self.folder / name for name in ("Show10.mp4", "Show2.mp4", "Show1.mp4")]
@@ -1339,21 +1851,18 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
         dialog.show()
         self.app.processEvents()
-        self.assertEqual(dialog.preview.rowCount(), 3)
+        self.assertEqual(len(dialog.model.rows), 3)
         dialog.sort_files("original_asc")
         self.assertEqual([item.path.name for item in dialog.items], ["Show1.mp4", "Show2.mp4", "Show10.mp4"])
-        dialog.pattern.setText("Episode <Inc Nr:01>")
-        dialog.preview.selectRow(2)
+        dialog.set_pattern("Episode <Inc Nr:01>")
+        dialog.select_row(2)
         self.app.processEvents()
-        event = Mock()
-        event.source.return_value = dialog.preview
-        event.position.return_value = QPointF(dialog.preview.visualItemRect(dialog.preview.item(0, 0)).topLeft())
-        dialog.preview.dropEvent(event)
+        dialog.move_row(2, 0)
         self.assertEqual([item.path.name for item in dialog.items], ["Show10.mp4", "Show1.mp4", "Show2.mp4"])
-        self.assertEqual(dialog.preview.item(0, 1).text(), "Episode 01.mp4")
-        self.assertIn("Episode 01.en.srt", dialog.preview.item(0, 2).text())
+        self.assertEqual(dialog.model.rows[0]["target"], "Episode 01.mp4")
+        self.assertIn("Episode 01.en.srt", dialog.model.rows[0]["subtitles"])
         self.assertEqual(dialog.plan[0].item.path.name, "Show10.mp4")
-        event.accept.assert_called_once()
+        self.assertEqual(dialog.current_row, 0)
         self.assertEqual([item.path for item in self.window.items], paths)
         dialog.sort_files("queue")
         self.assertEqual([item.path for item in dialog.items], paths)
@@ -1366,17 +1875,17 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
-        dialog.pattern.clear()
+        dialog.set_pattern("")
         dialog.sort_files("new_asc")
-        self.assertIn("valid pattern", dialog.message.text())
-        dialog.pattern.setText("<Original> - <Inc Nr:01>")
+        self.assertIn("valid pattern", dialog.state["message"])
+        dialog.set_pattern("<Original> - <Inc Nr:01>")
         dialog.sort_files("new_desc")
         self.assertEqual([item.path.name for item in dialog.items], ["Show10.mp4", "Show2.mp4", "Show1.mp4"])
-        self.assertEqual(dialog.preview.item(0, 1).text(), "Show10 - 01.mp4")
-        dialog.preview.selectRow(0)
+        self.assertEqual(dialog.model.rows[0]["target"], "Show10 - 01.mp4")
+        dialog.select_row(0)
         dialog.move_selected(1)
         self.assertEqual([item.path.name for item in dialog.items], ["Show2.mp4", "Show10.mp4", "Show1.mp4"])
-        self.assertEqual(dialog.preview.item(1, 1).text(), "Show10 - 02.mp4")
+        self.assertEqual(dialog.model.rows[1]["target"], "Show10 - 02.mp4")
         dialog.move_selected(-1)
         self.assertEqual(dialog.items[0].path.name, "Show10.mp4")
 
@@ -1479,7 +1988,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.save_current()
 
         def accept_dialog(dialog):
-            dialog.pattern.setText("The Flintstones - S02E<Inc Nr:01>")
+            dialog.set_pattern("The Flintstones - S02E<Inc Nr:01>")
             self.assertEqual(len(dialog.plan), 1)
             return QDialog.DialogCode.Accepted
 
@@ -1498,7 +2007,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.selectAll()
 
         def accept_dialog(dialog):
-            dialog.pattern.setText(pattern)
+            dialog.set_pattern(pattern)
             return QDialog.DialogCode.Accepted
 
         with patch.object(BatchRenameDialog, "exec", accept_dialog), patch.object(QMessageBox, "information"):
@@ -1574,7 +2083,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [path])
         dialog = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window)
-        dialog.pattern.setText("The Flintstones - S02E<Inc Nr:01>")
+        dialog.set_pattern("The Flintstones - S02E<Inc Nr:01>")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
             dialog.accept()
         self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
@@ -2468,22 +2977,28 @@ class BatchWorkflowTests(unittest.TestCase):
 
     def test_about_attribution_remains_readable_with_large_text(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
         font = dialog.font()
         font.setPointSize(18)
         dialog.setFont(font)
         dialog.resize(650, 500)
-        dialog.tabs.setCurrentIndex(dialog.tabs.count() - 1)
         dialog.show()
-        self.app.processEvents()
-        attribution = dialog.findChild(QLabel, "attribution")
-        scroll = dialog.tabs.widget(dialog.tabs.count() - 1)
-        self.assertIsInstance(scroll, QScrollArea)
-        self.assertGreaterEqual(attribution.height(), attribution.heightForWidth(attribution.width()))
-        self.assertLessEqual(attribution.width(), scroll.viewport().width())
-        scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
-        self.app.processEvents()
-        label_bottom = attribution.mapTo(scroll.viewport(), attribution.rect().bottomLeft()).y()
-        self.assertLess(label_bottom, scroll.viewport().height())
+        dialog.settings_bridge.selectPage(len(dialog.settings_bridge.state["pages"]) - 1)
+        QTest.qWait(100)
+        view = dialog.settings_view
+
+        def texts(item):
+            for child in item.childItems():
+                if child.isVisible() and "MediaFlo also uses or links to" in str(child.property("text") or ""):
+                    yield child
+                yield from texts(child)
+
+        attribution = next(texts(view.root), None)
+        self.assertIsNotNone(attribution)
+        # The credits wrap inside the page rather than running past its right edge.
+        right = attribution.mapToScene(QPointF(attribution.width(), 0)).x()
+        self.assertLessEqual(right, view.width())
+        self.assertGreater(attribution.height(), 100)
         dialog.close()
 
     def test_exit_confirms_unwritten_changes_and_cancel_keeps_window_open(self):
@@ -2714,14 +3229,14 @@ class MatchReviewDialogTests(unittest.TestCase):
         dialog = MatchReviewDialog([(first, dune), (second, arrival)], {"tmdb": "key"})
         self.addCleanup(dialog.close)
         self.assertEqual(dialog.choices[0].result["id"], 1)
-        dialog.files.setCurrentRow(0)
+        dialog.select_file(0)
         dialog.pick_candidate(2)
         self.assertEqual(dialog.choices[0].result["id"], 2)
-        dialog.files.setCurrentRow(1)
+        dialog.select_file(1)
         dialog.pick_candidate(0)
         self.assertIsNone(dialog.choices[1])
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
-        self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file")
+        self.assertEqual(dialog.state["okText"], "Match 1 file")
 
 
     def test_poster_thumbnails_load_for_each_match_candidate(self):
@@ -2761,17 +3276,19 @@ class UndoDialogTests(unittest.TestCase):
              "entries": [{"original": "/shows/b.mp4"}, {"original": "/shows/c.mp4"}]},
         ]
         dialog = UndoDialog(batches)
-        days = [dialog.changes.topLevelItem(index) for index in range(dialog.changes.topLevelItemCount())]
-        self.assertEqual([day.text(0) for day in days[:2]], ["Today", "Yesterday"])
-        self.assertIn("2026", days[2].text(0))
-        self.assertEqual([days[0].child(0).text(column) for column in range(3)], ["10:00", "Renamed 2 files", "2 files"])
-        self.assertFalse(days[0].flags() & Qt.ItemFlag.ItemIsSelectable)
+        rows = dialog.changes.rows
+        days = [row for row in rows if row["kind"] == "day"]
+        self.assertEqual([day["time"] for day in days[:2]], ["Today", "Yesterday"])
+        self.assertIn("2026", days[2]["time"])
+        self.assertEqual([rows[1][key] for key in ("time", "description", "files")], ["10:00", "Renamed 2 files", "2 files"])
+        dialog.select(0)
+        self.assertEqual(dialog.current, 1)
         dialog.choose()
         self.assertEqual(dialog.selected_id, "newer")
-        dialog.changes.setCurrentItem(days[2].child(0))
-        files = dialog.details.topLevelItem(0)
-        self.assertEqual(files.text(0), "A (2020).mp4 (was a.mp4)")
-        steps = [files.child(index).text(0) for index in range(files.childCount())]
+        dialog.select(rows.index(days[2]) + 1)
+        files = dialog.details.rows
+        self.assertEqual((files[0]["text"], files[0]["header"]), ("A (2020).mp4 (was a.mp4)", True))
+        steps = [line["text"] for line in files[1:]]
         self.assertEqual(steps[0], "Put back its earlier tags: Title: a")
         self.assertTrue(steps[-1].startswith("⚠ Rename A (2020).mp4 back to a.mp4"))
         dialog.choose()
@@ -2782,9 +3299,10 @@ class UndoDialogTests(unittest.TestCase):
         batches = [{"id": "older", "time": "2026-11-28T09:00:00", "description": "Applied 1 file", "entries": [{"original": "/a"}]},
                    {"id": "newer", "time": "2026-11-29T09:00:00", "description": "Renamed 1 file", "entries": [{"original": "/a"}]}]
         dialog = UndoDialog(batches, blocked={"older": batches[1]})
-        dialog.changes.setCurrentItem(dialog.changes.topLevelItem(1).child(0))
-        self.assertFalse(dialog.undo_button.isEnabled())
-        self.assertIn("Renamed 1 file", dialog.banner.text())
+        dialog.step(1)
+        self.assertEqual(dialog.current_id(), "older")
+        self.assertFalse(dialog.can_undo)
+        self.assertIn("Renamed 1 file", dialog.banner[2])
         dialog.choose()
         self.assertIsNone(dialog.selected_id)
         dialog.deleteLater()
@@ -2832,25 +3350,29 @@ class ApplyPreviewTests(unittest.TestCase):
         dialog = ApplyPreviewDialog(rows, "Save location: /library\nTV files will be organized into show and season folders.")
         self.addCleanup(dialog.deleteLater)
         # A file that will not be applied comes first.
-        self.assertEqual([dialog.table.item(row, 0).text() for row in range(3)], ["Broken.mp4", "New.mp4", "Same.mp4"])
-        self.assertEqual(dialog.table.item(0, 0).data(PILL_ROLE), ("red", "Not applied"))
-        self.assertEqual(dialog.table.item(0, 1).text(), "Destination already exists")
-        self.assertEqual(dialog.table.item(1, 0).data(DETAIL_ROLE), "was Old.mp4")
-        self.assertEqual(dialog.table.item(1, 1).text(), "Move · 2 tags · Artwork · 2 subtitles · .nfo")
-        self.assertEqual(dialog.table.item(2, 0).data(PILL_ROLE), ("muted", "No changes"))
-        self.assertIn("1 file cannot be applied · 2 ready</b><br>Save location: /library<br>TV files", dialog.banner.text())
-        self.assertEqual(dialog.steps.item(0).text(), "Will not be applied: Destination already exists")
-        dialog.table.selectRow(1)
-        self.assertEqual(dialog.details_title.text(), "New.mp4")
-        self.assertEqual([dialog.steps.item(index).text() for index in range(dialog.steps.count())], [text for _, text, _ in steps])
-        self.assertEqual(dialog.apply_button.text(), "Apply 2 files")
+        files = dialog.model.rows
+        self.assertEqual([row["name"] for row in files], ["Broken.mp4", "New.mp4", "Same.mp4"])
+        self.assertEqual((files[0]["level"], files[0]["pill"]), ("red", "Not applied"))
+        self.assertEqual(files[0]["summary"], "Destination already exists")
+        self.assertEqual(files[1]["detail"], "was Old.mp4")
+        self.assertEqual(files[1]["summary"], "Move · 2 tags · Artwork · 2 subtitles · .nfo")
+        self.assertEqual((files[2]["level"], files[2]["pill"]), ("muted", "No changes"))
+        self.assertEqual(dialog.banner, ("red", "1 file cannot be applied · 2 ready",
+                                         "Save location: /library\nTV files will be organized into show and season folders."))
+        self.assertEqual(dialog.steps.rows[0]["text"], "Will not be applied: Destination already exists")
+        dialog.show_steps(1)
+        self.assertEqual(dialog.details_title, "New.mp4")
+        self.assertEqual([line["text"] for line in dialog.steps.rows], [text for _, text, _ in steps])
+        self.assertEqual(dialog.apply_label, "Apply 2 files")
         self.assertEqual(dialog.export_text().splitlines()[:3], [
             "File,What will happen", "Broken.mp4,Will not be applied: Destination already exists", "Old.mp4,Move to /library/Show/Season 01/New.mp4"])
 
     def test_apply_is_disabled_when_nothing_can_be_applied(self):
         dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match", None)], "Save location: original folders")
         self.addCleanup(dialog.deleteLater)
-        self.assertFalse(dialog.apply_button.isEnabled())
+        self.assertFalse(dialog.can_apply)
+        dialog.apply()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
 
 
 class SessionRestoreTests(unittest.TestCase):
@@ -2995,20 +3517,20 @@ class TrackComparisonDialogTests(unittest.TestCase):
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMinimizeButtonHint)
         self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
         self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
-        table = dialog.findChild(QTableWidget, "trackTable")
-        self.assertEqual(preview_rows(table), [
+        rows = dialog.model.rows
+        self.assertEqual([" | ".join(row[key] for key in ("file", "audio", "subtitles", "differences")) for row in rows], [
             "e02.mp4 | eng | eng | Missing audio: fre",
             "e04.mp4 | eng, fre | eng, spa forced | Extra subtitles: spa forced",
             "e01.mp4 | eng, fre | eng | Matches",
             "e03.mp4 | — | — | Could not read: ffprobe failed",
         ])
-        self.assertNotEqual(table.item(0, 1).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertNotEqual(table.item(0, 3).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertNotEqual(table.item(1, 2).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertEqual(table.item(1, 1).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertEqual(table.item(2, 3).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertEqual(table.item(3, 3).background().style(), Qt.BrushStyle.NoBrush)
-        self.assertIn("2 of 3 readable files differ", dialog.heading.text())
+        self.assertTrue(rows[0]["flagAudio"])
+        self.assertTrue(rows[0]["flagDifferences"])
+        self.assertTrue(rows[1]["flagSubtitles"])
+        self.assertFalse(rows[1]["flagAudio"])
+        self.assertFalse(rows[2]["flagDifferences"])
+        self.assertFalse(rows[3]["flagDifferences"])
+        self.assertIn("2 of 3 readable files differ", dialog.state["headline"])
 
     def test_options_merge_subtitle_files_and_compare_audio_details(self):
         results = [
@@ -3018,13 +3540,13 @@ class TrackComparisonDialogTests(unittest.TestCase):
         ]
         dialog = TrackComparisonDialog(results)
         self.addCleanup(dialog.deleteLater)
-        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
-        dialog.merge_files.setChecked(True)
-        self.assertIn("0 of 3 readable files differ", dialog.heading.text())
-        dialog.details.setChecked(True)
-        self.assertIn("1 of 3 readable files differ", dialog.heading.text())
-        self.assertEqual(dialog.table.item(0, 0).text(), "e03.mp4")
-        self.assertIn("Missing audio: en AAC 2ch", dialog.table.item(0, 3).text())
+        self.assertIn("1 of 3 readable files differ", dialog.state["headline"])
+        dialog.set_merge_files(True)
+        self.assertIn("0 of 3 readable files differ", dialog.state["headline"])
+        dialog.set_details(True)
+        self.assertIn("1 of 3 readable files differ", dialog.state["headline"])
+        self.assertEqual(dialog.model.rows[0]["file"], "e03.mp4")
+        self.assertIn("Missing audio: en AAC 2ch", dialog.model.rows[0]["differences"])
 
 
 class WindowTests(unittest.TestCase):
