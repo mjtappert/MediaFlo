@@ -2363,9 +2363,6 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_a_template_with_video_details_is_filled_in_after_matching(self):
         self.window.settings.setValue("naming/movie_template", "{title} ({year}) [{resolution} {audio} {channels}]")
         movie = Item(path=self.folder / "Movie.mp4", query="Movie", filename="Movie.mp4")
-        self.window.items = [movie]
-        self.window.refresh()
-        self.window.table.selectRow(0)
         details = {"resolution": "1080p", "codec": "H264", "hdr": "", "audio": "DTS-HD MA", "channels": "7.1"}
         with patch("mediaflo.core.TMDB.search", return_value=[{"id": 1, "title": "Movie", "release_date": "2020-01-01"}]), \
              patch("mediaflo.core.TMDB.details", return_value=({"title": "Movie", "date": "2020-01-01"}, None)), \
@@ -2373,6 +2370,10 @@ class BatchWorkflowTests(unittest.TestCase):
              patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
              patch("mediaflo.ui_naming.read_media_details", return_value=details), \
              patch("mediaflo.ui_review.read_media_details", return_value=details):
+            # Selecting the file starts the Match tab's own detail read, so it must already be faked.
+            self.window.items = [movie]
+            self.window.refresh()
+            self.window.table.selectRow(0)
             # The Match tab also reads the selected file's details in the background; both reads give the same answer, so
             # whichever finishes first, the name is built from them.
             self.window.match_all()
