@@ -202,7 +202,7 @@ FRENCH.update({
     'Takes effect the next time MediaFlo opens.': 'Prend effet à la prochaine ouverture de MediaFlo.',
     "System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette.":
         "Le système suit le thème de votre bureau. Sur Omarchy, MediaFlo suit aussi la palette de couleurs active.",
-    "Follow the system": "Suivre le système",
+    "Follow system": "Suivre le système",
     "Save location": "Dossier d'enregistrement",
     "Original folder (default)": "Dossier d'origine (par défaut)",
     "Browse…": "Parcourir…",

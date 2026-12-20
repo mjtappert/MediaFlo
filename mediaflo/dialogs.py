@@ -1243,7 +1243,7 @@ class SettingsDialog(QDialog):
         self.appearance.setCurrentIndex(self.appearance.findData(appearance))
         theme.add_row(tr("Theme"), self.appearance, tr("System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette."))
         self.interface_language = QComboBox()
-        for label, value in ((tr("Follow the system"), "system"), ("English", "en"), ("Français", "fr")):
+        for label, value in ((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")):
             self.interface_language.addItem(label, value)
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, tr("Takes effect the next time MediaFlo opens."))
