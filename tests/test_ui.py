@@ -10,9 +10,10 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPointF, QSettings, Qt, QThreadPool, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from mediaflo import __version__, appsettings
@@ -165,17 +166,18 @@ class QueueLayoutTests(unittest.TestCase):
                 window.show()
                 self.app.processEvents()
 
-                table = window.table
-                self.assertGreaterEqual(table.viewport().height(), 4 * table.rowHeight(0))
-                self.assertEqual(table.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-                self.assertGreater(table.verticalScrollBar().maximum(), 0)
-                table.scrollToBottom()
+                files = window.queue_view.root.findChild(QQuickItem, "files")
+                self.assertGreaterEqual(files.height(), 4 * window.queue_view.root.property("rowHeight"))
+                self.assertGreater(files.property("contentHeight"), files.height())
+                header = window.queue_view.root.property("headerHeight")
+                QTest.mouseClick(window.queue_view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(120, header + 10))
+                QTest.keyClick(window.queue_view, Qt.Key.Key_End)
                 self.app.processEvents()
-                self.assertEqual(table.verticalScrollBar().value(), table.verticalScrollBar().maximum())
-                self.assertGreaterEqual(table.rowViewportPosition(29), 0)
-                self.assertLess(table.rowViewportPosition(29), table.viewport().height())
+                self.assertEqual(window.table.currentRow(), 29)
+                self.assertGreater(files.property("contentY"), 0)
+                self.assertGreaterEqual(files.property("contentY") + files.height(), files.property("contentHeight") - 1)
 
-                table.selectRow(0)
+                window.table.selectRow(0)
                 self.app.processEvents()
                 window.details.setCurrentIndex(1)
                 review = window.details.widget(1)
@@ -185,10 +187,10 @@ class QueueLayoutTests(unittest.TestCase):
                 self.assertEqual(review.verticalScrollBar().value(), review.verticalScrollBar().maximum())
 
                 splitter = window.findChild(QSplitter)
-                previous_width = table.viewport().width()
+                previous_width = window.queue_view.width()
                 splitter.setSizes([300, 800])
                 self.app.processEvents()
-                self.assertLess(table.viewport().width(), previous_width)
+                self.assertLess(window.queue_view.width(), previous_width)
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
                     window.close()
@@ -196,6 +198,52 @@ class QueueLayoutTests(unittest.TestCase):
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
 
+
+    def test_file_list_selects_with_clicks_and_keys_and_follows_the_filter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.items = [Item(path=Path(directory) / name) for name in ("Alpha.mp4", "Beta.mp4", "Gamma.mp4", "Delta.mp4")]
+                window.refresh()
+                window.resize(1200, 700)
+                window.show()
+                QTest.qWait(50)
+                view = window.queue_view
+                root = view.root
+
+                def row_point(row):
+                    return QPoint(120, root.property("headerHeight") + root.property("rowHeight") * row + root.property("rowHeight") // 2)
+
+                def selected():
+                    return sorted(index.row() for index in window.table.selectionModel().selectedRows())
+
+                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, row_point(0))
+                self.assertEqual(selected(), [0])
+                self.assertEqual(window.table.currentRow(), 0)
+                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, row_point(2))
+                self.assertEqual(selected(), [0, 2])
+                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, row_point(3))
+                self.assertEqual(selected(), [2, 3])
+                QTest.keyClick(view, Qt.Key.Key_Up)
+                self.assertEqual(selected(), [2])
+
+                window.queue_filter_text.setText("e")
+                self.app.processEvents()
+                shown = [row for row in range(window.table.rowCount()) if not window.table.isRowHidden(row)]
+                self.assertEqual(len(shown), 2)
+                hidden = next(row for row in range(window.table.rowCount()) if window.table.isRowHidden(row))
+                view.rows.flush()
+                self.assertFalse(view.rows.rows[hidden]["shown"])
+                QTest.keyClick(view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(selected(), shown)
+            finally:
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    window.close()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
 
 NO_DETAILS = dict.fromkeys(MEDIA_FIELDS, "")
 
@@ -2236,7 +2284,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_about_shows_version_and_current_release_notes(self):
         self.assertIn(__version__, self.window.windowTitle())
         self.assertFalse(self.window.windowIcon().isNull())
-        self.assertFalse(self.window.findChild(QLabel, "appLogo").pixmap().isNull())
+        self.assertTrue(Path(self.window.header_view.trail.logo.toLocalFile()).is_file())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
         self.assertTrue(any(editor.toPlainText().strip() and "Release notes unavailable" not in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))

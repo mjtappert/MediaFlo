@@ -19,6 +19,7 @@ Change subtitle flags and track names in place, find and fix common problems wit
 - **Drop zone.** The empty list is a clear drop target that lights up while you drag files over it.
 - **Smoother artwork chooser.** Artwork is shown as cards that lift as you point at them, with each image's size and language, and thumbnails and the large preview fade in as they arrive.
 - **Clearer match results.** Each result in **Choose matches** is a card with its poster, title and year, source, the start of its overview, and a coloured badge for how well its title matches; the selection slides from one result to the next.
+- **Refreshed main window.** The file list sits in a darker rounded well with quiet uppercase headings; each file is a card, and the selected one has an accent outline. The step trail shows numbered steps with the current one filled in, and buttons, chips, tabs, and cards have softer outlines and slightly smaller text.
 
 ## 1.10.7
 

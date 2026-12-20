@@ -278,6 +278,8 @@ class ReorderableTable(QTableWidget):
 
 class DropTable(ReorderableTable):
     removeRequested = Signal()
+    # Rows were hidden or shown again, as the filter does; QueueView follows.
+    rowsShown = Signal()
 
     def __init__(self):
         super().__init__(6, accept_files=True)
@@ -318,6 +320,11 @@ class DropTable(ReorderableTable):
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.set_empty(True)
+
+    def setRowHidden(self, row, hide):
+        if self.isRowHidden(row) != hide:
+            super().setRowHidden(row, hide)
+            self.rowsShown.emit()
 
     def set_empty(self, empty):
         self.empty_label.setVisible(empty)

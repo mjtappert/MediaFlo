@@ -19,6 +19,8 @@ from . import __version__, appsettings, automation, autostart, keystore, library
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
+from .header_view import AppHeader
+from .queue_view import QueueView
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, ResultsDialog
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
@@ -33,7 +35,7 @@ from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
-from .theme import ThemeController
+from .theme import ThemeController, search_icon
 from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
@@ -137,24 +139,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         layout.setSpacing(10)
 
         header = QHBoxLayout()
-        logo = QLabel()
-        logo.setObjectName("appLogo")
-        logo.setAccessibleName(tr("MediaFlo logo"))
-        logo.setPixmap(self.windowIcon().pixmap(32, 32))
-        header.addWidget(logo)
-        title = QLabel(tr("MediaFlo"))
-        title.setObjectName("appTitle")
-        header.addWidget(title)
-        header.addSpacing(18)
-        # Each step shows the files at that step, with how many there are; the first one with files is in bold.
-        self.steps = QLabel()
+        # The logo, the name, and the step trail are drawn in QML. Each step shows the files at that step, with how
+        # many there are; the first one with files is the current step. `steps` keeps the same trail as rich text
+        # for screen readers.
+        self.header_view = AppHeader(root)
+        self.header_view.setAccessibleName(tr("MediaFlo"))
+        self.header_view.trail.activated.connect(self.go_to_step)
+        header.addWidget(self.header_view, 1)
+        self.steps = QLabel(root)
         self.steps.setObjectName("subtitle")
         self.steps.setTextFormat(Qt.TextFormat.RichText)
-        self.steps.setToolTip(tr("Click a step to show the files at that step"))
         self.steps.linkActivated.connect(self.go_to_step)
-        header.addWidget(self.steps)
+        self.steps.hide()
         self.update_steps(self.group_counts())
-        header.addStretch()
         undo_button = QPushButton(tr("Undo…"))
         undo_button.setToolTip(tr("Undo changes MediaFlo made to files"))
         undo_button.clicked.connect(self.undo_changes)
@@ -334,8 +331,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.queue_filter_text = QLineEdit()
         self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
         self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
+        self.queue_filter_text.setObjectName("queueFilter")
         self.queue_filter_text.setClearButtonEnabled(True)
-        self.queue_filter_text.setMaximumWidth(200)
+        self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
+                                         QLineEdit.ActionPosition.LeadingPosition)
+        self.queue_filter_text.setMaximumWidth(220)
         self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
         toolbar.addWidget(self.queue_filter_text)
         layout.addLayout(toolbar)
@@ -391,7 +391,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.table.setColumnHidden(0, True)
         table_header.sectionMoved.connect(self.save_queue_header)
         table_header.sectionResized.connect(self.save_queue_header)
-        layout.addWidget(self.table, 1)
+        # The table holds the list's rows, selection, and columns; QueueView draws them with Qt Quick.
+        self.table.setParent(pane)
+        self.table.hide()
+        self.queue_view = QueueView(self.table, pane)
+        layout.addWidget(self.queue_view, 1)
         return pane
 
     def start_update_check(self, manual=True):
@@ -734,6 +738,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             style = f"color: {color}; text-decoration: none;" + (" font-weight: 700;" if key == current else "")
             parts.append(f"<a href='{key}' style='{style}'>{text}</a>")
         self.steps.setText("&nbsp;&nbsp;›&nbsp;&nbsp;".join(parts))
+        position = [key for key, _, _ in steps].index(current) if current else len(steps)
+        self.header_view.trail.set_steps([
+            {"key": key, "label": words, "count": count,
+             "state": "current" if number == position else ("done" if number < position and counts["all"] else "")}
+            for number, (key, words, count) in enumerate(steps)])
 
     def save_queue_splitter(self, *args):
         self.settings.setValue("layout/split_state", self.splitter.saveState())

@@ -4,7 +4,7 @@ draws the panel and reports what was picked."""
 
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, Qt, QUrl
+from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, Qt, QUrl
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickWidgets import QQuickWidget
@@ -28,6 +28,8 @@ def theme_colors(palette=None):
         "border": mix(background, foreground, 0.2), "muted": mix(background, foreground, 0.62),
         "selected": mix(background, accent, 0.22), "dark": QColor(background).lightnessF() < 0.5,
     }
+    # A well a little deeper than the window for lists: darker on dark themes, paler on light ones.
+    colors["sunken"] = mix(background, QColor("black") if colors["dark"] else QColor("white"), 0.22 if colors["dark"] else 0.55)
     colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
     return colors
 
@@ -97,7 +99,20 @@ class QuickPanel(QQuickWidget):
         context.setContextProperty("theme", colors)
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
+        self.prepare()
         self.setSource(QUrl.fromLocalFile(str(QML_DIR / f"{name}.qml")))
         if self.status() == QQuickWidget.Status.Error:
             raise RuntimeError("; ".join(error.toString() for error in self.errors()))
         self.root = self.rootObject()
+
+    def prepare(self):
+        """Called before the QML is loaded, to give it more context properties or images."""
+
+    def event(self, event):
+        # Light, Dark, and Omarchy theme changes reach QML as the palette changes.
+        if event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
+            colors = theme_colors()
+            self.setClearColor(colors["window"])
+            self.rootContext().setContextProperty("theme", colors)
+            self.prepare()
+        return super().event(event)
