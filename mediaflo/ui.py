@@ -239,18 +239,25 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         layout.addLayout(footer)
         self.setCentralWidget(root)
 
+        # The status bar lines up with the window's content and uses the same small, muted text as the footer.
+        self.statusBar().setContentsMargins(12, 0, 18, 6)
+        self.statusBar().setSizeGripEnabled(False)
         self.summary_label = QLabel()
         self.summary_label.setObjectName("hint")
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(220)
+        self.progress.setObjectName("statusProgress")
+        self.progress.setTextVisible(False)
+        self.progress.setFixedSize(180, 6)
         self.progress.setVisible(False)
         self.cancel_button = QPushButton(tr("Cancel"))
+        self.cancel_button.setObjectName("statusChip")
         self.cancel_button.setVisible(False)
         self.cancel_button.clicked.connect(self.cancel_task)
         self.statusBar().addPermanentWidget(self.progress)
         self.statusBar().addPermanentWidget(self.cancel_button)
         # What automation is doing, or when it looks next; clicking it shows each file of the recent looks.
         self.automation_button = QToolButton()
+        self.automation_button.setObjectName("statusChip")
         self.automation_button.setAccessibleDescription(tr("What automation is doing. Click to see each file it is working on."))
         self.automation_button.clicked.connect(self.show_automation_activity)
         self.automation_button.setVisible(False)
@@ -258,11 +265,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.automation_log.changed.connect(self.update_automation_status)
         # The write queue: what is being written now and what waits its turn.
         self.jobs_progress = QProgressBar()
-        self.jobs_progress.setMaximumWidth(160)
+        self.jobs_progress.setObjectName("statusProgress")
+        self.jobs_progress.setTextVisible(False)
+        self.jobs_progress.setFixedSize(140, 6)
         self.jobs_progress.setVisible(False)
         self.jobs_menu = QMenu(self)
         self.jobs_menu.aboutToShow.connect(self.fill_jobs_menu)
         self.jobs_button = QToolButton()
+        self.jobs_button.setObjectName("statusChip")
         self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.jobs_button.setMenu(self.jobs_menu)
         self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
@@ -1588,6 +1598,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def update_progress(self, done, total):
         self.progress.setRange(0, max(total, 1))
         self.progress.setValue(done)
+        self.progress.setToolTip(tr("{v0} of {v1}").format(v0=done, v1=total))
         self.update_taskbar_progress()
 
     def cancel_task(self):

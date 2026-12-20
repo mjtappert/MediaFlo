@@ -323,6 +323,16 @@ class ThemeController(QObject):
             QFrame#flyoutRule {{ background: {mix(QColor(field), foreground, 0.14).name()}; border: 0; }}
             QProgressBar#flyoutBar {{ background: {mix(QColor(field), foreground, 0.16).name()}; border: 0; border-radius: 3px; }}
             QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
+            QStatusBar {{ color: {muted}; font-size: {base * 0.9:.1f}pt; }}
+            QStatusBar::item {{ border: 0; }}
+            QStatusBar QLabel {{ color: {muted}; font-size: {base * 0.9:.1f}pt; }}
+            QStatusBar QToolButton#statusChip, QStatusBar QPushButton#statusChip {{ padding: 2px 10px; border: 1px solid {line};
+                border-radius: 10px; background: transparent; color: {muted}; font-size: {base * 0.9:.1f}pt; font-weight: 500; }}
+            QStatusBar QToolButton#statusChip:hover, QStatusBar QPushButton#statusChip:hover {{ background: {hover};
+                border-color: {border}; color: {foreground.name()}; }}
+            QStatusBar QPushButton#statusChip:disabled {{ color: {muted}; background: transparent; border-color: {line}; }}
+            QProgressBar#statusProgress {{ background: {mix(background, foreground, 0.14).name()}; border: 0; border-radius: 3px; }}
+            QProgressBar#statusProgress::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
             QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}
