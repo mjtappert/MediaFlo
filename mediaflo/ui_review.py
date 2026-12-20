@@ -15,8 +15,8 @@ from .i18n import plural, tr
 from . import appsettings, keystore
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, output_path,
                    sidecar_kind, subtitle_entries, tvmaze_still_option)
-from .audio_tracks import Cancelled, audio_tracks, remove_audio_tracks, set_audio_languages
-from .dialogs import ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
+from .audio_tracks import Cancelled, audio_tracks, edit_tracks, remove_audio_tracks, subtitle_tracks, track_kind, track_state
+from .dialogs import ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, SubtitleTracksDialog, TrackNamesDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
 from .properties import file_size_text, probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
@@ -33,10 +33,15 @@ from .subtitle_cards import SubtitleList, own_summary_state, summary_state
 from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
                          match_url, read_image_file, subtitle_kind)
+from .quick import QuickPanel
+from .review_view import ReviewBridge
 
 
 class ReviewTabs:
     def build_inspector(self):
+        self.review_controls = QWidget(self)
+        self.review_controls.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        self.review_controls.hide()
         self.details = QTabWidget()
         self.details.setObjectName("inspector")
         self.details.tabBar().setObjectName("inspectorTabs")
@@ -68,7 +73,23 @@ class ReviewTabs:
         self.review_stack = QStackedWidget()
         self.review_stack.addWidget(self.placeholder)
         self.review_stack.addWidget(self.review_page)
-        return self.review_stack
+        controller_layout = QVBoxLayout(self.review_controls)
+        controller_layout.setContentsMargins(0, 0, 0, 0)
+        controller_layout.addWidget(self.review_stack)
+        self.review_controls.setFixedSize(1, 1)
+
+        self.review_bridge = ReviewBridge(self, self)
+        self.details.currentChanged.connect(self.review_bridge.sync)
+        self.inspector_view = QuickPanel("Inspector", "review", {"review": self.review_bridge})
+        self.inspector_view.setAccessibleName(tr("File review"))
+        self.review_bridge.panel = self.inspector_view
+        self.review_bridge.sync()
+        return self.inspector_view
+
+    def sync_review(self):
+        bridge = getattr(self, "review_bridge", None)
+        if bridge is not None:
+            bridge.sync()
 
     def mark_inspector_tab(self, index=None):
         """Show the active inspector tab in the full text colour and the others muted."""
@@ -185,18 +206,27 @@ class ReviewTabs:
         self.properties_button = QPushButton(tr("Media properties…"))
         self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
         self.properties_button.clicked.connect(self.show_media_properties)
-        self.compare_tracks_button = QPushButton(tr("Compare tracks…"))
-        self.compare_tracks_button.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
-        self.compare_tracks_button.clicked.connect(self.show_track_comparison)
-        self.compare_tracks_button.setEnabled(False)
-        self.audio_tracks_button = QPushButton(tr("Remove audio tracks…"))
-        self.audio_tracks_button.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
-        self.audio_tracks_button.clicked.connect(self.change_audio_tracks)
         self.audio_languages_button = QPushButton(tr("Audio languages…"))
         self.audio_languages_button.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
         self.audio_languages_button.clicked.connect(self.change_audio_languages)
-        file_card.add_wide(row_of(self.properties_button, self.compare_tracks_button))
-        file_card.add_wide(row_of(self.audio_tracks_button, self.audio_languages_button))
+        # Every change to a file's tracks, none of which re-encodes anything, in one menu.
+        tracks_menu = QMenu(self)
+        self.audio_tracks_action = tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
+        self.audio_tracks_action.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
+        self.subtitle_tracks_action = tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
+        self.subtitle_tracks_action.setToolTip(tr("Set the language and the default, forced, and SDH flags of embedded subtitles, in place."))
+        self.track_names_action = tracks_menu.addAction(tr("Track names…"), self.change_track_names)
+        self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
+        tracks_menu.addSeparator()
+        self.compare_tracks_action = tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
+        self.compare_tracks_action.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
+        self.compare_tracks_action.setEnabled(False)
+        tracks_menu.setToolTipsVisible(True)
+        self.tracks_menu = tracks_menu
+        self.tracks_button = QPushButton(tr("Tracks ▾"))
+        self.tracks_button.setToolTip(tr("Remove audio tracks, change subtitle flags and track names without re-encoding, or compare the tracks of the files in the list."))
+        self.tracks_button.setMenu(tracks_menu)
+        file_card.add_wide(row_of(self.properties_button, self.audio_languages_button, self.tracks_button))
         self.file_summary = hint("")
         file_card.add_wide(self.file_summary)
         return self.inspector_page(self.match_banner, self.match_card, search, file_card)
@@ -364,6 +394,7 @@ class ReviewTabs:
         visible = item is not None and item.matched and item.kind in ("tv", "movie") and item.tmdb_id is not None and not sidecar_kind(item.path)
         self.poster_group.setVisible(visible)
         if not visible:
+            self.sync_review()
             return
         posters_on = appsettings.poster_kinds(self.settings)
         kinds_on, names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
@@ -419,6 +450,7 @@ class ReviewTabs:
             tile.show_state(name, caption, status, on, image, placeholder)
         if missing:
             self.load_art_previews(item, missing)
+        self.sync_review()
 
     def art_destination(self, item, which):
         """(folder, stem) where `item`'s image of the kind `which` goes once applied, or None."""
@@ -596,6 +628,7 @@ class ReviewTabs:
         """The Match tab's banner and match card: what the file is matched to, and how sure the match is."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         source = SOURCE_NAMES.get(item.match_source, "")
         self.match_card.setVisible(item.matched)
@@ -637,6 +670,7 @@ class ReviewTabs:
         self.episode_order_label.setText(tr("Episode order: {v0}").format(v0=item.episode_order_name or tr("Chosen order")) if ordered else "")
         self.episode_order_label.setVisible(ordered)
         self.update_file_summary()
+        self.sync_review()
 
     def fill_cleanup_menu(self, menu):
         """Clean up the selected files' subtitles: the usual fixes together, or one fix at a time."""
@@ -959,18 +993,23 @@ class ReviewTabs:
         background the first time the file is shown, so its media properties need not be opened to see them."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         kind = sidecar_kind(item.path)
         self.properties_button.setEnabled(not kind)
-        self.audio_tracks_button.setEnabled(not kind)
         self.audio_languages_button.setEnabled(not kind)
+        # Comparing tracks looks at the whole list, so the menu stays open to it beside a subtitle or image.
+        for action in (self.audio_tracks_action, self.subtitle_tracks_action, self.track_names_action):
+            action.setEnabled(not kind)
         if kind:
             self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
                                       else tr("An image listed on its own: applying it only renames it."))
+            self.sync_review()
             return
         if item.media is None:
             self.file_summary.setText(tr("Reading video details…"))
             self.read_file_details(item)
+            self.sync_review()
             return
         details = item.media
         layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
@@ -980,6 +1019,7 @@ class ReviewTabs:
                                                layout_state[1] if layout_state else "") if part)
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
         self.file_summary.setToolTip(layout_state[2] if layout_state else "")
+        self.sync_review()
 
     def read_file_details(self, item):
         """Read one file's video details without stopping the window; a file being written waits until it is done."""
@@ -1006,6 +1046,7 @@ class ReviewTabs:
     def update_field_states(self):
         item = self.current
         if item is None:
+            self.sync_review()
             return
         # A subtitle or image has no tags, so its fields only show what it was matched to.
         sidecar = bool(sidecar_kind(item.path))
@@ -1046,6 +1087,7 @@ class ReviewTabs:
                        ", ".join(changed) + ". " + tr("Keep leaves a field as it is in the file."))
         else:
             set_banner(self.metadata_banner, "muted", tr("The file's tags stay as they are"), tr("Edit a field to change it, or match the file to fill them in."))
+        self.sync_review()
 
     def reset_field(self, name):
         item = self.current
@@ -1100,6 +1142,7 @@ class ReviewTabs:
         self.update_poster_controls()
         self.update_artwork_scope()
         if item is None:
+            self.sync_review()
             return
         sidecar = bool(sidecar_kind(item.path))
         self.artwork_lock.setEnabled(not sidecar)
@@ -1112,6 +1155,7 @@ class ReviewTabs:
             self.artwork_hint.setText("")
             set_banner(self.artwork_banner, "muted", tr("No artwork for this file"),
                        tr("Subtitles and images listed on their own are only renamed."))
+            self.sync_review()
             return
         locked = self.artwork_lock.isChecked()
         choice = item.artwork_choice
@@ -1161,6 +1205,7 @@ class ReviewTabs:
         else:
             set_banner(self.artwork_banner, "muted", tr("The artwork stays as it is") if item.existing_artwork else tr("No artwork"),
                        tr("Browse, choose a file, or grab a frame to add one.") if not item.existing_artwork else "")
+        self.sync_review()
 
     def choose_local_artwork(self):
         item = self.current
@@ -1316,11 +1361,13 @@ class ReviewTabs:
         else:
             self.subtitle_hint.setText(tr("If a subtitle's language, CC/SDH, or Forced was read wrongly, change it on its card."))
         self.subtitle_list.set_entries(entries, self.current.subtitle_overrides)
+        self.sync_review()
 
     def update_inspector_header(self):
         """Name the file being reviewed, what it will be called, and what it is matched to."""
         item = self.current
         if item is None:
+            self.sync_review()
             return
         parts = []
         if item.filename and item.filename != item.path.name:
@@ -1331,9 +1378,11 @@ class ReviewTabs:
             parts.append(html.escape(tr("not matched yet")))
         muted = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
         self.inspector_header.setText(f"<b>{html.escape(item.path.name)}</b><br><span style='color: {muted}'>{' · '.join(parts)}</span>")
+        self.sync_review()
 
     def show_subtitle_banner(self, level, headline, details=""):
         set_banner(self.subtitle_banner, level, headline, details)
+        self.sync_review()
 
     def override_subtitle(self, entry, **changes):
         """Use a language or CC/SDH chosen by hand for a subtitle of the current file. With several files selected,
@@ -1430,9 +1479,9 @@ class ReviewTabs:
         self.run_worker(lambda: read_track_languages(files), lambda results: TrackComparisonDialog(results, self).exec(),
                         message="Comparing audio and subtitle tracks…")
 
-    def read_audio_tracks(self, then):
-        """Read the audio tracks of the selected files, or the current one, in the background, then call `then` with
-        (item, tracks or None, error) for each."""
+    def read_tracks(self, then, message="Reading audio tracks…"):
+        """Probe the selected files, or the current one, in the background, then call `then` with (item, probe data or
+        None, error) for each."""
         self.save_current()
         targets = self.target_items() or ([self.current] if self.current is not None else [])
         targets = [target for target in targets if not sidecar_kind(target.path)]
@@ -1446,12 +1495,18 @@ class ReviewTabs:
                     break
                 control.report(index, len(targets))
                 try:
-                    results.append((target, audio_tracks(probe_media(target.path)), ""))
+                    results.append((target, probe_media(target.path), ""))
                 except RuntimeError as error:
                     results.append((target, None, str(error)))
             return results
 
-        self.run_worker(read_all, then, message=tr("Reading audio tracks…"), progress=True)
+        self.run_worker(read_all, then, message=tr(message), progress=True)
+
+    def read_audio_tracks(self, then):
+        """Read the audio tracks of the selected files, or the current one, in the background, then call `then` with
+        (item, tracks or None, error) for each."""
+        self.read_tracks(lambda results: then([(target, audio_tracks(data) if data is not None else None, error)
+                                               for target, data, error in results]))
 
     def change_audio_tracks(self):
         """Remove audio tracks from the selected files, or choose their default track; every file gets the same choice."""
@@ -1459,48 +1514,131 @@ class ReviewTabs:
 
     def change_audio_languages(self):
         """Change the language of audio tracks in the selected files, in place; every file gets the same choice."""
-        self.read_audio_tracks(self.show_audio_languages)
+        self.read_tracks(self.show_audio_languages)
+
+    def change_subtitle_tracks(self):
+        """Change the language and flags of the subtitle tracks embedded in the selected files, in place."""
+        self.read_tracks(self.show_subtitle_tracks, "Reading subtitle tracks…")
+
+    def change_track_names(self):
+        """Rename or clear the names of audio and subtitle tracks in the selected MKV files, in place."""
+        self.read_tracks(self.show_track_names, "Reading track names…")
+
+    def subtitle_languages(self, target, data):
+        """The languages of a file's embedded subtitles and of the subtitle files linked to it."""
+        from .health import bibliographic
+        languages = [track["language"] for track in subtitle_tracks(data) if not track["forced"]]
+        languages += [entry.language for entry in self.subtitle_cache.get(id(target), []) if entry.language and not entry.forced]
+        return [bibliographic(language) for language in languages]
 
     def show_audio_languages(self, results):
+        from .health import subtitle_suggestion
         if not results or self.last_cancelled:
             return
-        readable = [(target, tracks) for target, tracks, _ in results if tracks]
+        readable = [(target, audio_tracks(data), data) for target, data, _ in results if data is not None and audio_tracks(data)]
         skipped = [(target.path.name, tr("Not changed"), error or tr("It has no audio tracks."))
-                   for target, tracks, error in results if not tracks]
+                   for target, data, error in results if data is None or not audio_tracks(data)]
         if not readable:
             QMessageBox.warning(self, tr("Audio languages"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
             return
-        dialog = AudioLanguagesDialog([(target.path.name, tracks) for target, tracks in readable], self)
+        # Each kind of track with no language is offered the language the subtitles of every file that has it share.
+        languages = {}
+        for target, tracks, data in readable:
+            found = self.subtitle_languages(target, data)
+            for track in tracks:
+                if not track["language"]:
+                    languages.setdefault(track_kind(track), []).append(subtitle_suggestion(found))
+        suggestions = {kind: codes[0] for kind, codes in languages.items() if codes[0] and len(set(codes)) == 1}
+        dialog = AudioLanguagesDialog([(target.path.name, tracks) for target, tracks, _ in readable], self, suggestions)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         work = []
-        for (target, _), (name, changes, reason) in zip(readable, dialog.plans()):
+        for (target, _, _), (name, changes, reason) in zip(readable, dialog.plans()):
             if reason:
                 skipped.append((name, tr("Not changed"), reason))
             else:
-                work.append((target, changes))
+                work.append((target, {index: {"language": code} for index, code in changes.items()}))
+        self.run_track_edits(work, skipped, "Audio languages",
+                             ("Change the audio languages of {v0} file", "Change the audio languages of {v0} files"),
+                             ("Changed the audio languages of {v0} file.", "Changed the audio languages of {v0} files."))
+
+    def show_subtitle_tracks(self, results):
+        from .mkv import MKV_SUFFIXES
+        if not results or self.last_cancelled:
+            return
+        readable = [(target, subtitle_tracks(data)) for target, data, _ in results if data is not None and subtitle_tracks(data)]
+        skipped = [(target.path.name, tr("Not changed"), error or tr("It has no embedded subtitle tracks."))
+                   for target, data, error in results if data is None or not subtitle_tracks(data)]
+        if not readable:
+            QMessageBox.information(self, tr("Subtitle tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            return
+        dialog = SubtitleTracksDialog([(target.path.name, tracks, target.path.suffix.lower() in MKV_SUFFIXES) for target, tracks in readable], self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        work = []
+        for (target, _), (name, edits, reason) in zip(readable, dialog.plans()):
+            if reason:
+                skipped.append((name, tr("Not changed"), reason))
+            else:
+                work.append((target, edits))
+        self.run_track_edits(work, skipped, "Subtitle tracks",
+                             ("Change the subtitle tracks of {v0} file", "Change the subtitle tracks of {v0} files"),
+                             ("Changed the subtitle tracks of {v0} file.", "Changed the subtitle tracks of {v0} files."))
+
+    def show_track_names(self, results):
+        from .mkv import MKV_SUFFIXES
+        if not results or self.last_cancelled:
+            return
+        readable = [(target, [dict(state, index=index) for index, state in track_state(data).items()]) for target, data, _ in results if data is not None]
+        skipped = [(target.path.name, tr("Not changed"), error) for target, data, error in results if data is None]
+        if not readable:
+            QMessageBox.warning(self, tr("Track names"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            return
+        dialog = TrackNamesDialog([(target.path.name, tracks, target.path.suffix.lower() in MKV_SUFFIXES) for target, tracks in readable], self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        work = []
+        for (target, _), (name, edits, reason) in zip(readable, dialog.plans()):
+            if reason:
+                skipped.append((name, tr("Not changed"), reason))
+            else:
+                work.append((target, edits))
+        self.run_track_edits(work, skipped, "Track names",
+                             ("Change the track names of {v0} file", "Change the track names of {v0} files"),
+                             ("Changed the track names of {v0} file.", "Changed the track names of {v0} files."))
+
+    def run_track_edits(self, work, skipped, title, job_words, done_words):
+        """Make the track changes in `work`, [(item, {stream index: {field: value}})], in the write queue, and keep
+        what each file had before so Undo can put it back."""
+        if not work:
+            if skipped:
+                self.show_results(title, plural(0, *done_words).format(v0=0), skipped)
+            return
+        logs = []
 
         def change_all(control):
             outcomes = []
-            for number, (target, changes) in enumerate(work):
+            for number, (target, edits) in enumerate(work):
                 if control.cancelled:
                     break
                 control.report(number, len(work))
                 control.describe(file=target.path.name, index=number, count=len(work), percent=0)
                 try:
-                    set_audio_languages(target.path, changes)
+                    before = edit_tracks(target.path, edits)
                 except RuntimeError as error:
                     outcomes.append((target, tr("Failed"), str(error), None))
                     continue
+                logs.append({"original": str(target.path), "current": str(target.path), "renames": [], "created": [], "tags": None,
+                             "had_artwork": False, "artwork": None, "tracks": before})
                 outcomes.append((target, tr("Done"), "", read_media_details(target.path)))
             return outcomes
 
-        self.run_job(plural(len(work), "Change the audio languages of {v0} file", "Change the audio languages of {v0} files").format(v0=len(work)),
-                     [target for target, _ in work], change_all, lambda outcomes, cancelled: self.audio_languages_changed(outcomes, skipped))
+        def finished(outcomes, cancelled):
+            if logs:
+                self.history.record(plural(len(logs), *done_words).format(v0=len(logs)).rstrip("."), logs)
+            self.audio_tracks_changed(outcomes, skipped, title, done_words)
 
-    def audio_languages_changed(self, outcomes, skipped):
-        self.audio_tracks_changed(outcomes, skipped, "Audio languages",
-                                  ("Changed the audio languages of {v0} file.", "Changed the audio languages of {v0} files."))
+        self.run_job(plural(len(work), *job_words).format(v0=len(work)), [target for target, _ in work], change_all, finished)
 
     def show_audio_tracks(self, results):
         if not results or self.last_cancelled:

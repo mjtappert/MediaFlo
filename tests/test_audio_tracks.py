@@ -11,10 +11,10 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from mutagen.mp4 import MP4, MP4Cover
-from PySide6.QtWidgets import QApplication, QDialog, QLabel
+from PySide6.QtWidgets import QApplication, QDialog
 
 from mediaflo import audio_tracks
-from mediaflo.dialogs import AudioLanguagesDialog, AudioTracksDialog
+from mediaflo.dialogs import AudioLanguagesDialog, AudioTracksDialog, CommandPalette, SubtitleTracksDialog, TrackNamesDialog
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.mkv import tool as mkv_tool
 from mediaflo.properties import probe_media
@@ -228,6 +228,49 @@ class AudioLanguageTests(unittest.TestCase):
         self.assertEqual(audio_tracks.plan_languages([aac], {kind(ac3): "spa"})[0], {})
 
 
+class TrackEditTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    def test_mp4_default_moves_in_place_and_the_returned_values_put_it_back(self):
+        video = make_video(self.folder / "movie.mp4")
+        original = video.read_bytes()
+        before = audio_tracks.edit_tracks(video, {1: {"default": False}, 2: {"default": True}})
+        state = audio_tracks.track_state(probe_media(video))
+        self.assertEqual((state[1]["default"], state[2]["default"]), (False, True))
+        self.assertEqual(len(video.read_bytes()), len(original))
+        audio_tracks.edit_tracks(video, before)
+        self.assertEqual(video.read_bytes(), original)
+
+    def test_mp4_refuses_fields_it_cannot_store(self):
+        video = make_video(self.folder / "movie.mp4")
+        original = video.read_bytes()
+        for edits in ({1: {"forced": True}}, {2: {"name": "Commentary"}}):
+            with self.assertRaises(RuntimeError):
+                audio_tracks.edit_tracks(video, edits)
+        self.assertEqual(video.read_bytes(), original)
+
+    @unittest.skipUnless(mkv_tool("mkvpropedit"), "mkvpropedit is needed")
+    def test_mkv_subtitle_flags_and_names_change_in_place(self):
+        source = make_video(self.folder / "source.mp4")
+        subtitles = self.folder / "english.srt"
+        subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n")
+        video = self.folder / "movie.mkv"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(source), "-i", str(subtitles), "-map", "0", "-map", "1", "-c", "copy",
+                        "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=English-SDH-FULL", "-y", str(video)], check=True)
+        before = audio_tracks.edit_tracks(video, {3: {"forced": True, "hearing_impaired": True, "language": "fre", "name": ""},
+                                                  2: {"name": "Commentary"}})
+        state = audio_tracks.track_state(probe_media(video))
+        self.assertEqual({key: state[3][key] for key in ("language", "name", "forced", "hearing_impaired")},
+                         {"language": "fre", "name": "", "forced": True, "hearing_impaired": True})
+        self.assertEqual(state[2]["name"], "Commentary")
+        audio_tracks.edit_tracks(video, before)
+        state = audio_tracks.track_state(probe_media(video))
+        self.assertEqual((state[3]["language"], state[3]["name"], state[3]["forced"], state[2]["name"]), ("eng", "English-SDH-FULL", False, ""))
+
+
 class AudioTracksDialogTests(unittest.TestCase):
     AAC = {"index": 1, "codec": "aac", "codec_text": "AAC", "language": "eng", "channels": 2, "channels_text": "2.0", "title": "",
            "bitrate": "", "default": True}
@@ -251,35 +294,35 @@ class AudioTracksDialogTests(unittest.TestCase):
     def test_one_choice_covers_every_selected_file(self):
         dialog = self.dialog(self.season())
         self.assertEqual(len(dialog.keeps), 2)
-        self.assertIn("ENG · AC3 · 5.1 · “Surround” · in 3 of 4 files", [label.text() for label in dialog.findChildren(QLabel)])
-        self.assertFalse(dialog.remove_button.isEnabled())
+        self.assertIn("ENG · AC3 · 5.1 · “Surround” · in 3 of 4 files", [row["text"] for row in dialog.kind_rows.rows])
+        self.assertFalse(dialog.state["canChange"])
         dialog.keeps[0].setChecked(False)
         self.assertEqual(dialog.default_kind(), ("ac3", "eng", 6, "Surround"))
-        self.assertFalse(dialog.defaults.button(0).isEnabled())
+        self.assertFalse(dialog.kind_rows.rows[0]["keep"])
         self.assertEqual([plan[1:3] for plan in dialog.changing()], [([2], 2)] * 3)
-        self.assertIn("3 files will change. 1 is left alone", dialog.summary.text())
+        self.assertIn("3 files will change. 1 is left alone", dialog.state["summary"])
         dialog.keeps[1].setChecked(False)
-        self.assertFalse(dialog.remove_button.isEnabled())
+        self.assertFalse(dialog.state["canChange"])
 
     def test_table_shows_each_files_tracks_and_what_it_is_left_with(self):
         dialog = self.dialog(self.season())
-        table = dialog.table
-        self.assertEqual([table.horizontalHeaderItem(column).text() for column in range(table.columnCount())],
-                         ["File", "ENG\nAAC 2.0", "ENG\nAC3 5.1\nSurround", "After"])
-        self.assertEqual([table.item(row, 2).text() for row in range(4)], ["✓ 400 kb/s", "✓ 400 kb/s", "✓ 400 kb/s", "—"])
-        self.assertEqual(table.item(0, 1).text(), "✓ default")
+        rows = dialog.table.rows
+        self.assertEqual(dialog.headers, ["File", "ENG\nAAC 2.0", "ENG\nAC3 5.1\nSurround", "After"])
+        self.assertEqual([row["cells"][1]["text"] for row in rows], ["✓ 400 kb/s", "✓ 400 kb/s", "✓ 400 kb/s", "—"])
+        self.assertEqual(rows[0]["cells"][0]["text"], "✓ default")
         dialog.keeps[0].setChecked(False)
-        self.assertEqual(table.item(0, 3).text(), "ENG · AC3 · 5.1 · “Surround” (default)")
-        self.assertEqual(table.item(3, 3).text(), "Left alone. It would have no audio tracks left.")
-        self.assertNotEqual(table.item(0, 1).background().color().alpha(), 0)
-        self.assertEqual(table.item(3, 1).background().color().alpha(), 0)
+        rows = dialog.table.rows
+        self.assertEqual(rows[0]["after"], "ENG · AC3 · 5.1 · “Surround” (default)")
+        self.assertEqual(rows[3]["after"], "Left alone. It would have no audio tracks left.")
+        self.assertEqual(rows[0]["cells"][0]["tint"], "red")
+        self.assertEqual(rows[3]["cells"][0]["tint"], "")
 
     def test_choosing_another_default_alone_is_allowed(self):
         dialog = self.dialog([("movie.mp4", [self.AAC, self.AC3])])
-        self.assertEqual(dialog.shell_summary.text(), "movie.mp4")
-        dialog.defaults.button(1).setChecked(True)
-        self.assertTrue(dialog.remove_button.isEnabled())
-        self.assertEqual(dialog.remove_button.text(), "Set default…")
+        self.assertEqual(dialog.words["summary"], "movie.mp4")
+        dialog.set_default(1)
+        self.assertTrue(dialog.state["canChange"])
+        self.assertEqual(dialog.state["action"], "Set default…")
 
     def test_asks_twice_before_changing_anything(self):
         dialog = self.dialog(self.season())
@@ -302,18 +345,57 @@ class AudioTracksDialogTests(unittest.TestCase):
     def test_languages_dialog_applies_one_choice_per_kind_to_every_file(self):
         dialog = AudioLanguagesDialog(self.season())
         self.addCleanup(dialog.deleteLater)
-        self.assertEqual([chooser.currentData() for chooser in dialog.choosers], ["eng", "eng"])
-        self.assertFalse(dialog.change_button.isEnabled())
-        dialog.choosers[1].setCurrentIndex(dialog.choosers[1].findData("ger"))
+        self.assertEqual([dialog.chosen_code(number) for number in range(2)], ["eng", "eng"])
+        self.assertFalse(dialog.state["canChange"])
+        dialog.set_language(1, "German (ger)")
         self.assertEqual([plan[1:] for plan in dialog.plans()], [({2: "ger"}, "")] * 3 + [({}, "Its audio tracks already have these languages.")])
-        self.assertEqual(dialog.summary.text(), "3 files will change.")
-        dialog.choosers[0].setEditText("JPN")
+        self.assertEqual(dialog.state["summary"], "3 files will change.")
+        dialog.set_language(0, "JPN")
         self.assertEqual(dialog.plans()[3][1], {1: "jpn"})
-        dialog.choosers[0].setEditText("Klingon")
-        self.assertFalse(dialog.change_button.isEnabled())
+        dialog.set_language(0, "Klingon")
+        self.assertFalse(dialog.state["canChange"])
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
+class TrackDialogTests(unittest.TestCase):
+    SRT = {"index": 3, "codec": "subrip", "codec_text": "SRT", "language": "eng", "title": "English-SDH-FULL",
+           "default": False, "forced": False, "hearing_impaired": False}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_subtitle_flags_apply_only_what_was_changed_and_mp4s_keep_their_language_and_default_only(self):
+        other = dict(self.SRT, index=4, default=True)
+        dialog = SubtitleTracksDialog([("movie.mkv", [self.SRT], True), ("movie.mp4", [other], False)])
+        self.addCleanup(dialog.deleteLater)
+        boxes = dialog.rows[0]["boxes"]
+        boxes["forced"].setChecked(True)
+        boxes["hearing_impaired"].setChecked(True)
+        self.assertEqual(dialog.plans(), [("movie.mkv", {3: {"forced": True, "hearing_impaired": True}}, ""),
+                                          ("movie.mp4", {}, "An MP4 cannot hold forced or SDH flags.")])
+        dialog.set_language(0, "fre")
+        self.assertEqual(dialog.plans()[1][1], {4: {"language": "fre"}})
+
+    def test_track_names_change_every_track_with_that_name_in_mkvs_only(self):
+        tracks = [{"index": 1, "name": "Encoded by XYZ"}, {"index": 2, "name": "Encoded by XYZ"}, {"index": 3, "name": "Commentary"}]
+        dialog = TrackNamesDialog([("movie.mkv", tracks, True), ("movie.mp4", tracks, False)])
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.state["canChange"])
+        dialog.set_name(dialog.names.index("Encoded by XYZ"), "")
+        self.assertEqual(dialog.plans()[0][1], {1: {"name": ""}, 2: {"name": ""}})
+        self.assertEqual(dialog.plans()[1][1], {})
+        self.assertTrue(dialog.state["canChange"])
+
+    def test_palette_finds_commands_with_every_typed_word(self):
+        actions = [("Add files", "Ctrl+O", None), ("Match all files", "", None), ("Audio languages", "", None)]
+        palette = CommandPalette(actions)
+        self.addCleanup(palette.deleteLater)
+        self.assertEqual([name for name, *_ in palette.matching("files")], ["Add files", "Match all files"])
+        self.assertEqual([name for name, *_ in palette.matching("all fi")], ["Match all files"])
+        self.assertEqual(palette.matching("zzz"), [])
+
+
 class WindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -377,7 +459,7 @@ class WindowTests(unittest.TestCase):
         self.window.current = self.window.items[0]
 
         def choose(dialog):
-            dialog.choosers[1].setCurrentIndex(dialog.choosers[1].findData("spa"))
+            dialog.set_language(1, "spa")
             return QDialog.DialogCode.Accepted
 
         with patch.object(AudioLanguagesDialog, "exec", new=choose), patch("mediaflo.ui.ResultsDialog"):

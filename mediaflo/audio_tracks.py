@@ -316,9 +316,55 @@ def plan_languages(tracks, choices):
     return changes, "" if changes else tr("Its audio tracks already have these languages.")
 
 
-def mp4_language_fields(moov):
-    """{track ID: (offset of the mdhd language field, [offsets of elng box types])} for each sound track in a moov box,
-    offsets counting from the start of the box, in the order the tracks are stored."""
+# What can be changed about a track in place, and whether an MP4 can hold it: MP4 tracks have a language and an
+# enabled flag, which players read as the default, while forced, hearing impaired, and names need an MKV.
+TRACK_FIELDS = {"language": True, "default": True, "forced": False, "hearing_impaired": False, "name": False}
+MKV_FLAGS = {"default": "flag-default", "forced": "flag-forced", "hearing_impaired": "flag-hearing-impaired"}
+SUBTITLE_HANDLERS = {b"sbtl", b"text", b"subt", b"clcp"}
+SUBTITLE_CODECS = {"subrip": "SRT", "ass": "ASS", "ssa": "SSA", "hdmv_pgs_subtitle": "PGS", "dvd_subtitle": "VobSub", "mov_text": "Text",
+                   "webvtt": "WebVTT", "dvb_subtitle": "DVB", "eia_608": "CEA-608"}
+
+
+def stream_kind(stream):
+    """"audio" or "subtitle" for a probed stream whose details can be edited, or None."""
+    kind = stream.get("codec_type") if isinstance(stream, dict) else None
+    return kind if kind in ("audio", "subtitle") else None
+
+
+def track_state(data):
+    """{stream index: {kind, language, name, default, forced, hearing_impaired}} for each audio and subtitle track,
+    with the language "" when it is unknown."""
+    state = {}
+    for stream in data.get("streams", []):
+        kind = stream_kind(stream)
+        if kind is None:
+            continue
+        tags, disposition = stream.get("tags") or {}, stream.get("disposition") or {}
+        language = str(tags.get("language") or "").lower()
+        state[stream.get("index")] = {"kind": kind, "language": "" if language == "und" else language,
+                                      "name": str(tags.get("title") or ""), "default": bool(disposition.get("default")),
+                                      "forced": bool(disposition.get("forced")), "hearing_impaired": bool(disposition.get("hearing_impaired"))}
+    return state
+
+
+def subtitle_tracks(data):
+    """The subtitle tracks embedded in probe data, in order: stream index, codec text, language, title, and flags."""
+    tracks = []
+    for stream in data.get("streams", []):
+        if stream_kind(stream) != "subtitle":
+            continue
+        codec = stream.get("codec_name") or ""
+        track = track_state({"streams": [stream]})[stream.get("index")]
+        tracks.append({"index": stream.get("index"), "codec": codec, "codec_text": SUBTITLE_CODECS.get(codec, codec.upper() or "?"),
+                       "language": track["language"], "title": track["name"], "default": track["default"],
+                       "forced": track["forced"], "hearing_impaired": track["hearing_impaired"]})
+    return tracks
+
+
+def mp4_track_fields(moov):
+    """{track ID: (kind, offset of the mdhd language field, [offsets of elng box types], offset of the tkhd flags
+    byte holding "enabled")} for each sound and subtitle track in a moov box, counting from the start of the box, in
+    the order the tracks are stored."""
     from .inplace import boxes
 
     found = {}
@@ -328,11 +374,12 @@ def mp4_language_fields(moov):
         for trak, trak_offset, trak_header, trak_size in boxes(moov, offset + header, offset + size):
             if trak != b"trak":
                 continue
-            track_id, field, handler, elng = None, None, None, []
+            track_id, field, handler, elng, flags = None, None, None, [], None
             for child, child_offset, child_header, child_size in boxes(moov, trak_offset + trak_header, trak_offset + trak_size):
                 body = child_offset + child_header
                 if child == b"tkhd":
                     track_id = int.from_bytes(moov[body + (20 if moov[body] == 1 else 12):][:4], "big")
+                    flags = body + 3
                 elif child == b"mdia":
                     for box, box_offset, box_header, _ in boxes(moov, body, child_offset + child_size):
                         inner = box_offset + box_header
@@ -342,8 +389,9 @@ def mp4_language_fields(moov):
                             handler = moov[inner + 8:inner + 12]
                         elif box == b"elng":
                             elng.append(box_offset + 4)
-            if handler == b"soun" and track_id is not None and field is not None:
-                found[track_id] = (field, elng)
+            kind = "audio" if handler == b"soun" else "subtitle" if handler in SUBTITLE_HANDLERS else None
+            if kind and track_id is not None and field is not None and flags is not None:
+                found[track_id] = (kind, field, elng, flags)
     return found
 
 
@@ -353,9 +401,10 @@ def packed_language(code):
     return ((ord(code[0]) - 0x60) << 10 | (ord(code[1]) - 0x60) << 5 | (ord(code[2]) - 0x60)).to_bytes(2, "big")
 
 
-def mp4_patches(path, data, changes):
-    """[(file offset, new bytes, old bytes)] that give the MP4's audio tracks their new languages. Only the two bytes
-    holding each language change, and an extended language box (elng), which would contradict it, becomes free space."""
+def mp4_patches(path, data, edits):
+    """[(file offset, new bytes, old bytes)] that make the MP4 track changes in `edits` ({stream index: {field:
+    value}}, with only language and default). Only the bytes holding each language or enabled flag change, and an
+    extended language box (elng), which would contradict a new language, becomes free space."""
     try:
         atoms = [atom for atom in top_level_atoms(path) if atom[0] == b"moov"]
     except (OSError, ValueError):
@@ -367,77 +416,113 @@ def mp4_patches(path, data, changes):
         source.seek(start)
         moov = source.read(size)
     try:
-        fields = mp4_language_fields(moov)
+        fields = mp4_track_fields(moov)
     except ValueError as error:
         raise RuntimeError(tr("The MP4 structure of {v0} could not be read.").format(v0=Path(path).name)) from error
-    audio = [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") == "audio"]
-    by_order = list(fields.values())
     patches = []
-    for position, stream in enumerate(audio):
-        if stream.get("index") not in changes:
-            continue
-        try:
-            located = fields.get(int(str(stream.get("id")), 16))
-        except (TypeError, ValueError):
-            located = None
-        if located is None and len(by_order) == len(audio):
-            located = by_order[position]
-        if located is None:
-            raise RuntimeError(tr("The audio track {v0} could not be found in the file.").format(v0=position + 1))
-        field, elng = located
-        patches.append((start + field, packed_language(changes[stream["index"]]), moov[field:field + 2]))
-        patches += [(start + offset, b"free", moov[offset:offset + 4]) for offset in elng]
+    for kind in ("audio", "subtitle"):
+        streams = [stream for stream in data.get("streams", []) if stream_kind(stream) == kind]
+        by_order = [located for located in fields.values() if located[0] == kind]
+        for position, stream in enumerate(streams):
+            edit = edits.get(stream.get("index"))
+            if not edit:
+                continue
+            try:
+                located = fields.get(int(str(stream.get("id")), 16))
+            except (TypeError, ValueError):
+                located = None
+            if located is None and len(by_order) == len(streams):
+                located = by_order[position]
+            if located is None or located[0] != kind:
+                raise RuntimeError(tr("The track {v0} could not be found in the file.").format(v0=stream.get("index")))
+            _, field, elng, flags = located
+            if "language" in edit:
+                patches.append((start + field, packed_language(edit["language"]), moov[field:field + 2]))
+                patches += [(start + offset, b"free", moov[offset:offset + 4]) for offset in elng]
+            if "default" in edit:
+                old = moov[flags]
+                patches.append((start + flags, bytes([old | 1 if edit["default"] else old & ~1]), bytes([old])))
     return patches
 
 
 def write_patches(path, patches, restore=False):
     with open(path, "r+b") as target:
-        for offset, new, old in patches:
+        for offset, new, old in (reversed(patches) if restore else patches):
             target.seek(offset)
             target.write(old if restore else new)
         target.flush()
         os.fsync(target.fileno())
 
 
-def mkvpropedit_command(executable, path, data, changes):
-    """The mkvpropedit command that sets the language of each changed audio track, counting audio tracks as FFprobe
-    lists them. Setting the language also sets its IETF form."""
+def mkvpropedit_command(executable, path, data, edits):
+    """The mkvpropedit command that makes the track changes in `edits` ({stream index: {field: value}}), counting
+    audio and subtitle tracks as FFprobe lists them. Setting a language also sets its IETF form."""
     command = [executable, str(path)]
-    audio = [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") == "audio"]
-    for number, stream in enumerate(audio, 1):
-        if stream.get("index") in changes:
-            command += ["--edit", f"track:a{number}", "--set", f"language={changes[stream['index']] or 'und'}"]
+    for kind, letter in (("audio", "a"), ("subtitle", "s")):
+        streams = [stream for stream in data.get("streams", []) if stream_kind(stream) == kind]
+        for number, stream in enumerate(streams, 1):
+            edit = edits.get(stream.get("index")) or {}
+            if not edit:
+                continue
+            command += ["--edit", f"track:{letter}{number}"]
+            if "language" in edit:
+                command += ["--set", f"language={edit['language'] or 'und'}"]
+            if "name" in edit:
+                command += ["--set", f"name={edit['name']}"] if edit["name"] else ["--delete", "name"]
+            for field, flag in MKV_FLAGS.items():
+                if field in edit:
+                    command += ["--set", f"{flag}={int(bool(edit[field]))}"]
     return command
 
 
-def set_audio_languages(path, changes):
-    """Give audio tracks new languages: `changes` maps stream indices to ISO 639-2 codes, "" for unknown. The file is
-    changed in place and nothing is re-encoded or copied: an MP4 has only the bytes holding each language rewritten,
-    and an MKV has its track headers edited by mkvpropedit. The result is checked; an MP4 that does not read back as
-    expected is put back as it was. Raises RuntimeError."""
+def edit_tracks(path, edits, kinds=("audio", "subtitle")):
+    """Change the language, default, forced, and hearing impaired flags, and names of audio and subtitle tracks in
+    place, without re-encoding or copying anything. `edits` maps stream indices to {field: new value}. An MP4 has only
+    the bytes holding each language or enabled flag rewritten, and an MKV has its track headers edited by
+    mkvpropedit. The result is checked; an MP4 that does not read back as expected is put back as it was.
+
+    Returns {stream index: {field: earlier value}}, which given back to edit_tracks undoes the change. Raises
+    RuntimeError."""
     path = Path(path)
-    if not changes or not all(valid_language(code) for code in changes.values()):
-        raise RuntimeError(tr("Choose a language for each track: a three-letter code such as eng."))
+    edits = {index: dict(edit) for index, edit in edits.items() if edit}
+    if not edits:
+        raise RuntimeError(tr("Nothing to change."))
+    for edit in edits.values():
+        if not set(edit) <= set(TRACK_FIELDS) or not valid_language(edit.get("language", "")):
+            raise RuntimeError(tr("Choose a language for each track: a three-letter code such as eng."))
+    mkv = path.suffix.lower() in MKV_SUFFIXES
+    if not mkv and any(not TRACK_FIELDS[field] for edit in edits.values() for field in edit):
+        raise RuntimeError(tr("An MP4 keeps only each track's language and default in a form that can be changed in place. "
+                              "Forced, hearing impaired, and track names can be changed in MKV files."))
     data = probe_media(path)
-    known = {track["index"] for track in audio_tracks(data)}
-    if not set(changes) <= known:
-        raise RuntimeError(tr("The file's audio tracks changed since they were read. Try again."))
-    if path.suffix.lower() in MKV_SUFFIXES:
+    before = track_state(data)
+    if any(index not in before or before[index]["kind"] not in kinds for index in edits):
+        raise RuntimeError(tr("The file's tracks changed since they were read. Try again."))
+    if mkv:
         executable = mkv_tool("mkvpropedit")
         if not executable:
             raise RuntimeError(tr("mkvpropedit from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo."))
         from .mkv import run as run_mkv
-        run_mkv(mkvpropedit_command(executable, path, data, changes))
+        run_mkv(mkvpropedit_command(executable, path, data, edits))
         patches = None
     else:
-        patches = mp4_patches(path, data, changes)
+        patches = mp4_patches(path, data, edits)
         write_patches(path, patches)
     try:
-        after = {track["index"]: track["language"] for track in audio_tracks(probe_media(path))}
+        after = track_state(probe_media(path))
     except RuntimeError:
         after = {}
-    if any(after.get(index) != code for index, code in changes.items()):
+    if any(after.get(index, {}).get(field) != value for index, edit in edits.items() for field, value in edit.items()):
         if patches is not None:
             write_patches(path, patches, restore=True)
-            raise RuntimeError(tr("The new languages did not read back as expected, so the file was put back as it was."))
-        raise RuntimeError(tr("The new languages did not read back as expected. Open Media properties to check the file."))
+            raise RuntimeError(tr("The changes did not read back as expected, so the file was put back as it was."))
+        raise RuntimeError(tr("The changes did not read back as expected. Open Media properties to check the file."))
+    return {index: {field: before[index][field] for field in edit} for index, edit in edits.items()}
+
+
+def set_audio_languages(path, changes):
+    """Give audio tracks new languages in place: `changes` maps stream indices to ISO 639-2 codes, "" for unknown.
+    Returns what edit_tracks returns. Raises RuntimeError."""
+    if not changes or not all(valid_language(code) for code in changes.values()):
+        raise RuntimeError(tr("Choose a language for each track: a three-letter code such as eng."))
+    return edit_tracks(path, {index: {"language": code} for index, code in changes.items()}, kinds=("audio",))

@@ -1,0 +1,135 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QDialog
+
+from mediaflo.cleanup_dialog import CorrectionDialog, SubtitleCleanupDialog, compared
+
+
+class QmlSubtitleCleanupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.subtitle = Path(folder.name) / "Show - S01E01.en.srt"
+        self.subtitle.write_bytes(b"1\r\n00:00:01,000 --> 00:00:02,000\r\nlt's late,isn't it?\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nJ Song J\r\n")
+
+    def find(self, dialog, name):
+        # Items made by a Repeater or a ListView are only in the visual tree, so walk it rather than using findChild.
+        pending = [dialog.view.rootObject()]
+        while pending:
+            item = pending.pop()
+            if item.objectName() == name:
+                return item
+            pending.extend(item.childItems())
+        self.fail(name)
+
+    def open(self, fixes):
+        dialog = SubtitleCleanupDialog([(self.subtitle, "en")], fixes)
+        self.addCleanup(dialog.deleteLater)
+        deadline = time.monotonic() + 10
+        while not dialog.results and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        return dialog
+
+    def test_before_and_after_mark_only_what_changed(self):
+        self.assertEqual(compared("lt's late,isn't it?", "It's late, isn't it?"),
+                         ([["lt", True], ["'s late,isn't it?", False]], [["It", True], ["'s late,", False], [" ", True], ["isn't it?", False]]))
+
+    def test_a_file_folds_away_and_its_tick_box_ticks_every_change(self):
+        dialog = self.open({"ocr", "spaces", "music"})
+        # Subtitle 1 gets two fixes, which share one row with a tag for each.
+        self.assertEqual([row["kind"] for row in dialog.model.rows], ["file", "change", "change"])
+        dialog.toggle_file(0)
+        self.assertEqual([row["kind"] for row in dialog.model.rows], ["file"])
+        self.assertTrue(dialog.model.rows[0]["collapsed"])
+        # A file's box is partly ticked while some of its changes are left out; ticking it ticks them all.
+        dialog.set_checked(1, False)
+        self.assertEqual((dialog.model.rows[0]["check"], dialog.state["applyText"]), (1, "Apply to 1 file"))
+        dialog.set_checked(0, False)
+        self.assertEqual((dialog.entries[0]["check"], dialog.state["canApply"]), (0, False))
+        self.assertEqual(dialog.chosen(), [])
+        dialog.set_checked(0, True)
+        dialog.toggle_file(0)
+        self.assertEqual([row["checked"] for row in dialog.model.rows[1:]], [True, True])
+        self.assertEqual(self.find(dialog, "cleanupChanges").property("count"), 3)
+        self.find(dialog, "cleanupApply").clicked.emit()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def settle(self, dialog):
+        deadline = time.monotonic() + 10
+        self.app.processEvents()
+        while dialog.state.get("busy") and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+
+    def test_one_tag_leaves_out_just_its_change(self):
+        dialog = self.open({"ocr", "spaces", "music"})
+        row = dialog.model.rows[1]
+        self.assertEqual(sorted(chip["fix"] for chip in row["chips"]), ["ocr", "spaces"])
+        dialog.set_change(row["entry"], "spaces", False)
+        self.settle(dialog)
+        row = dialog.model.rows[1]
+        self.assertEqual(row["check"], 1)
+        self.assertEqual({chip["fix"]: chip["checked"] for chip in row["chips"]}, {"ocr": True, "spaces": False})
+        self.assertEqual(self.cleaned(dialog), ["It's late,isn't it?", "♪ Song ♪"])
+
+    def cleaned(self, dialog):
+        from mediaflo.subtitle_cleanup import clean
+        path, data, language, fixes, skip, options, edits = dialog.chosen()[0]
+        return ["\n".join(cue.lines) for cue in clean(data, fixes, language, skip, options, edits).cues]
+
+    def test_search_lists_matching_subtitles_and_show_every_line_lists_the_rest(self):
+        dialog = self.open({"music"})
+        self.assertEqual([row["kind"] for row in dialog.model.rows], ["file", "change"])
+        dialog.set_show_all(True)
+        self.assertEqual([row["kind"] for row in dialog.model.rows], ["file", "line", "change"])
+        dialog.set_show_all(False)
+        dialog.set_search("late")
+        self.assertEqual([row["kind"] for row in dialog.model.rows], ["file", "line"])
+        self.assertIn(["late", True], dialog.model.rows[1]["found"])
+        dialog.set_search("nowhere")
+        self.assertEqual([row["kind"] for row in dialog.model.rows], [])
+
+    def test_replace_all_becomes_a_change_that_can_be_taken_back(self):
+        dialog = self.open({"music"})
+        dialog.replace_all("late", "early")
+        self.settle(dialog)
+        self.assertEqual(len(dialog.state["replacements"]), 1)
+        self.assertIn("early", self.cleaned(dialog)[0])
+        dialog.remove_replacement(0)
+        self.settle(dialog)
+        self.assertEqual(dialog.state["replacements"], [])
+        self.assertNotIn("early", self.cleaned(dialog)[0])
+
+    def test_changing_the_shift_turns_on_shift_timing(self):
+        dialog = self.open({"music"})
+        dialog.set_shift(1.25)
+        self.assertIn("timing", dialog.chosen_fixes())
+        self.assertEqual(dialog.chosen_options()["shift_ms"], 1250)
+        dialog.set_rate("rate_from", "25")
+        self.assertEqual((dialog.state["rateFrom"], dialog.chosen_options()["frame_rates"]), ("25", None))
+
+    def test_the_correction_window_saves_what_is_typed(self):
+        window = CorrectionDialog(2, "J Song J", "♪ Song ♪")
+        self.addCleanup(window.deleteLater)
+        text = self.find(window, "correctionText")
+        self.assertEqual(text.property("text"), "♪ Song ♪")
+        text.setProperty("text", "♪ Song ♪\nLa la")
+        self.assertEqual(window.text, "♪ Song ♪\nLa la")
+        self.find(window, "correctionSave").clicked.emit()
+        self.assertEqual(window.result(), QDialog.DialogCode.Accepted)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,7 +12,10 @@ from . import appsettings, library
 from .batch_rename import rename_entry
 from .subtitle_cleanup import clean_applied
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
-from .dialogs import BatchRenameDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
+from .dialogs import BatchRenameDialog, HealthCheckDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
+from .health import default_fix, duplicates, file_issues
+from .audio_tracks import audio_tracks
+from .properties import probe_media
 from .history import blocked_by
 from .providers import make_client
 from .artwork import planned_artwork, write_server_artwork
@@ -150,6 +153,70 @@ class Applying:
                 QMessageBox.warning(self, tr("Make fast start"), "\n".join([tr("These files were left as they were:"), *failed[:20]]))
 
         self.run_job(plural(len(selected), "Make {v0} file fast start", "Make {v0} files fast start").format(v0=len(selected)), selected, run, finished)
+
+    def health_check(self):
+        """Look over every video in the list for what can be fixed without re-encoding, and offer to fix it."""
+        if self.busy:
+            return
+        self.save_current()
+        videos = [item for item in self.items if not sidecar_kind(item.path) and not self.jobs.locked(item)]
+        if not videos:
+            QMessageBox.information(self, tr("Health check"), tr("Add videos to the list to check them."))
+            return
+
+        def read_all(control):
+            results = []
+            for index, item in enumerate(videos):
+                if control.cancelled:
+                    break
+                control.report(index, len(videos))
+                try:
+                    data = probe_media(item.path)
+                    duration = round(float((data.get("format") or {}).get("duration") or 0))
+                    results.append((item, data, file_issues(data, fast_start(item.path)), item.path.stat().st_size, duration))
+                except (RuntimeError, OSError, ValueError):
+                    results.append((item, None, [], 0, 0))
+            return results
+
+        self.run_worker(read_all, self.show_health, message=tr("Checking files…"), progress=True)
+
+    def show_health(self, results):
+        if not results or self.last_cancelled:
+            return
+        rows, found = [], {}
+        for item, _, issues, _, _ in results:
+            for kind, details in issues:
+                rows.append((item.path.name, kind, details))
+                found.setdefault(kind, []).append(item)
+        groups = duplicates([(size, duration, item.filename if item.matched else "") for item, _, _, size, duration in results])
+        for group in groups:
+            members = [results[position][0] for position in group]
+            for item in members:
+                others = ", ".join(other.path.name for other in members if other is not item)
+                rows.append((item.path.name, "duplicate", tr("Same length and size or proposed name as {v0}").format(v0=others)))
+                if item not in found.setdefault("duplicate", []):
+                    found["duplicate"].append(item)
+        dialog = HealthCheckDialog(rows, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.action is None:
+            return
+        items = found.get(dialog.action, [])
+        # Every file with the problem is shown and selected, so the fix acts on all of them.
+        self.queue_filter_text.clear()
+        self.show_filter("all")
+        self.select_items(items)
+        if dialog.action == "faststart":
+            self.make_fast_start()
+        elif dialog.action == "languages":
+            self.change_audio_languages()
+        elif dialog.action == "default":
+            data = {id(item): data for item, data, *_ in results}
+            work = [(item, default_fix(audio_tracks(data[id(item)]))) for item in items if data.get(id(item))]
+            self.run_track_edits([(item, edits) for item, edits in work if edits], [], "Fix default audio",
+                                 ("Fix the default audio track of {v0} file", "Fix the default audio track of {v0} files"),
+                                 ("Fixed the default audio track of {v0} file.", "Fixed the default audio track of {v0} files."))
+        else:
+            self.statusBar().showMessage(plural(len(items), "Selected {v0} file that looks like a duplicate.",
+                                                "Selected {v0} files that look like duplicates.").format(v0=len(items)), 8000)
 
     def batch_rename(self):
         self.save_current()

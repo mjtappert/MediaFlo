@@ -1,0 +1,95 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import os
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import QApplication, QDialog
+
+from mediaflo.dialogs import ApplyPreviewDialog, UndoDialog
+
+
+class QmlApplyUndoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def find(self, dialog, name):
+        # Items made by a Repeater or a ListView are only in the visual tree, so walk it rather than using findChild.
+        pending = [dialog.view.rootObject()]
+        while pending:
+            item = pending.pop()
+            if item.objectName() == name:
+                return item
+            pending.extend(item.childItems())
+        self.fail(name)
+
+    def press(self, dialog, key):
+        dialog.show()
+        self.app.processEvents()
+        window = dialog.view.quickWindow()
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(window, QKeyEvent(kind, key, Qt.KeyboardModifier.NoModifier))
+        self.app.processEvents()
+
+    def test_replacing_a_file_turns_the_banner_red_with_the_permanent_deletion_warning(self):
+        rows = [("Old.mp4", [("move", "Move", 0), ("replace", "Permanently delete /b/New.mp4", 0)], "", Path("/b/New.mp4")),
+                ("Ok.mp4", [("move", "Move", 0)], "", Path("/b/Ok2.mp4"))]
+        dialog = ApplyPreviewDialog(rows, "Save location: /b")
+        self.addCleanup(dialog.deleteLater)
+        page = dialog.view.rootObject()
+        self.assertEqual(page.property("bannerLevel"), "red")
+        self.assertEqual(page.property("bannerHeadline"), "1 file will permanently delete a file already at its destination")
+        self.assertIn("Undo cannot bring them back", page.property("bannerDetails"))
+        self.assertEqual(dialog.model.rows[0]["pill"], "Replaces a file")
+        self.assertTrue(dialog.model.rows[0]["alert"])
+
+    def test_apply_button_and_enter_accept_only_when_something_can_be_applied(self):
+        dialog = ApplyPreviewDialog([("Broken.mp4", [], "No match", None)], "Save location: original folders")
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(self.find(dialog, "applyConfirm").property("enabled"))
+        self.press(dialog, Qt.Key.Key_Return)
+        self.assertTrue(dialog.isVisible())
+        dialog.hide()
+        ready = ApplyPreviewDialog([("a.mp4", [("move", "Move", 0)], "", Path("/b/A.mp4"))], "Save location: /b")
+        self.addCleanup(ready.deleteLater)
+        confirm = self.find(ready, "applyConfirm")
+        self.assertEqual(confirm.property("text"), "Apply 1 file")
+        self.assertTrue(confirm.property("enabled"))
+        self.press(ready, Qt.Key.Key_Return)
+        self.assertEqual(ready.result(), QDialog.DialogCode.Accepted)
+
+    def test_arrow_keys_move_between_files_and_show_their_steps(self):
+        rows = [("a.mp4", [("move", "Move a", 0)], "", Path("/b/A.mp4")), ("b.mp4", [("move", "Move b", 0)], "", Path("/b/B.mp4"))]
+        dialog = ApplyPreviewDialog(rows, "Save location: /b")
+        self.addCleanup(dialog.deleteLater)
+        self.press(dialog, Qt.Key.Key_Down)
+        self.assertEqual(dialog.details_title, "B.mp4")
+        self.assertEqual(self.find(dialog, "applyDetailsTitle").property("text"), "B.mp4")
+        self.assertEqual(dialog.steps.rows[0]["text"], "Move b")
+
+    def test_undo_keys_skip_day_headings_and_the_button_follows_whether_a_change_must_wait(self):
+        batches = [{"id": "older", "time": "2026-11-28T09:00:00", "description": "Applied 1 file", "entries": [{"original": "/a"}]},
+                   {"id": "newer", "time": "2026-11-29T09:00:00", "description": "Renamed 1 file", "entries": [{"original": "/a"}]}]
+        dialog = UndoDialog(batches, blocked={"older": batches[1]})
+        self.addCleanup(dialog.deleteLater)
+        confirm = self.find(dialog, "undoConfirm")
+        self.assertEqual(dialog.current_id(), "newer")
+        self.assertTrue(confirm.property("enabled"))
+        self.press(dialog, Qt.Key.Key_Down)
+        self.assertEqual((dialog.current, dialog.current_id()), (3, "older"))
+        self.assertFalse(confirm.property("enabled"))
+        self.assertEqual(self.find(dialog, "undoBanner").property("level"), "orange")
+        self.press(dialog, Qt.Key.Key_Return)
+        self.assertIsNone(dialog.selected_id)
+        self.press(dialog, Qt.Key.Key_Up)
+        self.assertEqual(dialog.current_id(), "newer")
+        self.press(dialog, Qt.Key.Key_Return)
+        self.assertEqual((dialog.result(), dialog.selected_id), (QDialog.DialogCode.Accepted, "newer"))
+
+
+if __name__ == "__main__":
+    unittest.main()

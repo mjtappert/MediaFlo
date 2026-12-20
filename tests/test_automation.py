@@ -161,6 +161,19 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual((result.applied, result.waiting), ([], 1))
         self.assertTrue(video.exists())
 
+    def test_try_now_skips_wait_for_only_one_file_and_does_not_override_the_queue(self):
+        video = self.inbox / "Dune.2021.mp4"
+        other = self.inbox / "Fresh.Film.2024.mp4"
+        for path in (video, other):
+            make_video(path)
+        skipped = self.run_pass(skip=[video], bypass_settle=video)
+        self.assertEqual((skipped.listed, skipped.waiting, skipped.applied), (1, 1, []))
+        result = self.run_pass(bypass_settle=video)
+        self.assertEqual([path for path, _, _ in result.applied], [video])
+        self.assertEqual(result.waiting, 1)
+        self.assertTrue(other.exists())
+        self.assertEqual(self.run_pass().waiting, 1)
+
     def test_a_file_it_is_not_sure_of_is_left_and_only_looked_at_again_once_it_changes(self):
         video = self.inbox / "Mystery.Film.2003.mp4"
         make_video(video)
@@ -338,7 +351,9 @@ class AutomationSettingTests(unittest.TestCase):
         environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": folder, "XDG_DATA_HOME": folder})
         environment.start()
         self.addCleanup(environment.stop)
-        window = MainWindow(automate=True)
+        settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+        with patch("mediaflo.ui.QSettings", return_value=settings):
+            window = MainWindow(automate=True)
         window.automation_timer.stop()
         self.addCleanup(lambda: (setattr(window, "quitting", True), window.close(), QApplication.instance().setQuitOnLastWindowClosed(True)))
         return window
@@ -408,6 +423,9 @@ class AutomationSettingTests(unittest.TestCase):
             self.assertTrue(second.automation_timer.isActive())
 
     def test_the_status_bar_and_activity_window_show_what_automation_is_doing(self):
+        from PySide6.QtQuick import QQuickItem
+        from PySide6.QtQuickWidgets import QQuickWidget
+
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
             window = self.make_window(folder)
             video, target = Path(folder) / "Downloads" / "Dune.mp4", Path(folder) / "Media" / "Dune.mp4"
@@ -421,26 +439,105 @@ class AutomationSettingTests(unittest.TestCase):
             window.show_automation_activity()
             dialog = window.activity_dialog
             self.addCleanup(dialog.close)
-            row = dialog.tree.topLevelItem(0).child(0)
-            self.assertEqual((row.text(0), row.text(1)), ("Dune.mp4", "Applying"))
-            self.assertFalse(dialog.run_button.isEnabled())
+            self.assertEqual(dialog.view.status(), QQuickWidget.Status.Ready)
+            run_button = dialog.view.root.findChild(QQuickItem, "automationRun")
+            row = dialog.model.rows[1]
+            self.assertEqual((row["label"], row["status"]), ("Dune.mp4", "Applying"))
+            self.assertFalse(run_button.isEnabled())
             window.automation_log.report(look, {"path": str(video), "state": "applied", "why": str(target)})
             window.automation_done(automation.PassResult(applied=[(video, target, [])]), True, look)
-            self.assertIn("applied 1 file", dialog.tree.topLevelItem(0).text(0))
-            self.assertEqual(dialog.tree.topLevelItem(0).child(0).text(1), "Applied")
+            self.assertIn("applied 1 file", dialog.model.rows[0]["label"])
+            self.assertEqual(dialog.model.rows[1]["status"], "Applied")
             self.assertIn("next look", window.automation_button.text())
-            self.assertTrue(dialog.run_button.isEnabled())
+            self.assertTrue(run_button.isEnabled())
             running = window.automation_log.start()
-            self.assertTrue(dialog.clear_button.isEnabled())
-            dialog.clear_button.click()
+            self.assertTrue(dialog.state["canClear"])
+            dialog.clearHistory()
             self.assertEqual(window.automation_log.looks, [running])
-            self.assertFalse(dialog.clear_button.isEnabled())
+            self.assertFalse(dialog.state["canClear"])
             self.assertIs(window.automation_log.last, look)  # Still said as the last look.
             window.automation_log.finish(running, automation.PassResult())
-            dialog.pause_button.click()
+            dialog.togglePause()
             self.assertTrue(window.automation_paused)
             self.assertEqual(window.automation_button.text(), "Automation paused")
-            self.assertEqual(dialog.pause_button.text(), "Resume automation")
+            self.assertEqual(dialog.state["pause"], "Resume automation")
+
+    def test_activity_try_now_confirms_the_file_and_rejects_outdated_status(self):
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtQuick import QQuickItem
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QMessageBox
+
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
+            window = self.make_window(folder)
+            window.settings.setValue("automation/enabled", True)
+            window.schedule_automation()
+            video = Path(folder) / "Dune.mp4"
+            look = window.automation_log.start()
+            window.automation_log.report(look, {"path": str(video), "state": "settling"})
+            window.automation_log.finish(look, automation.PassResult(waiting=1))
+            window.show_automation_activity()
+            dialog = window.activity_dialog
+            self.addCleanup(dialog.close)
+            history = dialog.view.root.findChild(QQuickItem, "automationActivity")
+            QTest.qWait(50)
+            self.assertTrue(dialog.model.rows[1]["canOverride"])
+
+            def find(item):
+                if item.objectName() == "automationTryNow" and item.isVisible():
+                    return item
+                for child in item.childItems():
+                    if button := find(child):
+                        return button
+                return None
+
+            button = find(history)
+            self.assertIsNotNone(button)
+            center = button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
+            with patch.object(window, "run_automation") as run, patch.object(QMessageBox, "question") as confirm:
+                confirm.return_value = QMessageBox.StandardButton.Cancel
+                QTest.mouseClick(dialog.view, Qt.MouseButton.LeftButton, pos=center)
+                confirm.assert_called_once()
+                run.assert_not_called()
+                confirm.return_value = QMessageBox.StandardButton.Yes
+                QTest.mouseClick(dialog.view, Qt.MouseButton.LeftButton, pos=center)
+                run.assert_called_once_with(manual=True, bypass_settle=video)
+            newer = window.automation_log.start()
+            window.automation_log.report(newer, {"path": str(video), "state": "listed"})
+            window.automation_log.finish(newer, automation.PassResult(listed=1))
+            dialog.toggleLook(str(id(look)))
+            self.assertFalse(any(row["canOverride"] for row in dialog.model.rows))
+
+    def test_taskbar_tracks_active_work_and_clears_after_the_last_task(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from mediaflo.taskbar_progress import BUSY
+
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
+            window = self.make_window(folder)
+            window.show()
+            native = Mock()
+            window.taskbar_progress.backend = native
+            look = window.automation_log.start()
+            native.update.assert_called_with(BUSY)
+            for name, state in (("Ready.mp4", "applied"), ("Waiting.mp4", "applying")):
+                window.automation_log.report(look, {"path": str(Path(folder) / name), "state": state})
+            native.update.assert_called_with(0.5)
+
+            job = SimpleNamespace(progress=(0, 2), detail={"size": 1, "percent": 60, "index": 0}, description="Writing")
+            with patch.object(window, "jobs", SimpleNamespace(active=True, current=job, jobs=[job])):
+                window.update_jobs_status()
+                native.update.assert_called_with(0.3)
+            with patch("mediaflo.ui.Worker.start"):
+                window.run_worker(lambda: None, lambda result: None)
+                native.update.assert_called_with(BUSY)
+                window.update_progress(3, 4)
+                native.update.assert_called_with(0.75)
+                window.end_task()
+                native.update.assert_called_with(0.5)
+            window.automation_log.finish(look, automation.PassResult())
+            native.update.assert_called_with(None)
 
     def test_look_again_forgets_the_files_set_aside_and_looks_now(self):
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):
@@ -459,25 +556,26 @@ class AutomationSettingTests(unittest.TestCase):
         from PySide6.QtGui import QIcon
         from mediaflo import tray
 
-        with tempfile.TemporaryDirectory() as folder:
+        icon_name = "mediaflotesttrayicon"
+        with tempfile.TemporaryDirectory() as folder, patch.object(tray, "SYMBOLIC", icon_name):
             window = self.make_window(folder)
             # An icon theme with MediaFlo's symbolic icon, as the packages install it.
             theme = Path(folder) / "icons" / "hicolor"
             (theme / "scalable" / "apps").mkdir(parents=True)
             (theme / "index.theme").write_text("[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=16\nMinSize=8\nMaxSize=512\nType=Scalable\n", encoding="utf-8")
             symbolic = Path(tray.__file__).with_name("assets") / "mediaflo-symbolic.svg"
-            (theme / "scalable" / "apps" / "mediaflo-symbolic.svg").write_bytes(symbolic.read_bytes())
+            (theme / "scalable" / "apps" / f"{icon_name}.svg").write_bytes(symbolic.read_bytes())
             # Set as a desktop's platform theme sets them; the offscreen platform the tests use has none.
             paths, name = QIcon.themeSearchPaths(), QIcon.themeName()
             self.addCleanup(QIcon.setThemeSearchPaths, paths)
             self.addCleanup(QIcon.setThemeName, name)
             QIcon.setThemeSearchPaths([str(theme.parent)] + paths)
             QIcon.setThemeName("hicolor")
-            self.assertEqual(tray.icon(window).name(), "mediaflo-symbolic")
+            self.assertEqual(tray.icon(window).name(), icon_name)
             # Without it, as on Windows, a Mac, or from an AppImage, MediaFlo's own icon.
             QIcon.setThemeSearchPaths([str(Path(folder) / "none")])
-            self.assertEqual(tray.icon(window).name(), "")
-            self.assertFalse(tray.icon(window).isNull())
+            fallback = tray.icon(window)
+            self.assertEqual(fallback.cacheKey(), window.windowIcon().cacheKey())
 
     def test_without_a_tray_closing_the_window_quits_as_before(self):
         with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=False):

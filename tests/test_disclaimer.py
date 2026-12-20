@@ -7,8 +7,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSettings
+from PySide6.QtWidgets import QApplication
 
 from mediaflo import dialogs
 
@@ -43,13 +43,13 @@ class FirstRunWelcomeTests(unittest.TestCase):
     def test_welcome_shows_the_disclaimer(self):
         with mock.patch.object(dialogs.keystore, "load_key", return_value=""):
             dialog = self.make_dialog()
-        self.assertTrue(any(label.text() == dialogs.disclaimer_text() for label in dialog.findChildren(QLabel)))
+        self.assertEqual(dialog.view.rootObject().findChild(QObject, "welcomeDisclaimer").property("text"), dialogs.disclaimer_text())
 
     def test_entered_keys_are_saved_and_empty_fields_leave_saved_keys_alone(self):
         with mock.patch.object(dialogs.keystore, "load_key", return_value=""), \
              mock.patch.object(dialogs.keystore, "save_key") as save_key:
             dialog = self.make_dialog()
-            dialog.tvdb_key.setText("  tvdb-key  ")
+            dialog.set_key("tvdb", "  tvdb-key  ")
             dialog.accept()
         save_key.assert_called_once_with(self.settings, "tvdb-key", "tvdb")
 

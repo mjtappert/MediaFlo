@@ -218,7 +218,7 @@ class WindowQueueTests(unittest.TestCase):
         self.assertFalse(self.window.busy)
         self.assertTrue(self.window.centralWidget().isEnabled())
         self.assertFalse(self.window.details.isEnabled())
-        self.assertTrue(self.window.lock_banner.isVisibleTo(self.window))
+        self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "Being written")
         self.assertEqual(self.window.target_items(), [])
         self.assertEqual(self.window.table.item(0, 4).data(PILL_ROLE), ("rename", "Writing…"))
         flyout = self.window.jobs_flyout
@@ -258,6 +258,7 @@ class WindowQueueTests(unittest.TestCase):
         self.assertEqual(self.window.items[1].filename, "Edited.mp4")
         self.select(0)
         self.assertTrue(self.window.details.isEnabled())
+        self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "")
 
     def test_files_being_written_stay_in_the_list_and_undo_waits(self):
         release = threading.Event()

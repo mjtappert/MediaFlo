@@ -1,0 +1,43 @@
+import QtQuick
+
+Item {
+    id: root
+    property string label: ""
+    property bool checked: false
+    property bool enabled: true
+    signal toggled(bool checked)
+    implicitWidth: row.implicitWidth
+    implicitHeight: 26
+    opacity: enabled ? 1 : 0.48
+    Row {
+        id: row
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 8
+        Rectangle {
+            id: track
+            width: 38; height: 22; radius: 11
+            anchors.verticalCenter: parent.verticalCenter
+            color: root.checked ? theme.accent : theme.border
+            Behavior on color { ColorAnimation { duration: 140 } }
+            Rectangle {
+                width: 18; height: 18; radius: 9
+                y: 2
+                x: root.checked ? track.width - width - 2 : 2
+                color: "#ffffff"
+                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            }
+        }
+        Text {
+            text: root.label
+            color: theme.text
+            font.pixelSize: 12
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.enabled
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: root.toggled(!root.checked)
+    }
+}

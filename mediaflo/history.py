@@ -61,7 +61,8 @@ class History:
             replaced = [{"path": old["path"], "data_file": self._stash(old["data"])} for old in log.get("replaced", [])]
             entries.append({"original": log["original"], "current": log["current"], "renames": log["renames"],
                             "created": log["created"], "replaced": replaced, "deleted": log.get("deleted", []), "tags": log["tags"],
-                            "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file})
+                            "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file,
+                            "tracks": {str(index): fields for index, fields in (log.get("tracks") or {}).items()}})
         batches = self.batches()
         batch = {"id": uuid.uuid4().hex, "time": datetime.now().isoformat(timespec="seconds"),
                  "description": description, "entries": entries}
@@ -185,6 +186,8 @@ def undo_steps(entry):
         values = [f"{tr(FIELDS[name][0])}: {value}" for name, value in entry["tags"].items() if name in FIELDS]
         steps.append((tr("Put back its earlier tags: {v0}").format(v0="; ".join(values)) if values else tr("Clear the tags this change wrote"), False))
         steps.append((tr("Put back its earlier cover art") if entry.get("had_artwork") else tr("Remove its cover art, as it had none before"), False))
+    if entry.get("tracks"):
+        steps.append((tr("Put back the earlier languages, flags, and names of its audio and subtitle tracks"), False))
     for old, new in reversed(entry.get("renames", [])):
         old_path, new_path = Path(old), Path(new)
         if new_path.parent == old_path.parent:
@@ -230,6 +233,12 @@ def undo_entry(entry, backup_folder=None, keep_fast_start=True):
             restore_tags(current, entry, backup_folder, keep_fast_start)
         except Exception as error:
             problems.append(tr("Could not restore the tags of {v0}: {v1}").format(v0=current.name, v1=error))
+    if current.exists() and entry.get("tracks"):
+        from .audio_tracks import edit_tracks
+        try:
+            edit_tracks(current, {int(index): fields for index, fields in entry["tracks"].items()})
+        except Exception as error:
+            problems.append(tr("Could not put back the tracks of {v0}: {v1}").format(v0=current.name, v1=error))
     for old, new in reversed(entry["renames"]):
         new_path, old_path = Path(new), Path(old)
         if new_path.exists() and not old_path.exists():

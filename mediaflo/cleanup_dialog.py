@@ -1,61 +1,48 @@
 """The window that previews subtitle cleanup: which fixes to run, and every change they make, each of which can be left
-out. Nothing is written here; MainWindow writes the files once Apply is chosen."""
+out. Nothing is written here; MainWindow writes the files once Apply is chosen. Both windows are drawn in QML
+(SubtitleCleanup.qml and Correction.qml); the logic stays here."""
 
-import html
+import difflib
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QMenu,
-                               QPlainTextEdit, QPushButton,
-                               QScrollArea, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import QModelIndex, QPoint, Qt, Slot
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import QDialog, QMenu
 
-from .cards import Card, dialog_shell, hint
 from .i18n import plural, tr
-from .subtitle_cleanup import FIXES, FRAME_RATES, clean, fix_name
+from .quick import QuickDialog, RowModel
+from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name
+from .workers import Worker
 
 # Lines of a subtitle as the preview shows them, on one line.
 LINE_BREAK = " / "
-# Marks a change whose subtitle can be corrected by hand.
-EDITABLE = Qt.ItemDataRole.UserRole + 1
+# Words, runs of spaces, line breaks, and single other characters: what the before and after texts are compared by.
+TOKENS = re.compile(r"\n|[^\S\n]+|\w+|[^\w\s]", re.UNICODE)
 
 
-class CorrectionDialog(QDialog):
+class CorrectionDialog(QuickDialog):
     """The text a subtitle should have, typed by hand, with what it said before for reference."""
 
     def __init__(self, cue, original, current, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Correct subtitle #{v0}").format(v0=cue))
-        self.resize(620, 360)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 14)
-        layout.setSpacing(8)
-        layout.addWidget(hint(tr("As it was")))
-        before = QLabel(original or tr("(empty)"))
-        before.setTextFormat(Qt.TextFormat.PlainText)
-        before.setWordWrap(True)
-        before.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(before)
-        layout.addWidget(hint(tr("What it should say, one line of the subtitle on each line")))
-        self.text = QPlainTextEdit(current)
-        self.text.setAccessibleName(tr("What the subtitle should say"))
-        layout.addWidget(self.text, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        # Ready to correct a word or two, rather than replace the lot by mistake.
-        self.text.setFocus()
-        self.text.moveCursor(QTextCursor.MoveOperation.End)
+        super().__init__(tr("Correct subtitle #{v0}").format(v0=cue), parent, size=(620, 400), minimum=(440, 320))
+        self.text = current
+        words = {"title": tr("Correct subtitle #{v0}").format(v0=cue), "before": tr("As it was"),
+                 "original": original or tr("(empty)"), "current": current,
+                 "after": tr("What it should say, one line of the subtitle on each line"),
+                 "accessible": tr("What the subtitle should say"), "save": tr("Save"), "cancel": tr("Cancel"),
+                 "saveTip": tr("Save (Ctrl+Enter)")}
+        self.show_qml("Correction", words)
+
+    @Slot(str)
+    def set_text(self, text):
+        self.text = text
 
     def ask(self):
         """The text typed, without empty lines at its ends, or None when the window is closed without saving."""
         if self.exec() != QDialog.DialogCode.Accepted:
             return None
-        return "\n".join(line.rstrip() for line in self.text.toPlainText().strip("\n").split("\n"))
-from .workers import Worker
+        return "\n".join(line.rstrip() for line in self.text.strip("\n").split("\n"))
 
 
 def corrected_words(before, after):
@@ -69,14 +56,58 @@ def one_line(text):
     return LINE_BREAK.join(part for part in text.split("\n")) or tr("(empty)")
 
 
-class SubtitleCleanupDialog(QDialog):
+def compared(before, after):
+    """`before` and `after` as [[text, changed], ...] parts, so the preview can mark what a change took out and put in."""
+    old, new = TOKENS.findall(before), TOKENS.findall(after)
+    left, right = [], []
+
+    def add(parts, text, changed):
+        if not text:
+            return
+        if parts and parts[-1][1] == changed:
+            parts[-1][0] += text
+        else:
+            parts.append([text, changed])
+
+    for operation, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        add(left, "".join(old[a:b]), operation != "equal")
+        add(right, "".join(new[c:d]), operation != "equal")
+    return left or [[tr("(empty)"), False]], right or [[tr("(empty)"), False]]
+
+
+class ChangeModel(RowModel):
+    """The rows the change list shows; rows come and go as files are folded, without losing the scroll position."""
+
+    def insert(self, row, rows):
+        if rows:
+            self.beginInsertRows(QModelIndex(), row, row + len(rows) - 1)
+            self.rows[row:row] = [dict(item) for item in rows]
+            self.endInsertRows()
+
+    def remove(self, row, count):
+        if count:
+            self.beginRemoveRows(QModelIndex(), row, row + count - 1)
+            del self.rows[row:row + count]
+            self.endRemoveRows()
+
+
+class SubtitleCleanupDialog(QuickDialog):
     """Preview cleaning `files`, [(path, language)], with `fixes`, keys of subtitle_cleanup.FIXES. `options` holds the
     words spelling leaves alone and the user's replacements, from Settings; `ignore` is called with a word chosen to be
-    left alone from now on."""
+    left alone from now on.
+
+    `entries` holds every row of the change list: a "file" row followed by a row for each of its subtitles in order, or
+    an "error" row for a file that could not be read. A subtitle something changes has one "change" row, its text as
+    read and as it ends up, with a chip in `chips` for each change, which can be left out on its own; the others have
+    a "line" row. Changes to the whole file, such as its encoding, have a change row each. `check` is 0 when none of a
+    row's changes are ticked, 1 some, 2 all. Line rows are listed only with Show every
+    line, or when they match the search; the search looks through every subtitle, changed or not."""
+
+    KEYS = ("entry", "kind", "name", "label", "where", "fix", "before", "after", "beforeParts", "afterParts", "check",
+            "checked", "editable", "edit", "words", "collapsed", "tip", "found", "chips")
 
     def __init__(self, files, fixes, parent=None, options=None, ignore=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Clean up subtitles"))
+        super().__init__(tr("Clean up subtitles"), parent)
         # A maximize button too, where the desktop shows one.
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.fit_to_screen(parent)
@@ -84,104 +115,62 @@ class SubtitleCleanupDialog(QDialog):
         self.ignore = ignore
         self.files = list(files)
         self.results = {}
+        self.ticked = {key for key in FIXES if key in fixes}
+        # How much Shift timing moves the times, in seconds, and the frame rates it converts between (None keeps them).
+        self.shift = 0.0
+        self.rate_from = self.rate_to = None
         # Text typed for subtitles, {path: {cue: text}}, and the changes left out, {(path, cue, fix)}; both are kept
         # when the fixes are changed and the changes worked out again.
         self.edits = {}
         self.unticked = set()
         # The subtitle corrected last, (path, cue), whose Your edit change is shown once the changes are worked out.
         self.corrected = None
+        self.entries = []
+        self.collapsed = set()
+        # What the list is searched for, as a pattern, or None; and the entry kept in the list whatever the search.
+        self.search = ""
+        self.pattern = None
+        self.match_case = self.whole_word = self.show_all = False
+        self.pinned = -1
+        # Replacements typed in the window, [(find, replace, match_case, whole_word)], run after the fixes.
+        self.find_replace = []
+        self.visible = []
+        self.current_entry = -1
         self.alive = True
         self.generation = 0
-        layout, bar = dialog_shell(self, tr("Clean up subtitles"), plural(
-            len(self.files), "{v0} subtitle file. Nothing is changed until you apply, and Undo puts it back.",
-            "{v0} subtitle files. Nothing is changed until you apply, and Undo puts them back.").format(v0=len(self.files)))
-        body = QHBoxLayout()
-        body.setSpacing(14)
-        fixes_card = Card(tr("Fixes"), tr("Point at a fix to see what it does."), label_width=0)
-        self.boxes = {}
-        for key, (name, description, _, _) in FIXES.items():
-            box = QCheckBox(tr(name))
-            # Descriptions name tags such as <font>, which must show as written rather than be read as formatting.
-            box.setToolTip(html.escape(tr(description)))
-            box.setAccessibleDescription(tr(description))
-            box.setChecked(key in fixes)
-            box.toggled.connect(self.analyse)
-            fixes_card.add_wide(box)
-            self.boxes[key] = box
-        # How much Shift timing moves the times, and the frame rates it converts between.
-        timing = Card(tr("Timing"), tr("Used by Shift timing."), label_width=70)
-        self.shift = QDoubleSpinBox()
-        self.shift.setRange(-3600, 3600)
-        self.shift.setDecimals(3)
-        self.shift.setSingleStep(0.1)
-        self.shift.setSuffix(tr(" s"))
-        self.shift.setAccessibleName(tr("Shift every subtitle by this many seconds"))
-        timing.add_row(tr("Shift by"), self.shift, tr("Positive is later, negative earlier."))
-        self.rate_from, self.rate_to = QComboBox(), QComboBox()
-        for box, name in ((self.rate_from, tr("Frame rate the subtitles were made for")), (self.rate_to, tr("Frame rate of the video"))):
-            box.addItem(tr("Keep"), None)
-            for rate in FRAME_RATES:
-                box.addItem(f"{rate:g} fps", rate)
-            box.setAccessibleName(name)
-            box.setToolTip(name)
-        # The same height as the frame-rate lists below it.
-        self.shift.setMinimumHeight(self.rate_from.sizeHint().height())
-        timing.add_row(tr("From"), self.rate_from)
-        timing.add_row(tr("To"), self.rate_to, tr("For subtitles made for a release with another frame rate."))
-        for control in (self.shift.valueChanged, self.rate_from.currentIndexChanged, self.rate_to.currentIndexChanged):
-            control.connect(self.timing_changed)
-        holder = QWidget()
-        holder_layout = QVBoxLayout(holder)
-        # Room on the right for the scroll bar, so it never covers the cards' edges.
-        holder_layout.setContentsMargins(0, 0, 14, 0)
-        holder_layout.addWidget(fixes_card)
-        holder_layout.addWidget(timing)
-        holder_layout.addStretch()
-        # The fixes scroll when the window is shorter than their list, so the window always fits on the screen.
-        fixes_scroll = QScrollArea()
-        fixes_scroll.setWidget(holder)
-        fixes_scroll.setWidgetResizable(True)
-        fixes_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        fixes_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        fixes_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-        fixes_scroll.setFixedWidth(350)
-        body.addWidget(fixes_scroll)
-        right = QVBoxLayout()
-        self.status = QLabel()
-        self.status.setObjectName("cardTitle")
-        right.addWidget(self.status)
-        self.changes = QTreeWidget()
-        self.changes.setObjectName("cleanupChanges")
-        self.changes.setColumnCount(3)
-        self.changes.setHeaderLabels([tr("Change"), tr("Before"), tr("After")])
-        self.changes.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.changes.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.changes.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.changes.setUniformRowHeights(True)
-        self.changes.setStyleSheet("QTreeWidget#cleanupChanges::item { padding: 3px 0; }")
-        self.changes.itemChanged.connect(self.change_edited)
-        self.changes.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
-        self.changes.itemDoubleClicked.connect(self.edit_after)
-        self.changes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.changes.customContextMenuRequested.connect(self.show_change_menu)
-        right.addWidget(self.changes, 1)
-        right.addWidget(hint(tr("Untick a change to leave it out. Double-click a change to correct its subtitle yourself. Right-click a spelling change to always leave a word alone.")))
-        body.addLayout(right, 1)
-        layout.addLayout(body, 1)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.apply_button = self.buttons.addButton(tr("Apply"), QDialogButtonBox.ButtonRole.AcceptRole)
-        self.apply_button.setObjectName("primary")
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        # The changes are easier to read with the whole screen; F11 does the same.
-        self.full_screen = QPushButton(tr("Full screen"))
-        self.full_screen.setCheckable(True)
-        self.full_screen.setToolTip(tr("Fill the screen with this window (F11). Esc puts it back."))
-        self.full_screen.clicked.connect(self.toggle_full_screen)
+        self.model = ChangeModel(self.KEYS, self)
+        fix_list = [{"key": key, "name": tr(name), "description": tr(description)} for key, (name, description, _, _) in FIXES.items()]
+        rates = [{"value": "", "label": tr("Keep")}] + [{"value": f"{rate:g}", "label": f"{rate:g} fps"} for rate in FRAME_RATES]
+        words = {
+            "title": tr("Clean up subtitles"),
+            "summary": plural(len(self.files), "{v0} subtitle file. Nothing is changed until you apply, and Undo puts it back.",
+                              "{v0} subtitle files. Nothing is changed until you apply, and Undo puts them back.").format(v0=len(self.files)),
+            "fixes": tr("Fixes"), "timing": tr("Timing"), "timingHint": tr("Used by Shift timing."),
+            "shiftBy": tr("Shift by"), "shiftName": tr("Shift every subtitle by this many seconds"), "seconds": tr(" s").strip(),
+            "shiftHint": tr("Positive is later, negative earlier."), "from": tr("From"), "to": tr("To"),
+            "fromName": tr("Frame rate the subtitles were made for"), "toName": tr("Frame rate of the video"),
+            "ratesHint": tr("For subtitles made for a release with another frame rate."),
+            "change": tr("Change"), "before": tr("Before"), "after": tr("After"),
+            "hint": tr("Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling change to always leave a word alone."),
+            "leaveOut": tr("Leave this change out"), "keepChange": tr("Make this change"),
+            "correct": tr("Correct…"), "correctTip": tr("Double-click to correct this subtitle yourself."),
+            "correctMenu": tr("Correct this subtitle…"), "leaveAlone": tr("Always leave “{v0}” alone"),
+            "cancel": tr("Cancel"), "fullScreen": tr("Full screen"), "exitFullScreen": tr("Exit full screen"),
+            "fullScreenTip": tr("Fill the screen with this window (F11). Esc puts it back."),
+            "fold": tr("Hide this file's changes"), "unfold": tr("Show this file's changes"),
+            "checking": tr("Checking the subtitles…"), "nothing": tr("Nothing to change with these fixes."),
+            "find": tr("Find in every subtitle"), "replaceWith": tr("Replace with"), "replaceAll": tr("Replace all"),
+            "replaceTip": tr("Replace what you searched for in every subtitle. Each subtitle it changes is listed as a change you can untick."),
+            "matchCase": tr("Match case"), "wholeWords": tr("Whole words"), "showAll": tr("Show every line"),
+            "showAllTip": tr("List every subtitle, not only the ones something changes, so any line can be corrected by double-clicking it."),
+            "replacing": tr("Replacing:"), "removeReplacement": tr("Stop this replacement"),
+            "noMatches": tr("No subtitle has that text."), "clearSearch": tr("Clear the search"),
+        }
+        self.set_state(chosen=sorted(self.ticked), shift=0.0, rateFrom="", rateTo="", status="", busy=True,
+                       applyText=tr("Apply"), canApply=False, current=-1, fullScreen=False, search="", matches="",
+                       matchCase=False, wholeWords=False, showAll=False, replacements=[])
+        self.show_qml("SubtitleCleanup", words, changeRows=self.model, fixList=fix_list, rates=rates)
         QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=self.toggle_full_screen)
-        bar.addWidget(self.full_screen)
-        bar.addStretch()
-        bar.addWidget(self.buttons)
         self.analyse()
 
     def fit_to_screen(self, parent):
@@ -191,11 +180,12 @@ class SubtitleCleanupDialog(QDialog):
         width, height = 1400, 900
         if available is not None:
             width, height = min(1800, int(available.width() * 0.9)), min(1100, int(available.height() * 0.9))
-        self.setMinimumSize(min(640, width), min(420, height))
+        self.setMinimumSize(min(900, width), min(540, height))
         self.resize(width, height)
         if available is not None:
             self.move(available.center() - self.rect().center())
 
+    @Slot()
     def toggle_full_screen(self, *_args):
         """Fill the screen with the window, or put it back."""
         if self.isFullScreen():
@@ -205,150 +195,395 @@ class SubtitleCleanupDialog(QDialog):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == event.Type.WindowStateChange and hasattr(self, "full_screen"):
-            full = self.isFullScreen()
-            self.full_screen.setText(tr("Exit full screen") if full else tr("Full screen"))
-            self.full_screen.setChecked(full)
+        if event.type() == event.Type.WindowStateChange and hasattr(self, "model"):
+            self.set_state(fullScreen=self.isFullScreen())
+
+    @Slot()
+    def close_dialog(self):
+        # Esc leaves full screen first, rather than closing the window.
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.reject()
 
     def keyPressEvent(self, event):
-        # Esc leaves full screen first, rather than closing the window.
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
             self.showNormal()
             return
         super().keyPressEvent(event)
 
     def chosen_fixes(self):
-        return {key for key, box in self.boxes.items() if box.isChecked()}
+        return set(self.ticked)
 
     def chosen_options(self):
-        rates = (self.rate_from.currentData(), self.rate_to.currentData())
-        return {**self.options, "shift_ms": round(self.shift.value() * 1000), "frame_rates": rates if all(rates) else None}
+        rates = (self.rate_from, self.rate_to)
+        return {**self.options, "shift_ms": round(self.shift * 1000), "frame_rates": rates if all(rates) else None,
+                "find_replace": list(self.find_replace)}
+
+    @Slot(str, bool)
+    def set_fix(self, key, ticked):
+        if (key in self.ticked) == ticked:
+            return
+        (self.ticked.add if ticked else self.ticked.discard)(key)
+        self.set_state(chosen=sorted(self.ticked))
+        self.analyse()
+
+    @Slot(float)
+    def set_shift(self, seconds):
+        seconds = round(max(-3600.0, min(3600.0, seconds)), 3)
+        if seconds != self.shift:
+            self.shift = seconds
+            self.set_state(shift=seconds)
+            self.timing_changed()
+
+    @Slot(str, str)
+    def set_rate(self, which, value):
+        rate = float(value) if value else None
+        if getattr(self, which) != rate:
+            setattr(self, which, rate)
+            self.set_state(**{"rateFrom" if which == "rate_from" else "rateTo": value})
+            self.timing_changed()
+
+    @Slot(str)
+    def set_search(self, text):
+        """List only the subtitles with `text`, changed or not; an empty search lists the changes again."""
+        if text != self.search:
+            self.search = text
+            self.set_state(search=text)
+            self.searched()
+
+    @Slot(bool)
+    def set_match_case(self, on):
+        self.match_case = on
+        self.set_state(matchCase=on)
+        self.searched()
+
+    @Slot(bool)
+    def set_whole_word(self, on):
+        self.whole_word = on
+        self.set_state(wholeWords=on)
+        self.searched()
+
+    @Slot(bool)
+    def set_show_all(self, on):
+        self.show_all = on
+        self.set_state(showAll=on)
+        self.show_entries()
+
+    def searched(self):
+        self.pattern = find_pattern(self.search, self.match_case, self.whole_word) if self.search else None
+        self.show_entries()
+
+    @Slot(str, str)
+    def replace_all(self, find, replacement):
+        """Replace `find` in every subtitle, as the search finds it; the changes are worked out again."""
+        if not find:
+            return
+        self.find_replace.append((find, replacement, self.match_case, self.whole_word))
+        self.replacements_changed()
+
+    @Slot(int)
+    def remove_replacement(self, index):
+        if 0 <= index < len(self.find_replace):
+            del self.find_replace[index]
+            self.replacements_changed()
+
+    def replacements_changed(self):
+        self.set_state(replacements=[f"“{find}” → “{replacement}”" for find, replacement, _, _ in self.find_replace])
+        self.analyse()
 
     def timing_changed(self, *_args):
         """Changing the timing turns Shift timing on, or shows its new result."""
-        if not self.boxes["timing"].isChecked():
-            self.boxes["timing"].setChecked(True)
+        if "timing" not in self.ticked:
+            self.set_fix("timing", True)
         else:
             self.analyse()
 
-    def show_change_menu(self, position):
-        """Offer to correct a change's subtitle by hand, and, for a spelling change, to leave each corrected word alone
-        from now on."""
-        row = self.changes.itemAt(position)
-        data = row.data(0, Qt.ItemDataRole.UserRole) if row is not None else None
-        if not isinstance(data, tuple):
+    def menu_actions(self, index):
+        """[(text, function)] for a change's menu: correct its subtitle by hand, and, for a spelling change, leave each
+        corrected word alone from now on."""
+        entry = self.entries[index] if 0 <= index < len(self.entries) else None
+        if entry is None or entry["kind"] not in ("change", "line"):
+            return []
+        actions = [(tr("Correct this subtitle…"), lambda: self.correct(index))] if entry["editable"] else []
+        return actions + [(tr("Always leave “{v0}” alone").format(v0=word), lambda word=word: self.ignore_word(word)) for word in entry.get("words", [])]
+
+    @Slot(int, float, float)
+    def show_menu(self, index, x, y):
+        actions = self.menu_actions(index)
+        if not actions:
             return
         menu = QMenu(self)
-        if row.data(1, EDITABLE):
-            menu.addAction(tr("Correct this subtitle…"), lambda: self.correct(row))
-        if data[1] == "spelling":
-            for word in corrected_words(row.data(1, Qt.ItemDataRole.UserRole), row.data(2, Qt.ItemDataRole.UserRole)):
-                menu.addAction(tr("Always leave “{v0}” alone").format(v0=word), lambda word=word: self.ignore_word(word))
-        if not menu.isEmpty():
-            menu.exec(self.changes.viewport().mapToGlobal(position))
+        for text, function in actions:
+            menu.addAction(text, function)
+        menu.exec(QPoint(round(x), round(y)))
 
+    @Slot(str)
     def ignore_word(self, word):
         self.options["ignored_words"] = {*self.options["ignored_words"], word.lower()}
         if self.ignore is not None:
             self.ignore(word)
         self.analyse()
 
-    def analyse(self, *_args):
-        """Work out the changes the ticked fixes make, in the background; a newer request replaces an older one."""
+    def analyse(self, *_args, path=None):
+        """Work out the changes the ticked fixes make, in the background; a newer request replaces an older one. Each
+        file is cleaned twice: with every change, to list them, and without those left out, for the text it ends up
+        with. With `path`, only that file is worked out again, and the list stays as it is meanwhile."""
+        if path is not None and (self.state.get("busy") or path not in self.results):
+            path = None
         self.generation += 1
-        generation, fixes, files, options = self.generation, self.chosen_fixes(), list(self.files), self.chosen_options()
-        edits = {path: dict(cues) for path, cues in self.edits.items()}
-        self.status.setText(tr("Checking the subtitles…"))
-        self.apply_button.setEnabled(False)
-        self.changes.clear()
+        generation, fixes, options = self.generation, self.chosen_fixes(), self.chosen_options()
+        files = [(name, language) for name, language in self.files if path is None or name == path]
+        edits = {name: dict(cues) for name, cues in self.edits.items()}
+        skips = {}
+        for name, cue, fix in self.unticked:
+            skips.setdefault(name, set()).add((cue, fix))
+        previous = dict(self.results) if path is not None else {}
+        if path is None:
+            self.entries = []
+            self.show_entries()
+            self.set_state(status=tr("Checking the subtitles…"), busy=True, canApply=False, current=-1)
 
         def work():
             results = {}
-            for path, language in files:
+            for name, language in files:
                 try:
-                    data = Path(path).read_bytes()
-                    results[path] = (data, language, clean(data, fixes, language, options=options, edits=edits.get(path)), "")
+                    data = Path(name).read_bytes()
+                    every = clean(data, fixes, language, options=options, edits=edits.get(name))
+                    skip = frozenset(skips.get(name, ()))
+                    applied = clean(data, fixes, language, skip, options, edits.get(name)) if skip else every
+                    results[name] = (data, language, every, applied, "")
                 except Exception as error:
-                    results[path] = (None, language, None, str(error))
+                    results[name] = (None, language, None, None, str(error))
             return results
 
         worker = Worker(work)
-        worker.signals.finished.connect(lambda results, generation=generation, fixes=fixes, options=options: self.analysed(generation, fixes, options, results))
+        worker.signals.finished.connect(lambda results, generation=generation, fixes=fixes, options=options, whole=path is None:
+                                        self.analysed(generation, fixes, options, {**previous, **results}, whole))
         worker.start()
 
-    def analysed(self, generation, fixes, options, results):
+    def analysed(self, generation, fixes, options, results, whole=True):
         if not self.alive or generation != self.generation:
             return
         self.results, self.analysed_fixes, self.analysed_options = results, fixes, options
-        self.changes.blockSignals(True)
-        self.changes.clear()
-        shown = None
+        entries, shown = [], -1
         for path, language in self.files:
-            data, _, cleaned, error = results.get(path, (None, language, None, ""))
-            if error or cleaned is None:
-                node = QTreeWidgetItem([Path(path).name, tr("Could not be read: {v0}").format(v0=error), ""])
-                self.changes.addTopLevelItem(node)
+            data, _, every, applied, error = results.get(path, (None, language, None, None, ""))
+            if error or every is None:
+                entries.append(dict(kind="error", path=None, name=Path(path).name, label=Path(path).name, tip=str(path),
+                                    before=tr("Could not be read: {v0}").format(v0=error), after=""))
                 continue
-            if not cleaned.changes:
-                continue
-            node = QTreeWidgetItem([Path(path).name, plural(len(cleaned.changes), "{v0} change", "{v0} changes").format(v0=len(cleaned.changes)), ""])
-            node.setFlags(node.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
-            node.setCheckState(0, Qt.CheckState.Checked)
-            node.setData(0, Qt.ItemDataRole.UserRole, path)
-            node.setToolTip(0, str(path))
-            font = node.font(0)
-            font.setBold(True)
-            node.setFont(0, font)
-            for change in cleaned.changes:
-                where = tr("File") if change.cue == 0 else tr("#{v0}").format(v0=change.cue)
-                child = QTreeWidgetItem([f"{where} · {tr(fix_name(change.fix))}", one_line(change.before), one_line(change.after)])
-                child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                ticked = (path, change.cue, change.fix) not in self.unticked
-                child.setCheckState(0, Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
-                child.setData(0, Qt.ItemDataRole.UserRole, (change.cue, change.fix))
-                # The text before and after the change, with its line breaks, for correcting it by hand.
-                child.setData(1, Qt.ItemDataRole.UserRole, change.before)
-                child.setData(2, Qt.ItemDataRole.UserRole, change.after)
-                if self.editable(change):
-                    child.setData(1, EDITABLE, True)
-                    child.setToolTip(0, tr("Double-click to correct this subtitle yourself."))
-                if change.fix == "edit":
-                    # Text typed by hand stands out from what the fixes did.
-                    for column in range(3):
-                        font = child.font(column)
-                        font.setBold(True)
-                        child.setFont(column, font)
-                    if self.corrected == (path, change.cue):
-                        shown = child
-                child.setToolTip(1, html.escape(change.before))
-                child.setToolTip(2, html.escape(change.after))
-                node.addChild(child)
-            self.changes.addTopLevelItem(node)
-            node.setExpanded(True)
-        self.changes.blockSignals(False)
-        if shown is not None:
-            # The correction just saved, so it is seen at once.
-            self.changes.setCurrentItem(shown)
-            self.changes.scrollToItem(shown)
+            file_row = len(entries)
+            label = (plural(len(every.changes), "{v0} change", "{v0} changes").format(v0=len(every.changes))
+                     if every.changes else tr("No changes"))
+            entries.append(dict(kind="file", path=path, name=Path(path).name, tip=str(path), label=label))
+            by_cue = {}
+            for change in every.changes:
+                by_cue.setdefault(change.cue, []).append(change)
+            for change in by_cue.pop(0, []):
+                entries.append(self.change_entry(path, file_row, 0, [change], change.before, change.after))
+            final = {cue.number: "\n".join(cue.lines) for cue in applied.cues}
+            for number in sorted({*by_cue, *every.originals}):
+                original = every.originals.get(number, "")
+                if number not in by_cue:
+                    entries.append(dict(kind="line", path=path, file=file_row, cue=number, where=tr("#{v0}").format(v0=number),
+                                        before=one_line(original), after=one_line(original), beforeText=original,
+                                        afterText=original, checked=False, editable=True, edit=False, words=[], chips=[]))
+                    continue
+                if self.corrected == (path, number):
+                    shown = len(entries)
+                entries.append(self.change_entry(path, file_row, number, by_cue[number], original, final.get(number)))
+        self.entries = entries
+        for index, entry in enumerate(entries):
+            if entry["kind"] == "file":
+                entry["check"] = self.file_check(index)
+        if shown >= 0:
+            # The correction just saved is shown at once, even in a file that was folded.
+            self.collapsed.discard(entries[shown]["path"])
             self.corrected = None
+        if whole or shown >= 0:
+            self.pinned = shown
+        self.show_entries()
+        if whole or shown >= 0:
+            self.current_entry = shown
+            self.set_state(busy=False, current=self.visible.index(shown) if shown in self.visible else -1)
         self.update_buttons()
+
+    def change_entry(self, path, file_row, cue, changes, before, after):
+        """The row for what `changes` do to one subtitle, `before` as read and `after` as it ends up (None once
+        removed); or, for the whole file, for one change."""
+        where = tr("File") if cue == 0 else tr("#{v0}").format(v0=cue)
+        chips = [dict(fix=change.fix, name=tr(fix_name(change.fix)), edit=change.fix == "edit",
+                      checked=(path, cue, change.fix) not in self.unticked) for change in changes]
+        shown_after = tr("(removed)") if after is None else after
+        # A subtitle only its times change for shows its times.
+        times = [change for change in changes if change.fix == "overlaps"]
+        if cue and times and after == before:
+            before, shown_after = times[0].before, times[-1].after
+        before_parts, after_parts = compared(before, shown_after)
+        spelling = next((change for change in changes if change.fix == "spelling"), None)
+        entry = dict(kind="change", path=path, file=file_row, cue=cue, fix=changes[-1].fix, where=where,
+                     name=", ".join(chip["name"] for chip in chips), before=one_line(before), after=one_line(shown_after),
+                     beforeText=before, afterText=after if after is not None else "", beforeParts=before_parts,
+                     afterParts=after_parts, chips=chips, editable=any(self.editable(change) for change in changes),
+                     words=corrected_words(spelling.before, spelling.after) if spelling else [])
+        entry["label"] = f"{where} · {entry['name']}"
+        return self.ticks_changed(entry)
+
+    @staticmethod
+    def ticks_changed(entry):
+        ticked = [chip["checked"] for chip in entry["chips"]]
+        entry.update(check=2 if all(ticked) else 1 if any(ticked) else 0, checked=any(ticked),
+                     edit=any(chip["edit"] and chip["checked"] for chip in entry["chips"]))
+        return entry
+
+    def row_for(self, index):
+        entry = self.entries[index]
+        values = {key: entry.get(key, "") for key in self.KEYS}
+        values.update(entry=index, check=entry.get("check", 0), checked=bool(entry.get("checked")),
+                      editable=bool(entry.get("editable")), edit=bool(entry.get("edit")), words=list(entry.get("words", [])),
+                      beforeParts=entry.get("beforeParts", []), afterParts=entry.get("afterParts", []),
+                      collapsed=entry.get("path") in self.collapsed, found=self.found(entry),
+                      chips=[dict(chip) for chip in entry.get("chips", [])])
+        return values
+
+    def found(self, entry):
+        """A line row's text in parts [[text, found], ...], marking what the search found."""
+        if entry["kind"] != "line":
+            return []
+        text, parts, at = entry["afterText"], [], 0
+        if self.pattern is not None:
+            for match in self.pattern.finditer(text):
+                if match.end() > match.start():
+                    parts += [[text[at:match.start()], False], [match.group(), True]]
+                    at = match.end()
+        parts.append([text[at:], False])
+        return [part for part in parts if part[0]] or [[tr("(empty)"), False]]
+
+    def listed(self, index):
+        """Whether a subtitle's row is in the list, whether or not its file is folded."""
+        entry = self.entries[index]
+        if index == self.pinned:
+            return True
+        if entry["kind"] == "line" and not (self.show_all or self.pattern is not None):
+            return False
+        return self.pattern is None or bool(self.pattern.search(entry["beforeText"]) or self.pattern.search(entry["afterText"]))
+
+    def show_entries(self):
+        """Fill the change list: each file with a subtitle listed, and its listed subtitles unless it is folded."""
+        visible, matches = [], set()
+        for index, entry in enumerate(self.entries):
+            if entry["kind"] == "error":
+                if self.pattern is None:
+                    visible.append(index)
+            elif entry["kind"] == "file":
+                children = [number for number in range(index + 1, len(self.entries))
+                            if self.entries[number].get("file") == index and self.entries[number]["kind"] != "file"]
+                listed = [number for number in children if self.listed(number)]
+                if self.pattern is not None:
+                    matches.update((self.entries[number]["path"], self.entries[number]["cue"]) for number in listed)
+                if listed:
+                    visible.append(index)
+                    if entry["path"] not in self.collapsed:
+                        visible.extend(listed)
+        signature = [(self.entries[index]["kind"], self.entries[index].get("path"), self.entries[index].get("cue")) for index in visible]
+        self.visible = visible
+        self.rows = {index: row for row, index in enumerate(self.visible)}
+        if signature and signature == getattr(self, "signature", None):
+            # The same rows with new text, as after a change is left out: updated where they are, keeping the scroll.
+            for row, index in enumerate(visible):
+                self.model.rows[row]["entry"] = index
+                self.model.update(row, **self.row_for(index))
+        else:
+            self.model.set_rows([self.row_for(index) for index in self.visible])
+        self.signature = signature
+        self.set_state(matches=plural(len(matches), "{v0} subtitle", "{v0} subtitles").format(v0=len(matches)) if self.pattern is not None else "")
+
+    @Slot(int)
+    def toggle_file(self, index):
+        """Fold or unfold a file's changes."""
+        entry = self.entries[index]
+        if entry["kind"] != "file":
+            return
+        row = self.rows[index]
+        children = [number for number, item in enumerate(self.entries)
+                    if item["kind"] in ("change", "line") and item.get("file") == index and self.listed(number)]
+        if entry["path"] in self.collapsed:
+            self.collapsed.discard(entry["path"])
+            self.model.insert(row + 1, [self.row_for(number) for number in children])
+        else:
+            self.collapsed.add(entry["path"])
+            self.model.remove(row + 1, len(children))
+        self.visible = self.visible[:row + 1] + ([] if entry["path"] in self.collapsed else children) + [
+            number for number in self.visible[row + 1:] if number not in children]
+        self.rows = {number: row for row, number in enumerate(self.visible)}
+        self.model.update(row, collapsed=entry["path"] in self.collapsed)
+        self.set_state(current=row)
+
+    def file_check(self, index):
+        ticked = [chip["checked"] for item in self.entries if item["kind"] == "change" and item.get("file") == index
+                  for chip in item["chips"]]
+        return 0 if not ticked else 2 if all(ticked) else 1 if any(ticked) else 0
+
+    def refresh(self, index, **values):
+        self.entries[index].update(values)
+        if index in self.rows:
+            self.model.update(self.rows[index], **values)
+
+    def tick(self, index, fixes, checked):
+        """Tick or untick the changes `fixes` (all when None) of a change row, without working the text out again."""
+        entry = self.entries[index]
+        for chip in entry["chips"]:
+            if fixes is None or chip["fix"] in fixes:
+                chip["checked"] = checked
+                (self.unticked.discard if checked else self.unticked.add)((entry["path"], entry["cue"], chip["fix"]))
+        self.ticks_changed(entry)
+        self.refresh(index, chips=[dict(chip) for chip in entry["chips"]], check=entry["check"], checked=entry["checked"],
+                     edit=entry["edit"])
+
+    def reanalyse(self, path, file_row):
+        self.refresh(file_row, check=self.file_check(file_row))
+        self.update_buttons()
+        # What the subtitles end up saying depends on which changes are left in.
+        self.analyse(path=path)
+
+    @Slot(int, bool)
+    def set_checked(self, index, checked):
+        """Tick or untick every change of a subtitle, or of a file; a change left out stays left out when the changes
+        are worked out again."""
+        entry = self.entries[index]
+        if entry["kind"] == "file":
+            for number, item in enumerate(self.entries):
+                if item["kind"] == "change" and item.get("file") == index:
+                    self.tick(number, None, checked)
+            self.reanalyse(entry["path"], index)
+        elif entry["kind"] == "change":
+            self.tick(index, None, checked)
+            self.reanalyse(entry["path"], entry["file"])
+
+    @Slot(int, str, bool)
+    def set_change(self, index, fix, checked):
+        """Tick or untick one change of a subtitle."""
+        entry = self.entries[index]
+        if entry["kind"] == "change":
+            self.tick(index, {fix}, checked)
+            self.reanalyse(entry["path"], entry["file"])
 
     @staticmethod
     def editable(change):
         """Whether a change's text can be typed over: changes to a subtitle's text, not to its times or the file."""
         return change.cue != 0 and (change.fix == "edit" or FIXES.get(change.fix, (None, None, None, None))[3] is not None)
 
-    def edit_after(self, row, _column=0):
-        if row is not None and row.data(1, EDITABLE):
-            self.correct(row)
-
-    def correct(self, row):
+    @Slot(int)
+    def correct(self, index):
         """Ask for the text a change's subtitle should have, in a window of its own, and use it."""
-        node = row.parent()
-        path, (cue, _) = node.data(0, Qt.ItemDataRole.UserRole), row.data(0, Qt.ItemDataRole.UserRole)
+        entry = self.entries[index] if 0 <= index < len(self.entries) else None
+        if entry is None or not entry.get("editable"):
+            return
+        path, cue = entry["path"], entry["cue"]
         # The subtitle as it was read, and as all the fixes leave it.
-        rows = [node.child(index) for index in range(node.childCount()) if node.child(index).data(0, Qt.ItemDataRole.UserRole)[0] == cue]
-        original, current = rows[0].data(1, Qt.ItemDataRole.UserRole), rows[-1].data(2, Qt.ItemDataRole.UserRole)
+        rows = [item for item in self.entries if item["kind"] in ("change", "line") and item["path"] == path and item["cue"] == cue]
+        original, current = rows[0]["beforeText"], rows[-1]["afterText"]
         text = CorrectionDialog(cue, original, current, self).ask()
         if text is None or text == current:
             return
@@ -357,46 +592,46 @@ class SubtitleCleanupDialog(QDialog):
         self.corrected = (path, cue)
         self.analyse()
 
-    def change_edited(self, row, column):
-        """Keep a change ticked or unticked when the analysis is done again."""
-        data = row.data(0, Qt.ItemDataRole.UserRole)
-        node = row.parent()
-        if isinstance(data, tuple) and node is not None and column == 0:
-            path = node.data(0, Qt.ItemDataRole.UserRole)
-            (self.unticked.discard if row.checkState(0) == Qt.CheckState.Checked else self.unticked.add)((path, *data))
-        self.update_buttons()
-
     def update_buttons(self, *_args):
         files = changes = 0
-        for index in range(self.changes.topLevelItemCount()):
-            node = self.changes.topLevelItem(index)
-            ticked = sum(1 for row in range(node.childCount()) if node.child(row).checkState(0) == Qt.CheckState.Checked)
-            files += bool(ticked)
-            changes += ticked
+        for index, entry in enumerate(self.entries):
+            if entry["kind"] == "file":
+                ticked = sum(chip["checked"] for item in self.entries if item["kind"] == "change" and item.get("file") == index
+                             for chip in item["chips"])
+                files += bool(ticked)
+                changes += ticked
         if not self.results:
             return
-        if not self.changes.topLevelItemCount():
-            self.status.setText(tr("Nothing to change with these fixes."))
+        if not any(entry["kind"] in ("change", "error") for entry in self.entries):
+            status = tr("Nothing to change with these fixes.")
         else:
-            self.status.setText(plural(changes, "{v0} change", "{v0} changes").format(v0=changes) + " · "
-                                + plural(files, "{v0} file", "{v0} files").format(v0=files))
-        self.apply_button.setText(plural(files, "Apply to {v0} file", "Apply to {v0} files").format(v0=files))
-        self.apply_button.setEnabled(files > 0)
+            status = (plural(changes, "{v0} change", "{v0} changes").format(v0=changes) + " · "
+                      + plural(files, "{v0} file", "{v0} files").format(v0=files))
+        self.set_state(status=status, applyText=plural(files, "Apply to {v0} file", "Apply to {v0} files").format(v0=files),
+                       canApply=files > 0)
+
+    @Slot()
+    def apply(self):
+        if self.state.get("canApply"):
+            self.accept()
+
+    def change_entries(self):
+        """The change rows, in the order listed."""
+        return [entry for entry in self.entries if entry["kind"] == "change"]
 
     def chosen(self):
         """[(path, bytes as read, language, fixes, (cue, fix) pairs left out, options, edits)] for the files with ticked
         changes."""
         chosen = []
-        for index in range(self.changes.topLevelItemCount()):
-            node = self.changes.topLevelItem(index)
-            path = node.data(0, Qt.ItemDataRole.UserRole)
-            if path is None:
+        for index, entry in enumerate(self.entries):
+            if entry["kind"] != "file":
                 continue
-            rows = [node.child(row) for row in range(node.childCount())]
-            if not any(row.checkState(0) == Qt.CheckState.Checked for row in rows):
+            rows = [item for item in self.entries if item["kind"] == "change" and item.get("file") == index]
+            if not any(row["checked"] for row in rows):
                 continue
-            skip = frozenset(tuple(row.data(0, Qt.ItemDataRole.UserRole)) for row in rows if row.checkState(0) != Qt.CheckState.Checked)
-            data, language, _, _ = self.results[path]
+            path = entry["path"]
+            skip = frozenset((row["cue"], chip["fix"]) for row in rows for chip in row["chips"] if not chip["checked"])
+            data, language = self.results[path][:2]
             chosen.append((path, data, language, frozenset(self.analysed_fixes), skip, self.analysed_options, dict(self.edits.get(path, {}))))
         return chosen
 

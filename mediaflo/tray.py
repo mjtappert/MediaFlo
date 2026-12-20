@@ -1,5 +1,5 @@
 """MediaFlo's icon in the system tray, so it keeps running, and automation keeps working, with the window closed.
-The icon is shown when Settings → Automation → Keep MediaFlo running in the system tray is on; closing the window then
+The icon is shown when Settings → General → Keep MediaFlo running in the system tray is on; closing the window then
 hides it, and Quit in the icon's menu ends MediaFlo."""
 
 from PySide6.QtCore import QObject

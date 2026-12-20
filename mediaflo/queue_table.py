@@ -32,7 +32,22 @@ class QueueDelegate(QStyledItemDelegate):
         painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
         painter.restore()
         if pill is None and detail is None:
-            super().paint(painter, option, index)
+            alignment = index.data(Qt.ItemDataRole.TextAlignmentRole)
+            if alignment is None or not Qt.AlignmentFlag(int(alignment)) & Qt.AlignmentFlag.AlignRight:
+                super().paint(painter, option, index)
+                return
+            # A right-aligned value, such as a size, ends where its heading does, clear of the next column's pill.
+            view = QStyleOptionViewItem(option)
+            self.initStyleOption(view, index)
+            text = view.text
+            view.text = ""
+            option.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, option.widget)
+            painter.save()
+            painter.setFont(view.font)
+            painter.setPen(option.palette.color(QPalette.ColorRole.HighlightedText if option.state & QStyle.StateFlag.State_Selected
+                                                else QPalette.ColorRole.Text))
+            painter.drawText(option.rect.adjusted(10, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, text)
+            painter.restore()
             return
         view = QStyleOptionViewItem(option)
         self.initStyleOption(view, index)
@@ -146,24 +161,57 @@ def bolt_pixmap(level, size=20, ratio=1.0):
 
 
 WELCOME_HTML = (
-    "<div style='font-size:16px; font-weight:600; margin-bottom:8px'>Start a review</div>"
-    "<div>1 &nbsp; Add files, or drop videos, subtitles, or folders here</div>"
+    "<div style='font-size:34px; margin-bottom:4px'>⇣</div>"
+    "<div style='font-size:18px; font-weight:600; margin-bottom:4px'>Drop videos or folders here</div>"
+    "<div style='margin-bottom:14px'>or press Ctrl+O to add files, Ctrl+Shift+O to scan a folder</div>"
+    "<div>1 &nbsp; Add videos, subtitles, or folders</div>"
     "<div>2 &nbsp; Match each file with its metadata sources</div>"
     "<div>3 &nbsp; Review its metadata, artwork, and subtitles</div>"
     "<div>4 &nbsp; Apply to write the changes</div>"
-    "<div style='margin-top:10px'>Ctrl+O add files &nbsp;·&nbsp; Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply</div>"
+    "<div style='margin-top:10px'>Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply &nbsp;·&nbsp; Ctrl+K all commands</div>"
 )
 
 
 FRENCH_WELCOME_HTML = (
-    "<div style='font-size:16px; font-weight:600; margin-bottom:8px'>Commencer une révision</div>"
-    "<div>1 &nbsp; Ajoutez des fichiers, ou déposez ici des vidéos, des sous-titres ou des dossiers</div>"
+    "<div style='font-size:34px; margin-bottom:4px'>⇣</div>"
+    "<div style='font-size:18px; font-weight:600; margin-bottom:4px'>Déposez ici des vidéos ou des dossiers</div>"
+    "<div style='margin-bottom:14px'>ou appuyez sur Ctrl+O pour ajouter des fichiers, Ctrl+Maj+O pour parcourir un dossier</div>"
+    "<div>1 &nbsp; Ajoutez des vidéos, des sous-titres ou des dossiers</div>"
     "<div>2 &nbsp; Associez chaque fichier à ses sources de métadonnées</div>"
     "<div>3 &nbsp; Vérifiez ses métadonnées, ses images et ses sous-titres</div>"
     "<div>4 &nbsp; Appliquez pour écrire les modifications</div>"
-    "<div style='margin-top:10px'>Ctrl+O ajouter des fichiers &nbsp;·&nbsp; Ctrl+M associer &nbsp;·&nbsp; Ctrl+Entrée appliquer</div>"
+    "<div style='margin-top:10px'>Ctrl+M associer &nbsp;·&nbsp; Ctrl+Entrée appliquer &nbsp;·&nbsp; Ctrl+K toutes les commandes</div>"
 )
 register(WELCOME_HTML, FRENCH_WELCOME_HTML)
+
+class DropZone(QLabel):
+    """The empty list: a dashed outline around how to start, which lights up while files are dragged over it."""
+
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self.active = False
+
+    def set_active(self, active):
+        if active != self.active:
+            self.active = active
+            self.update()
+
+    def paintEvent(self, event):
+        from .subtitle_cards import LEVEL_COLORS
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor(*LEVEL_COLORS["rename"]) if self.active else self.palette().color(QPalette.ColorRole.PlaceholderText)
+        if self.active:
+            fill = QColor(color)
+            fill.setAlphaF(0.12)
+            painter.setBrush(fill)
+        pen = QPen(color, 2, Qt.PenStyle.DashLine)
+        pen.setDashPattern([5, 4])
+        painter.setPen(pen)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(18, 18, -18, -18), 14, 14)
+        painter.end()
+        super().paintEvent(event)
+
 
 class ReorderableTable(QTableWidget):
     dropped = Signal(list)
@@ -230,18 +278,23 @@ class ReorderableTable(QTableWidget):
 
 class DropTable(ReorderableTable):
     removeRequested = Signal()
+    # Rows were hidden or shown again, as the filter does; QueueView follows.
+    rowsShown = Signal()
 
     def __init__(self):
-        super().__init__(5, accept_files=True)
+        super().__init__(6, accept_files=True)
         header = QueueHeader(Qt.Orientation.Horizontal, self)
         header.setObjectName("queueHeader")
         self.setHorizontalHeader(header)
         self.setObjectName("queue")
         self.setItemDelegate(QueueDelegate(self))
         self.setShowGrid(False)
-        self.setHorizontalHeaderLabels(["", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status")])
+        self.setHorizontalHeaderLabels(["", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status"), tr("Size")])
         for column in range(self.columnCount()):
             self.horizontalHeaderItem(column).setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
+            # Headings line up with their cells: pills and names start at the left, sizes end at the right.
+            self.horizontalHeaderItem(column).setTextAlignment(
+                (Qt.AlignmentFlag.AlignRight if column == 5 else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -250,21 +303,28 @@ class DropTable(ReorderableTable):
         header.setStretchLastSection(True)
         header.setMinimumSectionSize(24)
         header.setResizeContentsPrecision(-1)
-        for column, width in enumerate((24, 170, 340, 130, 150)):
+        for column, width in enumerate((24, 170, 340, 130, 150, 90)):
             header.resizeSection(column, width)
         # Status comes first, and the original name shows under the new one. The first column held check boxes
         # before files were chosen by selecting them; it stays hidden so saved layouts keep their meaning.
         header.moveSection(header.visualIndex(4), 1)
+        # Size sits before Subtitles, which stretches to fill the row.
+        header.moveSection(header.visualIndex(5), header.visualIndex(3))
         self.setColumnHidden(0, True)
         self.setColumnHidden(1, True)
         self.verticalHeader().setDefaultSectionSize(54)
         self.verticalHeader().hide()
-        self.empty_label = QLabel(tr(WELCOME_HTML), self.viewport())
+        self.empty_label = DropZone(tr(WELCOME_HTML), self.viewport())
         self.empty_label.setObjectName("welcome")
         self.empty_label.setTextFormat(Qt.TextFormat.RichText)
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.set_empty(True)
+
+    def setRowHidden(self, row, hide):
+        if self.isRowHidden(row) != hide:
+            super().setRowHidden(row, hide)
+            self.rowsShown.emit()
 
     def set_empty(self, empty):
         self.empty_label.setVisible(empty)
@@ -273,6 +333,18 @@ class DropTable(ReorderableTable):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.empty_label.setGeometry(self.viewport().rect())
+
+    def dragEnterEvent(self, event):
+        super().dragEnterEvent(event)
+        self.empty_label.set_active(event.isAccepted() and event.source() is not self)
+
+    def dragLeaveEvent(self, event):
+        super().dragLeaveEvent(event)
+        self.empty_label.set_active(False)
+
+    def dropEvent(self, event):
+        self.empty_label.set_active(False)
+        super().dropEvent(event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Delete:
