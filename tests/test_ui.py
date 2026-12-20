@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
+from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -514,6 +514,31 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.load_current()
         self.app.processEvents()
         self.assertTrue(unmatch.property("enabled"))
+
+    def test_inspector_cover_and_poster_get_sharp_images_from_large_artwork(self):
+        image = QImage(2000, 3000, QImage.Format.Format_RGB32)
+        image.fill(QColor("#4a8"))
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        buffer.close()
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, kind="movie", filename="Movie (2020).mp4", matched=True, tmdb_id=1, match_source="tmdb")
+        item.tmdb_artwork = bytes(data)
+        item.tmdb_artwork_type = "poster"
+        self.window.items = [item]
+        self.window.current = item
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        self.window.review_bridge.setTab(2)
+        self.app.processEvents()
+        root = self.window.inspector_view.root
+        # Both are shown at up to 225 and 138 points tall, so a 3x copy keeps them sharp on high-DPI screens.
+        self.assertGreaterEqual(root.findChild(QQuickItem, "coverArtworkImage").property("sourceSize").height(), 600)
+        self.assertGreaterEqual(root.findChild(QQuickItem, "matchPosterImage").property("sourceSize").height(), 400)
 
     def test_artwork_tile_actions_wrap_in_narrow_inspector(self):
         from PySide6.QtQuickWidgets import QQuickWidget
