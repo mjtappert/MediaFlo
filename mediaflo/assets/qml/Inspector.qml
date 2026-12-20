@@ -695,13 +695,15 @@ Item {
                             enabled: root.state.enabled
                             onAccepted: review.changeSubtitle(modelData.index, "language", value)
                         }
-                        InspectorCheck {
+                        InspectorSwitch {
+                            objectName: "subtitleCaptionsSwitch"
                             label: qsTr("CC/SDH")
                             checked: modelData.captions
                             enabled: root.state.enabled
                             onToggled: review.changeSubtitle(modelData.index, "captions", String(checked))
                         }
-                        InspectorCheck {
+                        InspectorSwitch {
+                            objectName: "subtitleForcedSwitch"
                             label: qsTr("Forced")
                             checked: modelData.forced
                             enabled: root.state.enabled

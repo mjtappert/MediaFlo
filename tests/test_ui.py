@@ -338,7 +338,9 @@ class BatchWorkflowTests(unittest.TestCase):
 
         path = self.folder / "Movie.mp4"
         path.touch()
-        item = Item(path=path)
+        subtitle = self.folder / "Movie.en.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+        item = Item(path=path, filename=path.name)
         self.window.items = [item]
         self.window.current = item
         self.window.refresh()
@@ -386,6 +388,25 @@ class BatchWorkflowTests(unittest.TestCase):
             self.window.review_bridge.setTab(index)
             self.app.processEvents()
             self.assertEqual(self.window.review_bridge.state["tab"], index)
+
+        self.window.review_bridge.setTab(3)
+        self.app.processEvents()
+        captions = find_quick_item(self.window.inspector_view.root, "subtitleCaptionsSwitch")
+        forced = find_quick_item(self.window.inspector_view.root, "subtitleForcedSwitch")
+        self.assertIsNotNone(captions)
+        self.assertIsNotNone(forced)
+        self.assertGreater(captions.property("implicitWidth"), 75)
+        self.assertGreater(forced.property("implicitWidth"), 75)
+        self.window.review_bridge.changeSubtitle(0, "captions", "true")
+        self.window.review_bridge.changeSubtitle(0, "forced", "true")
+        self.window.review_bridge.sync()
+        self.app.processEvents()
+        self.assertTrue(item.subtitle_overrides[str(subtitle)]["captions"])
+        self.assertTrue(item.subtitle_overrides[str(subtitle)]["forced"])
+        captions = find_quick_item(self.window.inspector_view.root, "subtitleCaptionsSwitch")
+        forced = find_quick_item(self.window.inspector_view.root, "subtitleForcedSwitch")
+        self.assertTrue(captions.property("checked"))
+        self.assertTrue(forced.property("checked"))
 
         self.window.resize(1400, 850)
         self.window.review_bridge.setTab(1)
