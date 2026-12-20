@@ -1,0 +1,103 @@
+"""Qt Quick (QML) panels shown inside the regular dialogs: a QQuickWidget that loads a file from assets/qml, gets the
+app's colors as `theme`, and shows images handed to it from Python. The dialogs keep their Python interface; QML only
+draws the panel and reports what was picked."""
+
+from pathlib import Path
+
+from PySide6.QtCore import QAbstractListModel, QByteArray, QModelIndex, Qt, QUrl
+from PySide6.QtGui import QColor, QImage, QPalette
+from PySide6.QtQuick import QQuickImageProvider
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QApplication
+
+from .subtitle_cards import LEVEL_COLORS
+from .theme import contrast_text, mix
+
+QML_DIR = Path(__file__).resolve().parent / "assets" / "qml"
+
+
+def theme_colors(palette=None):
+    """The colors the QML panels draw with, from the app palette, so they follow Light, Dark, and the Omarchy theme."""
+    palette = palette or QApplication.palette()
+    background = palette.color(QPalette.ColorRole.Window)
+    foreground = palette.color(QPalette.ColorRole.WindowText)
+    accent = palette.color(QPalette.ColorRole.Highlight)
+    colors = {
+        "window": background, "text": foreground, "accent": accent, "accentText": contrast_text(accent),
+        "panel": mix(background, foreground, 0.07), "raised": mix(background, foreground, 0.11),
+        "border": mix(background, foreground, 0.2), "muted": mix(background, foreground, 0.62),
+        "selected": mix(background, accent, 0.22), "dark": QColor(background).lightnessF() < 0.5,
+    }
+    colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
+    return colors
+
+
+class ImageStore(QQuickImageProvider):
+    """Images for one panel, by name. put() returns a new image:// address each time, so QML shows the new image."""
+
+    def __init__(self, scheme):
+        super().__init__(QQuickImageProvider.ImageType.Image)
+        self.scheme = scheme
+        self.images = {}
+        self.version = 0
+
+    def put(self, name, image):
+        self.version += 1
+        self.images[name] = image
+        return f"image://{self.scheme}/{self.version}/{name}"
+
+    def requestImage(self, image_id, size, requested_size):
+        image = self.images.get(image_id.split("/", 1)[-1])
+        return image if image is not None else QImage()
+
+
+class RowModel(QAbstractListModel):
+    """A list of dicts for QML, one role per key."""
+
+    def __init__(self, keys, parent=None):
+        super().__init__(parent)
+        self.keys = list(keys)
+        self.rows = []
+
+    def roleNames(self):
+        return {Qt.ItemDataRole.UserRole + number: QByteArray(key.encode()) for number, key in enumerate(self.keys)}
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self.rows):
+            return None
+        number = role - Qt.ItemDataRole.UserRole
+        return self.rows[index.row()].get(self.keys[number]) if 0 <= number < len(self.keys) else None
+
+    def set_rows(self, rows):
+        self.beginResetModel()
+        self.rows = [dict(row) for row in rows]
+        self.endResetModel()
+
+    def update(self, row, **values):
+        self.rows[row].update(values)
+        roles = [Qt.ItemDataRole.UserRole + self.keys.index(key) for key in values]
+        self.dataChanged.emit(self.index(row), self.index(row), roles)
+
+
+class QuickPanel(QQuickWidget):
+    """A QML file from assets/qml, given `theme`, an image store at image://<scheme>/, and `properties` as
+    context properties (such as models). `root` is its top item; its signals are connected by the dialog."""
+
+    def __init__(self, name, scheme, properties=None, parent=None):
+        super().__init__(parent)
+        self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        colors = theme_colors()
+        self.setClearColor(colors["window"])
+        self.images = ImageStore(scheme)
+        self.engine().addImageProvider(scheme, self.images)
+        context = self.rootContext()
+        context.setContextProperty("theme", colors)
+        for key, value in (properties or {}).items():
+            context.setContextProperty(key, value)
+        self.setSource(QUrl.fromLocalFile(str(QML_DIR / f"{name}.qml")))
+        if self.status() == QQuickWidget.Status.Error:
+            raise RuntimeError("; ".join(error.toString() for error in self.errors()))
+        self.root = self.rootObject()

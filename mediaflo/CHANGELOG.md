@@ -17,6 +17,8 @@ Change subtitle flags and track names in place, find and fix common problems wit
 - **Step trail.** The steps at the top show how many files are at each step and take you to them when clicked.
 - **What Apply copies.** The count beside Apply says how much will be written again in full, and its tooltip says which files and why.
 - **Drop zone.** The empty list is a clear drop target that lights up while you drag files over it.
+- **Smoother artwork chooser.** Artwork is shown as cards that lift as you point at them, with each image's size and language, and thumbnails and the large preview fade in as they arrive.
+- **Clearer match results.** Each result in **Choose matches** is a card with its poster, title and year, source, the start of its overview, and a coloured badge for how well its title matches; the selection slides from one result to the next.
 
 ## 1.10.7
 

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
@@ -33,6 +33,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import SourceLogo, title_url
 from .subtitle_cards import LEVEL_COLORS, tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable, bolt_pixmap
+from .quick import QuickPanel, RowModel
 from .workers import Worker
 
 
@@ -677,23 +678,6 @@ class CommandPalette(QDialog):
         self.accept()
 
 
-def tile_icon(pixmap, size=150):
-    """Center an image in a square tile so posters of different shapes line up."""
-    tile = QPixmap(size, size)
-    tile.fill(Qt.GlobalColor.transparent)
-    scaled = pixmap.scaled(size - 10, size - 10, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    painter = QPainter(tile)
-    painter.drawPixmap((size - scaled.width()) // 2, (size - scaled.height()) // 2, scaled)
-    painter.end()
-    return QIcon(tile)
-
-
-def loading_icon(size=150):
-    tile = QPixmap(size, size)
-    tile.fill(QColor(128, 128, 128, 60))
-    return QIcon(tile)
-
-
 ID_FIELD_NAMES = {"plex_id": "Match ID for Plex", "jellyfin_id": "Match ID for Jellyfin", "match_id": "Match ID, source and number",
                   "tmdb_id": "TMDB ID", "tvdb_id": "TheTVDB ID", "tvmaze_id": "TVmaze ID"}
 MEDIA_FIELD_NAMES = {"resolution": "Resolution", "quality": "Resolution, with 4K and 8K", "codec": "Video codec", "hdr": "Dynamic range",
@@ -844,7 +828,6 @@ class ArtworkPicker(QDialog):
         self.worker = None
         self.current_path = None
         self.alive = True
-        self.entries = {}
         self.thumbnail_requests = set()
         layout, bar = dialog_shell(self, tr("Choose artwork"), tr("Pick an image to preview it at full size."))
         body = QHBoxLayout()
@@ -868,40 +851,21 @@ class ArtworkPicker(QDialog):
         count.setObjectName("hint")
         filters.addWidget(count)
         left.addLayout(filters)
-        self.list = QListWidget()
-        self.list.setObjectName("artworkOptions")
-        self.list.setViewMode(QListWidget.ViewMode.IconMode)
-        self.list.setIconSize(QSize(150, 150))
-        self.list.setGridSize(QSize(176, 206))
-        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.list.setMovement(QListWidget.Movement.Static)
-        self.list.setSpacing(6)
-        self.list.setWordWrap(True)
-        for index, option in enumerate(self.options, 1):
-            code = option.get("iso_639_1") or ""
-            language = tr(LANGUAGE_NAMES.get(code, code or "No language"))
-            size = tr("{v0} × {v1}").format(v0=option['width'], v1=option['height']) if option.get("width") and option.get("height") else tr(option.get("label", "Unknown size"))
-            entry = QListWidgetItem(tr("{v0}\n{v1}").format(v0=size, v1=language))
-            entry.setToolTip(option["file_path"])
-            entry.setData(Qt.ItemDataRole.UserRole, option["file_path"])
-            entry.setData(Qt.ItemDataRole.UserRole + 1, code)
-            entry.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
-            entry.setIcon(loading_icon())
-            self.list.addItem(entry)
-            self.entries[option["file_path"]] = entry
-        left.addWidget(self.list, 1)
-        body.addLayout(left, 3)
-        right = QVBoxLayout()
-        self.preview = QLabel(tr("Select an image to preview it at full resolution"))
-        self.preview.setObjectName("artworkPreview")
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setWordWrap(True)
-        self.preview.setMinimumSize(320, 340)
-        right.addWidget(self.preview, 1)
+        self.tiles = RowModel(["path", "size", "language", "code", "thumb"], self)
+        self.thumbs = {}
+        body.addLayout(left, 1)
+        self.panel = QuickPanel("ArtworkGrid", "artwork", {"tiles": self.tiles}, self)
+        self.panel.setObjectName("artworkOptions")
+        self.panel.setMinimumSize(620, 380)
+        self.panel.root.setProperty("previewText", tr("Select an image to preview it at full resolution"))
+        self.panel.root.picked.connect(self.preview_row)
+        self.panel.root.activated.connect(self.accept_double_click)
+        left.addWidget(self.panel, 1)
         self.info = QLabel()
         self.info.setObjectName("hint")
         self.info.setWordWrap(True)
-        right.addWidget(self.info)
+        self.info.setAlignment(Qt.AlignmentFlag.AlignRight)
+        left.addWidget(self.info)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Use this image"))
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
@@ -910,24 +874,25 @@ class ArtworkPicker(QDialog):
         self.buttons.rejected.connect(self.reject)
         bar.addStretch()
         bar.addWidget(self.buttons)
-        body.addLayout(right, 2)
         layout.addLayout(body, 1)
-        self.list.currentRowChanged.connect(self.preview_row)
-        self.list.itemDoubleClicked.connect(self.accept_double_click)
+        self.apply_filter()
         for option in self.options:
             self.request_thumbnail(option["file_path"])
-        first = next((row for row in range(self.list.count()) if not self.list.item(row).isHidden()), -1)
-        if first >= 0:
-            self.list.setCurrentRow(first)
+
+    def tile(self, option):
+        code = option.get("iso_639_1") or ""
+        size = tr("{v0} × {v1}").format(v0=option['width'], v1=option['height']) if option.get("width") and option.get("height") else tr(option.get("label", "Unknown size"))
+        return {"path": option["file_path"], "size": size, "language": tr(LANGUAGE_NAMES.get(code, code or "No language")),
+                "code": code, "thumb": self.thumbs.get(option["file_path"], "")}
 
     def apply_filter(self):
+        """Show the images in the chosen language, keeping the selected one selected when it is still shown."""
         code = self.language.currentData()
-        for row in range(self.list.count()):
-            entry = self.list.item(row)
-            entry.setHidden(bool(code) and entry.data(Qt.ItemDataRole.UserRole + 1) != code)
-        if self.list.currentItem() is None or self.list.currentItem().isHidden():
-            first = next((row for row in range(self.list.count()) if not self.list.item(row).isHidden()), -1)
-            self.list.setCurrentRow(first)
+        self.tiles.set_rows([self.tile(option) for option in self.options if not code or (option.get("iso_639_1") or "") == code])
+        paths = [row["path"] for row in self.tiles.rows]
+        row = paths.index(self.current_path) if self.current_path in paths else 0 if paths else -1
+        self.panel.root.setProperty("currentIndex", -1)
+        self.panel.root.setProperty("currentIndex", row)
 
     def request_thumbnail(self, path):
         if path in self.thumbnail_requests:
@@ -953,20 +918,21 @@ class ArtworkPicker(QDialog):
         if not self.alive or not data or not pixmap.loadFromData(data):
             self.thumbnail_requests.discard(path)
             return
-        entry = self.entries.get(path)
-        if entry is not None:
-            entry.setIcon(tile_icon(pixmap))
+        self.thumbs[path] = self.panel.images.put(f"thumb{len(self.thumbs)}", pixmap.toImage())
+        for row, tile in enumerate(self.tiles.rows):
+            if tile["path"] == path:
+                self.tiles.update(row, thumb=self.thumbs[path])
 
     def preview_row(self, row):
-        entry = self.list.item(row) if 0 <= row < self.list.count() else None
-        if entry is None:
+        if not 0 <= row < len(self.tiles.rows):
             return
-        path = entry.data(Qt.ItemDataRole.UserRole)
+        path = self.tiles.rows[row]["path"]
+        if path == self.current_path and (self.worker is not None or self.selection is not None):
+            return
         self.current_path = path
         self.selection = None
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
-        self.preview.setPixmap(QPixmap())
-        self.preview.setText(tr("Downloading the full-resolution image…"))
+        self.show_preview("", tr("Downloading the full-resolution image…"))
         self.info.setText("")
         self.worker = Worker(lambda: self.fetch_full(path), self.key)
         self.worker.signals.finished.connect(self.preview_loaded)
@@ -988,23 +954,28 @@ class ArtworkPicker(QDialog):
         self.worker = None
         if not self.alive:
             return
-        pixmap = QPixmap()
+        image = QImage()
         if error or not data:
-            self.preview.setText(tr("Preview unavailable"))
+            self.show_preview("", tr("Preview unavailable"))
             self.info.setText(tr(error))
             return
-        if not pixmap.loadFromData(data):
-            self.preview.setText(tr("Could not decode image"))
+        if not image.loadFromData(data):
+            self.show_preview("", tr("Could not decode image"))
             return
         self.selection = (data, image_type)
         self.selection_source = self.sources.get(path) or self.client.source
-        self.preview.setPixmap(pixmap.scaled(340, 340, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        language = tr(LANGUAGE_NAMES.get(self.list.currentItem().data(Qt.ItemDataRole.UserRole + 1), "no language"))
-        self.info.setText(tr("{v0} × {v1} pixels · {v2}. Images are embedded at this size.").format(v0=pixmap.width(), v1=pixmap.height(), v2=language))
+        self.show_preview(self.panel.images.put("preview", image), "")
+        code = next((option.get("iso_639_1") or "" for option in self.options if option["file_path"] == path), "")
+        language = tr(LANGUAGE_NAMES.get(code, "no language"))
+        self.info.setText(tr("{v0} × {v1} pixels · {v2}. Images are embedded at this size.").format(v0=image.width(), v1=image.height(), v2=language))
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
 
-    def accept_double_click(self, entry):
-        if self.selection is not None and entry.data(Qt.ItemDataRole.UserRole) == self.current_path:
+    def show_preview(self, source, text):
+        self.panel.root.setProperty("previewSource", source)
+        self.panel.root.setProperty("previewText", text)
+
+    def accept_double_click(self, row):
+        if self.selection is not None and 0 <= row < len(self.tiles.rows) and self.tiles.rows[row]["path"] == self.current_path:
             self.accept()
 
     def done(self, result):
@@ -2310,11 +2281,15 @@ class MatchReviewDialog(QDialog):
         search_row = row_of(self.search_edit, self.search_button, stretch=False)
         search_row.layout().setStretch(0, 1)
         middle.addWidget(search_row)
-        self.candidates = QListWidget()
-        self.candidates.setObjectName("matchCandidates")
-        self.candidates.setItemDelegate(QueueDelegate(self.candidates))
-        self.candidates.setIconSize(QSize(40, 60))
-        middle.addWidget(self.candidates, 1)
+        # Each result's poster address once it has downloaded, by (source, poster path).
+        self.poster_urls = {}
+        self.result_keys = []
+        self.filling = False
+        self.results = RowModel(["title", "detail", "overview", "level", "pill", "poster", "leave"], self)
+        self.results_panel = QuickPanel("MatchResults", "posters", {"results": self.results}, self)
+        self.results_panel.setObjectName("matchCandidates")
+        self.results_panel.setMinimumHeight(240)
+        middle.addWidget(self.results_panel, 1)
         body.addLayout(middle, 6)
         detail = QVBoxLayout()
         detail.setContentsMargins(0, 0, 0, 0)
@@ -2399,7 +2374,7 @@ class MatchReviewDialog(QDialog):
             self.files.item(row).setSizeHint(QSize(0, 56))
             self.update_file_row(row)
         self.files.currentRowChanged.connect(self.show_candidates)
-        self.candidates.currentRowChanged.connect(self.choose)
+        self.results_panel.root.picked.connect(self.choose)
         self.update_summary()
         if self.rows:
             self.files.setCurrentRow(0)
@@ -2432,38 +2407,37 @@ class MatchReviewDialog(QDialog):
         self.files_title.setText(tr("Files · {v0} of {v1} will be matched").format(v0=matched, v1=len(self.rows)))
 
     def show_candidates(self, row):
-        self.candidates.blockSignals(True)
-        self.candidates.clear()
+        rows, self.result_keys = [], []
+        current = -1
         if 0 <= row < len(self.rows):
             _, candidates = self.rows[row]
             self.results_title.setText(tr("Results for {v0}").format(v0=self.rows[row][0].path.name))
-            leave = QListWidgetItem(tr("Leave unchanged"))
-            leave.setData(Qt.ItemDataRole.UserRole, None)
-            leave.setData(DETAIL_ROLE, tr("Keep this file's current name and tags"))
-            leave.setSizeHint(QSize(0, 52))
-            self.candidates.addItem(leave)
+            rows.append({"title": tr("Leave unchanged"), "detail": tr("Keep this file's current name and tags"), "overview": "",
+                         "level": "muted", "pill": "", "poster": "", "leave": True})
+            self.result_keys.append(None)
             for candidate in candidates:
-                entry = QListWidgetItem(tr("{v0} · {v1}").format(v0=candidate.title, v1=candidate.year or tr("year unknown")))
-                font = entry.font()
-                font.setBold(True)
-                entry.setFont(font)
-                overview = " ".join((candidate.result.get("overview") or "").split())
-                entry.setData(DETAIL_ROLE, f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}" + (f"\n{overview}" if overview else ""))
-                entry.setData(PILL_ROLE, (CONFIDENCE_LEVELS[candidate.confidence], confidence_label(candidate.confidence)))
-                entry.setToolTip(candidate.result.get("overview") or "No overview available.")
                 poster = candidate.result.get("poster_path")
                 key = (candidate.source, poster) if poster else None
-                entry.setData(Qt.ItemDataRole.UserRole, key)
-                entry.setSizeHint(QSize(0, 76))
-                if key in self.pixmaps:
-                    entry.setIcon(QIcon(self.pixmaps[key]))
-                elif key:
+                rows.append({"title": tr("{v0} · {v1}").format(v0=candidate.title, v1=candidate.year or tr("year unknown")),
+                             "detail": f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}",
+                             "overview": " ".join((candidate.result.get("overview") or "").split()),
+                             "level": CONFIDENCE_LEVELS[candidate.confidence], "pill": confidence_label(candidate.confidence),
+                             "poster": self.poster_urls.get(key, ""), "leave": False})
+                self.result_keys.append(key)
+                if key and key not in self.poster_urls:
                     self.request_thumbnail(*key)
-                self.candidates.addItem(entry)
             choice = self.choices[row]
-            self.candidates.setCurrentRow(0 if choice is None else candidates.index(choice) + 1)
-        self.candidates.blockSignals(False)
+            current = 0 if choice is None else candidates.index(choice) + 1
+        self.filling = True
+        self.results.set_rows(rows)
+        self.results_panel.root.setProperty("currentIndex", -1)
+        self.results_panel.root.setProperty("currentIndex", current)
+        self.filling = False
         self.show_detail(row)
+
+    def pick_candidate(self, index):
+        """Choose result `index` for the current file, as clicking it does; 0 leaves the file unchanged."""
+        self.results_panel.root.setProperty("currentIndex", index)
 
     @staticmethod
     def episode_note(candidate):
@@ -2474,7 +2448,7 @@ class MatchReviewDialog(QDialog):
 
     def choose(self, index):
         row = self.files.currentRow()
-        if not 0 <= row < len(self.rows) or index < 0:
+        if self.filling or not 0 <= row < len(self.rows) or index < 0:
             return
         candidates = self.rows[row][1]
         self.choices[row] = candidates[index - 1] if index > 0 else None
@@ -2594,10 +2568,10 @@ class MatchReviewDialog(QDialog):
         if not self.alive or not data or not pixmap.loadFromData(data):
             return
         self.pixmaps[key] = pixmap
-        for index in range(self.candidates.count()):
-            entry = self.candidates.item(index)
-            if entry.data(Qt.ItemDataRole.UserRole) == key:
-                entry.setIcon(QIcon(pixmap))
+        self.poster_urls[key] = self.results_panel.images.put(f"poster{len(self.poster_urls)}", pixmap.toImage())
+        for index, result_key in enumerate(self.result_keys):
+            if result_key == key:
+                self.results.update(index, poster=self.poster_urls[key])
         row = self.files.currentRow()
         choice = self.choices[row] if 0 <= row < len(self.rows) else None
         if choice is not None and (choice.source, choice.result.get("poster_path")) == key:

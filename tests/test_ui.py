@@ -1058,10 +1058,10 @@ class BatchWorkflowTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertIsNone(dialog.worker)
             self.assertEqual(dialog.selection, (data, "png"))
-            self.assertEqual(dialog.list.count(), 102)
-            self.assertIn("102 × 200", dialog.list.item(0).text())
-            self.assertNotIn(".png", dialog.list.item(0).text())
-            self.assertEqual(dialog.list.item(0).toolTip(), "/102.png")
+            self.assertEqual(dialog.tiles.rowCount(), 102)
+            self.assertEqual(dialog.tiles.rows[0]["size"], "102 × 200")
+            self.assertEqual(dialog.tiles.rows[0]["path"], "/102.png")
+            self.assertEqual(dialog.panel.root.property("currentIndex"), 0)
             self.assertEqual(dialog.buttons.button(dialog.buttons.StandardButton.Ok).text(), "Use this image")
             download.assert_called_once_with("/102.png")
             self.assertIn("40 × 20", dialog.info.text())
@@ -2578,10 +2578,10 @@ class MatchReviewDialogTests(unittest.TestCase):
         self.addCleanup(dialog.close)
         self.assertEqual(dialog.choices[0].result["id"], 1)
         dialog.files.setCurrentRow(0)
-        dialog.candidates.setCurrentRow(2)
+        dialog.pick_candidate(2)
         self.assertEqual(dialog.choices[0].result["id"], 2)
         dialog.files.setCurrentRow(1)
-        dialog.candidates.setCurrentRow(0)
+        dialog.pick_candidate(0)
         self.assertIsNone(dialog.choices[1])
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
         self.assertEqual(dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).text(), "Match 1 file")
@@ -2600,11 +2600,12 @@ class MatchReviewDialogTests(unittest.TestCase):
             dialog = MatchReviewDialog([(show, candidates)], {"tmdb": "key"})
             self.addCleanup(dialog.close)
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and dialog.candidates.item(1).icon().isNull():
+            while time.monotonic() < deadline and not dialog.results.rows[1]["poster"]:
                 self.app.processEvents()
                 time.sleep(0.005)
         thumbnail.assert_called_once_with("/poster.jpg", "w185")
-        self.assertFalse(dialog.candidates.item(1).icon().isNull())
+        self.assertTrue(dialog.results.rows[1]["poster"].startswith("image://posters/"))
+        self.assertEqual(dialog.results.rows[1]["title"], "Show · year unknown")
 
 
 class UndoDialogTests(unittest.TestCase):
