@@ -35,6 +35,7 @@ from .queue_store import QueueStore
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
+from .flow_layout import FlowLayout
 from .theme import ThemeController, search_icon
 from .workers import Worker
 from .ui_apply import Applying
@@ -47,6 +48,9 @@ from .ui_review import ReviewTabs
 
 # Other modules and tests import these helpers from here.
 __all__ = ["MainWindow", "gather_candidates", "linked_subtitle_labels"]
+
+# Narrower than this, the details go under the file list instead of beside it.
+STACK_BELOW_WIDTH = 1080
 
 
 def file_size(item):
@@ -278,8 +282,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         layout = QVBoxLayout(pane)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        # Both rows wrap in a narrow window rather than squeezing their buttons.
+        toolbar = FlowLayout(spacing=8, last_right=True)
         self.queue_toolbar = toolbar
         add_menu = QMenu(self)
         add_menu.addAction(tr("Add files…"), self.add_files).setShortcut(QKeySequence("Ctrl+O"))
@@ -327,7 +331,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         toolbar.addWidget(self.remove_button)
         # The overflow menu comes last.
         toolbar.addWidget(more)
-        toolbar.addStretch()
         self.queue_filter_text = QLineEdit()
         self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
         self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
@@ -335,12 +338,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.queue_filter_text.setClearButtonEnabled(True)
         self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
                                          QLineEdit.ActionPosition.LeadingPosition)
-        self.queue_filter_text.setMaximumWidth(220)
+        self.queue_filter_text.setFixedWidth(160)
         self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
         toolbar.addWidget(self.queue_filter_text)
         layout.addLayout(toolbar)
-        filters = QHBoxLayout()
-        filters.setSpacing(6)
+        filters = FlowLayout(spacing=6, last_right=True)
         self.filter_buttons = {}
         self.filter_group = QButtonGroup(self)
         self.filter_group.setExclusive(True)
@@ -353,7 +355,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.filter_group.addButton(button)
             self.filter_buttons[key] = button
             filters.addWidget(button)
-        filters.addStretch()
         self.sort_combo = QComboBox()
         self.sort_combo.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
         for label, value in (("Original name A–Z", "original_asc"), ("Original name Z–A", "original_desc"),
@@ -362,8 +363,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                              ("Queue order", "queue")):
             self.sort_combo.addItem(tr(label), value)
         self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
-        filters.addWidget(QLabel(tr("Sort")))
-        filters.addWidget(self.sort_combo)
+        sort = QWidget()
+        sort_layout = QHBoxLayout(sort)
+        sort_layout.setContentsMargins(0, 0, 0, 0)
+        sort_layout.setSpacing(6)
+        sort_layout.addWidget(QLabel(tr("Sort")))
+        sort_layout.addWidget(self.sort_combo)
+        filters.addWidget(sort)
         layout.addLayout(filters)
         self.table = DropTable()
         self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
@@ -747,7 +753,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             for number, (key, words, count) in enumerate(steps)])
 
     def save_queue_splitter(self, *args):
-        self.settings.setValue("layout/split_state", self.splitter.saveState())
+        key = "layout/split_state" if self.splitter.orientation() == Qt.Orientation.Horizontal else "layout/split_state_stacked"
+        self.settings.setValue(key, self.splitter.saveState())
+
+    def fit_layout_to_width(self):
+        """Put the details under the file list when the window is too narrow for them to sit side by side, as when it
+        is tiled to half a screen, and back beside it when there is room again."""
+        if not hasattr(self, "splitter"):
+            return
+        stacked = self.width() < STACK_BELOW_WIDTH
+        orientation = Qt.Orientation.Vertical if stacked else Qt.Orientation.Horizontal
+        if self.splitter.orientation() == orientation:
+            return
+        self.splitter.setOrientation(orientation)
+        state = self.settings.value("layout/split_state_stacked" if stacked else "layout/split_state")
+        if isinstance(state, QByteArray):
+            self.splitter.restoreState(state)
+            self.splitter.setOrientation(orientation)
+        else:
+            total = sum(self.splitter.sizes())
+            self.splitter.setSizes([total * 11 // 20, total * 9 // 20] if stacked else [total * 5 // 11, total * 6 // 11])
 
     def save_queue_header(self, *args):
         self.settings.setValue("queue/header_state_v2", self.table.horizontalHeader().saveState())
@@ -1682,6 +1707,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def showEvent(self, event):
         super().showEvent(event)
         self.fit_pill_columns()
+        self.fit_layout_to_width()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_layout_to_width()
 
     def changeEvent(self, event):
         super().changeEvent(event)

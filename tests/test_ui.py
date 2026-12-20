@@ -198,6 +198,34 @@ class QueueLayoutTests(unittest.TestCase):
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
 
+    def test_a_narrow_window_stacks_the_details_and_wraps_the_toolbar_without_squeezing_buttons(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.resize(1400, 700)
+                window.show()
+                QTest.qWait(50)
+                self.assertEqual(window.splitter.orientation(), Qt.Orientation.Horizontal)
+                self.assertLess(window.minimumSizeHint().width(), 600)
+
+                window.resize(560, 700)
+                QTest.qWait(50)
+                self.assertEqual(window.splitter.orientation(), Qt.Orientation.Vertical)
+                buttons = [window.add_button, window.search_button, window.match_all_button, window.remove_button]
+                for button in buttons:
+                    self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
+                self.assertGreater(window.queue_filter_text.geometry().top(), window.add_button.geometry().top())
+
+                window.resize(1400, 700)
+                QTest.qWait(50)
+                self.assertEqual(window.splitter.orientation(), Qt.Orientation.Horizontal)
+            finally:
+                window.close()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
 
     def test_file_list_selects_with_clicks_and_keys_and_follows_the_filter(self):
         with tempfile.TemporaryDirectory() as directory:

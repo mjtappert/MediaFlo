@@ -15,13 +15,23 @@ FocusScope {
     property int dragRow: -1
     property int dropRow: -1
 
+    // The name column gives up width when the list is too narrow for every column, down to a point, so the narrow
+    // columns after it stay in view; the last column takes up any width left over.
     function columnWidth(i) {
+        var others = 0, name = -1
+        for (var j = 0; j < columns.length; ++j) {
+            if (columns[j].key === "name") name = j
+            else others += columns[j].width
+        }
+        var nameWidth = name < 0 ? 0 : Math.max(Math.min(columns[name].width, 150), Math.min(columns[name].width, list.width - others))
+        if (i === name && i < columns.length - 1)
+            return nameWidth
         if (i < columns.length - 1)
             return columns[i].width
         var used = 0
-        for (var j = 0; j < columns.length - 1; ++j)
-            used += columns[j].width
-        return Math.max(columns[i].width, list.width - used)
+        for (var k = 0; k < columns.length - 1; ++k)
+            used += k === name ? nameWidth : columns[k].width
+        return Math.max(i === name ? nameWidth : columns[i].width, list.width - used)
     }
 
     // The row last scrolled to stays in view while the layout settles, until the list is scrolled by hand.

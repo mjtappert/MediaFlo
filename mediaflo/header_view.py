@@ -39,6 +39,17 @@ def ink_nudge(text, family, pixel_size, bold=True):
     return [round(dx / scale, 2), round(dy / scale, 2)]
 
 
+def label_width(step, number, family):
+    """About how wide AppHeader.qml lays out a step's label, so it can tell when the whole trail will not fit."""
+    font = QFont(family)
+    font.setPixelSize(13)
+    font.setWeight(QFont.Weight.DemiBold if step.get("state") == "current" else QFont.Weight.Normal)
+    text = step.get("label", "")
+    if step.get("count", 0) > 0 and number > 1:
+        text += f"\u00a0· {step['count']}"
+    return math.ceil(QFontMetricsF(font).horizontalAdvance(text)) + 2
+
+
 class StepTrail(QObject):
     """What AppHeader.qml shows; `activated` gives the key of a clicked step."""
 
@@ -54,7 +65,8 @@ class StepTrail(QObject):
 
     def set_steps(self, steps):
         family = QApplication.font().family()
-        steps = [dict(step, nudge=ink_nudge(str(number), family, 11)) for number, step in enumerate(steps, 1)]
+        steps = [dict(step, nudge=ink_nudge(str(number), family, 11), labelWidth=label_width(step, number, family))
+                 for number, step in enumerate(steps, 1)]
         if steps != self._steps:
             self._steps = steps
             self.stepsChanged.emit()

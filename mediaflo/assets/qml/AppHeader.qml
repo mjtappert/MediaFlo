@@ -6,11 +6,28 @@ Item {
     id: root
     implicitHeight: 44
 
+    // Each step is its circle and label, then a separator; when they will not all fit, only the current step keeps
+    // its label, and when even that is too wide the name goes too, leaving the logo.
+    function trailWidth(labels) {
+        var width = 0
+        for (var i = 0; i < header.steps.length; ++i) {
+            var step = header.steps[i]
+            width += 20 + (labels || step.state === "current" ? 7 + step.labelWidth : 0)
+            if (i < header.steps.length - 1)
+                width += 6 + separatorWidth + 6
+        }
+        return width
+    }
+    readonly property real separatorWidth: 14
+    readonly property bool compact: width < logo.width + 12 + title.implicitWidth + 30 + trailWidth(true)
+    readonly property bool tight: compact && width < logo.width + 12 + title.implicitWidth + 30 + trailWidth(false)
+
     Row {
         id: brand
         anchors.verticalCenter: parent.verticalCenter
         spacing: 12
         Image {
+            id: logo
             source: header.logo
             sourceSize: Qt.size(68, 68)
             width: 34; height: 34
@@ -18,6 +35,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+            id: title
+            visible: !root.tight
             text: header.title
             color: theme.text
             font.pixelSize: 24
@@ -29,7 +48,7 @@ Item {
 
     Row {
         objectName: "steps"
-        anchors { left: brand.right; leftMargin: 30; verticalCenter: parent.verticalCenter }
+        anchors { left: brand.right; leftMargin: root.tight ? 18 : 30; verticalCenter: parent.verticalCenter }
         spacing: 6
         Repeater {
             model: header.steps
@@ -39,10 +58,11 @@ Item {
                 required property int index
                 readonly property bool current: modelData.state === "current"
                 readonly property bool done: modelData.state === "done"
+                readonly property bool labelled: !root.compact || current
                 spacing: 6
 
                 Item {
-                    width: circle.width + label.implicitWidth + 7
+                    width: circle.width + (step.labelled ? label.implicitWidth + 7 : 0)
                     height: 28
                     Rectangle {
                         id: circle
@@ -68,6 +88,7 @@ Item {
                     }
                     Text {
                         id: label
+                        visible: step.labelled
                         anchors { left: circle.right; leftMargin: 7; verticalCenter: parent.verticalCenter }
                         textFormat: Text.StyledText
                         text: step.modelData.label + (step.modelData.count > 0 && step.index > 0
@@ -92,7 +113,8 @@ Item {
                     visible: step.index < header.steps.length - 1
                     text: "›"
                     anchors.verticalCenter: parent.verticalCenter
-                    leftPadding: 4; rightPadding: 4
+                    width: root.separatorWidth
+                    horizontalAlignment: Text.AlignHCenter
                     font.pixelSize: 16
                     color: theme.muted
                 }
