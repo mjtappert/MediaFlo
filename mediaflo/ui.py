@@ -709,13 +709,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.apply_queue_filter()
 
     def go_to_step(self, step):
-        """Show the files at a step of the trail: Add files opens the file picker; the others filter the list."""
+        """Show the files at a step of the trail: Add files opens the file picker; the others filter the list. A step
+        with no files does nothing, rather than empty the list."""
+        counts = self.group_counts()
         if step == "add":
             self.add_files()
         elif step == "review":
-            counts = self.group_counts()
-            self.show_filter("attention" if counts["attention"] and not counts["check"] else "check")
-        else:
+            if counts["check"] or counts["attention"]:
+                self.show_filter("attention" if counts["attention"] and not counts["check"] else "check")
+        elif counts.get(step):
             self.show_filter(step)
 
     def group_counts(self):
@@ -740,7 +742,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.steps.setText("&nbsp;&nbsp;›&nbsp;&nbsp;".join(parts))
         position = [key for key, _, _ in steps].index(current) if current else len(steps)
         self.header_view.trail.set_steps([
-            {"key": key, "label": words, "count": count,
+            {"key": key, "label": words, "count": count, "enabled": key == "add" or count > 0,
              "state": "current" if number == position else ("done" if number < position and counts["all"] else "")}
             for number, (key, words, count) in enumerate(steps)])
 

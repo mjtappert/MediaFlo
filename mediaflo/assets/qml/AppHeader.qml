@@ -56,7 +56,10 @@ Item {
                         Behavior on color { ColorAnimation { duration: 220 } }
                         Behavior on scale { NumberAnimation { duration: 90 } }
                         Text {
+                            // Moved so the digit's ink, not its line of text, is centred in the circle.
                             anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: step.modelData.nudge[0]
+                            anchors.verticalCenterOffset: step.modelData.nudge[1]
                             text: step.index + 1
                             font.pixelSize: 11
                             font.weight: Font.Bold
@@ -71,13 +74,15 @@ Item {
                                                        ? "&nbsp;<font color='" + theme.muted + "'>· " + step.modelData.count + "</font>" : "")
                         font.pixelSize: 13
                         font.weight: step.current ? Font.DemiBold : Font.Normal
-                        font.underline: click.containsMouse
-                        color: step.current || click.containsMouse ? theme.text : theme.muted
+                        font.underline: click.containsMouse && click.enabled
+                        color: step.current || (click.containsMouse && click.enabled) ? theme.text : theme.muted
                         Behavior on color { ColorAnimation { duration: 140 } }
                     }
                     MouseArea {
                         id: click
                         anchors.fill: parent
+                        // A step with no files has nothing to show.
+                        enabled: step.modelData.enabled
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: header.activate(step.modelData.key)

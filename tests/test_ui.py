@@ -2281,6 +2281,22 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
         self.assertEqual(dialog.options().default_language, "en")
 
+    def test_steps_without_files_cannot_empty_the_list(self):
+        self.window.items = [Item(path=Path(f"/tmp/Movie {number}.mp4")) for number in range(2)]
+        self.window.refresh()
+        steps = {step["key"]: step for step in self.window.header_view.trail.steps}
+        self.assertEqual(steps["match"]["state"], "current")
+        self.assertTrue(steps["match"]["enabled"])
+        self.assertFalse(steps["review"]["enabled"])
+        self.assertFalse(steps["ready"]["enabled"])
+
+        self.window.go_to_step("review")
+        self.window.go_to_step("ready")
+        self.assertTrue(self.window.filter_buttons["all"].isChecked())
+        self.window.go_to_step("match")
+        self.assertTrue(self.window.filter_buttons["match"].isChecked())
+        self.assertFalse(any(self.window.table.isRowHidden(row) for row in range(2)))
+
     def test_about_shows_version_and_current_release_notes(self):
         self.assertIn(__version__, self.window.windowTitle())
         self.assertFalse(self.window.windowIcon().isNull())
