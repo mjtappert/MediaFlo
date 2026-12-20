@@ -32,7 +32,22 @@ class QueueDelegate(QStyledItemDelegate):
         painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
         painter.restore()
         if pill is None and detail is None:
-            super().paint(painter, option, index)
+            alignment = index.data(Qt.ItemDataRole.TextAlignmentRole)
+            if alignment is None or not Qt.AlignmentFlag(int(alignment)) & Qt.AlignmentFlag.AlignRight:
+                super().paint(painter, option, index)
+                return
+            # A right-aligned value, such as a size, ends where its heading does, clear of the next column's pill.
+            view = QStyleOptionViewItem(option)
+            self.initStyleOption(view, index)
+            text = view.text
+            view.text = ""
+            option.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, option.widget)
+            painter.save()
+            painter.setFont(view.font)
+            painter.setPen(option.palette.color(QPalette.ColorRole.HighlightedText if option.state & QStyle.StateFlag.State_Selected
+                                                else QPalette.ColorRole.Text))
+            painter.drawText(option.rect.adjusted(10, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, text)
+            painter.restore()
             return
         view = QStyleOptionViewItem(option)
         self.initStyleOption(view, index)
@@ -275,6 +290,9 @@ class DropTable(ReorderableTable):
         self.setHorizontalHeaderLabels(["", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status"), tr("Size")])
         for column in range(self.columnCount()):
             self.horizontalHeaderItem(column).setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
+            # Headings line up with their cells: pills and names start at the left, sizes end at the right.
+            self.horizontalHeaderItem(column).setTextAlignment(
+                (Qt.AlignmentFlag.AlignRight if column == 5 else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

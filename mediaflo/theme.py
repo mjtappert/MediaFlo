@@ -3,8 +3,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QRectF, QTimer, Qt
-from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPixmap, QPolygon
+from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygon
 from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyleFactory, QWidget
 
 
@@ -144,13 +144,42 @@ def make_palette(background, foreground, accent, selection=None):
 
 
 class MenuStyle(QProxyStyle):
-    """Fusion, with menus and dropdown lists in see-through windows so their rounded corners show no square edges."""
+    """Fusion, with menus and dropdown lists in see-through windows so their rounded corners show no square edges,
+    and dialog button icons in the button text colour."""
 
     def polish(self, target):
         if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")):
             target.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             target.setWindowFlags(target.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         return super().polish(target)
+
+    # The text colour standard dialog icons are drawn in; the theme sets it.
+    icon_color = None
+
+    def standardIcon(self, icon, option=None, widget=None):
+        # The icon theme's Close, Cancel, OK, and other dialog icons are drawn in one colour, often near black, which
+        # hardly shows on a dark button; they take the colour of the button text instead.
+        result = super().standardIcon(icon, option, widget)
+        if self.icon_color is None or not icon.name.startswith("SP_Dialog") or result.isNull():
+            return result
+        tinted = QIcon()
+        for size in result.availableSizes() or [QSize(16, 16)]:
+            for ratio in (1.0, 2.0):
+                tinted.addPixmap(tinted_pixmap(result.pixmap(size, ratio), self.icon_color))
+        return tinted
+
+
+def tinted_pixmap(pixmap, color):
+    """`pixmap` with every visible pixel in `color`, keeping its shape and edges."""
+    tinted = QPixmap(pixmap.size())
+    tinted.setDevicePixelRatio(pixmap.devicePixelRatio())
+    tinted.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tinted)
+    painter.drawPixmap(0, 0, pixmap)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(tinted.rect(), color)
+    painter.end()
+    return tinted
 
 
 class ThemeController(QObject):
@@ -212,6 +241,9 @@ class ThemeController(QObject):
             palette = make_palette(QColor("#f1f3f6"), QColor("#202631"), QColor("#285db4"))
         else:
             palette = QPalette(self.system_palette)
+        style = self.app.style()
+        if isinstance(style, MenuStyle):
+            style.icon_color = QColor(palette.color(QPalette.ColorRole.ButtonText))
         self.app.setPalette(palette)
         self.app.setStyleSheet(self.stylesheet(palette))
 
@@ -352,7 +384,7 @@ class ThemeController(QObject):
             QTreeWidget#undoDetails::item {{ padding: 2px 4px; }}
             QListWidget#applySteps {{ border: 1px solid {border}; border-radius: 8px; background: {panel}; padding: 4px; }}
             QListWidget#applySteps::item {{ padding: 5px 6px; }}
-            QHeaderView#queueHeader::section {{ padding-left: 22px; padding-right: 14px; }}
+            QHeaderView#queueHeader::section {{ padding-left: 10px; padding-right: 14px; }}
             QCheckBox {{ spacing: 8px; }}
             QTabWidget#settingsTabs::pane {{ border: 1px solid {border}; border-radius: 6px; background: {panel}; }}
             QTabWidget#settingsTabs QTabBar::tab {{ padding: 9px 14px; border: 1px solid {border};
