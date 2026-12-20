@@ -90,7 +90,7 @@ FocusScope {
                         z: move.drag.active ? 3 : 1
 
                         Text {
-                            x: (heading.modelData.key === "size" ? heading.width - implicitWidth - 16 : 14) + heading.offset
+                            x: 14 + heading.offset
                             anchors.verticalCenter: parent.verticalCenter
                             text: heading.modelData.title.toUpperCase()
                             color: move.containsMouse || move.pressed ? theme.text : theme.muted
@@ -281,7 +281,7 @@ FocusScope {
                             }
                             Text {
                                 visible: cell.key === "size"
-                                anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                                anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
                                 text: row.size
                                 color: theme.text
                                 opacity: 0.8
@@ -292,24 +292,28 @@ FocusScope {
                             Item {
                                 visible: cell.key === "name"
                                 anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
+                                // Fast start always has its own slot at the right edge, so the bolts line up from row to row
+                                // whether or not a file has new images.
+                                Item {
+                                    id: boltSlot
+                                    width: 22; height: 22
+                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    Image {
+                                        anchors.fill: parent
+                                        visible: row.bolt !== ""
+                                        source: row.bolt !== "" ? bolts[row.bolt] : ""
+                                        sourceSize: Qt.size(44, 44)
+                                    }
+                                }
                                 Pill {
                                     id: imagesPill
                                     visible: row.images !== ""
-                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    anchors { right: boltSlot.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
                                     label: row.images
                                     level: row.imagesLevel
                                 }
-                                Image {
-                                    id: boltImage
-                                    visible: row.bolt !== ""
-                                    source: row.bolt !== "" ? bolts[row.bolt] : ""
-                                    width: 22; height: 22
-                                    sourceSize: Qt.size(44, 44)
-                                    anchors { right: imagesPill.visible ? imagesPill.left : parent.right
-                                              rightMargin: imagesPill.visible ? 10 : 0; verticalCenter: parent.verticalCenter }
-                                }
                                 Column {
-                                    anchors { left: parent.left; right: boltImage.visible ? boltImage.left : (imagesPill.visible ? imagesPill.left : parent.right)
+                                    anchors { left: parent.left; right: imagesPill.visible ? imagesPill.left : boltSlot.left
                                               rightMargin: 8; verticalCenter: parent.verticalCenter }
                                     spacing: 3
                                     Text {
