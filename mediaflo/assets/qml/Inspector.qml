@@ -163,10 +163,12 @@ Item {
                     width: parent.width
                     spacing: 12
                     Image {
+                        objectName: "matchPosterImage"
                         Layout.preferredWidth: 92
                         Layout.preferredHeight: 138
                         fillMode: Image.PreserveAspectFit
                         source: root.state.match.poster
+                        mipmap: true
                         Rectangle {
                             anchors.fill: parent
                             radius: 8
@@ -479,6 +481,7 @@ Item {
                         Layout.preferredHeight: Math.min(225, Layout.preferredWidth * 1.35)
                         source: root.state.artwork.preview
                         fillMode: Image.PreserveAspectFit
+                        mipmap: true
                         Rectangle {
                             anchors.fill: parent
                             radius: 8
@@ -695,13 +698,15 @@ Item {
                             enabled: root.state.enabled
                             onAccepted: review.changeSubtitle(modelData.index, "language", value)
                         }
-                        InspectorCheck {
+                        InspectorSwitch {
+                            objectName: "subtitleCaptionsSwitch"
                             label: qsTr("CC/SDH")
                             checked: modelData.captions
                             enabled: root.state.enabled
                             onToggled: review.changeSubtitle(modelData.index, "captions", String(checked))
                         }
-                        InspectorCheck {
+                        InspectorSwitch {
+                            objectName: "subtitleForcedSwitch"
                             label: qsTr("Forced")
                             checked: modelData.forced
                             enabled: root.state.enabled

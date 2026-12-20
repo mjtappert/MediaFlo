@@ -37,6 +37,14 @@ from .quick import QuickPanel
 from .review_view import ReviewBridge
 
 
+def sharp_thumbnail(pixmap, width, height, scale=3):
+    """`pixmap` fitted in width × height, with `scale` times the pixels so it stays sharp on high-DPI screens and when
+    the QML inspector shows it larger."""
+    thumbnail = pixmap.scaled(width * scale, height * scale, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    thumbnail.setDevicePixelRatio(scale)
+    return thumbnail
+
+
 class ReviewTabs:
     def build_inspector(self):
         self.review_controls = QWidget(self)
@@ -662,8 +670,10 @@ class ReviewTabs:
             pixmap = QPixmap()
             data = item.tmdb_artwork or item.existing_artwork_data
             if data and pixmap.loadFromData(data):
-                self.match_poster.setPixmap(pixmap.scaled(92, 138, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                self.match_poster_sharp = sharp_thumbnail(pixmap, 92, 138)
+                self.match_poster.setPixmap(self.match_poster_sharp)
             else:
+                self.match_poster_sharp = None
                 self.match_poster.clear()
                 self.match_poster.setText(tr("No image"))
         ordered = item.matched and item.kind == "tv" and bool(item.episode_order)
@@ -1149,6 +1159,7 @@ class ReviewTabs:
         if sidecar:
             for control in (self.artwork_mode, self.artwork_tmdb, self.artwork_local, self.artwork_frame):
                 control.setEnabled(False)
+            self.artwork_sharp = None
             self.artwork_label.clear()
             self.artwork_label.setText(tr("No artwork"))
             self.artwork_info.setText("")
@@ -1170,9 +1181,12 @@ class ReviewTabs:
             source = item.artwork_source or "Selected artwork"
         pixmap = QPixmap()
         if data and pixmap.loadFromData(data):
+            # The inspector's cover art is up to 170 × 225.
+            self.artwork_sharp = sharp_thumbnail(pixmap, 170, 225)
             self.artwork_label.setPixmap(pixmap.scaled(136, 136, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             source += tr("\n{v0} × {v1} pixels").format(v0=pixmap.width(), v1=pixmap.height())
         else:
+            self.artwork_sharp = None
             self.artwork_label.clear()
             self.artwork_label.setText("Preview unavailable" if data else "No artwork")
             if data:

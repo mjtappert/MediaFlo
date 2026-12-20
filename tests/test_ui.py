@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
+from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -338,7 +338,9 @@ class BatchWorkflowTests(unittest.TestCase):
 
         path = self.folder / "Movie.mp4"
         path.touch()
-        item = Item(path=path)
+        subtitle = self.folder / "Movie.en.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+        item = Item(path=path, filename=path.name)
         self.window.items = [item]
         self.window.current = item
         self.window.refresh()
@@ -386,6 +388,25 @@ class BatchWorkflowTests(unittest.TestCase):
             self.window.review_bridge.setTab(index)
             self.app.processEvents()
             self.assertEqual(self.window.review_bridge.state["tab"], index)
+
+        self.window.review_bridge.setTab(3)
+        self.app.processEvents()
+        captions = find_quick_item(self.window.inspector_view.root, "subtitleCaptionsSwitch")
+        forced = find_quick_item(self.window.inspector_view.root, "subtitleForcedSwitch")
+        self.assertIsNotNone(captions)
+        self.assertIsNotNone(forced)
+        self.assertGreater(captions.property("implicitWidth"), 75)
+        self.assertGreater(forced.property("implicitWidth"), 75)
+        self.window.review_bridge.changeSubtitle(0, "captions", "true")
+        self.window.review_bridge.changeSubtitle(0, "forced", "true")
+        self.window.review_bridge.sync()
+        self.app.processEvents()
+        self.assertTrue(item.subtitle_overrides[str(subtitle)]["captions"])
+        self.assertTrue(item.subtitle_overrides[str(subtitle)]["forced"])
+        captions = find_quick_item(self.window.inspector_view.root, "subtitleCaptionsSwitch")
+        forced = find_quick_item(self.window.inspector_view.root, "subtitleForcedSwitch")
+        self.assertTrue(captions.property("checked"))
+        self.assertTrue(forced.property("checked"))
 
         self.window.resize(1400, 850)
         self.window.review_bridge.setTab(1)
@@ -493,6 +514,31 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.load_current()
         self.app.processEvents()
         self.assertTrue(unmatch.property("enabled"))
+
+    def test_inspector_cover_and_poster_get_sharp_images_from_large_artwork(self):
+        image = QImage(2000, 3000, QImage.Format.Format_RGB32)
+        image.fill(QColor("#4a8"))
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        buffer.close()
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, kind="movie", filename="Movie (2020).mp4", matched=True, tmdb_id=1, match_source="tmdb")
+        item.tmdb_artwork = bytes(data)
+        item.tmdb_artwork_type = "poster"
+        self.window.items = [item]
+        self.window.current = item
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        self.window.review_bridge.setTab(2)
+        self.app.processEvents()
+        root = self.window.inspector_view.root
+        # Both are shown at up to 225 and 138 points tall, so a 3x copy keeps them sharp on high-DPI screens.
+        self.assertGreaterEqual(root.findChild(QQuickItem, "coverArtworkImage").property("sourceSize").height(), 600)
+        self.assertGreaterEqual(root.findChild(QQuickItem, "matchPosterImage").property("sourceSize").height(), 400)
 
     def test_artwork_tile_actions_wrap_in_narrow_inspector(self):
         from PySide6.QtQuickWidgets import QQuickWidget
@@ -2342,9 +2388,6 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_a_template_with_video_details_is_filled_in_after_matching(self):
         self.window.settings.setValue("naming/movie_template", "{title} ({year}) [{resolution} {audio} {channels}]")
         movie = Item(path=self.folder / "Movie.mp4", query="Movie", filename="Movie.mp4")
-        self.window.items = [movie]
-        self.window.refresh()
-        self.window.table.selectRow(0)
         details = {"resolution": "1080p", "codec": "H264", "hdr": "", "audio": "DTS-HD MA", "channels": "7.1"}
         with patch("mediaflo.core.TMDB.search", return_value=[{"id": 1, "title": "Movie", "release_date": "2020-01-01"}]), \
              patch("mediaflo.core.TMDB.details", return_value=({"title": "Movie", "date": "2020-01-01"}, None)), \
@@ -2352,6 +2395,10 @@ class BatchWorkflowTests(unittest.TestCase):
              patch("mediaflo.core.TMDB.artwork", return_value=(None, "")), \
              patch("mediaflo.ui_naming.read_media_details", return_value=details), \
              patch("mediaflo.ui_review.read_media_details", return_value=details):
+            # Selecting the file starts the Match tab's own detail read, so it must already be faked.
+            self.window.items = [movie]
+            self.window.refresh()
+            self.window.table.selectRow(0)
             # The Match tab also reads the selected file's details in the background; both reads give the same answer, so
             # whichever finishes first, the name is built from them.
             self.window.match_all()

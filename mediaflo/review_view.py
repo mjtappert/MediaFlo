@@ -73,7 +73,8 @@ class ReviewBridge(QObject):
                 "locked": w.locks[key].isChecked(), "lockEnabled": w.locks[key].isEnabled(),
             })
 
-        artwork = w.artwork_label.pixmap()
+        # QLabel.pixmap() gives a copy scaled to the screen, so QML is given the sharper thumbnail kept beside it.
+        artwork = getattr(w, "artwork_sharp", None)
         art_tiles = []
         for key, tile in w.poster_rows.items():
             art_tiles.append({
@@ -114,7 +115,7 @@ class ReviewBridge(QObject):
             "lock": self.banner(w.lock_banner),
             "match": {
                 "banner": self.banner(w.match_banner), "matched": item.matched, "title": title,
-                "meta": meta, "overview": w.match_overview.text(), "poster": self.image("match-poster", w.match_poster.pixmap()),
+                "meta": meta, "overview": w.match_overview.text(), "poster": self.image("match-poster", getattr(w, "match_poster_sharp", None)),
                 "episodeOrder": w.episode_order_label.text(), "query": w.query.text(),
                 "kind": w.kind.currentData(), "season": w.season.value(), "episode": w.episode.value(),
                 "episodeVisible": w.kind.currentData() == "tv", "fileSummary": w.file_summary.text(),
