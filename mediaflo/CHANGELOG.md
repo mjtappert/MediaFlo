@@ -13,6 +13,7 @@
 - **Back after the 1.11.0 redesign.** **Settings → About** shows the TMDB, TheTVDB, and TVmaze logos beside their credits again, and the Tools list marks each program green when it is available and red when it is missing.
 - **"None" in the Subtitles column.** Files with no subtitles show a grey **None** badge again, so an empty cell no longer looks like information that has not loaded yet.
 - **Compare tracks opens without a focus outline.** The first option no longer opens outlined; the outline shows when you move to an option with Tab, and Tab now moves straight from one option to the next.
+- **Smaller downloads.** Since the 1.11.0 redesign, the installers and packages had bundled every Qt Quick module, including a copy of Chromium MediaFlo never uses, which roughly doubled their size. They now carry only the modules MediaFlo's windows need, and each build checks that every window still loads.
 
 ## 1.11.2
 

@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 LAUNCHERS = HERE.parent / "windows"
+HOOKS = HERE.parent / "pyinstaller_hooks"
 BUILD = ROOT / "build" / "macos"
 DIST = ROOT / "dist"
 FFMPEG = ROOT / "mediaflo" / "vendor" / "ffprobe" / "macos-arm64"
@@ -67,7 +68,9 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
-              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"])
+              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"],
+              # Bundles only the QML modules MediaFlo uses.
+              hookspath=[{str(HOOKS)!r}])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)
 cli = Analysis([{str(LAUNCHERS / "cli.py")!r}], **common)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r}, console=False,

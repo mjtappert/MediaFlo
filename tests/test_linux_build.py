@@ -9,12 +9,18 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QLibraryInfo
 from PySide6.QtWidgets import QApplication
+
+from mediaflo.quick import qml_errors
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("linux_build", ROOT / "packaging" / "linux" / "build.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
+spec = importlib.util.spec_from_file_location("qml_modules", ROOT / "packaging" / "qml_modules.py")
+qml_modules = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qml_modules)
 
 
 class LinuxBuildTests(unittest.TestCase):
@@ -35,6 +41,21 @@ class LinuxBuildTests(unittest.TestCase):
         self.assertIn('name="MediaFlo"', text)
         self.assertIn('name="mediaflo-cli"', text)
         self.assertIn('copy_metadata("keyring")', text)
+        self.assertIn(f"hookspath=[{str(ROOT / 'packaging' / 'pyinstaller_hooks')!r}]", text)
+
+    def test_only_the_qml_modules_mediaflo_uses_are_bundled(self):
+        qml = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath))
+        modules = {".".join(path.parent.relative_to(qml).parts) for path in qml_modules.needed_modules(qml)}
+        self.assertLessEqual({"QtQuick.Controls.Fusion", "QtQuick.Controls.Basic", "QtQuick.Layouts", "Qt.labs.qmlmodels"}, modules)
+        self.assertFalse({name for name in modules if name.startswith(("QtWebEngine", "QtQuick3D", "QtQuick.Controls.Material"))})
+
+    def test_the_smoke_test_reports_qml_that_cannot_find_its_modules(self):
+        self.assertEqual(qml_errors(), [])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "Broken.qml").write_text("import QtQuick\nimport MediaFloMissingModule\nItem {}\n", encoding="utf-8")
+            errors = qml_errors(folder)
+        self.assertTrue(errors)
+        self.assertIn("MediaFloMissingModule", errors[0])
 
     def test_ffmpeg_is_copied_with_its_library_links(self):
         with tempfile.TemporaryDirectory() as folder:

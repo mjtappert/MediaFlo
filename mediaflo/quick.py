@@ -128,6 +128,21 @@ class QuickPanel(QQuickWidget):
         return super().event(event)
 
 
+def qml_errors(folder=QML_DIR):
+    """Compile every QML file under `folder` as the panels would, and return the errors, such as a module the packaged
+    app left out. Nothing is shown."""
+    from PySide6.QtQml import QQmlComponent, QQmlEngine
+    if QQuickStyle.name() != "MediaFlo":
+        QQuickStyle.setStyle("MediaFlo")
+    engine = QQmlEngine()
+    engine.addImportPath(str(STYLE_DIR))
+    errors = []
+    for path in sorted(Path(folder).rglob("*.qml")):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(path)))
+        errors += [error.toString() for error in component.errors()]
+    return errors
+
+
 class QuickDialog(QDialog):
     """A dialog drawn entirely in QML. The Python class keeps the dialog's logic and its interface to callers; QML
     gets the dialog as `dialog`, its translated text as `words`, and whatever models the subclass passes to show().
