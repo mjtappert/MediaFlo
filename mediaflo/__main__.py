@@ -59,10 +59,13 @@ def smoke_test(report):
     # Subtitle spellchecking needs the word lists bundled with the spellchecker.
     from .subtitle_cleanup import spelling_dictionary
     found["spelling"] = spelling_dictionary("en") is not None
+    # Every panel's QML compiles with the Qt Quick modules that were bundled.
+    from .quick import qml_errors
+    found["qml_errors"] = qml_errors()
     window.close()
     with open(report, "w", encoding="utf-8") as output:
         json.dump(found, output, indent=1)
-    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] else 1
+    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and not found["qml_errors"] else 1
 
 
 def main():

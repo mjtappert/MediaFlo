@@ -92,8 +92,10 @@ Item {
                             visible: root.currentTab === index
                         }
                         MouseArea {
+                            objectName: "inspectorTab" + index
                             anchors.fill: parent
-                            enabled: root.ui.enabled
+                            // Tabs stay usable while the file is being written, so its pending changes can be viewed.
+                            enabled: root.ui.hasItem === true
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: review.setTab(index)
                         }
@@ -312,7 +314,8 @@ Item {
                     InspectorButton {
                         id: searchButton
                         objectName: "matchSearchButton"
-                        label: qsTr("Search again…")
+                        label: qsTr("Search again")
+                        iconName: "search"
                         primary: true
                         enabled: root.ui.enabled
                         onClicked: {
@@ -341,8 +344,8 @@ Item {
                 Flow {
                     width: parent.width
                     spacing: 8
-                    InspectorButton { label: qsTr("Media properties…"); enabled: root.ui.enabled && root.ui.match.propertiesEnabled; onClicked: review.showProperties() }
-                    InspectorButton { label: qsTr("Audio languages…"); enabled: root.ui.enabled && root.ui.match.audioLanguagesEnabled; onClicked: review.audioLanguages() }
+                    InspectorButton { label: qsTr("Media properties"); iconName: "info"; enabled: root.ui.enabled && root.ui.match.propertiesEnabled; onClicked: review.showProperties() }
+                    InspectorButton { label: qsTr("Audio languages"); iconName: "audio"; enabled: root.ui.enabled && root.ui.match.audioLanguagesEnabled; onClicked: review.audioLanguages() }
                     InspectorButton { label: qsTr("Tracks ▾"); enabled: root.ui.enabled && root.ui.match.tracksEnabled; onClicked: review.showTracks() }
                 }
             }
@@ -468,10 +471,16 @@ Item {
                             Text {
                                 visible: modelData.note !== ""
                                 width: parent.width
-                                text: modelData.note
+                                text: modelData.noteLink || modelData.note
+                                textFormat: modelData.noteLink ? Text.RichText : Text.PlainText
                                 color: theme.muted
+                                linkColor: theme.accent
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
+                                onLinkActivated: link => review.openLink(link)
+                                HoverHandler {
+                                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                }
                             }
                         }
                     }
@@ -584,9 +593,9 @@ Item {
                             Layout.fillWidth: true
                             width: parent.width
                             spacing: 6
-                            InspectorButton { label: qsTr("Browse matched art…"); enabled: root.ui.enabled && root.ui.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
-                            InspectorButton { label: qsTr("Choose file…"); enabled: root.ui.enabled && root.ui.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
-                            InspectorButton { label: qsTr("Grab frame…"); enabled: root.ui.enabled && root.ui.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
+                            InspectorButton { label: qsTr("Browse matched art"); iconName: "image"; enabled: root.ui.enabled && root.ui.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
+                            InspectorButton { label: qsTr("Choose file"); iconName: "folder"; enabled: root.ui.enabled && root.ui.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
+                            InspectorButton { label: qsTr("Grab frame"); iconName: "camera"; enabled: root.ui.enabled && root.ui.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
                         }
                         SettingsToggle {
                             objectName: "coverSidecarToggle"
@@ -633,7 +642,8 @@ Item {
                     visible: root.ui.artwork.posterSetsShown
                     InspectorButton {
                         objectName: "importPosterSet"
-                        label: qsTr("Import poster set…")
+                        label: qsTr("Import poster set")
+                        iconName: "import"
                         enabled: root.ui.enabled && root.ui.artwork.importEnabled
                         onClicked: review.importPosterSet()
                     }

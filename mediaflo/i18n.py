@@ -43,14 +43,40 @@ def register(english, french):
 
 FRENCH.update({
     "MediaFlo logo": "Logo de MediaFlo",
-    "Organize your movies and TV, one review at a time.": "Organisez vos films et séries, une révision à la fois.",
     "Settings": "Paramètres",
     "Open settings (Ctrl+,)": "Ouvrir les paramètres (Ctrl+,)",
     "Open Settings": "Ouvrir les paramètres",
-    "Save artwork sidecar": "Enregistrer l'image d'accompagnement",
+    "App": "Application",
+    "Media workflow": "Traitement des médias",
+    "Automation & history": "Automatisation et historique",
+    "Help": "Aide",
+    "Matching & metadata": "Recherche et métadonnées",
+    "Where titles and details come from, and how MediaFlo matches your files.":
+        "D'où viennent les titres et les détails, et comment MediaFlo associe vos fichiers.",
+    "Providers & API keys": "Sources et clés API",
+    "TV matching": "Association des épisodes",
+    "Language & region": "Langue et région",
+    "Saving files": "Enregistrement",
+    "Destination & folders": "Destination et dossiers",
+    "Writing & sidecars": "Écriture et fichiers annexes",
+    "Which images MediaFlo picks, and how it names and saves them.":
+        "Quelles images MediaFlo choisit, et comment il les nomme et les enregistre.",
+    "Find artwork": "Recherche d'images",
+    "Artwork language": "Langue des images",
+    "Choose which images to save for Plex, Jellyfin, and Kodi® when applying files. Existing images are kept unless you pick a replacement on the Artwork tab.":
+        "Choisissez les images à enregistrer pour Plex, Jellyfin et Kodi® lors de l'application. Les images existantes sont conservées, sauf si vous choisissez de les remplacer dans l'onglet Images.",
+    "Choose a naming preset or edit a name below. Automation uses the same names.":
+        "Choisissez un modèle de nommage ou modifiez un nom ci-dessous. L'automatisation utilise les mêmes noms.",
+    "Supported by {v0}.": "Pris en charge par {v0}.",
+    "For TV in a show folder. The naming preset determines where the season poster goes.":
+        "Pour les séries rangées dans un dossier de série. Le modèle de nommage détermine où placer l'affiche de saison.",
+    "Omit the extension. Use {season} or {season:02d} for the season number and {season_folder}/ to save in the season folder. Movies sharing a folder get their video filename as a prefix.":
+        "Omettez l'extension. Utilisez {season} ou {season:02d} pour le numéro de saison et {season_folder}/ pour enregistrer dans le dossier de saison. Pour les films qui partagent un dossier, le nom du fichier vidéo est ajouté en préfixe.",
+    "Search settings": "Rechercher un réglage",
+    "Search results": "Résultats de recherche",
+    "Clear search": "Effacer la recherche",
+    "No settings found.": "Aucun réglage trouvé.",
     'Also save the image beside the file, replacing any sidecar with the same name.': "Enregistrer aussi l'image à côté du fichier, en remplaçant toute image annexe du même nom.",
-    "Apply checked files": "Appliquer les fichiers cochés",
-    "Write the checked files (Ctrl+Return)": "Écrire les fichiers cochés (Ctrl+Entrée)",
     "Cancel": "Annuler",
     "Add ▾": "Ajouter ▾",
     'Add files (Ctrl+O) or scan a folder (Ctrl+Shift+O)': 'Ajouter des fichiers (Ctrl+O) ou analyser un dossier (Ctrl+Maj+O)',
@@ -61,7 +87,6 @@ FRENCH.update({
     'Clear the list. Files on disk are not touched.': 'Vider la liste. Les fichiers sur le disque ne sont pas touchés.',
     "Batch rename…": "Renommer en lot…",
     "More ▾": "Plus ▾",
-    "Clear the queue or batch rename the checked files": "Vider la liste ou renommer en lot les fichiers cochés",
     "Sort the list. Drag a row or use the row menu to move it.": "Trier la liste. Faites glisser une ligne ou utilisez son menu pour la déplacer.",
     'Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder.': 'Déposez ici des vidéos, sous-titres, vignettes ou dossiers. Faites glisser les lignes pour les réordonner.',
     "Match": "Correspondance",
@@ -71,8 +96,6 @@ FRENCH.update({
     "File review": "Vérification du fichier",
     "Select a file to review": "Sélectionnez un fichier à vérifier",
     'Select a file to review its match, metadata, artwork, and subtitles.': 'Sélectionnez un fichier pour vérifier sa correspondance, ses métadonnées, son illustration et ses sous-titres.',
-    "Choose matches for the selected files, or match every unmatched file at once. Nothing is written until you apply the files.":
-        "Choisissez les correspondances des fichiers sélectionnés, ou associez d'un coup tous les fichiers non associés. Rien n'est écrit avant que vous n'appliquiez les fichiers.",
     "Movie": "Film",
     "TV episode": "Épisode de série",
     "Movie or series title": "Titre du film ou de la série",
@@ -85,26 +108,21 @@ FRENCH.update({
     "Clear the match and go back to the file's own name and tags.": 'Retirer la correspondance et revenir au nom et aux balises du fichier.',
     "Media properties": "Propriétés du média",
     "Inspect the selected file's video, audio, and subtitle tracks.": "Examiner les pistes vidéo, audio et de sous-titres du fichier sélectionné.",
-    "Changed fields are outlined. Keep existing preserves a field's embedded value; ↺ returns it to the proposed value.":
-        "Les champs modifiés sont encadrés. « Conserver l'existant » garde la valeur intégrée d'un champ ; ↺ la remplace par la valeur proposée.",
     "Proposed filename": "Nom de fichier proposé",
     "Filename": "Nom de fichier",
     "No artwork": "Aucune image",
     "Matched image uses the match's poster or still. Remove deletes the embedded artwork on apply, but not sidecar images.": "Image de la correspondance utilise son affiche ou son image d'épisode. Retirer supprime l'illustration intégrée à l'application, mais pas les images annexes.",
-    "Browse artwork…": "Parcourir les images…",
     'Choose a poster or episode image from the matched source.': "Choisir une affiche ou une image d'épisode de la source de la correspondance.",
     "Choose file…": "Choisir un fichier…",
     "Choose a JPEG or PNG image from your computer.": "Choisir une image JPEG ou PNG sur votre ordinateur.",
     "Keep existing artwork": "Conserver les images existantes",
     "Keep the video's embedded artwork, whatever is selected here.": "Garder l'illustration intégrée à la vidéo, quel que soit le choix ici.",
-    "Rename matching subtitles for all checked videos": "Renommer les sous-titres correspondants pour toutes les vidéos cochées",
     "Update available": "Mise à jour disponible",
     "Download update": "Télécharger la mise à jour",
     "Release page": "Page de la version",
     "Later": "Plus tard",
     "Update downloaded": "Mise à jour téléchargée",
-    'Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVmaze searches TV without one.': 'Ajoutez une clé TMDB ou TheTVDB dans Paramètres → Métadonnées pour chercher des films. TVmaze cherche les séries sans clé.',
-    "Check or uncheck": "Cocher ou décocher",
+    'Add a TMDB or TheTVDB key in Settings → Matching & metadata to search movies. TVmaze searches TV without one.': 'Ajoutez une clé TMDB ou TheTVDB dans Paramètres → Recherche et métadonnées pour chercher des films. TVmaze cherche les séries sans clé.',
     "Move up": "Monter",
     "Move down": "Descendre",
     "Remove from list": "Retirer de la liste",
@@ -112,15 +130,12 @@ FRENCH.update({
     "Sort:": "Trier :",
     "Reset to the proposed value": "Revenir à la valeur proposée",
     "Keep existing": "Conserver l'existant",
-    "Preserve this field's current embedded value, even if it is empty.": "Conserver la valeur intégrée actuelle de ce champ, même si elle est vide.",
     "Update check failed": "Échec de la vérification des mises à jour",
     "Subtitles not linked yet": "Sous-titres pas encore associés",
     "Could not read some files": "Impossible de lire certains fichiers",
     "No files in the list": "Aucun fichier dans la liste",
     "Nothing selected": "Aucune sélection",
-    "Check the files you want to rename.": "Cochez les fichiers à renommer.",
     "Renamed {v0} of {v1} files.": "{v0} fichier(s) sur {v1} renommé(s).",
-    "Not matched yet. Choose Match selected to find results.": "Pas encore associé. Choisissez « Associer la sélection » pour trouver des résultats.",
     "Local image: {v0}": "Image locale : {v0}",
     "API key needed": "Clé API requise",
     "No alternative artwork is available for this title.": "Aucune autre image n'est disponible pour ce titre.",
@@ -132,8 +147,6 @@ FRENCH.update({
         "{v0}{v1} fichier(s) sur {v2} associé(s). Vérifiez chaque correspondance et ses sous-titres avant d'appliquer.",
     "Unmatch file": "Dissocier le fichier",
     'Remove this match? The filename, tags, and artwork go back to what is in the file, and your edits are discarded.': "Retirer cette correspondance ? Le nom, les balises et l'illustration reviennent à ceux du fichier, et vos modifications sont abandonnées.",
-    "Check the files you want to apply.": "Cochez les fichiers à appliquer.",
-    "Apply changes": "Appliquer les modifications",
     "Completed {v0} of {v1} files.": "{v0} fichier(s) sur {v1} traité(s).",
     "Please wait for the current operation to finish.": "Veuillez attendre la fin de l'opération en cours.",
     "Unwritten changes": "Modifications non écrites",
@@ -155,7 +168,6 @@ FRENCH.update({
     " · {v0} to check": " · {v0} à vérifier",
     "\n{v0} × {v1} pixels": "\n{v0} × {v1} pixels",
     "Invalid artwork": "Image non valide",
-    " · {v0} need attention before this file can be renamed": " · {v0} nécessitent une attention avant le renommage de ce fichier",
     "Remove files": "Retirer les fichiers",
     "Remove the selected files and discard their unwritten changes? The files on disk are not changed.":
         "Retirer les fichiers sélectionnés et abandonner leurs modifications non écrites ? Les fichiers sur le disque ne sont pas modifiés.",
@@ -165,28 +177,22 @@ FRENCH.update({
     "{v0} only": "{v0} uniquement",
     "Reset {v0}": "Réinitialiser {v0}",
     "MediaFlo could not check for updates: {v0}": "MediaFlo n'a pas pu vérifier les mises à jour : {v0}",
-    "{v0} checked": "{v0} coché(s)",
-    "Matched to {v0}{v1} · {v2}.": "Associé à {v0}{v1} · {v2}.",
-    "Browse {v0} artwork…": "Parcourir les images {v0}…",
-    "Add your {v0} API key in Settings first.": "Ajoutez d'abord votre clé API {v0} dans les paramètres.",
     "Overwrite artwork?": "Remplacer les images ?",
     "{v0}: {v1}": "{v0} : {v1}",
     "You have the latest version ({v0}).": "Vous avez la dernière version ({v0}).",
     "Could not inspect subtitles: {v0}": "Impossible d'analyser les sous-titres : {v0}",
     'Every file is already matched. Match all {v0} again? Current matches and unapplied edits are replaced.': 'Tous les fichiers ont déjà une correspondance. Rechercher à nouveau les {v0} ? Les correspondances et modifications non appliquées sont remplacées.',
-    "Add your {v0} API key in Settings → Metadata first.": "Ajoutez d'abord votre clé API {v0} dans Paramètres → Métadonnées.",
+    "Add your {v0} API key in Settings → Matching & metadata first.": "Ajoutez d'abord votre clé API {v0} dans Paramètres → Recherche et métadonnées.",
     "⚠ {v0} linked, needs attention": "⚠ {v0} associé(s), attention requise",
     "✓ {v0} linked": "✓ {v0} associé(s)",
     "Matched to “{v0}”. Confirm it is correct.": "Associé à « {v0} ». Confirmez qu'il est correct.",
     "Choose artwork": "Choisir une image",
-    "Choose an image": "Choisir une image",
     "All languages": "Toutes les langues",
     "Select an image to preview it at full resolution": "Sélectionnez une image pour l'afficher en pleine résolution",
     "Use this image": "Utiliser cette image",
     "Downloading the full-resolution image…": "Téléchargement de l'image en pleine résolution…",
     "Sort files": "Trier les fichiers",
     "Batch rename files": "Renommer des fichiers en lot",
-    "Rename checked files": "Renommer les fichiers cochés",
     'Files are numbered in the order shown. Leave out the extension; each file keeps its own. Tags are not changed.': "Les fichiers sont numérotés dans l'ordre affiché. Omettez l'extension ; chaque fichier garde la sienne. Les balises ne changent pas.",
     "Example: {v0} - S01E<Inc Nr:01>": "Exemple : {v0} - S01E<Inc Nr:01>",
     "Insert counter": "Insérer un compteur",
@@ -195,7 +201,6 @@ FRENCH.update({
     'Drag rows or use Move up/down to reorder. Counters follow the new order.': 'Faites glisser les lignes ou utilisez Monter/Descendre. Les compteurs suivent le nouvel ordre.',
     "Rename files": "Renommer les fichiers",
     "MediaFlo settings": "Paramètres de MediaFlo",
-    "Customize how MediaFlo looks and handles your files.": "Personnalisez l'apparence de MediaFlo et la gestion de vos fichiers.",
     "Theme": "Thème",
     "Appearance": "Apparence",
     "Interface language": "Langue de l'interface",
@@ -205,14 +210,8 @@ FRENCH.update({
     "Follow system": "Suivre le système",
     "Save location": "Dossier d'enregistrement",
     "Original folder (default)": "Dossier d'origine (par défaut)",
-    "Browse…": "Parcourir…",
-    "Organize TV into show and season folders": "Organiser les séries en dossiers de série et de saison",
-    "Matched TV: Show Name (Year) / Season 01. If the year is unknown, the show folder has no year. Movies go directly in the save location. Leave the location blank to save beside the original; organizing TV requires a save location. Batch rename stays in the original folder.":
-        "Séries associées : Nom de la série (Année) / Saison 01. Si l'année est inconnue, le dossier de la série n'en a pas. Les films vont directement dans le dossier d'enregistrement. Laissez le dossier vide pour enregistrer à côté de l'original ; organiser les séries demande un dossier d'enregistrement. Le renommage en lot reste dans le dossier d'origine.",
     "Release tags": "Étiquettes de version",
     "Keep release tags such as 1080p, 4K, or pt1 in new filenames": "Conserver les étiquettes de version comme 1080p, 4K ou pt1 dans les nouveaux noms de fichier",
-    "When off, new names follow your templates exactly, and Labels adds back what you want. When on, tags found in the old name, including bracketed ones such as [H265], follow the new one, for example Dune (2021).1080p.mp4. They are left out of the title search either way.":
-        "Désactivé, les nouveaux noms suivent exactement vos modèles, et Libellés rajoute ce que vous voulez. Activé, les étiquettes trouvées dans l'ancien nom, y compris celles entre crochets comme [H265], suivent le nouveau, par exemple Dune (2021).1080p.mp4. Elles sont exclues de la recherche du titre dans les deux cas.",
     "{v0} selected file has a different number of subtitles named this way, so it was left alone.":
         "{v0} fichier sélectionné a un nombre différent de sous-titres nommés ainsi ; il n'a pas été modifié.",
     "{v0} selected files have a different number of subtitles named this way, so they were left alone.":
@@ -225,10 +224,7 @@ FRENCH.update({
     "Closed captions or SDH for {v0}": "Sous-titres pour sourds et malentendants pour {v0}",
     "Language of {v0}": "Langue de {v0}",
     "A two- or three-letter language code, such as en or fr": "Un code de langue de deux ou trois lettres, comme en ou fr",
-    'Save artwork as an image file beside each checked video': "Enregistrer l'illustration comme fichier image à côté de chaque vidéo cochée",
     "Select a file to see its subtitles.": "Sélectionnez un fichier pour voir ses sous-titres.",
-    "If a subtitle's language or CC/SDH was read wrongly, change it on its card.": "Si la langue ou le marquage CC/SDH d'un sous-titre a été mal lu, modifiez-le sur sa fiche.",
-    '{v0} files are selected: a language or CC/SDH change below also applies to their subtitles named the same way.': "{v0} fichiers sont sélectionnés : une modification de langue ou de CC/SDH ci-dessous s'applique aussi à leurs sous-titres nommés de la même façon.",
     "Name is already right": "Le nom est déjà correct",
     "Will rename": "Sera renommé",
     "Needs attention": "À vérifier",
@@ -261,7 +257,6 @@ FRENCH.update({
     "Done, with warnings": "Terminé, avec avertissements",
     "Match failed": "Échec de l'association",
     "Search again": "Relancer la recherche",
-    "1 Add files  ›  2 Match  ›  3 Review names, artwork, and subtitles  ›  4 Apply": "1 Ajouter  ›  2 Associer  ›  3 Vérifier noms, images et sous-titres  ›  4 Appliquer",
     "Undo…": "Annuler…",
     "Undo changes MediaFlo made to files": "Annuler les modifications faites aux fichiers par MediaFlo",
     "Hide this until MediaFlo is opened again": "Masquer jusqu'à la prochaine ouverture de MediaFlo",
@@ -275,13 +270,9 @@ FRENCH.update({
     "not matched yet": "pas encore associé",
     "Could not inspect": "Inspection impossible",
     "Match it to propose a new name": "Associez-le pour proposer un nouveau nom",
-    "⚠ {v0} checked file has subtitles that need attention": "⚠ {v0} fichier coché a des sous-titres à vérifier",
-    "⚠ {v0} checked files have subtitles that need attention": "⚠ {v0} fichiers cochés ont des sous-titres à vérifier",
     "matched to {v0} {v1}": "associé à {v0} {v1}",
     "was {v0}": "avant : {v0}",
     "All": "Tous",
-    "Checked files are written when you press Apply. Drag the heading to reorder columns; drag its edge to change the width.": "Les fichiers cochés sont écrits quand vous appuyez sur Appliquer. Faites glisser l'en-tête pour réordonner les colonnes ; faites glisser son bord pour changer la largeur.",
-    "How MediaFlo looks.": "L'apparence de MediaFlo.",
     "General": "Général",
     "Show original in folder": "Afficher l'original dans son dossier",
     "Open destination folder": "Ouvrir le dossier de destination",
@@ -310,12 +301,10 @@ FRENCH.update({
         "Ce que contient la liste à l'ouverture de MediaFlo, et une fois les fichiers appliqués.",
     "Where files go": "Destination des fichiers",
     'Leave blank to keep files where they are. Batch rename always stays in the original folder.': "Laissez vide pour garder les fichiers où ils sont. Le renommage par lot reste toujours dans le dossier d'origine.",
-    'Show Name (Year) / Season 01. Needs a save location.': "Nom de la série (Année) / Season 01. Demande un emplacement d'enregistrement.",
     "What is written": "Ce qui est écrit",
     'Faster and needs no extra disk space. The changed part is backed up while writing.': "Plus rapide, sans espace disque supplémentaire. La partie modifiée est sauvegardée pendant l'écriture.",
     "A small XML file beside each video with its title, plot, content rating, and ID.": "Un petit fichier XML à côté de chaque vidéo avec son titre, son résumé, sa classification et son identifiant.",
     "Saves the title, plot, content rating, and ID in an XML file beside each video.": "Enregistre le titre, le résumé, la classification et l'identifiant dans un fichier XML à côté de chaque vidéo.",
-    'Saved in the show folder when known. Existing posters are kept unless you pick one in the Artwork tab.': "Enregistrées dans le dossier de la série s'il est connu. Les affiches existantes sont gardées sauf si vous en choisissez une dans l'onglet Images.",
     'Where applied files go, and what is saved with them.': 'Où vont les fichiers appliqués, et ce qui est enregistré avec eux.',
     "Fields in braces are filled in for each file. Leave a box empty to use the default.": "Les champs entre accolades sont remplis pour chaque fichier. Laissez une case vide pour la valeur par défaut.",
     "Example": "Exemple",
@@ -331,7 +320,6 @@ FRENCH.update({
     "How new filenames are built after a file is matched.": "Comment les nouveaux noms de fichier sont construits après l'association.",
     "Used when neither a subtitle's name nor its text shows its language. Without it, that video is not applied. Each subtitle's card can also set it.": "Utilisée quand ni le nom ni le texte d'un sous-titre n'indiquent sa langue. Sans elle, la vidéo n'est pas appliquée. La fiche de chaque sous-titre peut aussi la définir.",
     "How subtitles linked to each video are renamed with it.": "Comment les sous-titres associés à chaque vidéo sont renommés avec elle.",
-    "How cover images are saved beside your videos.": "Comment les illustrations sont enregistrées à côté de vos vidéos.",
     'All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties.': "Toutes les sources avec une clé sont interrogées, plus TVmaze. La source préférée apparaît en premier et l'emporte en cas d'égalité.",
     "TMDB can also find an episode from its title; the others match by season and episode number.": "TMDB peut aussi trouver un épisode par son titre ; les autres associent par numéro de saison et d'épisode.",
     "Country affects TMDB search results and content ratings; TVmaze and TheTVDB do not offer languages or countries.": "Le pays influence les résultats de recherche et les classifications TMDB ; TVmaze et TheTVDB ne proposent ni langues ni pays.",
@@ -339,7 +327,6 @@ FRENCH.update({
     "API keys": "Clés d'API",
     "Use your API key, not the API Read Access Token.": "Utilisez votre clé d'API, pas le jeton d'accès en lecture.",
     "Create a project key at thetvdb.com.": "Créez une clé de projet sur thetvdb.com.",
-    "Where titles, episode details, and artwork come from.": "D'où viennent les titres, les détails des épisodes et les illustrations.",
     "Credits and disclaimer": "Crédits et avertissement",
     "Changes apply when you save.": "Les modifications s'appliquent à l'enregistrement.",
     "Keys are stored in the {v0}.": "Les clés sont stockées dans {v0}.",
@@ -359,7 +346,6 @@ FRENCH.update({
     "Change these and search again if the match is wrong.": "Modifiez-les et relancez la recherche si l'association est fausse.",
     "Type": "Type",
     "Episode": "Épisode",
-    "Search again…": "Rechercher à nouveau…",
     "Media properties…": "Propriétés du média…",
     "Compare tracks…": "Comparer les pistes…",
     "Name": "Nom",
@@ -369,13 +355,11 @@ FRENCH.update({
     "Keep": "Garder",
     "Keep the file's current value for this field, even if empty.": 'Garder la valeur actuelle du fichier pour ce champ, même vide.',
     "The last match did not work": "La dernière association a échoué",
-    "Open Media properties for the video, audio, and subtitle tracks.": "Ouvrez Propriétés du média pour les pistes vidéo, audio et sous-titres.",
     "The file's tags stay as they are": "Les étiquettes du fichier restent inchangées",
     "Edit a field to change it, or match the file to fill them in.": "Modifiez un champ pour le changer, ou associez le fichier pour les remplir.",
     "The embedded artwork is kept": "L'illustration intégrée est conservée",
     "Untick Keep existing artwork to change it.": "Décochez Conserver l'illustration existante pour la changer.",
     "Not matched yet": "Pas encore associé",
-    "Use Match selected… above, or change the search below.": "Utilisez Associer la sélection… ci-dessus, ou modifiez la recherche ci-dessous.",
     "No image": "Aucune image",
     "No embedded value": "Aucune valeur intégrée",
     "Keep leaves a field as it is in the file.": "Garder laisse un champ tel qu'il est dans le fichier.",
@@ -404,9 +388,6 @@ FRENCH.update({
     'Pick an image to preview it at full size.': "Choisissez une image pour l'afficher en taille réelle.",
     "Before you start": "Avant de commencer",
     "Pattern": "Modèle",
-    "Nothing has been written yet. Check what will happen to each file, then apply.": "Rien n'a encore été écrit. Vérifiez ce qui arrivera à chaque fichier, puis appliquez.",
-    "{v0} file has a problem and will not be applied.": "{v0} fichier a un problème et ne sera pas appliqué.",
-    "{v0} files have problems and will not be applied.": "{v0} fichiers ont des problèmes et ne seront pas appliqués.",
     "Will apply": "Sera appliqué",
     "Search another title for this file…": "Rechercher un autre titre pour ce fichier…",
     "Selected": "Sélection",
@@ -423,7 +404,6 @@ FRENCH.update({
     "Exact": "Exact",
     "Similar": "Similaire",
     "Different": "Différent",
-    "Click to check every file, then none, then the files you had checked. Checked files are written when you press Apply.": "Cliquez pour cocher tous les fichiers, puis aucun, puis ceux que vous aviez cochés. Les fichiers cochés sont écrits quand vous appuyez sur Appliquer.",
     "Forced": "Forcés",
     "Only shown for foreign dialogue and signs; adds .forced to the name": "Affichés seulement pour les dialogues étrangers et les panneaux ; ajoute .forced au nom",
     "Forced subtitles for {v0}": "Sous-titres forcés pour {v0}",
@@ -435,28 +415,21 @@ FRENCH.update({
     "Editing": "Modification",
     "Applying": "Application",
     "Scan a folder": "Analyser un dossier",
-    "Check or uncheck the selected files": "Cocher ou décocher les fichiers sélectionnés",
     "Remove the selected files from the list": "Retirer les fichiers sélectionnés de la liste",
     "Match the selected files": "Associer les fichiers sélectionnés",
     "Match every unmatched file": "Associer tous les fichiers non associés",
     "Edit fields in the selected files": "Modifier les champs des fichiers sélectionnés",
-    "Batch rename the checked files": "Renommer par lot les fichiers cochés",
-    "Apply the checked files": "Appliquer les fichiers cochés",
     "Open settings": "Ouvrir les paramètres",
     "Keyboard shortcuts": "Raccourcis clavier",
-    "Shortcuts work anywhere in the main window; Space and Delete work in the file list.": "Les raccourcis fonctionnent partout dans la fenêtre principale ; Espace et Suppr fonctionnent dans la liste des fichiers.",
     "{v0} of {v1} readable files differ from the most common tracks.": "{v0} fichiers lisibles sur {v1} diffèrent des pistes les plus courantes.",
     "Most common audio: {v0}. Most common subtitles: {v1}.": "Audio le plus courant : {v0}. Sous-titres les plus courants : {v1}.",
     "Apply selected files": "Appliquer les fichiers sélectionnés",
     "Write the selected files (Ctrl+Return)": "Écrire les fichiers sélectionnés (Ctrl+Entrée)",
-    "Add labels, edit fields, or batch rename the selected files, or clear the queue": "Ajouter des libellés, modifier les champs ou renommer par lot les fichiers sélectionnés, ou vider la liste",
     "⚠ {v0} selected file has subtitles that need attention": "⚠ {v0} fichier sélectionné a des sous-titres à vérifier",
     "⚠ {v0} selected files have subtitles that need attention": "⚠ {v0} fichiers sélectionnés ont des sous-titres à vérifier",
     "{v0} of {v1} selected · Ctrl+A selects all": "{v0} sur {v1} sélectionnés · Ctrl+A sélectionne tout",
     "Select the files you want to rename.": "Sélectionnez les fichiers à renommer.",
     "Select the files you want to apply.": "Sélectionnez les fichiers à appliquer.",
-    "Review the changes to {v0} selected file before applying.": "Vérifiez les modifications du fichier sélectionné avant d'appliquer.",
-    "Review the changes to {v0} selected files before applying.": "Vérifiez les modifications des {v0} fichiers sélectionnés avant d'appliquer.",
     "Save artwork as an image file beside each video you apply": "Enregistrer l'illustration comme fichier image à côté de chaque vidéo appliquée",
     "Rename matching subtitles with the videos you apply": "Renommer les sous-titres correspondants avec les vidéos appliquées",
     "Rename selected files": "Renommer les fichiers sélectionnés",
@@ -481,8 +454,6 @@ FRENCH.update({
     "Not installed": "Non installé",
     "MKV tags and cover art are written with mkvpropedit from MKVToolNix ({v0}) by Moritz Bunkus, free software under the GNU GPL. It is installed separately and is not included with MediaFlo.": "Les étiquettes et l'illustration des MKV sont écrites avec mkvpropedit de MKVToolNix ({v0}) de Moritz Bunkus, logiciel libre sous licence GNU GPL. Il s'installe séparément et n'est pas inclus avec MediaFlo.",
     "Episode names end at": "Les noms d'épisode se terminent à",
-    "Delimiters, separated by spaces. When files are matched and linked, an episode name stops at the first one, and what follows is ignored as tags; in a movie's name, everything after the year is ignored. A hyphen counts only with a space on each side and a dot only between two characters, so Spider-Man and Mr. Robot are safe. Words such as WEB-DL work too, and a resolution such as 1080p always ends the name.":
-        "Délimiteurs, séparés par des espaces. Lors de la correspondance et de l'association des fichiers, un nom d'épisode s'arrête au premier, et ce qui suit est ignoré comme étiquettes ; dans le nom d'un film, tout ce qui suit l'année est ignoré. Un trait d'union ne compte qu'avec une espace de chaque côté et un point seulement entre deux caractères, Spider-Man et Mr. Robot sont donc préservés. Des mots comme WEB-DL fonctionnent aussi, et une résolution comme 1080p termine toujours le nom.",
     "Case of details read from each video": "Casse des détails lus dans chaque vidéo",
     "Details as usually written: H265, TrueHD, Opus": "Détails écrits comme d'habitude : H265, TrueHD, Opus",
     "Details in upper case: H265, TRUEHD, OPUS": "Détails en majuscules : H265, TRUEHD, OPUS",
@@ -495,8 +466,6 @@ FRENCH.update({
     "Default language": "Langue par défaut",
     "Rename regular subtitles": "Renommer les sous-titres ordinaires",
     "Rename CC / SDH captions": "Renommer les sous-titres CC / SDH",
-    "Without a default language, a subtitle missing its language prevents that video from being changed. You can also turn off subtitle renaming for the batch.":
-        "Sans langue par défaut, un sous-titre sans langue empêche la modification de cette vidéo. Vous pouvez aussi désactiver le renommage des sous-titres pour le lot.",
     "Sidecar artwork": "Images d'accompagnement",
     'An existing image with the same name is replaced.': 'Une image existante du même nom est remplacée.',
     "Save artwork as an image file beside each video by default": "Enregistrer par défaut l'illustration comme fichier image à côté de chaque vidéo",
@@ -505,28 +474,20 @@ FRENCH.update({
     "Warn before overwriting existing artwork sidecars": "Avertir avant de remplacer les images d'accompagnement existantes",
     "Metadata sources": "Sources de métadonnées",
     "Preferred source": "Source préférée",
-    "Every source with a key is searched, and TVmaze is always included. The preferred source is listed first and wins ties. TMDB can also find an episode from its title; the others match by season and episode number.":
-        "Chaque source avec une clé est interrogée, et TVmaze est toujours incluse. La source préférée est affichée en premier et l'emporte à égalité. TMDB peut aussi trouver un épisode à partir de son titre ; les autres correspondent par saison et numéro d'épisode.",
     "Languages": "Langues",
     "Titles and episode details": "Titres et détails des épisodes",
     "Country": "Pays",
     "Any language": "Toutes les langues",
-    "Artwork in the chosen language is preferred, then images without a language, then the rest; within each group the largest image wins. Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries.":
-        "Les images dans la langue choisie sont préférées, puis les images sans langue, puis les autres ; dans chaque groupe, la plus grande image l'emporte. Le pays n'affecte que TMDB ; TVmaze et TheTVDB ne proposent ni langues ni pays.",
     "TMDB": "TMDB",
     "Enter your TMDB API key": "Saisissez votre clé API TMDB",
     "API key": "Clé API",
     "TheTVDB": "TheTVDB",
     "Enter your TheTVDB API key": "Saisissez votre clé API TheTVDB",
-    "About MediaFlo": "À propos de MediaFlo",
     "Check for updates when MediaFlo starts": "Rechercher les mises à jour au démarrage de MediaFlo",
     "Check for updates now": "Rechercher les mises à jour maintenant",
     "Look for a newer MediaFlo release on GitHub.": "Rechercher une version plus récente de MediaFlo sur GitHub.",
-    "Metadata and artwork provided by TMDB, TheTVDB, and TVmaze, depending on the sources you enable. This product uses the TMDB API but is not endorsed or certified by TMDB. TheTVDB and TVmaze are not endorsed by this product.\n\nMedia properties use FFprobe from the FFmpeg project, distributed under the GNU LGPL version 3. See the bundled third-party notices for source and license details.":
-        "Métadonnées et images fournies par TMDB, TheTVDB et TVmaze, selon les sources activées. Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. TheTVDB et TVmaze ne sont pas approuvés par ce produit.\n\nLes propriétés du média utilisent FFprobe du projet FFmpeg, distribué sous GNU LGPL version 3. Consultez les notices tierces incluses pour la source et la licence.",
     "About": "À propos",
     "Choose matches": "Choisir les correspondances",
-    "Search another title…": "Rechercher un autre titre…",
     "Search": "Rechercher",
     "No poster": "Aucune affiche",
     "Use top suggestions": "Utiliser les meilleures suggestions",
@@ -536,32 +497,24 @@ FRENCH.update({
     "Could not decode image": "Impossible de décoder l'image",
     "What's new": "Nouveautés",
     "Invalid save location": "Dossier d'enregistrement non valide",
-    'Choose an existing folder by its full path. Organizing TV needs a save location.': "Choisissez un dossier existant par son chemin complet. L'organisation des séries demande un emplacement d'enregistrement.",
     "Invalid language": "Langue non valide",
     "Enter a two- or three-letter language code, such as en or fr, or leave it blank.":
         "Saisissez un code de langue à deux ou trois lettres, comme en ou fr, ou laissez vide.",
     "{v0}\n→ {v1}": "{v0}\n→ {v1}",
     "{v0} images · largest first": "{v0} images · les plus grandes d'abord",
     "{v0} × {v1} pixels · {v2}. Images are embedded at this size.": "{v0} × {v1} pixels · {v2}. Les images sont intégrées à cette taille.",
-    "Use your API key, not the API Read Access Token. The key is stored in the {v0}.":
-        "Utilisez votre clé API, pas le jeton d'accès en lecture de l'API. La clé est enregistrée dans le {v0}.",
-    "Create a project key at thetvdb.com. It is stored in the {v0}.": "Créez une clé de projet sur thetvdb.com. Elle est enregistrée dans le {v0}.",
     'Results from {v0}. Pick one for each file, or leave it as is. Nothing is written until you apply.': "Résultats de {v0}. Choisissez-en un par fichier, ou laissez-le tel quel. Rien n'est écrit avant l'application.",
     "{v0} ({v1}) · {v2}": "{v0} ({v1}) · {v2}",
     "Episode S{v0:02d}E{v1:02d} was found from the title.": "L'épisode S{v0:02d}E{v1:02d} a été trouvé à partir du titre.",
     "{v0} · {v1} {v2}": "{v0} · {v1} {v2}",
     "Searching {v0} for “{v1}”…": "Recherche dans {v0} pour « {v1} »…",
     "{v0} × {v1}": "{v0} × {v1}",
-    "{v0}\n{v1}": "{v0}\n{v1}",
     "{v0}: A–Z": "{v0} : A–Z",
     "{v0}: Z–A": "{v0} : Z–A",
     "Search failed: {v0}": "Échec de la recherche : {v0}",
     "Enter a valid pattern before sorting by new name.": "Saisissez un motif valide avant de trier par nouveau nom.",
-    "≡  {v0}": "≡  {v0}",
-    "{v0} ({v1})\n{v2} · {v3}": "{v0} ({v1})\n{v2} · {v3}",
     "{v0} → {v1}": "{v0} → {v1}",
     "Drag the heading to reorder columns; drag its edge to change the width.": "Faites glisser l'en-tête pour réordonner les colonnes ; faites glisser son bord pour changer la largeur.",
-    "Sort: queue order": "Ordre de la liste",
     "Original name A–Z": "Nom d'origine A–Z",
     "Original name Z–A": "Nom d'origine Z–A",
     "Proposed name A–Z": "Nouveau nom A–Z",
@@ -613,11 +566,9 @@ FRENCH.update({
     "Matched to": "Associé à",
     "Cannot identify a single language": "Impossible d'identifier une seule langue",
     "Before you start": "Avant de commencer",
-    "Undo changes…": "Annuler des modifications…",
     "Undo": "Annuler",
     "There is nothing to undo.": "Il n'y a rien à annuler.",
     "Undo changes": "Annuler des modifications",
-    "Recent changes, newest first. Choose one to undo; its names and tags are put back as they were.": "Modifications récentes, de la plus récente à la plus ancienne. Choisissez-en une à annuler ; ses noms et étiquettes seront rétablis.",
     "When": "Quand",
     "Change": "Modification",
     "Files": "Fichiers",
@@ -626,11 +577,9 @@ FRENCH.update({
     "Undo “{v0}” from {v1}? Names and tags are put back as they were.": "Annuler « {v0} » du {v1} ? Les noms et étiquettes seront rétablis.",
     "Undid “{v0}”.": "« {v0} » annulé.",
     "Write .nfo files for Kodi®, Plex, and Jellyfin": "Écrire des fichiers .nfo pour Kodi®, Plex et Jellyfin",
-    'Saves the title, plot, and ID in an XML file beside each video.': "Enregistre le titre, le résumé et l'identifiant dans un fichier XML à côté de chaque vidéo.",
     "Name templates": "Modèles de noms",
     "Movies": "Films",
     "TV episodes": "Épisodes de séries",
-    "Fields: {title}, {year}, {series}, {season}, {episode}, {tags}, {labels}. Use {season:02d} for two digits. {tags} and {labels} choose where release tags and labels go; without them, they follow the name. Read from each video: {resolution}, {quality}, {codec}, {hdr}, {audio}, {channels}, {language}, {languages}, for example 2160p, 4K, H265, HDR10, EAC3, 5.1, ENG, JPN+ENG. Leave a box empty for the default.": "Champs : {title}, {year}, {series}, {season}, {episode}, {tags}, {labels}. Utilisez {season:02d} pour deux chiffres. {tags} et {labels} choisissent l'emplacement des étiquettes de version et des libellés ; sans eux, ils suivent le nom. Lus dans chaque vidéo : {resolution}, {quality}, {codec}, {hdr}, {audio}, {channels}, {language}, {languages}, par exemple 2160p, 4K, H265, HDR10, EAC3, 5.1, ENG, JPN+ENG. Laissez une case vide pour la valeur par défaut.",
     "MediaFlo is provided on a best-effort basis, with no warranty. It can rename, retag, and move files, and metadata sources can be wrong. Back up your media before applying changes. The authors accept zero liability for lost, damaged, or incorrectly named files, wrong metadata, or any other loss from using this app.": "MediaFlo est fourni sans garantie, au mieux de nos capacités. Il peut renommer, réétiqueter et déplacer des fichiers, et les sources de métadonnées peuvent être erronées. Sauvegardez vos médias avant d'appliquer des modifications. Les auteurs n'acceptent aucune responsabilité pour les fichiers perdus, endommagés ou mal nommés, les métadonnées incorrectes, ni toute autre perte liée à l'utilisation de cette application.",
     "Invalid name template": "Modèle de nom invalide",
     "The template produces an invalid filename.": "Le modèle produit un nom de fichier invalide.",
@@ -709,14 +658,9 @@ FRENCH.update({
     "Unrecognized language": "Langue non reconnue",
     "Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)":
         "Vidéos, sous-titres et vignettes (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)",
-    "Will be renamed to": "Sera renommé en",
     "local settings (no keyring available)": "paramètres locaux (aucun trousseau disponible)",
     "system keyring": "trousseau du système",
     "{v0} must be a non-negative integer.": "{v0} doit être un entier positif ou nul.",
-    "– Not renamed": "– Non renommé",
-    "⚠ Needs attention": "⚠ Attention requise",
-    "✓ Already named": "✓ Déjà nommé",
-    "✓ Will rename": "✓ Sera renommé",
 })
 
 FRENCH.update({
@@ -731,7 +675,6 @@ FRENCH.update({
 FRENCH.update({
     "Compare tracks": "Comparer les pistes",
     'See which audio and subtitle tracks differ between the files in the list.': 'Voir quelles pistes audio et de sous-titres diffèrent entre les fichiers de la liste.',
-    "{v0} of {v1} readable files differ from the most common tracks. Most common audio: {v2}. Most common subtitles: {v3}.": "{v0} fichier(s) lisible(s) sur {v1} diffèrent des pistes les plus courantes. Audio le plus courant : {v2}. Sous-titres les plus courants : {v3}.",
     "Audio": "Audio",
     "Differences": "Différences",
     "audio": "audio",
@@ -766,24 +709,12 @@ FRENCH.update({
 })
 
 FRENCH.update({
-})
-
-FRENCH.update({
-})
-
-FRENCH.update({
     "Apply {v0} file": "Appliquer {v0} fichier",
     "Apply {v0} files": "Appliquer {v0} fichiers",
     "{v0} file · {v1} matched": "{v0} fichier · {v1} associé(s)",
     "{v0} files · {v1} matched": "{v0} fichiers · {v1} associé(s)",
-    "{v0} subtitle linked to this file: {v1} will be renamed": "{v0} sous-titre associé à ce fichier : {v1} sera renommé",
-    "{v0} subtitles linked to this file: {v1} will be renamed": "{v0} sous-titres associés à ce fichier : {v1} seront renommés",
     "Choose matches for {v0} file": "Choisir les correspondances pour {v0} fichier",
     "Choose matches for {v0} files": "Choisir les correspondances pour {v0} fichiers",
-    "Previewing {v0} checked file. No files have been changed yet.": "Aperçu de {v0} fichier coché. Aucun fichier n'a encore été modifié.",
-    "Previewing {v0} checked files. No files have been changed yet.": "Aperçu de {v0} fichiers cochés. Aucun fichier n'a encore été modifié.",
-    "Rename {v0} checked file and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichier coché et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
-    "Rename {v0} checked files and the subtitles shown in the preview? Metadata will not be changed.": "Renommer {v0} fichiers cochés et les sous-titres affichés dans l'aperçu ? Les métadonnées ne seront pas modifiées.",
     "Match {v0} file": "Associer {v0} fichier",
     "Match {v0} files": "Associer {v0} fichiers",
     "Renamed {v0} file": "{v0} fichier renommé",
@@ -806,7 +737,7 @@ FRENCH.update({
     "Metadata keys": "Clés des métadonnées",
     "TMDB API key": "Clé d'API TMDB",
     "TheTVDB API key": "Clé d'API TheTVDB",
-    'Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Metadata.': 'Les films demandent une clé TMDB ou TheTVDB. TVmaze cherche les séries sans clé. Modifiable plus tard dans Paramètres → Métadonnées.',
+    'Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Matching & metadata.': 'Les films demandent une clé TMDB ou TheTVDB. TVmaze cherche les séries sans clé. Modifiable plus tard dans Paramètres → Recherche et métadonnées.',
     "Get started": "Commencer",
 })
 
@@ -817,7 +748,6 @@ FRENCH.update({
     "{v0} file was moved or deleted and was left out.": "{v0} fichier déplacé ou supprimé a été ignoré.",
     "{v0} files were moved or deleted and were left out.": "{v0} fichiers déplacés ou supprimés ont été ignorés.",
     "The file list could not be saved: {v0}": "La liste des fichiers n'a pas pu être enregistrée : {v0}",
-    "Startup": "Démarrage",
     "Restore the file list when MediaFlo starts": "Restaurer la liste des fichiers au démarrage de MediaFlo",
     'Keeps files, matches, and edits between sessions. Moved or deleted files are dropped.': "Garde les fichiers, correspondances et modifications d'une session à l'autre. Les fichiers déplacés ou supprimés sont retirés.",
     "None (default)": "Aucun (par défaut)",
@@ -839,15 +769,12 @@ FRENCH.update({
     "Edit collections…": "Modifier les collections…",
     "Fields: {v0}. Empty brackets are left out, as in Show () for a show with no year.":
         "Champs : {v0}. Les parenthèses vides sont retirées, comme dans Série () pour une série sans année.",
-    "Folders in the save location": "Dossiers dans le dossier d'enregistrement",
     "For show and season folders, use {v0}": "Pour des dossiers de série et de saison, utilisez {v0}",
     "Invalid folder template": "Modèle de dossier non valide",
     "None: episodes go straight into the save location": "Aucun : les épisodes vont directement dans le dossier d'enregistrement",
     "None: movies go straight into the save location": "Aucun : les films vont directement dans le dossier d'enregistrement",
     "One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first.":
         "Une par ligne, utilisée pour {collection} ; utilisez / pour un dossier dans un autre. Choisissez-en une pour les fichiers sélectionnés à côté de Déplacer vers, sous la liste. Un fichier déjà dans le dossier d'une collection y reste ; les autres vont dans la première.",
-    "Saved in the show folder when the TV folders name one or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab.":
-        "Enregistrées dans le dossier de la série quand les dossiers TV en nomment un ou que les épisodes sont dans des dossiers Season. Les affiches existantes sont conservées, sauf si vous en choisissez une dans l'onglet Images.",
     "TV": "Séries",
     "The folder template could not be used: {v0}": "Le modèle de dossier n'a pas pu être utilisé : {v0}",
     "The template produces an invalid folder name.": "Le modèle produit un nom de dossier non valide.",
@@ -929,12 +856,10 @@ FRENCH.update({
     "Select matched TV episodes first.": "Sélectionnez d'abord des épisodes TV associés.",
     "TV episode order": "Ordre des épisodes TV",
     "No other orders": "Aucun autre ordre",
-    "Point at a fix to see what it does.": "Pointez une correction pour voir ce qu'elle fait.",
     "Start with the show's name from the filenames": 'Commencer par le nom de la série tiré des noms de fichiers',
     "Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>.": 'Lire la série, la saison et le premier épisode dans les noms ou dossiers des fichiers, comme dans Firefly - S01E<Inc Nr:05>.',
     "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il, and | that should be l, as in |a or e|le.":
         "Anglais : l et i qui devraient être I, comme dans l'm, lt's ou un l seul. Français : ]], [[, |l et || qui devraient être Il, et | qui devrait être l, comme dans |a ou e|le.",
-    'Untick a change to leave it out. Double-click a change to correct its subtitle yourself. Right-click a spelling change to always leave a word alone.': "Décochez une modification pour l'ignorer. Double-cliquez sur une modification pour corriger vous-même son sous-titre. Faites un clic droit sur une correction d'orthographe pour toujours laisser un mot tel quel.",
     'Double-click to correct this subtitle yourself.': 'Double-cliquez pour corriger vous-même ce sous-titre.',
     'Correct this subtitle…': 'Corriger ce sous-titre…',
     'Correct subtitle #{v0}': 'Corriger le sous-titre n° {v0}',
@@ -985,7 +910,6 @@ FRENCH.update({
     'The subtitle {v0} could not be cleaned up: {v1}': "Le sous-titre {v0} n'a pas pu être nettoyé : {v1}",
     'These already have an SRT, which is kept:': 'Ceux-ci ont déjà un SRT, qui est conservé :',
     'Timing': 'Synchronisation',
-    'Untick a change to leave it out. A whole file can be ticked or unticked at once. Right-click a spelling change to always leave a word alone.': "Décochez une modification pour l'ignorer. Un fichier entier peut être coché ou décoché d'un coup. Faites un clic droit sur une correction d'orthographe pour toujours laisser un mot tel quel.",
     'Used by Shift timing.': 'Utilisé par Décaler la synchronisation.',
     'Uses the fixes last chosen in Fix common errors. Undo puts the subtitles back.': 'Utilise les dernières corrections choisies dans Corriger les erreurs courantes. Annuler rétablit les sous-titres.',
     'Words Fix spelling never changes, such as names. Right-click a spelling change in the preview to add one.': "Mots que Corriger l'orthographe ne change jamais, comme les noms. Faites un clic droit sur une correction d'orthographe dans l'aperçu pour en ajouter un.",
@@ -1016,7 +940,6 @@ FRENCH.update({
     'Nothing to change with these fixes.': 'Rien à modifier avec ces corrections.',
     'Select videos with subtitles, or subtitle files, first.': "Sélectionnez d'abord des vidéos avec sous-titres, ou des fichiers de sous-titres.",
     'UTF-8': 'UTF-8',
-    'Untick a change to leave it out. A whole file can be ticked or unticked at once.': "Décochez une modification pour l'ignorer. Un fichier entier peut être coché ou décoché d'un coup.",
     '{v0} change': '{v0} modification',
     '{v0} changes': '{v0} modifications',
     '{v0} subtitle file. Nothing is changed until you apply, and Undo puts it back.': "{v0} fichier de sous-titres. Rien n'est modifié avant l'application, et Annuler le rétablit.",
@@ -1040,7 +963,6 @@ FRENCH.update({
     'Fix spelling': "Corriger l'orthographe",
     'Correct misspelled words that have a single likely fix. Names and words the file uses often are left alone.': 'Corriger les mots mal orthographiés qui ont une seule correction probable. Les noms et les mots fréquents dans le fichier sont laissés tels quels.',
     'Fix line breaks': 'Corriger les retours à la ligne',
-    'Join two short lines, break lines longer than 43 characters, and remove empty lines.': 'Joindre deux lignes courtes, couper les lignes de plus de 43 caractères et supprimer les lignes vides.',
     'Fix overlapping times': 'Corriger les temps qui se chevauchent',
     'End a subtitle just before the next one starts when they overlap.': 'Terminer un sous-titre juste avant le suivant quand ils se chevauchent.',
     'Remove empty subtitles': 'Supprimer les sous-titres vides',
@@ -1056,8 +978,6 @@ FRENCH.update({
 })
 
 FRENCH.update({
-    "Quality": "Qualité",
-    "No problems found": "Aucun problème détecté",
     "Click to open the Subtitles tab for details.": "Cliquez pour ouvrir l'onglet Sous-titres et voir les détails.",
     "{v0}: linked by episode number only": "{v0} : associé seulement par le numéro d'épisode",
     "Could not read the subtitle: {v0}": "Impossible de lire le sous-titre : {v0}",
@@ -1091,15 +1011,11 @@ FRENCH.update({
     "Review changes": "Vérifier les modifications",
     "What will happen": "Ce qui va se passer",
     "Will not be applied: {v0}": "Ne sera pas appliqué : {v0}",
-    "Export…": "Exporter…",
     "Export the planned changes": "Exporter les modifications prévues",
     "CSV files (*.csv)": "Fichiers CSV (*.csv)",
     "Export": "Exporter",
     "The changes could not be exported: {v0}": "Les modifications n'ont pas pu être exportées : {v0}",
-    "Review the changes to {v0} checked file before applying.": "Vérifiez les modifications du fichier coché avant d'appliquer.",
-    "Review the changes to {v0} checked files before applying.": "Vérifiez les modifications des {v0} fichiers cochés avant d'appliquer.",
     "Save location: original folders": "Dossier d'enregistrement : dossiers d'origine",
-    "TV files will be organized into show and season folders.": "Les séries seront rangées dans des dossiers de série et de saison.",
     "Move to {v0}": "Déplacer vers {v0}",
     "Rename to {v0}": "Renommer en {v0}",
     "Update tags: {v0}": "Mettre à jour les étiquettes : {v0}",
@@ -1137,25 +1053,12 @@ FRENCH.update({
 
 FRENCH.update({
     "Show and season posters": "Affiches de la série et des saisons",
-    "Choose a poster from the show's matched source.": 'Choisir une affiche de la source de la série.',
-    "Choose a JPEG or PNG image from your computer, such as one downloaded from ThePosterDB.": "Choisir une image JPEG ou PNG sur votre ordinateur, par exemple téléchargée depuis ThePosterDB.",
-    "Use best": "Utiliser la meilleure",
-    "Go back to the matched source's best poster.": 'Revenir à la meilleure affiche de la source.',
     "Open ThePosterDB": "Ouvrir ThePosterDB",
-    "Open ThePosterDB in your browser. Download a poster there, then use Choose file.": "Ouvrir ThePosterDB dans votre navigateur. Téléchargez-y une affiche, puis utilisez Choisir un fichier.",
     "Show poster": "Affiche de la série",
     "Season {v0} poster": "Affiche de la saison {v0}",
     "Chosen: {v0}": "Choisie : {v0}",
-    "Best available from the matched source": "Meilleure affiche disponible dans la source associée",
-    'Saved in the show folder as Poster, Season 01, Season 02, and so on. Existing posters are kept unless you pick one here.': 'Enregistrées dans le dossier de la série sous Poster, Season 01, Season 02, etc. Les affiches existantes sont gardées sauf si vous en choisissez une ici.',
-    "Turn on Save show and season posters in Settings → Save location to write these.": "Activez Enregistrer les affiches de la série et des saisons dans Paramètres → Dossier d'enregistrement pour les écrire.",
     "Choose a poster": "Choisir une affiche",
-    "Loading posters…": "Chargement des affiches…",
     "Posters": "Affiches",
-    "No posters are available for this show from {v0}.": "Aucune affiche n'est disponible pour cette série dans {v0}.",
-    "The {v0} poster could not be saved: {v1}": "L'affiche {v0} n'a pas pu être enregistrée : {v1}",
-    "Save show and season posters (Poster, Season 01, …)": "Enregistrer les affiches de la série et des saisons (Poster, Season 01, …)",
-    'Saved in the show folder when TV is organized or episodes are in Season folders. Existing posters are kept unless you pick one in the Artwork tab.': "Enregistrées dans le dossier de la série si les séries sont organisées ou les épisodes rangés par saison. Les affiches existantes sont gardées sauf si vous en choisissez une dans l'onglet Images.",
 })
 
 FRENCH.update({
@@ -1197,7 +1100,6 @@ FRENCH.update({
 
 FRENCH.update({
     "Move to {v0}": "Déplacer vers {v0}",
-    " and organize TV into show and season folders": " et ranger les séries dans des dossiers de série et de saison",
     "Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.": "Déplacer les fichiers appliqués vers {v0}{v1}. Décochez pour étiqueter et renommer les fichiers dans leurs dossiers actuels.",
 })
 
@@ -1211,7 +1113,6 @@ FRENCH.update({
 
 FRENCH.update({
     "Grab a frame": "Prendre une image de la vidéo",
-    "Grab frame…": "Prendre une image…",
     'Use a full-quality frame from the video as artwork.': 'Utiliser une image de la vidéo en pleine qualité comme illustration.',
     'Choose a moment in {v0}. The frame is taken at full resolution.': "Choisissez un moment dans {v0}. L'image est prise en pleine résolution.",
     "Loading preview…": "Chargement de l'aperçu…",
@@ -1242,8 +1143,6 @@ FRENCH.update({
 FRENCH.update({
     "Labels": "Libellés",
     "Labels, one on each line": "Libellés, un par ligne",
-    "One label on each line. Turn them on for the selected files with Labels above the file list. A label can be plain text, such as 4K or [Remux], or use details read from each video, which Insert detail adds: [{codec}][{resolution}][{hdr}] becomes [H265][2160p][HDR10], and a detail the video lacks is left out. A label that starts with a letter or digit is joined with a dot, as in Dune (2021).1080p.mp4; any other is added exactly as written, so start it with a space if you want one.":
-        "Un libellé par ligne. Activez-les pour les fichiers sélectionnés avec Libellés au-dessus de la liste des fichiers. Un libellé peut être du texte simple, comme 4K ou [Remux], ou utiliser des détails lus dans chaque vidéo, ajoutés par Insérer un détail : [{codec}][{resolution}][{hdr}] devient [H265][2160p][HDR10], et un détail absent de la vidéo est omis. Un libellé qui commence par une lettre ou un chiffre est relié par un point, comme dans Dune (2021).1080p.mp4 ; tout autre est ajouté tel quel, commencez-le donc par une espace si vous en voulez une.",
     "Labels can use only these fields: {v0}": "Les libellés ne peuvent utiliser que ces champs : {v0}",
     "The label has an unmatched brace or an invalid format.": "Le libellé contient une accolade non fermée ou un format invalide.",
     "Reading video details…": "Lecture des détails de la vidéo…",
@@ -1262,7 +1161,6 @@ FRENCH.update({
     "All audio languages": "Toutes les langues audio",
     "e.g. {v0}": "p. ex. {v0}",
     'Labels cannot contain any of these characters: < > : " / \\ | ? *': 'Les libellés ne peuvent contenir aucun de ces caractères : < > : " / \\ | ? *',
-    "Add or remove a label, such as 1080p or [H265], on the selected files' names": 'Ajouter ou retirer une étiquette, comme 1080p ou [H265], dans le nom des fichiers sélectionnés',
     "New label…": "Nouveau libellé…",
     "Edit labels…": "Modifier les libellés…",
     "New label": "Nouveau libellé",
@@ -1287,13 +1185,10 @@ FRENCH.update({
     "Keep at least one audio track.": "Gardez au moins une piste audio.",
     "Turn off a track to remove it, or choose a different default.":
         "Désactivez une piste pour la retirer, ou choisissez une autre piste par défaut.",
-    "Remove tracks…": "Retirer les pistes…",
-    "Set default…": "Définir par défaut…",
     "Remove:": "Retirer :",
     "Default:": "Par défaut :",
     "Change the audio tracks of {v0} file?": "Modifier les pistes audio de {v0} fichier ?",
     "Change the audio tracks of {v0} files?": "Modifier les pistes audio de {v0} fichiers ?",
-    "Continue…": "Continuer…",
     "Are you really sure?": "Êtes-vous vraiment sûr ?",
     "ARE YOU REALLY SURE?": "ÊTES-VOUS VRAIMENT SÛR ?",
     "Yes, change {v0} file": "Oui, modifier {v0} fichier",
@@ -1301,7 +1196,6 @@ FRENCH.update({
     "Not changed": "Non modifié",
     "Cancelled before the file was replaced.": "Annulé avant le remplacement du fichier.",
     "Moved the original to the trash.": "L'original a été mis à la corbeille.",
-    "Copying without the removed audio tracks…": "Copie sans les pistes audio retirées…",
     "Changed the audio tracks of {v0} file.": "Pistes audio de {v0} fichier modifiées.",
     "Changed the audio tracks of {v0} files.": "Pistes audio de {v0} fichiers modifiées.",
     "Could not start {v0}: {v1}": "Impossible de lancer {v0} : {v1}",
@@ -1358,7 +1252,7 @@ FRENCH.update({
     "Left alone. {v0}": "Non modifié. {v0}",
     'Files being written, one job at a time. Click to stop or remove a job.': "Fichiers en cours d'écriture, une tâche à la fois. Cliquez pour arrêter ou retirer une tâche.",
     "Waiting": "En attente",
-    'You can edit this file again once its job finishes.': 'Vous pourrez modifier ce fichier quand sa tâche sera terminée.',
+    'Its tabs show what is being written. You can edit it again once its job finishes.': "Ses onglets montrent ce qui est en cours d'écriture. Vous pourrez le modifier quand sa tâche sera terminée.",
     "Written": "Écrit",
     "Being written": "En cours d'écriture",
     "Waiting to be written": "En attente d'écriture",
@@ -1512,8 +1406,8 @@ FRENCH.update({
 FRENCH.update({
     # Automation
     "Automation": "Automatisation",
-    "Automation needs a save location; choose one in Settings → Save location.":
-        "L'automatisation a besoin d'un dossier d'enregistrement ; choisissez-en un dans Paramètres → Dossier d'enregistrement.",
+    "Automation needs a save location; choose one in Settings → Saving files.":
+        "L'automatisation a besoin d'un dossier d'enregistrement ; choisissez-en un dans Paramètres → Enregistrement.",
     "Automation has no folders to watch; add them in Settings → Automation.":
         "L'automatisation n'a aucun dossier à surveiller ; ajoutez-en dans Paramètres → Automatisation.",
     "Automation: nothing new.": "Automatisation : rien de nouveau.",
@@ -1536,14 +1430,10 @@ FRENCH.update({
     "Wait until MediaFlo has finished writing files, then try again.":
         "Attendez que MediaFlo ait fini d'écrire les fichiers, puis réessayez.",
     "Automation stopped: {v0}": "Automatisation arrêtée : {v0}",
-    "✓ {v0} → {v1}": "✓ {v0} → {v1}",
-    "? {v0}: {v1}": "? {v0} : {v1}",
-    "✗ {v0}: {v1}": "✗ {v0} : {v1}",
     "Apply new files in the watched folders on their own": "Appliquer automatiquement les nouveaux fichiers des dossiers surveillés",
     "Off by default. While MediaFlo is open, it looks through the folders below at the interval you choose, matches each new video, and applies the ones it is sure of to the save location. Each look that applies files is one change in Undo. Files it is not sure of stay where they are.":
         "Désactivé par défaut. Tant que MediaFlo est ouvert, il parcourt les dossiers ci-dessous à l'intervalle choisi, cherche la correspondance de chaque nouvelle vidéo et applique celles dont il est sûr vers le dossier d'enregistrement. Chaque passage qui applique des fichiers est une modification dans l'annulation. Les fichiers dont il n'est pas sûr restent où ils sont.",
     "Folders to watch, one on each line": "Dossiers à surveiller, un par ligne",
-    "Add folder…": "Ajouter un dossier…",
     "Watch": "Surveiller",
     "One folder per line; subfolders are included.": "Un dossier par ligne ; les sous-dossiers sont inclus.",
     " min": " min",
@@ -1559,8 +1449,8 @@ FRENCH.update({
         "Désactivé, seule une correspondance au même titre est appliquée ; les autres vous sont laissées à vérifier.",
     "Movies go in": "Les films vont dans",
     "TV goes in": "Les séries vont dans",
-    "A collection from Settings → Save location. The usual one is the first, or the one a file's folder is already in.":
-        "Une collection de Paramètres → Dossier d'enregistrement. L'habituelle est la première, ou celle dont le fichier occupe déjà le dossier.",
+    "A collection from Settings → Saving files. The usual one is the first, or the one a file's folder is already in.":
+        "Une collection de Paramètres → Enregistrement. L'habituelle est la première, ou celle dont le fichier occupe déjà le dossier.",
     "The usual one": "L'habituelle",
     "Add files it leaves alone to the file list": "Ajouter à la liste les fichiers qu'elle laisse de côté",
     "Each one is added once. It is looked at again when it changes, or a day later.":
@@ -1622,8 +1512,8 @@ FRENCH.update({
     "{v0} shows": "{v0} séries",
     "{v0} movie": "{v0} film",
     "{v0} movies": "{v0} films",
-    "Files go to the save location, in the folders from Settings → Save location. If those are empty, movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.":
-        "Les fichiers vont dans le dossier d'enregistrement, dans les dossiers de Paramètres → Dossier d'enregistrement. S'ils sont vides, les films vont dans {v0} et les séries dans {v1}. Les séries et films que vous avez déjà vont dans leurs dossiers et collections existants, selon ces réglages. Les fichiers existants ne sont jamais remplacés. L'automatisation a besoin d'un dossier d'enregistrement.",
+    "Files go to the save location, in the folders from Settings → Saving files. If those are empty, movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.":
+        "Les fichiers vont dans le dossier d'enregistrement, dans les dossiers de Paramètres → Enregistrement. S'ils sont vides, les films vont dans {v0} et les séries dans {v1}. Les séries et films que vous avez déjà vont dans leurs dossiers et collections existants, selon ces réglages. Les fichiers existants ne sont jamais remplacés. L'automatisation a besoin d'un dossier d'enregistrement.",
 })
 
 FRENCH.update({
@@ -1637,8 +1527,8 @@ FRENCH.update({
         "Fast start : son index précède la vidéo, il se lit donc pendant le téléchargement ou la diffusion.",
     "Not fast start yet: applying writes it again with its index first, so it plays while it downloads or streams.":
         "Pas encore fast start : l'appliquer le réécrit avec son index en tête, pour qu'il se lise pendant le téléchargement ou la diffusion.",
-    "Not fast start: its index is at the end, so it has to download completely before it plays. Turn on Keep MP4s fast start in Settings → Save location to fix it when applying.":
-        "Pas fast start : son index est à la fin, il doit donc être entièrement téléchargé avant de se lire. Activez Garder les MP4 en fast start dans Paramètres → Dossier d'enregistrement pour le corriger à l'application.",
+    "Not fast start: its index is at the end, so it has to download completely before it plays. Turn on Keep MP4s fast start in Settings → Saving files to fix it when applying.":
+        "Pas fast start : son index est à la fin, il doit donc être entièrement téléchargé avant de se lire. Activez Garder les MP4 en fast start dans Paramètres → Enregistrement pour le corriger à l'application.",
     "Keep MP4s fast start": "Garder les MP4 en fast start",
     "Rewritten as fast start": "Réécrit en fast start",
     "Fast start MP4s have their index before the video, so they play while they download or stream.":
@@ -1681,28 +1571,10 @@ FRENCH.update({
     "{v0} poster": "affiche {v0}",
     "The {v0} could not be saved: {v1}": "Impossible d'enregistrer l'image ({v0}) : {v1}",
     "Artwork for media servers": "Images pour les serveurs multimédias",
-    "Choose from the images the matched source has.": "Choisir parmi les images de la source associée.",
-    "Go back to the matched source's best image.": "Revenir à la meilleure image de la source associée.",
-    "Not saved for this movie: square art needs a folder of its own.": "Non enregistrée pour ce film : l'image carrée exige un dossier propre au film.",
-    "Saved beside the files when they are applied. Existing images are kept unless you pick one here.":
-        "Enregistrées à côté des fichiers lors de l'application. Les images existantes sont conservées, sauf si vous en choisissez une ici.",
-    "Choose which of these to save under Settings → Artwork.": "Choisissez celles à enregistrer dans Paramètres → Illustrations.",
     "posters": "affiches",
-    "Not saved: turn on Save show and season posters in Settings → Artwork.":
-        "Non enregistrée : activez l'enregistrement des affiches de série et de saison dans Paramètres → Illustrations.",
-    "Saved as {v0}": "Enregistrée sous {v0}",
     "{v0} has no {v1} for this.": "{v0} n'a pas de {v1} pour cet élément.",
-    "Not saved: tick {v0} under Settings → Artwork → Also save.": "Non enregistrée : cochez {v0} dans Paramètres → Illustrations → Enregistrer aussi.",
     "For media servers": "Pour les serveurs multimédias",
-    "Images Plex, Jellyfin, and Kodi® read from beside your files, saved when files are applied.":
-        "Les images que Plex, Jellyfin et Kodi® lisent à côté de vos fichiers, enregistrées lors de l'application.",
     "Also save": "Enregistrer aussi",
-    "Saved in the show folder, or the movie's folder, when files are applied, from the matched source. A movie sharing its folder gets its file name in front, as in Dune (2021)-fanart.jpg. Existing files are kept unless you pick one in the Artwork tab.":
-        "Enregistrées dans le dossier de la série ou du film lors de l'application, depuis la source associée. Un film qui partage son dossier reçoit son nom de fichier devant, comme Dune (2021)-fanart.jpg. Les fichiers existants sont conservés, sauf si vous en choisissez un dans l'onglet Illustrations.",
-    "How cover images are saved beside your videos, and the artwork media servers show.":
-        "Comment les images de couverture sont enregistrées à côté de vos vidéos, et les illustrations des serveurs multimédias.",
-    "{v0}: {v1}.jpg, for {v2}": "{v0} : {v1}.jpg, pour {v2}",
-    "{v0}: {v1}.png, for {v2}": "{v0} : {v1}.png, pour {v2}",
 })
 
 FRENCH.update({
@@ -1772,19 +1644,9 @@ FRENCH.update({
     "Custom": "Personnalisé",
     "Artwork names can use only {season} and {season_folder}.": "Les noms d'images ne peuvent utiliser que {season} et {season_folder}.",
     "Name artwork for": "Nommer les images pour",
-    "The names each media server reads. They are also used by automation. Change a name below to use your own.":
-        "Les noms que lit chaque serveur multimédia. L'automatisation les utilise aussi. Modifiez un nom ci-dessous pour utiliser le vôtre.",
     "File names": "Noms de fichier",
-    "Without the extension. {season} or {season:02d} is the season number, and {season_folder} the episode's season folder; a / puts the file in that folder, as in {season_folder}/poster. Movies sharing a folder get their file name in front.":
-        "Sans l'extension. {season} ou {season:02d} est le numéro de saison, et {season_folder} le dossier de saison de l'épisode ; un / place le fichier dans ce dossier, comme {season_folder}/poster. Les films qui partagent un dossier reçoivent leur nom de fichier devant.",
     "Invalid artwork name": "Nom d'image non valide",
     "File name for {v0}": "Nom de fichier pour {v0}",
-})
-
-FRENCH.update({
-    "Save show and season posters": "Enregistrer les affiches de série et de saison",
-    "The show poster in the show folder, and each season's where the server chosen below looks for it. Existing posters are kept unless you pick one in the Artwork tab.":
-        "L'affiche de la série dans son dossier, et celle de chaque saison là où le serveur choisi ci-dessous la cherche. Les affiches existantes sont conservées, sauf si vous en choisissez une dans l'onglet Illustrations.",
 })
 
 FRENCH.update({
@@ -1863,7 +1725,7 @@ FRENCH.update({
     "In your list": "Dans votre liste",
     "Set aside": "Mis de côté",
     "Look again": "Regarder à nouveau",
-    "Try now…": "Essayer maintenant…",
+    "Try now": "Essayer maintenant",
     "Skip the waiting period for this file once.": "Ignorer une fois le délai d’attente pour ce fichier.",
     "Skip the waiting period?": "Ignorer le délai d’attente ?",
     "Only continue if this file is finished copying or downloading:\n\n{v0}\n\nAutomation will run a normal look, but skip the waiting period for this file once. It may rename, move, or edit the file.":
@@ -1902,17 +1764,10 @@ FRENCH.update({
     "Changed the audio languages of {v0} files.": "Langues audio de {v0} fichiers changées.",
     "Its audio tracks already have these languages.": "Ses pistes audio ont déjà ces langues.",
     "The MP4 structure of {v0} could not be read.": "La structure MP4 de {v0} n'a pas pu être lue.",
-    "The audio track {v0} could not be found in the file.": "La piste audio {v0} est introuvable dans le fichier.",
     "Choose a language for each track: a three-letter code such as eng.":
         "Choisissez une langue pour chaque piste : un code de trois lettres comme fre.",
-    "The file's audio tracks changed since they were read. Try again.":
-        "Les pistes audio du fichier ont changé depuis leur lecture. Réessayez.",
     "mkvpropedit from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo.":
         "mkvpropedit de MKVToolNix est nécessaire pour modifier les fichiers MKV. Installez MKVToolNix, puis rouvrez MediaFlo.",
-    "The new languages did not read back as expected, so the file was put back as it was.":
-        "Les nouvelles langues ne se relisent pas comme prévu ; le fichier a donc été remis tel qu'il était.",
-    "The new languages did not read back as expected. Open Media properties to check the file.":
-        "Les nouvelles langues ne se relisent pas comme prévu. Ouvrez Propriétés du média pour vérifier le fichier.",
     "Swedish": "Suédois", "Norwegian": "Norvégien", "Danish": "Danois", "Finnish": "Finnois", "Icelandic": "Islandais",
     "Polish": "Polonais", "Czech": "Tchèque", "Slovak": "Slovaque", "Hungarian": "Hongrois", "Romanian": "Roumain",
     "Bulgarian": "Bulgare", "Croatian": "Croate", "Serbian": "Serbe", "Slovenian": "Slovène", "Estonian": "Estonien",
@@ -1974,8 +1829,8 @@ FRENCH.update({
         "Chaque fichier sélectionné est modifié sur place ou renommé ; rien n'est copié.",
     "moved to another drive": "déplacé vers un autre disque",
     "copies {v0}": "copie {v0}",
-    "tags are written to a copy, as Settings → Save location says":
-        "les balises sont écrites dans une copie, comme l'indique Paramètres → Emplacement d'enregistrement",
+    "tags are written to a copy, as Settings → Saving files says":
+        "les balises sont écrites dans une copie, comme l'indique Paramètres → Enregistrement",
     "Show: {v0}": "Afficher : {v0}",
     "{v0} file is written again in full, {v1} in all:": "{v0} fichier est réécrit en entier, {v1} au total :",
     "{v0} files are written again in full, {v1} in all:": "{v0} fichiers sont réécrits en entier, {v1} au total :",
@@ -2084,7 +1939,6 @@ FRENCH.update({  # QML: track tools
 
 FRENCH.update({  # QML: subtitle cleanup
     'Save (Ctrl+Enter)': 'Enregistrer (Ctrl+Entrée)',
-    'Correct…': 'Corriger…',
     "Hide this file's changes": 'Masquer les modifications de ce fichier',
     "Show this file's changes": 'Afficher les modifications de ce fichier',
 })
@@ -2100,9 +1954,6 @@ FRENCH.update({  # QML: batch editing
     "Step": "Pas",
     "Matching subtitles: renamed with each video, using your subtitle settings.": "Sous-titres correspondants : renommés avec chaque vidéo, selon vos réglages de sous-titres.",
     "Matching subtitles: left unchanged; turn subtitle renaming on in the main window.": "Sous-titres correspondants : laissés tels quels ; activez le renommage des sous-titres dans la fenêtre principale.",
-})
-
-FRENCH.update({  # QML: apply and undo
 })
 
 FRENCH.update({  # QML: artwork and frames
@@ -2123,20 +1974,18 @@ FRENCH.update({  # QML: match review and welcome
     "Production studios": "Studios de production",
     "The existing MP4 movie-info tag could not be read; it was left unchanged.":
         "Les informations du film dans le fichier MP4 n'ont pas pu être lues et n'ont pas été modifiées.",
-    "Rating for {v0}, from the country in Settings → Metadata": "Classification pour {v0}, selon le pays choisi dans Paramètres → Métadonnées",
+    "Rating for {v0}, from the country in Settings → Matching & metadata": "Classification pour {v0}, selon le pays choisi dans Paramètres → Recherche et métadonnées",
 })
 
 FRENCH.update({  # Poster set import and issue triage
     "Needs review": "À vérifier",
     "Next issue": "Problème suivant",
-    "Select the next file or issue that needs review.": "Sélectionner le prochain fichier ou problème à vérifier.",
     "Video details unreadable": "Détails vidéo illisibles",
     "Review episode order": "Vérifier l'ordre des épisodes",
     "Check the matched title": "Vérifier le titre associé",
     "Check subtitle links and languages": "Vérifier les liens et langues des sous-titres",
     "Video details could not be read": "Impossible de lire les détails vidéo",
     "Import poster set": "Importer un lot d'affiches",
-    "Import poster set…": "Importer un lot d'affiches…",
     "Open ThePosterDB ↗": "Ouvrir ThePosterDB ↗",
     "{v0} × {v1} px": "{v0} × {v1} px",
     "Saves as {v0}": "Enregistrée sous {v0}",
@@ -2154,7 +2003,6 @@ FRENCH.update({  # Poster set import and issue triage
         "Choisissez une destination pour chaque affiche. Rien n'est écrit avant l'application du lot.",
     "Season numbers in filenames are assigned automatically when they are unambiguous. Other images start as “Don't import this image”.":
         "Les numéros de saison présents dans les noms sont associés automatiquement s'ils ne sont pas ambigus. Les autres images sont ignorées par défaut.",
-    "Add season…": "Ajouter une saison…",
     "Add season": "Ajouter une saison",
     "Season number": "Numéro de saison",
     "Choose at least one poster to apply.": "Choisissez au moins une affiche à appliquer.",
@@ -2195,7 +2043,6 @@ FRENCH.update({  # Poster set import and issue triage
     "Remove existing posters with a different file extension": "Supprimer les anciennes affiches ayant une autre extension",
     "Could not apply poster set": "Impossible d'appliquer le lot d'affiches",
     "Imported poster set": "Lot d'affiches importé",
-    "Imported {v0} posters. Use Undo… to restore earlier files.": "{v0} affiches importées. Utilisez Annuler… pour restaurer les fichiers précédents.",
     "Poster folder not found": "Dossier d'affiches introuvable",
     "MediaFlo could not tell which folder this show's posters go in.":
         "MediaFlo n'a pas pu déterminer dans quel dossier vont les affiches de cette série.",
@@ -2210,4 +2057,37 @@ FRENCH.update({  # Poster set import and issue triage
     "The selected poster set contains more than 100 images.": "Le lot d'affiches sélectionné contient plus de 100 images.",
     "No JPEG or PNG images were found in the selected files.": "Aucune image JPEG ou PNG n'a été trouvée dans les fichiers sélectionnés.",
     "Two posters are assigned to the same destination: {v0}": "Deux affiches sont associées à la même destination : {v0}",
+})
+FRENCH.update({  # Buttons named by an icon and a verb, without trailing dots
+    "Match selected": "Associer la sélection",
+    "Browse artwork": "Parcourir les images",
+    "Browse matched art": "Parcourir les images associées",
+    "Choose file": "Choisir un fichier",
+    "Grab frame": "Prendre une image",
+    "Browse": "Parcourir",
+    "Add folder": "Ajouter un dossier",
+    "Remove tracks": "Retirer les pistes",
+    "Set default": "Définir par défaut",
+    "Continue": "Continuer",
+    "Correct": "Corriger",
+    "Use Match selected above, or change the search below.": "Utilisez Associer la sélection ci-dessus, ou modifiez la recherche ci-dessous.",
+    "Imported {v0} posters. Use Undo to restore earlier files.": "{v0} affiches importées. Utilisez Annuler pour restaurer les fichiers précédents.",
+})
+
+FRENCH.update({  # Searching the Undo changes window
+    "Search changes and file names": "Rechercher des modifications et des noms de fichiers",
+    "No changes match your search.": "Aucune modification ne correspond à votre recherche.",
+    "Try other words, or clear the search.": "Essayez d'autres mots, ou effacez la recherche.",
+})
+
+FRENCH.update({  # The filter magnifier and the sort button above the file list
+    "Filter files by name (Ctrl+F)": "Filtrer les fichiers par nom (Ctrl+F)",
+    "Name filter: {v0} (Ctrl+F)": "Filtre par nom : {v0} (Ctrl+F)",
+    "Name A–Z": "Nom A–Z",
+    "Name Z–A": "Nom Z–A",
+    "New name A–Z": "Nouveau nom A–Z",
+    "New name Z–A": "Nouveau nom Z–A",
+    "Largest first": "Plus gros d'abord",
+    "Smallest first": "Plus petits d'abord",
+    "Sort: {v0}": "Tri : {v0}",
 })

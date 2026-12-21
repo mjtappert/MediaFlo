@@ -82,7 +82,7 @@ def set_poster_kinds(settings, kinds):
 
 def art_kinds(settings):
     """The kinds of artwork, besides posters, saved for media servers when files are applied, such as background and
-    logo. None unless chosen in Settings → Save location."""
+    logo. None unless chosen in Settings → Artwork."""
     from .artwork import ART
 
     saved = settings.value("output/write_art", "", type=str)

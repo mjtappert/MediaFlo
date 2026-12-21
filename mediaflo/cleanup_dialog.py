@@ -153,7 +153,7 @@ class SubtitleCleanupDialog(QuickDialog):
             "change": tr("Change"), "before": tr("Before"), "after": tr("After"),
             "hint": tr("Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling change to always leave a word alone."),
             "leaveOut": tr("Leave this change out"), "keepChange": tr("Make this change"),
-            "correct": tr("Correct…"), "correctTip": tr("Double-click to correct this subtitle yourself."),
+            "correct": tr("Correct"), "correctTip": tr("Double-click to correct this subtitle yourself."),
             "correctMenu": tr("Correct this subtitle…"), "leaveAlone": tr("Always leave “{v0}” alone"),
             "cancel": tr("Cancel"), "fullScreen": tr("Full screen"), "exitFullScreen": tr("Exit full screen"),
             "fullScreenTip": tr("Fill the screen with this window (F11). Esc puts it back."),

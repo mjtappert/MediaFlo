@@ -1,9 +1,13 @@
 import QtQuick
 
 Rectangle {
+    id: banner
     property string level: "muted"
     property string headline: ""
     property string details: ""
+    // The details as rich text with links, such as a `settings:<key>` link; used instead of `details` when set.
+    property string detailsLink: ""
+    signal linkActivated(string link)
     readonly property color tint: theme[level] || theme.muted
     implicitHeight: body.implicitHeight + 18
     radius: 9 * theme.corner
@@ -27,10 +31,16 @@ Rectangle {
         Text {
             visible: details !== ""
             width: parent.width
-            text: details
+            text: detailsLink || details
+            textFormat: detailsLink ? Text.RichText : Text.PlainText
             color: theme.muted
+            linkColor: theme.accent
             font.pixelSize: 12
             wrapMode: Text.WordWrap
+            onLinkActivated: link => banner.linkActivated(link)
+            HoverHandler {
+                cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
         }
     }
 }

@@ -74,6 +74,7 @@ class WindowsBuildTests(unittest.TestCase):
         self.assertIn('name="mediaflo-cli"', spec)
         self.assertIn("console=True", spec)
         self.assertIn(str(ROOT / "packaging" / "windows" / "cli.py"), spec)
+        self.assertIn(repr(str(ROOT / "packaging" / "pyinstaller_hooks")), spec)
         self.assertEqual(build.pyinstaller_command(Path("MediaFlo.spec"))[-1], "MediaFlo.spec")
 
     def test_the_installer_keeps_one_app_id_and_installs_without_administrator_rights(self):

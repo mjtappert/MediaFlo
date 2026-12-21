@@ -77,6 +77,12 @@ class QmlInfoWindowTests(unittest.TestCase):
         window = self.show(dialog)
         self.assertEqual(dialog.state["level"], "orange")
         self.assertEqual(window.activeFocusItem().objectName(), "trackMergeFiles")
+        # The first option takes focus on opening, but only shows its focus ring once reached with Tab.
+        self.assertFalse(window.activeFocusItem().property("visualFocus"))
+        QTest.keyClick(dialog.view, Qt.Key.Key_Tab)
+        self.assertEqual(window.activeFocusItem().objectName(), "trackDetails")
+        self.assertTrue(window.activeFocusItem().property("visualFocus"))
+        QTest.keyClick(dialog.view, Qt.Key.Key_Backtab)
         QTest.keyClick(dialog.view, Qt.Key.Key_Space)
         self.assertTrue(dialog.merge_files)
         self.assertEqual(dialog.state["level"], "ready")

@@ -83,7 +83,7 @@ class QueueRows(QAbstractListModel):
             "subtitles": subtitle_pill[1] if subtitle_pill else (subtitles.text() if subtitles is not None else ""),
             "subtitlesLevel": subtitle_pill[0] if subtitle_pill else "muted",
             "subtitlesTip": subtitles.toolTip() if subtitles is not None else "",
-            "hasSubtitleInfo": bool(subtitles is not None and subtitles.text() not in ("", "None")),
+            "hasSubtitleInfo": bool(subtitles is not None and subtitles.text()),
             "concern": bool(concern),
             "size": size.text() if size is not None else "",
             "sizeTip": size.toolTip() if size is not None else "",

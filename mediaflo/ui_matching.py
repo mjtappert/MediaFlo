@@ -18,7 +18,7 @@ class Matching:
         return appsettings.match_episodes_by_title(self.settings)
 
     def language_settings(self):
-        """(metadata language, artwork language, country) from Settings → Metadata."""
+        """(metadata language, artwork language, country) from Settings → Matching & metadata and Artwork."""
         return appsettings.language_settings(self.settings)
 
     def source_keys(self):
@@ -110,7 +110,7 @@ class Matching:
         by_title = self.match_episodes_by_title()
         if only is not None:
             if only not in keys:
-                QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings → Metadata first.").format(v0=SOURCE_NAMES[only]))
+                self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[only]), "metadata")
                 return
             keys = {only: keys[only]}
 

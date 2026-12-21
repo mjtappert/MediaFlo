@@ -4,6 +4,7 @@ Rectangle {
     id: root
     property string text: ""
     property string placeholder: ""
+    property string accessibleName: placeholder
     property bool echoMode: false
     property int preferredHeight: 36
     property int rightInset: 0
@@ -26,6 +27,7 @@ Rectangle {
         enabled: root.enabled
         clip: true
         echoMode: root.echoMode ? TextInput.Password : TextInput.Normal
+        Accessible.name: root.accessibleName
         onEditingFinished: root.accepted(text)
         onAccepted: root.submitted(text)
     }

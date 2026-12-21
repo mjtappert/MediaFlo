@@ -1,5 +1,20 @@
 # Change notes
 
+## 1.11.3
+
+- **Settings are easier to find.** The Settings sidebar is grouped into **App**, **Media workflow**, **Automation & history**, and **Help**. **Metadata** is now **Matching & metadata**, and **Save location** is now **Saving files**. Each page is split into short cards, and the sidebar headings are easier to read.
+- **Search Settings.** Type in the box above the sidebar, or press Ctrl+F, to search every page. Choosing a result opens its page and highlights the matching card.
+- **Search Undo.** Type in the box above the list in the **Undo** window, or press Ctrl+F, to find a change by what it did, its day or time, or the old or new name of a file it touched.
+- **Simpler artwork settings.** **Settings → Artwork → For media servers** lists each image with its filename and its own **Save** switch, including show and season posters. Hover over a switch for details.
+- **Links to Settings.** Wherever MediaFlo mentions a Settings page, such as the API key notice, the content rating note, or Automation activity, click it to open that page.
+- **Buttons with icons.** Buttons such as **Match selected**, **Undo**, **Search again**, and **Choose file** now show a small icon before their name, in place of the trailing "…". Menu items keep the "…" when they open a window.
+- **Tidier filter and sort.** Filtering and sorting are two small buttons at the end of the filter chips. The magnifier (or Ctrl+F) opens a flyout without moving the toolbar, and stays highlighted while a name filter is active. The sort button shows the current order, such as **Name A–Z**, and lists the others.
+- **Look through files while they are written.** Files in the write queue can be selected and their tabs opened to see what is being written. Their controls stay greyed out until the job finishes.
+- **Back after the 1.11.0 redesign.** **Settings → About** shows the TMDB, TheTVDB, and TVmaze logos beside their credits again, and the Tools list marks each program green when it is available and red when it is missing.
+- **"None" in the Subtitles column.** Files with no subtitles show a grey **None** badge again, so an empty cell no longer looks like information that has not loaded yet.
+- **Compare tracks opens without a focus outline.** The first option no longer opens outlined; the outline shows when you move to an option with Tab, and Tab now moves straight from one option to the next.
+- **Smaller downloads.** Since the 1.11.0 redesign, the installers and packages had bundled every Qt Quick module, including a copy of Chromium MediaFlo never uses, which roughly doubled their size. They now carry only the modules MediaFlo's windows need, and each build checks that every window still loads.
+
 ## 1.11.2
 
 - **Cast, crew, and studios.** Matches from TMDB, TheTVDB, and TVmaze propose the credits each source supplies. Edit or keep directors, producers, cast, and production studios in **Metadata → Credits**. MediaFlo writes them to MP4/M4V and MKV tags and to new optional NFO files. TV network remains a separate field.

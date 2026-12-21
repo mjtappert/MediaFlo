@@ -254,6 +254,20 @@ class ThemeController(QObject):
     def schedule_reload(self, path):
         self.timer.start()
 
+    @classmethod
+    def shared(cls, app, settings):
+        """The app's one controller, so windows share one theme and one set of watched files."""
+        controller = app.findChild(cls, "mediaflo-theme")
+        if controller is None:
+            controller = cls(app, settings, parent=app)
+            controller.setObjectName("mediaflo-theme")
+            return controller
+        controller.settings = settings
+        mode = settings.value("appearance", "system", type=str)
+        controller.mode = mode if mode in {"system", "light", "dark"} else "system"
+        controller.reload()
+        return controller
+
     def system_changed(self, scheme):
         if self.mode == "system":
             self.reload()
@@ -298,8 +312,13 @@ class ThemeController(QObject):
         scale = corner_scale(hyprland_rounding()) if omarchy else 1.0
         corners_changed = scale != CORNERS["scale"]
         CORNERS["scale"] = scale
-        self.app.setPalette(palette)
-        self.app.setStyleSheet(scale_radii(self.stylesheet(palette), scale))
+        # Setting either one restyles every widget in the app, so leave them alone when the theme has not changed,
+        # such as when another window opens or an unrelated file changes next to the Omarchy theme.
+        if palette != self.app.palette():
+            self.app.setPalette(palette)
+        sheet = scale_radii(self.stylesheet(palette), scale)
+        if sheet != self.app.styleSheet():
+            self.app.setStyleSheet(sheet)
         if corners_changed:
             # QML panels take the theme again on a palette change; tell them when only the corners changed.
             for widget in QApplication.allWidgets():
@@ -446,8 +465,9 @@ class ThemeController(QObject):
             QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
             QTableWidget#queue {{ border-radius: 8px; background: {panel}; selection-background-color: {selected};
                                   selection-color: {foreground.name()}; }}
-            QPushButton#chip {{ border-radius: 14px; padding: 5px 13px; background: transparent; }}
-            QPushButton#chip:hover {{ background: {hover}; }}
+            QPushButton#chip, QPushButton#queueFilterButton {{ border-radius: 14px; padding: 5px 13px; background: transparent; }}
+            QPushButton#chip:hover, QPushButton#queueFilterButton:hover {{ background: {hover}; }}
+            QPushButton#queueFilterButton:checked {{ background: {selected}; border-color: {accent}; }}
             QTableWidget#reviewTable, QTableWidget#applyPreview, QTableWidget#resultsTable, QTreeWidget#undoTable, QTreeWidget#undoDetails, QTreeWidget#automationActivity, QTableWidget#trackTable,
             QListWidget#reviewList, QListWidget#matchFiles, QListWidget#matchCandidates, QListWidget#artworkOptions {{ border: 1px solid {border}; border-radius: 8px;
                 background: {panel}; outline: 0; selection-background-color: {selected}; selection-color: {foreground.name()}; }}

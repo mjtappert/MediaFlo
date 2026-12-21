@@ -35,3 +35,10 @@ def _unexpected(kind):
 
 for _kind in ("information", "warning", "critical", "question"):
     setattr(QMessageBox, _kind, _unexpected(_kind))
+
+
+def _unexpected_box(box):
+    raise AssertionError(f"An unexpected message box would wait for a click: {box.windowTitle()} / {box.text()[:300]}")
+
+
+QMessageBox.exec = _unexpected_box

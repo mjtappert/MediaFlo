@@ -68,6 +68,7 @@ Item {
         id: textField
         InspectorTextField {
             width: Math.min(parent.width, 520)
+            accessibleName: root.field.label || root.field.placeholder || ""
             text: root.field.value
             placeholder: root.field.placeholder
             enabled: root.field.enabled
@@ -114,6 +115,7 @@ Item {
         id: buttonField
         InspectorButton {
             label: root.field.label
+            iconName: root.field.icon || ""
             enabled: root.field.enabled
             onClicked: root.bridge.click(root.field.key)
         }

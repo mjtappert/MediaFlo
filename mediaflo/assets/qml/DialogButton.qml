@@ -7,6 +7,8 @@ Button {
     property string tip: ""
     property bool primary: false
     property bool danger: false
+    // A line icon from mediaflo/icons.py shown before the text, such as "export" or "edit".
+    property string iconName: ""
     padding: 8
     leftPadding: 14
     rightPadding: 14
@@ -18,14 +20,29 @@ Button {
     ToolTip.delay: 500
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
-    contentItem: Text {
-        text: button.text
-        color: button.primary ? theme.accentText : button.danger ? theme.red : theme.text
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
-        verticalAlignment: Text.AlignVCenter
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
+    contentItem: Item {
+        implicitWidth: label.implicitWidth + (button.iconName !== "" ? 22 : 0)
+        implicitHeight: label.implicitHeight
+        Row {
+            id: content
+            anchors.centerIn: parent
+            spacing: 6
+            ButtonIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: button.iconName
+                color: label.color
+            }
+            Text {
+                id: label
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, button.availableWidth - (button.iconName !== "" ? 22 : 0))
+                text: button.text
+                color: button.primary ? theme.accentText : button.danger ? theme.red : theme.text
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+        }
     }
     background: Rectangle {
         radius: 8 * theme.corner

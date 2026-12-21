@@ -11,6 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout
 
+from .icons import ICONS
 from .subtitle_cards import LEVEL_COLORS
 from .theme import CORNERS, contrast_text, mix
 
@@ -105,6 +106,7 @@ class QuickPanel(QQuickWidget):
         self.engine().addImportPath(str(STYLE_DIR))
         context = self.rootContext()
         context.setContextProperty("theme", colors)
+        context.setContextProperty("icons", ICONS)
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
         self.prepare()
@@ -124,6 +126,21 @@ class QuickPanel(QQuickWidget):
             self.rootContext().setContextProperty("theme", colors)
             self.prepare()
         return super().event(event)
+
+
+def qml_errors(folder=QML_DIR):
+    """Compile every QML file under `folder` as the panels would, and return the errors, such as a module the packaged
+    app left out. Nothing is shown."""
+    from PySide6.QtQml import QQmlComponent, QQmlEngine
+    if QQuickStyle.name() != "MediaFlo":
+        QQuickStyle.setStyle("MediaFlo")
+    engine = QQmlEngine()
+    engine.addImportPath(str(STYLE_DIR))
+    errors = []
+    for path in sorted(Path(folder).rglob("*.qml")):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(path)))
+        errors += [error.toString() for error in component.errors()]
+    return errors
 
 
 class QuickDialog(QDialog):

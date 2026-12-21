@@ -9,7 +9,7 @@ from .core import FIELDS, SOURCE_NAMES, sidecar_kind
 from .credits import MOVIE_INFO_FIELDS
 from .i18n import tr
 from .poster_sets import poster_set_key
-from .ui_helpers import match_url, posterdb_url
+from .ui_helpers import match_url, posterdb_url, settings_link_html
 
 
 class ReviewBridge(QObject):
@@ -72,7 +72,8 @@ class ReviewBridge(QObject):
                 "value": w.current_value(key),
                 "enabled": editor.isEnabled(), "multiline": isinstance(editor, QTextEdit),
                 "changed": bool(editor.property("changed")),
-                "note": w.field_notes[key].text(), "reset": w.reset_buttons[key].isEnabled(),
+                "note": w.field_notes[key].text(), "noteLink": settings_link_html(w.field_notes[key].text()),
+                "reset": w.reset_buttons[key].isEnabled(),
                 "locked": w.locks[key].isChecked(), "lockEnabled": w.locks[key].isEnabled(),
             })
 
@@ -164,6 +165,10 @@ class ReviewBridge(QObject):
             },
         }
         self.stateChanged.emit()
+
+    @Slot(str)
+    def openLink(self, link):
+        self.window.open_link(link)
 
     @Slot(int)
     def setTab(self, index):

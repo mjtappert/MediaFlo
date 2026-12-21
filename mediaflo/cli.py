@@ -113,7 +113,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
     keys = appsettings.source_keys(settings)
     if args.source:
         if args.source not in keys:
-            raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Metadata first.")
+            raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Matching & metadata first.")
         keys = {args.source: keys[args.source]}
     languages = appsettings.language_settings(settings)
     clients, tvmaze = make_clients(keys, languages), make_client("tvmaze", "", *languages)
@@ -560,8 +560,8 @@ def parser():
     match.add_argument("--replace", action="store_true",
                        help="permanently delete files already at the destination and put the new ones in their place; this cannot be undone")
     match.add_argument("--episode-order", choices=["aired", "dvd", "absolute"],
-                       help="the kind of episode order TV files are numbered in (default: Settings → Metadata); a show with an order chosen in MediaFlo keeps it")
-    match.add_argument("--collection", help="the collection to move the files into, such as Main, Kids, or Anime (see Settings → Save location)")
+                       help="the kind of episode order TV files are numbered in (default: Settings → Matching & metadata); a show with an order chosen in MediaFlo keeps it")
+    match.add_argument("--collection", help="the collection to move the files into, such as Main, Kids, or Anime (see Settings → Saving files)")
     match.add_argument("--sidecar", action="store_true", help="also save the artwork as an image beside each file")
     match.add_argument("--verbose", "-v", action="store_true", help="list every change for each file")
     match.add_argument("--json", action="store_true", help="print the results as JSON; implies --auto")
