@@ -1313,15 +1313,12 @@ class BatchWorkflowTests(unittest.TestCase):
 
         handle = find_quick_item(root, "resizeColumn_4")
         original_width = header.sectionSize(4)
-
-        def widget_point(item, point):
-            return view.mapFromGlobal(item.mapToGlobal(point).toPoint())
-
-        start = widget_point(handle, QPointF(handle.width() / 2, handle.height() / 2))
+        window = view.quickWindow()
+        start = handle.mapToScene(QPointF(handle.width() / 2, handle.height() / 2)).toPoint()
         end = start + QPoint(40, 0)
-        QTest.mousePress(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
-        QTest.mouseMove(view, end)
-        QTest.mouseRelease(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+        QTest.mouseMove(window, end)
+        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
         self.assertAlmostEqual(header.sectionSize(4), original_width + 40, delta=1)
 
         view.setFixedWidth(360)
@@ -1338,8 +1335,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertGreater(badge.mapToScene(QPointF()).y(), detail.mapToScene(QPointF()).y())
         self.assertLess(badge.width(), badge.implicitWidth())
         self.assertLessEqual(badge.x() + badge.width(), badge.parentItem().width())
-        point = widget_point(badge, QPointF(badge.width() / 2, badge.height() / 2))
-        QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+        point = badge.mapToScene(QPointF(badge.width() / 2, badge.height() / 2)).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
         self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
 
     def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
