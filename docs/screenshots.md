@@ -1,0 +1,24 @@
+# MediaFlo screenshot gallery
+
+[Back to the MediaFlo overview](../README.md#screenshots)
+
+Each link opens the full-size screenshot. Choose the theme that's easiest for you to read.
+
+## Matching and review
+
+- **Main window:** See proposed filenames, file status, and subtitle badges alongside the selected match. [Main window in light mode](screenshots/main-window-light.png) · [Main window in dark mode](screenshots/main-window-dark.png)
+- **Match review:** Compare posters, descriptions, and title matches from each provider. [Match review in light mode](screenshots/match-review-light.png) · [Match review in dark mode](screenshots/match-review-dark.png)
+- **Episode order:** Match DVD or absolute numbering using the orders available for each show. [Episode order in light mode](screenshots/episode-order-light.png) · [Episode order in dark mode](screenshots/episode-order-dark.png)
+
+## Subtitles and tracks
+
+- **Subtitles tab:** Review each linked subtitle and adjust its language, CC/SDH, or forced flag. [Subtitles tab in light mode](screenshots/subtitles-tab-light.png) · [Subtitles tab in dark mode](screenshots/subtitles-tab-dark.png)
+- **Subtitle cleanup:** Preview edits across files before applying them. [Subtitle cleanup in light mode](screenshots/clean-up-subtitles-light.png) · [Subtitle cleanup in dark mode](screenshots/clean-up-subtitles-dark.png)
+- **Compare tracks:** See which files have missing or extra audio and subtitle tracks. [Compare tracks in light mode](screenshots/compare-tracks-light.png) · [Compare tracks in dark mode](screenshots/compare-tracks-dark.png)
+
+## Settings and automation
+
+- **Filename templates:** Build a naming pattern and see a live example. [Filename templates in light mode](screenshots/settings-light.png) · [Filename templates in dark mode](screenshots/settings-dark.png)
+- **General settings:** Choose the theme and language, and control tray and startup behavior. [General settings in light mode](screenshots/automation-light.png) · [General settings in dark mode](screenshots/automation-dark.png)
+- **Automation activity:** Follow the current run and see what earlier runs applied or left for review. [Automation activity in light mode](screenshots/automation-activity-light.png) · [Automation activity in dark mode](screenshots/automation-activity-dark.png)
+- **About:** Find provider credits and see which tools are available. [About in light mode](screenshots/about-light.png) · [About in dark mode](screenshots/about-dark.png)
