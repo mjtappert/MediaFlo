@@ -184,7 +184,7 @@ FocusScope {
                             property real startX: 0
                             property real startWidth: 0
                             property real offset: 0
-                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x; startWidth = heading.width }
+                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x; startWidth = heading.modelData.width }
                             onPositionChanged: mouse => {
                                 if (pressed)
                                     offset = mapToItem(header, mouse.x, 0).x - startX
