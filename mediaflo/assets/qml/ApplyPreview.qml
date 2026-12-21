@@ -226,6 +226,7 @@ DialogPage {
     footerStart: DialogButton {
         objectName: "applyExport"
         text: words.export
+        iconName: "export"
         onClicked: dialog.export()
     }
     footer: [

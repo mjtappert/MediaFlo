@@ -27,6 +27,7 @@ from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
 from .history import History
+from .icons import set_icon
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
@@ -43,7 +44,7 @@ from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
                          display_status, fast_start_state, gather_candidates, linked_subtitle_labels, queue_state, review_issues, sidecar_pill,
-                         subtitle_pill, subtitle_problem_lines)
+                         settings_link_html, settings_page, subtitle_pill, subtitle_problem_lines)
 from .ui_matching import Matching
 from .ui_naming import Naming
 from .ui_review import ReviewTabs
@@ -163,11 +164,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.steps.linkActivated.connect(self.go_to_step)
         self.steps.hide()
         self.update_steps(self.group_counts())
-        undo_button = QPushButton(tr("Undo…"))
+        undo_button = set_icon(QPushButton(tr("Undo")), "undo")
         undo_button.setToolTip(tr("Undo changes MediaFlo made to files"))
         undo_button.clicked.connect(self.undo_changes)
         header.addWidget(undo_button)
-        settings_button = QPushButton(tr("Settings"))
+        settings_button = set_icon(QPushButton(tr("Settings")), "settings")
         settings_button.setToolTip(tr("Open settings (Ctrl+,)"))
         settings_button.clicked.connect(self.configure)
         header.addWidget(settings_button)
@@ -181,9 +182,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         banner.setContentsMargins(12, 6, 8, 6)
         self.banner_text = QLabel()
         self.banner_text.setWordWrap(True)
+        self.banner_text.setTextFormat(Qt.TextFormat.RichText)
+        self.banner_text.linkActivated.connect(self.open_link)
         banner.addWidget(self.banner_text, 1)
         banner_button = QPushButton(tr("Open Settings"))
-        banner_button.clicked.connect(self.configure)
+        banner_button.clicked.connect(lambda: self.configure(page="metadata"))
         banner.addWidget(banner_button)
         dismiss = QPushButton("✕")
         dismiss.setFlat(True)
@@ -318,8 +321,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.add_button.setText(tr("Add ▾"))
         self.add_button.setToolTip(tr("Add files (Ctrl+O) or scan a folder (Ctrl+Shift+O)"))
         self.add_button.setMenu(add_menu)
+        set_icon(self.add_button, "add")
         toolbar.addWidget(self.add_button)
-        self.remove_button = QPushButton(tr("Remove"))
+        self.remove_button = set_icon(QPushButton(tr("Remove")), "remove")
         self.remove_button.setToolTip(tr("Remove the selected files from the list (Delete). Files on disk are not changed."))
         self.remove_button.clicked.connect(self.remove_selected)
         # The More menu is grouped by what each option touches: the selected files' details, the files on disk,
@@ -838,9 +842,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def configure(self, _checked=False, page=""):
         dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
-        pages = {"filenames": dialog.filenames_page, "output": dialog.output_page}
-        if page in pages:
-            dialog.tabs.setCurrentWidget(pages[page])
+        dialog.show_page(page)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             options = dialog.options()
             previous = self.naming()
@@ -961,9 +963,27 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.refresh_subtitles()
         self.refresh()
 
+    def open_link(self, link):
+        """Open a link from text in the window: `settings:<key>` opens that Settings page, anything else the browser."""
+        key = settings_page(link)
+        if key:
+            self.configure(page=key)
+        else:
+            QDesktopServices.openUrl(QUrl(link))
+
+    def explain_settings(self, title, text, page):
+        """Say what needs changing in Settings, with a button that opens the page it is on."""
+        box = QMessageBox(QMessageBox.Icon.Information, title, text, QMessageBox.StandardButton.Ok, self)
+        go = box.addButton(tr("Open Settings"), QMessageBox.ButtonRole.ActionRole)
+        box.setDefaultButton(go)
+        box.exec()
+        if box.clickedButton() is go:
+            self.configure(page=page)
+
     def refresh_key_banner(self):
         missing = not (keystore.load_key(self.settings, "tmdb") or keystore.load_key(self.settings, "tvdb"))
-        self.banner_text.setText(tr("Add a TMDB or TheTVDB key in Settings → Metadata to search movies. TVmaze searches TV without one."))
+        self.banner_text.setText(settings_link_html(tr("Add a TMDB or TheTVDB key in Settings → Matching & metadata to search movies. "
+                                                       "TVmaze searches TV without one.")))
         self.key_banner.setVisible(missing and not self.key_banner_dismissed)
 
     def input_directory(self):
@@ -1312,7 +1332,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def full_writes(self, items):
         """[(why, size)] for the files applying writes again in full rather than changing in place or renaming: tags
-        written to a copy (Settings → Save location), MP4s made fast start, and files moved to another drive. Rare MP4
+        written to a copy (Settings → Saving files), MP4s made fast start, and files moved to another drive. Rare MP4
         layouts that cannot be changed in place are copied too, and are only found when applying."""
         in_place = self.settings.value("output/write_in_place", True, type=bool)
         keep_fast_start = appsettings.keep_fast_start(self.settings)
@@ -1327,7 +1347,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             if destination and not same_drive(item.path, destination):
                 found.append((tr("moved to another drive"), size))
             elif not in_place:
-                found.append((tr("tags are written to a copy, as Settings → Save location says"), size))
+                found.append((tr("tags are written to a copy, as Settings → Saving files says"), size))
             elif keep_fast_start and is_fast_start(item.path) is False:
                 found.append((tr("made fast start"), size))
         return found
@@ -1724,7 +1744,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.update_lock_state()
 
     def update_lock_state(self):
-        """The review tabs can be used unless a task is running or the file is waiting to be written."""
+        """The review tabs can be edited unless a task is running or the file is waiting to be written. A file in the
+        write queue can still be looked through tab by tab, with its controls greyed out."""
         item = self.current
         writing = self.jobs.state(item) if item is not None else ""
         self.details.setEnabled(item is not None and not self.busy and not writing)
@@ -1732,7 +1753,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if writing:
             headline = {"running": tr("Being written"), "written": tr("Written")}.get(writing, tr("Waiting to be written"))
             set_banner(self.lock_banner, "ready" if writing == "written" else "rename", headline,
-                       tr("You can edit this file again once its job finishes."))
+                       tr("Its tabs show what is being written. You can edit it again once its job finishes."))
         self.sync_review()
 
     @Slot()

@@ -59,6 +59,8 @@ Item {
             level: root.ui.level
             headline: root.ui.headline
             details: root.ui.details
+            detailsLink: root.ui.detailsLink || ""
+            onLinkActivated: link => activity.openLink(link)
         }
 
         Rectangle {

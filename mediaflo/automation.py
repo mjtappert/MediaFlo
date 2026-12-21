@@ -27,7 +27,7 @@ from .core import apply_item, collect, guess, parse_labels, path_key, proposed_f
 from .i18n import plural, tr
 from .subtitle_cleanup import clean_applied
 
-# Folders used when Settings → Save location has no folder templates, so movies and TV are kept apart. A {collection}
+# Folders used when Settings → Saving files has no folder templates, so movies and TV are kept apart. A {collection}
 # with no collections set up is left out.
 DEFAULT_MOVIE_FOLDERS = "Movies/{collection}/{title} ({year})"
 DEFAULT_TV_FOLDERS = "TV Shows/{collection}/{series} ({year})/Season {season:02d}"
@@ -88,7 +88,7 @@ def save_options(settings, chosen):
 
 
 def layout(settings):
-    """The folder templates from Settings → Save location, with the defaults for any left empty."""
+    """The folder templates from Settings → Saving files, with the defaults for any left empty."""
     chosen = appsettings.folder_layout(settings)
     return replace(chosen, movie=chosen.movie.strip() or DEFAULT_MOVIE_FOLDERS, tv=chosen.tv.strip() or DEFAULT_TV_FOLDERS)
 
@@ -266,7 +266,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     result = PassResult()
     destination = settings.value("output/directory", "", type=str).strip()
     if not destination:
-        result.problem = tr("Automation needs a save location; choose one in Settings → Save location.")
+        result.problem = tr("Automation needs a save location; choose one in Settings → Saving files.")
         return result
     if save_location_problem(destination):
         result.problem = tr("Automation is waiting for the save location: {v0}").format(v0=save_location_problem(destination))

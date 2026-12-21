@@ -1,26 +1,38 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 Item {
     id: root
     property string label: ""
+    property string accessibleName: label
+    property string tip: ""
     property bool checked: false
     signal toggled(bool checked)
-    implicitHeight: Math.max(track.height, description.implicitHeight)
-    implicitWidth: row.implicitWidth
+    implicitHeight: Math.max(track.implicitHeight, description.implicitHeight)
+    implicitWidth: label === "" ? track.implicitWidth : row.implicitWidth
     opacity: enabled ? 1 : 0.48
+    activeFocusOnTab: true
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: accessibleName
+    Accessible.checkable: true
+    Accessible.checked: checked
+    Keys.onSpacePressed: root.toggled(!root.checked)
 
     RowLayout {
         id: row
         anchors.fill: parent
-        spacing: 9
+        spacing: root.label === "" ? 0 : 9
 
         Rectangle {
             id: track
-            Layout.preferredWidth: 38
-            Layout.preferredHeight: 22
+            implicitWidth: 38
+            implicitHeight: 22
+            Layout.alignment: Qt.AlignHCenter
             radius: theme.corner > 0 ? 11 : 2
             color: root.checked ? theme.accent : theme.border
+            border.width: root.activeFocus ? 1 : 0
+            border.color: theme.text
             Behavior on color { ColorAnimation { duration: 140 } }
             Rectangle {
                 width: 18
@@ -34,6 +46,7 @@ Item {
         }
         Text {
             id: description
+            visible: root.label !== ""
             Layout.fillWidth: true
             text: root.label
             color: theme.text
@@ -43,9 +56,14 @@ Item {
     }
 
     MouseArea {
+        id: pointer
         anchors.fill: parent
         enabled: root.enabled
+        hoverEnabled: root.tip !== ""
         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: root.toggled(!root.checked)
     }
+    ToolTip.visible: pointer.containsMouse && root.tip !== ""
+    ToolTip.text: root.tip
+    ToolTip.delay: 500
 }

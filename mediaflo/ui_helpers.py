@@ -1,5 +1,6 @@
 """Functions and constants the main window and its parts share."""
 
+import html
 from pathlib import Path
 from urllib.parse import urlencode
 from PySide6.QtGui import QColor, QPixmap
@@ -35,6 +36,34 @@ def posterdb_url(item):
 
 
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
+
+# Settings pages that text elsewhere can link to, as `settings:<key>`, with the titles shown in Settings.
+SETTINGS_PAGES = {"general": "General", "file_list": "File list", "metadata": "Matching & metadata", "filenames": "Filenames",
+                  "output": "Saving files", "subtitles": "Subtitles", "artwork": "Artwork", "automation": "Automation",
+                  "undo": "Undo history", "shortcuts": "Keyboard shortcuts", "about": "About"}
+
+
+def settings_link_html(text, color=""):
+    """`text` as rich text, with each "Settings → Page" in it a `settings:<key>` link that opens that page.
+    Returns "" when the text names no Settings page, so plain text can be shown as it is."""
+    escaped = html.escape(text, quote=False)
+    style = f' style="color:{color}"' if color else ""
+    found = False
+    # Longest first, so a page whose title starts another's is not matched by the shorter one.
+    for key, title in sorted(SETTINGS_PAGES.items(), key=lambda entry: -len(tr(entry[1]))):
+        phrase = html.escape(f"{tr('Settings')} → {tr(title)}", quote=False)
+        if phrase in escaped:
+            escaped = escaped.replace(phrase, f'<a href="settings:{key}"{style}>{phrase}</a>')
+            found = True
+    return escaped if found else ""
+
+
+def settings_page(link):
+    """The Settings page key in a `settings:<key>` link, or "" for any other link."""
+    scheme, _, key = str(link).partition(":")
+    return key if scheme == "settings" and key in SETTINGS_PAGES else ""
+
+
 STATUS_COLORS = {"✓": "#2e9d5b", "⚠": "#c98a1b", "✗": "#d64541"}
 LOW_CONFIDENCE = {"close", "weak"}
 SUBTITLE_CONCERN_COLORS = {"yellow": QColor(242, 194, 48, 120), "orange": QColor(232, 135, 30, 120), "red": QColor(214, 69, 65, 120)}
@@ -183,4 +212,4 @@ def fast_start_state(item, keep):
                 tr("Not fast start yet: applying writes it again with its index first, so it plays while it downloads or streams."))
     return ("orange", tr("Not fast start"),
             tr("Not fast start: its index is at the end, so it has to download completely before it plays. "
-               "Turn on Keep MP4s fast start in Settings → Save location to fix it when applying."))
+               "Turn on Keep MP4s fast start in Settings → Saving files to fix it when applying."))

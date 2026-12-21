@@ -55,7 +55,8 @@ class QmlTrackToolsTests(unittest.TestCase):
         self.assertEqual((dialog.keeps[0].isChecked(), dialog.default_kind()), (False, ("ac3", "", 6, "")))
         self.assertFalse(self.find(dialog, "audioDefault0").property("enabled"))
         self.assertTrue(remove.property("enabled"))
-        self.assertEqual(remove.property("text"), "Remove tracks…")
+        self.assertEqual(remove.property("text"), "Remove tracks")
+        self.assertEqual(remove.property("iconName"), "trash")
         self.find(dialog, "audioTrash").toggled.emit(False)
         self.assertFalse(dialog.trash.isChecked())
         with patch.object(dialog, "ask", side_effect=[True, True]) as ask:

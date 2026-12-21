@@ -138,6 +138,7 @@ DialogPage {
 
     footerStart: DialogButton {
         text: words.addSeason
+        iconName: "add"
         onClicked: dialog.add_season()
     }
     footer: [

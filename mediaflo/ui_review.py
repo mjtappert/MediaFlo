@@ -24,6 +24,7 @@ from .properties import file_size_text, probe_media, read_media_details, read_tr
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .art_tiles import ArtTile, ReplaceArtworkDialog
+from .icons import set_icon
 from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
 from .crop_dialog import SquareCropDialog
 from .posters import existing_posters, poster_options, show_folder
@@ -187,8 +188,9 @@ class ReviewTabs:
         search.grid.addWidget(self.episode_label, search.next_row, 0)
         search.grid.addWidget(self.episode_fields, search.next_row, 1)
         search.next_row += 1
-        self.search_again_button = QPushButton(tr("Search again…"))
+        self.search_again_button = QPushButton(tr("Search again"))
         self.search_again_button.setObjectName("emphasis")
+        set_icon(self.search_again_button, "search")
         self.search_again_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
         self.search_again_button.clicked.connect(self.find_matches)
         self.unmatch_button = QPushButton(tr("Unmatch"))
@@ -197,8 +199,9 @@ class ReviewTabs:
         search.add_row("", row_of(self.search_again_button, self.unmatch_button))
 
         # The buttons for every file sit above the list; these only build the menu they share.
-        self.search_button = QPushButton(tr("Match selected…"))
+        self.search_button = QPushButton(tr("Match selected"))
         self.search_button.setObjectName("emphasis")
+        set_icon(self.search_button, "search")
         self.search_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
         self.search_button.clicked.connect(self.find_matches)
         match_all_menu = QMenu(self)
@@ -206,19 +209,20 @@ class ReviewTabs:
         for source in ("tmdb", "tvdb", "tvmaze"):
             match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]), lambda _checked=False, name=source: self.match_all(name))
         match_all_menu.addSeparator()
-        # The kind of episode order TV files are matched in; the same choice as in Settings → Metadata.
+        # The kind of episode order TV files are matched in; the same choice as in Settings → Matching & metadata.
         order_menu = match_all_menu.addMenu(tr("TV episode order"))
         order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
         self.match_all_button = QPushButton()
         self.match_all_button.setText(tr("Match all ▾"))
         self.match_all_button.setToolTip(tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."))
         self.match_all_button.setMenu(match_all_menu)
+        set_icon(self.match_all_button, "wand")
 
         file_card = Card(tr("File"), label_width=0)
-        self.properties_button = QPushButton(tr("Media properties…"))
+        self.properties_button = set_icon(QPushButton(tr("Media properties")), "info")
         self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
         self.properties_button.clicked.connect(self.show_media_properties)
-        self.audio_languages_button = QPushButton(tr("Audio languages…"))
+        self.audio_languages_button = set_icon(QPushButton(tr("Audio languages")), "audio")
         self.audio_languages_button.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
         self.audio_languages_button.clicked.connect(self.change_audio_languages)
         # Every change to a file's tracks, none of which re-encodes anything, in one menu.
@@ -327,13 +331,13 @@ class ReviewTabs:
         controls.addStretch()
         top_layout.addLayout(controls, 1)
         cover.add_wide(top)
-        self.artwork_tmdb = QPushButton(tr("Browse artwork…"))
+        self.artwork_tmdb = set_icon(QPushButton(tr("Browse artwork")), "image")
         self.artwork_tmdb.setToolTip(tr("Choose a poster or episode image from the matched source."))
         self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
-        self.artwork_local = QPushButton(tr("Choose file…"))
+        self.artwork_local = set_icon(QPushButton(tr("Choose file")), "folder")
         self.artwork_local.setToolTip(tr("Choose a JPEG or PNG image from your computer."))
         self.artwork_local.clicked.connect(self.choose_local_artwork)
-        self.artwork_frame = QPushButton(tr("Grab frame…"))
+        self.artwork_frame = set_icon(QPushButton(tr("Grab frame")), "camera")
         self.artwork_frame.setToolTip(tr("Use a full-quality frame from the video as artwork."))
         self.artwork_frame.clicked.connect(self.grab_frame_artwork)
         cover.add_wide(row_of(self.artwork_tmdb, self.artwork_local, self.artwork_frame))
@@ -373,7 +377,7 @@ class ReviewTabs:
         posterdb.setOpenExternalLinks(True)
         posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…"))
         self.poster_group.add_wide(posterdb)
-        self.import_poster_set_button = QPushButton(tr("Import poster set…"))
+        self.import_poster_set_button = set_icon(QPushButton(tr("Import poster set")), "import")
         self.import_poster_set_button.setToolTip(tr("Choose downloaded images or a ZIP, assign show and season posters, and save them in one undoable step."))
         self.import_poster_set_button.clicked.connect(self.import_poster_set)
         self.poster_group.add_wide(self.import_poster_set_button)
@@ -658,7 +662,7 @@ class ReviewTabs:
                 self.history, remove_alternates)
             if batch_id:
                 self.statusBar().showMessage(
-                    tr("Imported {v0} posters. Use Undo… to restore earlier files.").format(v0=count), 8000)
+                    tr("Imported {v0} posters. Use Undo to restore earlier files.").format(v0=count), 8000)
             self.update_poster_controls()
 
         dialog = PosterSetDialog(images, target_options, resolve_target, apply_set, self)
@@ -707,7 +711,7 @@ class ReviewTabs:
         source = self.poster_key(item, which)[0]
         key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
         if source != "tvmaze" and not key:
-            QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings first.").format(v0=SOURCE_NAMES[source]))
+            self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source]), "metadata")
             return
         languages = self.language_settings()
         if which in ("show", "season"):
@@ -767,7 +771,7 @@ class ReviewTabs:
         if item.status.startswith("Match failed: "):
             set_banner(self.match_banner, "red", tr("The last match did not work"), tr(item.status))
         elif not item.matched:
-            set_banner(self.match_banner, "muted", tr("Not matched yet"), tr("Use Match selected… above, or change the search below."))
+            set_banner(self.match_banner, "muted", tr("Not matched yet"), tr("Use Match selected above, or change the search below."))
         elif item.match_confidence in LOW_CONFIDENCE or item.status.startswith("Check match"):
             set_banner(self.match_banner, "orange", tr("Check this match"), tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(v0=source or tr("the source")))
         else:
@@ -1207,7 +1211,7 @@ class ReviewTabs:
             elif existing and value != existing:
                 text = tr("In the file now: {v0}").format(v0=existing)
             elif name == "content_rating" and value and value == proposed and item.values.get("content_rating_country"):
-                text = tr("Rating for {v0}, from the country in Settings → Metadata").format(v0=item.values["content_rating_country"])
+                text = tr("Rating for {v0}, from the country in Settings → Matching & metadata").format(v0=item.values["content_rating_country"])
             else:
                 text = ""
             note.setText(note.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(editor.width(), 200)))
@@ -1329,7 +1333,7 @@ class ReviewTabs:
         can_browse = item.matched and item.tmdb_id is not None
         self.artwork_tmdb.setEnabled(not locked and can_browse)
         source = SOURCE_NAMES.get(item.match_source, "")
-        self.artwork_tmdb.setText(tr("Browse artwork…"))
+        self.artwork_tmdb.setText(tr("Browse artwork"))
         self.artwork_tmdb.setToolTip("Choose a poster or episode image from the matched source." if can_browse
                                      else "Match the file first.")
         self.artwork_hint.setText("Unlock artwork to choose a different option." if locked else
@@ -1437,7 +1441,7 @@ class ReviewTabs:
         source = item.match_source or self.metadata_source()
         key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
         if source != "tvmaze" and not key:
-            QMessageBox.information(self, tr("API key needed"), tr("Add your {v0} API key in Settings first.").format(v0=SOURCE_NAMES[source]))
+            self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source]), "metadata")
             return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
         languages = self.language_settings()

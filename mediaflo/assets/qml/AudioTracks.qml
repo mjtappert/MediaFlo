@@ -237,6 +237,7 @@ DialogPage {
             danger: true
             enabled: dialog.state.canChange === true
             text: dialog.state.action || ""
+            iconName: dialog.state.actionIcon || ""
             onClicked: dialog.confirm()
         }
     ]

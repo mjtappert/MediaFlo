@@ -374,7 +374,8 @@ class AudioTracksDialogTests(unittest.TestCase):
         self.assertEqual(dialog.words["summary"], "movie.mp4")
         dialog.set_default(1)
         self.assertTrue(dialog.state["canChange"])
-        self.assertEqual(dialog.state["action"], "Set default…")
+        self.assertEqual(dialog.state["action"], "Set default")
+        self.assertEqual(dialog.state["actionIcon"], "check")
 
     def test_asks_twice_before_changing_anything(self):
         dialog = self.dialog(self.season())

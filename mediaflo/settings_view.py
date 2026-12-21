@@ -1,13 +1,23 @@
 """Expose the existing Settings dialog controls and behavior to its QML presentation."""
 
-from PySide6.QtCore import Property, QObject, Signal, Slot, Qt, QTimer
-from PySide6.QtGui import QPixmap, QTextCursor
+import unicodedata
+
+from PySide6.QtCore import Property, QObject, Signal, Slot, Qt, QSignalBlocker, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractButton, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QScrollArea, QSpinBox, QTextEdit, QWidget,
 )
 
 from .cards import Card
+from .core import normalized_name
+from .i18n import tr
+from .ui_helpers import settings_link_html, settings_page
+
+
+def search_key(text):
+    return normalized_name("".join(char for char in unicodedata.normalize("NFD", text)
+                                   if not unicodedata.combining(char)))
 
 
 class SettingsBridge(QObject):
@@ -38,6 +48,47 @@ class SettingsBridge(QObject):
                 control.valueChanged.connect(self.sync)
 
     state = Property("QVariantMap", lambda self: self._state, notify=stateChanged)
+
+    @Slot(str, result="QVariantList")
+    def searchSettings(self, query):
+        """Return the best match in each card, using labels and help text rather than saved values."""
+        query = search_key(query)
+        words = query.split()
+        if not words:
+            return []
+
+        results = []
+        for page_index, page in enumerate(self._state["pages"]):
+            for card_index, card in enumerate(page["cards"]):
+                title = card["title"] or page["title"]
+                context = search_key(f"{page['title']} {title}")
+                entries = [(title, card["description"])]
+                for row in card["rows"]:
+                    labels = [row["label"], *(control.get("label", "") for control in row["controls"]),
+                              *(field["label"] for field in row["gridRows"])]
+                    entries.extend((label, row.get("note", "")) for label in labels if label)
+                    entries.extend((field["toggle"]["label"], field["toggle"]["tooltip"])
+                                   for field in row["gridRows"] if field.get("toggle"))
+                best = None
+                for label, note in entries:
+                    key = search_key(label)
+                    if query == key:
+                        rank = 0
+                    elif all(word in key for word in words):
+                        rank = 1
+                    elif all(word in f"{key} {context}" for word in words):
+                        rank = 2
+                    elif all(word in f"{key} {context} {search_key(note)}" for word in words):
+                        rank = 3
+                    else:
+                        continue
+                    if best is None or rank < best[0]:
+                        best = rank, label
+                if best is not None:
+                    rank, label = best
+                    path = page["title"] if title in (label, page["title"]) else f"{page['title']} → {title}"
+                    results.append((rank, {"label": label, "path": path, "page": page_index, "card": card_index}))
+        return [result for _, result in sorted(results, key=lambda entry: entry[0])]
 
     @staticmethod
     def _supported(widget):
@@ -123,15 +174,17 @@ class SettingsBridge(QObject):
                     if not action.isSeparator():
                         options.append({"index": index, "label": action.text().replace("\t", "  ")})
                 return {**common, "type": "menu", "label": widget.text(), "options": options}
-            return {**common, "type": "button", "label": widget.text()}
+            return {**common, "type": "button", "label": widget.text(), "icon": widget.property("mediafloIcon") or ""}
         return common
 
     def _static(self, widget):
         if isinstance(widget, QLabel):
             pixmap = widget.pixmap()
+            # QML sizes in logical pixels; a HiDPI pixmap's width() is in device pixels and would draw it too large.
+            size = pixmap.deviceIndependentSize() if pixmap and not pixmap.isNull() else None
             return {"text": widget.text(), "image": self._image(widget),
-                    "width": pixmap.width() if pixmap and not pixmap.isNull() else 0,
-                    "height": pixmap.height() if pixmap and not pixmap.isNull() else 0,
+                    "width": round(size.width()) if size else 0,
+                    "height": round(size.height()) if size else 0,
                     "rich": widget.textFormat() == Qt.TextFormat.RichText,
                     "role": widget.objectName()}
         if isinstance(widget, QTextEdit):
@@ -192,6 +245,7 @@ class SettingsBridge(QObject):
                     for target in reversed(rows):
                         if target.get("controls") or target.get("static") or target.get("gridRows"):
                             target["note"] = content.text()
+                            target["noteLink"] = settings_link_html(content.text())
                             break
                 continue
             if content is None:
@@ -222,10 +276,11 @@ class SettingsBridge(QObject):
                                 legend_rows.append({"image": self._image(icon), "text": caption.text()})
                         continue
                     field_data = self._control(field)
-                    field_data["label"] = ""
                     name = next((widget.text() for widget in labels if widget.objectName() != "hint"), "")
                     suffix = next((widget.text() for widget in labels if widget.objectName() == "hint"), "")
-                    grid_rows.append({"label": name, "suffix": suffix, "field": field_data})
+                    toggle = next((widget for widget in cells if isinstance(widget, QCheckBox)), None)
+                    grid_rows.append({"label": name, "suffix": suffix, "field": field_data,
+                                      "toggle": self._control(toggle) if toggle is not None else None})
                 if grid_rows:
                     rows.append({"label": label, "labelImage": label_image, "controls": [],
                                  "static": [], "gridRows": grid_rows,
@@ -251,7 +306,7 @@ class SettingsBridge(QObject):
                                  and isinstance(content.layout(), QHBoxLayout))
                 static_first = any(value["image"] for value in static) and not (static_flow or static_header)
                 show_row_label = ((len(entries) == 1 and entries[0]["type"] != "switch")
-                                  or [entry["type"] for entry in entries] == ["select", "number"])
+                                  or [entry["type"] for entry in entries] in (["select", "number"], ["text", "button"]))
                 rows.append({"label": label if show_row_label else "",
                              "labelImage": label_image, "controls": entries, "static": static,
                              "gridRows": [],
@@ -262,13 +317,16 @@ class SettingsBridge(QObject):
                     static_flow = (bool(static) and all(value["image"] and not value["text"] for value in static)
                                    and isinstance(content.layout(), QHBoxLayout))
                     pair = isinstance(label_widget, QLabel) and label_widget.objectName() == "keycap" and len(static) == 1
+                    source_credit = bool(label_image and not label and len(static) == 1
+                                         and static[0]["role"] == "sourceCredit")
                     rows.append({"label": label,
                                  "labelImage": label_image, "controls": [],
                                  "static": static,
                                  "gridRows": [],
                                  "staticFirst": any(value["image"] for value in static) and not static_flow,
+                                 "sourceCredit": source_credit,
                                  "staticFlow": static_flow, "staticHeader": False, "pair": pair})
-        return {"title": heading, "description": description, "rows": rows}
+        return {"title": heading, "description": description, "descriptionLink": settings_link_html(description), "rows": rows}
 
     def sync(self, *_args):
         pages = []
@@ -288,14 +346,25 @@ class SettingsBridge(QObject):
                     description = widget.text()
                 elif isinstance(widget, Card):
                     cards.append(self._card(widget))
-            pages.append({"title": title, "description": description, "cards": cards})
-        self._state = {"pages": pages, "page": self.dialog.tabs.currentIndex()}
+            pages.append({"title": title, "description": description, "cards": cards, "group": self.dialog.page_groups[scroll]})
+        self._state = {"pages": pages, "page": self.dialog.tabs.currentIndex(),
+                       "search": tr("Search settings"), "results": tr("Search results"),
+                       "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}
         self.stateChanged.emit()
 
     def _sync_worker(self):
         if self.dialog.library_worker is None:
             self._worker_timer.stop()
         self.sync()
+
+    @Slot(str)
+    def openLink(self, link):
+        """A link in help text: `settings:<key>` goes to that page here, and anything else opens in the browser."""
+        key = settings_page(link)
+        if key:
+            self.dialog.show_page(key)
+        else:
+            QDesktopServices.openUrl(QUrl(link))
 
     @Slot(int)
     def selectPage(self, index):
@@ -308,7 +377,13 @@ class SettingsBridge(QObject):
         if isinstance(control, QLineEdit):
             if control is self.dialog.movie_template or control is self.dialog.tv_template:
                 self.dialog.template_target = control
-            control.setText(value)
+            if control in self.dialog.art_name_boxes.values() and control.text() != value:
+                with QSignalBlocker(control):
+                    control.setText(value)
+                self.dialog.art_name_edited()
+                self.sync()
+            else:
+                control.setText(value)
         elif isinstance(control, QPlainTextEdit):
             if control.toPlainText() != value:
                 control.setPlainText(value)

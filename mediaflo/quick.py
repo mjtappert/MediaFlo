@@ -11,6 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout
 
+from .icons import ICONS
 from .subtitle_cards import LEVEL_COLORS
 from .theme import CORNERS, contrast_text, mix
 
@@ -105,6 +106,7 @@ class QuickPanel(QQuickWidget):
         self.engine().addImportPath(str(STYLE_DIR))
         context = self.rootContext()
         context.setContextProperty("theme", colors)
+        context.setContextProperty("icons", ICONS)
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
         self.prepare()

@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QTextCursor, QWheelEvent
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -520,6 +520,116 @@ class BatchWorkflowTests(unittest.TestCase):
         read.assert_called_once_with(path)
         self.assertEqual(item.media, details)
 
+    def test_file_being_written_can_be_looked_through_but_not_edited(self):
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, filename=path.name)
+        self.window.items = [item]
+        self.window.current = item
+        self.window.refresh()
+        self.window.load_current()
+        self.window.inspector_view.setMinimumHeight(700)
+        self.app.processEvents()
+
+        def find_quick_item(parent, name):
+            if parent.objectName() == name:
+                return parent
+            for child in parent.childItems():
+                found = find_quick_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        root = self.window.inspector_view.root
+        with patch.object(self.window.jobs, "state", return_value="running"), \
+                patch.object(self.window.jobs, "locked", return_value=True):
+            self.window.update_lock_state()
+            self.app.processEvents()
+            self.assertFalse(self.window.review_bridge.state["enabled"])
+            self.assertFalse(find_quick_item(root, "matchSearchTitle").isEnabled())
+            for index in (2, 1):
+                tab = find_quick_item(root, f"inspectorTab{index}")
+                self.assertTrue(tab.isEnabled())
+                point = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
+                QTest.mouseClick(self.window.inspector_view, Qt.MouseButton.LeftButton, pos=point.toPoint())
+                self.app.processEvents()
+                self.assertEqual(self.window.review_bridge.state["tab"], index)
+            self.assertFalse(find_quick_item(root, "field_title").isEnabled())
+
+    def test_settings_references_link_to_their_settings_page(self):
+        from mediaflo import i18n
+        from mediaflo.ui_helpers import settings_link_html
+
+        self.assertEqual(settings_link_html("Turn it on in Settings → Automation."),
+                         'Turn it on in <a href="settings:automation">Settings → Automation</a>.')
+        self.assertEqual(settings_link_html("No settings named here."), "")
+        self.addCleanup(i18n.configure, i18n.current_language())
+        i18n.configure("fr")
+        self.assertIn('href="settings:output"', settings_link_html(i18n.tr("Automation needs a save location; choose one in Settings → Saving files.")))
+        i18n.configure("en")
+
+        with patch.object(self.window, "configure") as configure, patch("mediaflo.ui.QDesktopServices.openUrl") as browser:
+            self.assertIn('href="settings:metadata"', self.window.banner_text.text())
+            self.window.banner_text.linkActivated.emit("settings:metadata")
+            configure.assert_called_once_with(page="metadata")
+            configure.reset_mock()
+
+            path = self.folder / "Movie.mp4"
+            path.touch()
+            item = Item(path=path, filename=path.name, matched=True)
+            item.values.update(content_rating="PG-13", content_rating_country="US")
+            item.proposed["content_rating"] = "PG-13"
+            self.window.items = [item]
+            self.window.current = item
+            self.window.refresh()
+            self.window.load_current()
+            self.window.review_bridge.sync()
+            field = next(field for field in self.window.review_bridge.state["metadata"]["fields"] if field["key"] == "content_rating")
+            self.assertIn('href="settings:metadata"', field["noteLink"])
+            self.window.review_bridge.openLink("settings:metadata")
+            configure.assert_called_once_with(page="metadata")
+
+            self.window.open_link("https://www.themoviedb.org/")
+            browser.assert_called_once()
+
+        dialog = SettingsDialog(self.window.settings, "light", self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show_page("automation")
+        self.assertIs(dialog.tabs.currentWidget(), dialog.pages["automation"])
+        from mediaflo.ui_helpers import SETTINGS_PAGES
+        self.assertEqual(set(dialog.pages), set(SETTINGS_PAGES))
+
+    def test_buttons_show_an_icon_and_a_verb_and_follow_the_theme(self):
+        from mediaflo.icons import set_icon
+
+        button = self.window.search_button
+        self.assertEqual(button.text(), "Match selected")
+        self.assertFalse(button.icon().isNull())
+        # The icon carries its own space after it, as Qt leaves almost none before the text.
+        self.assertGreater(button.iconSize().width(), button.iconSize().height())
+
+        def ink(widget):
+            image = widget.icon().pixmap(widget.iconSize()).toImage()
+            return {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())
+                    if image.pixelColor(x, y).alpha() == 255}
+
+        plain = set_icon(QPushButton("Remove"), "remove")
+        self.addCleanup(plain.deleteLater)
+        before = ink(plain)
+        palette = QApplication.palette()
+        self.addCleanup(QApplication.setPalette, palette)
+        changed = QPalette(palette)
+        changed.setColor(QPalette.ColorRole.WindowText, QColor("#ff0000"))
+        QApplication.setPalette(changed)
+        self.app.processEvents()
+        self.assertNotEqual(ink(plain), before)
+        self.assertEqual(ink(plain), {"#ff0000"})
+
+        dialog = SettingsDialog(self.window.settings, "light", self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        browse = next(widget for widget in dialog.findChildren(QPushButton) if widget.text() == "Browse")
+        self.assertEqual(dialog.settings_bridge._control(browse)["icon"], "folder")
+
     def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
         from PySide6.QtQuickWidgets import QQuickWidget
 
@@ -898,8 +1008,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertGreater(sum(len(page["cards"]) for page in dialog.settings_bridge.state["pages"]), 20)
 
         bridge = dialog.settings_bridge
-        bridge.selectPage(5)
-        self.assertEqual(dialog.tabs.currentIndex(), 5)
+        bridge.selectPage(dialog.tabs.indexOf(dialog.subtitle_page))
+        self.assertIs(dialog.tabs.currentWidget(), dialog.subtitle_page)
         key = next(key for key, widget in bridge.controls.items() if widget is dialog.default_language)
         bridge.setText(key, "fr")
         self.assertEqual(dialog.default_language.text(), "fr")
@@ -920,6 +1030,53 @@ class BatchWorkflowTests(unittest.TestCase):
         center = save.mapToScene(QPointF(save.width() / 2, save.height() / 2)).toPoint()
         QTest.mouseClick(dialog.settings_view, Qt.MouseButton.LeftButton, pos=center)
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def test_settings_search_opens_a_matching_card_and_clears_with_escape(self):
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.resize(720, 520)
+        dialog.show()
+        view = dialog.settings_view
+        root = view.root
+        search = root.findChild(QQuickItem, "settingsSearch")
+        results = root.findChild(QQuickItem, "settingsSearchResults")
+        scroll = root.findChild(QQuickItem, "settingsScroll")
+        QTest.qWait(25)
+
+        QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.Find))
+        self.assertTrue(search.hasActiveFocus())
+        QTest.keyClicks(view, "nfo")
+        self.assertEqual(results.property("count"), 1)
+        self.assertIn(".nfo", results.property("currentItem").property("text"))
+        QTest.keyClick(view, Qt.Key.Key_Return)
+        QTest.qWait(50)
+        self.assertEqual(search.property("text"), "")
+        self.assertIs(dialog.tabs.currentWidget(), dialog.output_page)
+        self.assertGreater(scroll.property("contentY"), 0)
+
+        QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.Find))
+        QTest.keyClicks(view, "nothingmatches")
+        self.assertTrue(root.findChild(QQuickItem, "settingsNoSearchResults").isVisible())
+        QTest.keyClick(view, Qt.Key.Key_Escape)
+        self.assertEqual(search.property("text"), "")
+        self.assertTrue(dialog.isVisible())
+        self.assertIs(dialog.tabs.currentWidget(), dialog.output_page)
+
+    def test_settings_search_uses_localized_labels_and_ignores_saved_values(self):
+        from mediaflo import i18n
+
+        self.addCleanup(i18n.configure, i18n.current_language())
+        i18n.configure("fr")
+        with patch("mediaflo.dialogs.keystore.load_key", return_value="test-value-not-for-search"):
+            dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        bridge = dialog.settings_bridge
+        result = bridge.searchSettings("REGION")[0]
+        self.assertEqual(result["label"], "Langue et région")
+        self.assertEqual(bridge.state["pages"][result["page"]]["title"], "Recherche et métadonnées")
+        result = bridge.searchSettings("langue des images")[0]
+        self.assertEqual(bridge.state["pages"][result["page"]]["title"], i18n.tr("Artwork"))
+        self.assertEqual(bridge.searchSettings("test-value-not-for-search"), [])
 
     def test_settings_layouts_keep_fields_compact_and_menus_anchored(self):
         from PySide6.QtCore import QPointF
@@ -949,7 +1106,7 @@ class BatchWorkflowTests(unittest.TestCase):
         pages = bridge.state["pages"]
         root = view.root
 
-        save_page = next(index for index, page in enumerate(pages) if page["title"] == "Save location")
+        save_page = next(index for index, page in enumerate(pages) if page["title"] == "Saving files")
         collection_key = next(key for key, widget in bridge.controls.items() if widget is dialog.collections)
         collection_field = next(
             control
@@ -961,6 +1118,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(collection_field["height"], 80)
         bridge.selectPage(save_page)
         QTest.qWait(30)
+        self.assertTrue(any(item.isVisible() and item.property("text") == "Save location"
+                            for item in find_items(root, "settingsRowLabel")))
         collection_input = find_item(root, collection_key)
         self.assertIsNotNone(collection_input)
         self.assertEqual(collection_input.height(), 80)
@@ -1039,14 +1198,20 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertAlmostEqual(select_center.y(), number_center.y(), delta=1)
         self.assertGreater(number_center.x(), select_center.x() + undo_select.width())
 
-        metadata_page = next(index for index, page in enumerate(pages) if page["title"] == "Metadata")
+        bridge.selectPage(dialog.tabs.indexOf(dialog.file_list_page))
+        QTest.qWait(30)
+        self.assertTrue(any(item.isVisible() and item.property("text") == "Scan on start"
+                            for item in find_items(root, "settingsRowLabel")))
+
+        metadata_page = next(index for index, page in enumerate(pages) if page["title"] == "Matching & metadata")
         bridge.selectPage(metadata_page)
         QTest.qWait(30)
         metadata_cards = pages[metadata_page]["cards"]
-        self.assertEqual(metadata_cards[0]["title"], "API keys")
+        self.assertEqual(metadata_cards[0]["title"], "Providers & API keys")
+        self.assertEqual(metadata_cards[1]["title"], "TV matching")
         key_control_keys = {
             key for key, widget in bridge.controls.items()
-            if widget in (dialog.tmdb_key, dialog.tvdb_key)
+            if widget in (dialog.metadata_source, dialog.tmdb_key, dialog.tvdb_key)
         }
         first_card_keys = {
             control["key"]
@@ -1060,6 +1225,15 @@ class BatchWorkflowTests(unittest.TestCase):
         logo_positions = [item.mapToItem(logo_flow, QPointF(0, 0)) for item in logos]
         self.assertEqual(len({round(point.y()) for point in logo_positions}), 1)
         self.assertEqual([point.x() for point in logo_positions], sorted(point.x() for point in logo_positions))
+        # Logos are sized in logical pixels: on a 2× display they stay as small as they are at 1×.
+        self.assertTrue(all(item.height() <= 16 for item in logos))
+        hidpi = QPixmap(74, 32)
+        hidpi.setDevicePixelRatio(2)
+        hidpi_label = QLabel()
+        hidpi_label.setPixmap(hidpi)
+        self.assertEqual((bridge._static(hidpi_label)["width"], bridge._static(hidpi_label)["height"]), (37, 16))
+        visible_labels = {item.property("text") for item in find_items(root, "settingsRowLabel") if item.isVisible()}
+        self.assertLessEqual({"TMDB API key", "TheTVDB API key"}, visible_labels)
 
         artwork_page = next(index for index, page in enumerate(pages) if page["title"] == "Artwork")
         bridge.selectPage(artwork_page)
@@ -1077,6 +1251,14 @@ class BatchWorkflowTests(unittest.TestCase):
         field_positions = [field.mapToItem(root, QPointF(0, 0)) for field in artwork_fields]
         self.assertEqual([point.x() for point in field_positions], sorted(point.x() for point in field_positions))
         self.assertEqual(len({round(point.x()) for point in field_positions}), 1)
+        artwork_toggles = [find_item(root, row["toggle"]["key"]) for row in artwork_names["gridRows"]]
+        self.assertTrue(all(toggle is not None for toggle in artwork_toggles))
+        self.assertEqual(len({round(toggle.mapToItem(root, QPointF()).x()) for toggle in artwork_toggles}), 1)
+        for field, toggle in zip(artwork_fields, artwork_toggles, strict=True):
+            field_edge = field.mapToItem(root, QPointF(field.width(), field.height() / 2))
+            toggle_edge = toggle.mapToItem(root, QPointF(0, toggle.height() / 2))
+            self.assertLess(field_edge.x(), toggle_edge.x())
+            self.assertAlmostEqual(field_edge.y(), toggle_edge.y(), delta=1)
 
         shortcut_page = next(index for index, page in enumerate(pages) if page["title"] == "Keyboard shortcuts")
         bridge.selectPage(shortcut_page)
@@ -1335,6 +1517,15 @@ class BatchWorkflowTests(unittest.TestCase):
         point = badge.mapToScene(QPointF(badge.width() / 2, badge.height() / 2)).toPoint()
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
         self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
+
+    def test_queue_shows_a_none_badge_for_files_without_subtitles(self):
+        path = self.folder / "Arrival (2016).mkv"
+        path.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        row = self.window.queue_view.rows.row(0)
+        self.assertEqual((row["subtitles"], row["subtitlesLevel"]), ("None", "muted"))
+        self.assertTrue(row["hasSubtitleInfo"])
 
     def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
         video = self.folder / "Movie.mp4"
@@ -2313,7 +2504,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                         ["General", "File list", "Save location", "Automation", "Filenames", "Subtitles", "Artwork", "Metadata", "Undo history", "Keyboard shortcuts", "About"])
+                         ["General", "File list", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
+                          "Artwork", "Automation", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
@@ -2664,6 +2856,46 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(restored.poster_sets.isChecked())
         self.assertEqual([box.isChecked() for box in restored.poster_boxes.values()], [False, True])
         self.assertEqual(restored.artwork_language.currentData(), "textless")
+
+    def test_artwork_filename_rows_edit_names_and_toggle_saving_independently(self):
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.tabs.setCurrentWidget(dialog.artwork_page)
+        dialog.show()
+        QTest.qWait(35)
+        bridge = dialog.settings_bridge
+        view = dialog.settings_view
+        root = view.root
+        scroll = root.findChild(QQuickItem, "settingsScroll")
+
+        def find_item(item, name):
+            if item.objectName() == name:
+                return item
+            return next((found for child in item.childItems() if (found := find_item(child, name)) is not None), None)
+
+        def click(widget):
+            key = next(key for key, value in bridge.controls.items() if value is widget)
+            item = find_item(root, key)
+            self.assertIsNotNone(item)
+            center = QPointF(item.width() / 2, item.height() / 2)
+            scroll.setProperty("contentY", scroll.property("contentY") + item.mapToItem(scroll, center).y() - scroll.height() / 2)
+            QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=item.mapToScene(center).toPoint())
+            self.app.processEvents()
+
+        click(dialog.poster_boxes["season"])
+        self.assertEqual(dialog.poster_kinds(), ("season",))
+        click(dialog.art_name_boxes["logo"])
+        QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.SelectAll))
+        QTest.keyClicks(view, "my-logo")
+        QTest.keyClick(view, Qt.Key.Key_Return)
+        QTest.qWait(25)
+        self.assertEqual(dialog.art_naming.currentData(), "custom")
+        self.assertEqual(dialog.art_names()["logo"], "my-logo")
+        self.assertEqual(dialog.art_kinds(), ())
+        click(dialog.art_boxes["logo"])
+        self.assertEqual(dialog.art_kinds(), ("logo",))
+        self.assertEqual(dialog.poster_kinds(), ("season",))
+        self.assertEqual(dialog.art_names()["logo"], "my-logo")
 
     def test_artwork_warning_can_cancel_before_writing(self):
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", tmdb_artwork=b"new", tmdb_artwork_type="jpeg")
@@ -3447,21 +3679,69 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(logos["tmdb"].pixmap().isNull())
         self.assertFalse(logos["tvdb"].pixmap().isNull())
         self.assertFalse(logos["tvmaze"].pixmap().isNull())
+        bridge = dialog.settings_bridge
+        about_index = next(index for index, page in enumerate(bridge.state["pages"]) if page["title"] == "About")
+        about_card = next(card for card in bridge.state["pages"][about_index]["cards"] if card["title"] == "Metadata sources")
+        self.assertTrue(all(row["sourceCredit"] for row in about_card["rows"]))
+        bridge.selectPage(about_index)
+        dialog.show()
+        QTest.qWait(50)
+
+        def find_source_logos(item):
+            if item.objectName() == "settingsSourceCreditLogo":
+                yield item
+            for child in item.childItems():
+                yield from find_source_logos(child)
+
+        source_logos = [logo for logo in find_source_logos(dialog.settings_view.root)
+                        if logo.property("source").toString()]
+        self.assertEqual(len(source_logos), 3)
+        self.assertTrue(all(logo.isVisible() and logo.width() > 0 for logo in source_logos))
         # TMDB's terms ask that its logo be less prominent than MediaFlo's own.
         app_logo = next(label for label in about.findChildren(QLabel) if label.accessibleName() == "MediaFlo logo")
         tmdb = logos["tmdb"].pixmap()
         self.assertLess(tmdb.height() / tmdb.devicePixelRatio(), app_logo.pixmap().height() / app_logo.pixmap().devicePixelRatio())
 
     def test_about_lists_the_tools_and_explains_a_missing_mkvtoolnix(self):
+        from mediaflo.subtitle_cards import LEVEL_COLORS
+
+        def visible_items(item):
+            if item.isVisible():
+                yield item
+                for child in item.childItems():
+                    yield from visible_items(child)
+
         for found in ("/usr/bin/mkvpropedit", None):
             with self.subTest(found=found), patch("mediaflo.dialogs.mkv_tool", return_value=found):
                 dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+                self.addCleanup(dialog.deleteLater)
+                state = f"Found at {found}" if found else "Not installed"
                 text = " ".join(label.text() for label in dialog.findChildren(QLabel))
                 self.assertIn("MKVToolNix", text)
-                self.assertIn("Found at /usr/bin/mkvpropedit" if found else "Not installed", text)
+                self.assertIn(state, text)
                 self.assertEqual("tags and cover art are not written" in text, found is None)
                 self.assertIn("mkvtoolnix.download", dialog.findChild(QLabel, "attribution").text())
-                dialog.deleteLater()
+
+                dialog.settings_bridge.selectPage(dialog.tabs.count() - 1)
+                dialog.show()
+                QTest.qWait(50)
+                view = dialog.settings_view
+                items = list(visible_items(view.root))
+                scroll = next(item for item in items if item.objectName() == "settingsScroll")
+                title = next(item for item in items if item.property("text") == "MKVToolNix")
+                status = next(item for item in visible_items(title.parentItem().parentItem())
+                              if f"<b>{state}</b>" in (item.property("text") or ""))
+                scroll.setProperty("contentY", scroll.property("contentY")
+                                   + status.mapToItem(scroll, QPointF()).y() - scroll.height() / 2)
+                origin = status.mapToScene(QPointF(0, 0))
+                image = view.grabFramebuffer()
+                scale = image.width() / view.width()
+                dot = image.copy(round(origin.x() * scale), round(origin.y() * scale),
+                                 round(status.height() * scale), round(status.height() * scale))
+                expected = QColor(*LEVEL_COLORS["ready" if found else "red"])
+                self.assertTrue(any(dot.pixelColor(x, y) == expected for y in range(dot.height()) for x in range(dot.width())),
+                                f"No {expected.name()} status dot for {state}")
+                dialog.close()
 
     def test_undo_keeps_changes_for_the_chosen_limit_and_asks_before_removing_any(self):
         self.window.history = History(self.folder / "undo history", self.window.undo_retention())

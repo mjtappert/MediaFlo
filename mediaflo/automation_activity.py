@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 from .core import path_key
 from .i18n import plural, tr
 from .quick import QuickPanel, RowModel
+from .ui_helpers import settings_link_html
 
 # The colour and words for each state automation.run_pass reports, and "stopped" for a file a failed look left.
 STATES = {"settling": ("muted", "Still being written"), "listed": ("muted", "In your list"), "set_aside": ("orange", "Set aside"),
@@ -158,7 +159,7 @@ class ActivityDialog(QDialog):
             "intro": "What automation is doing now, file by file, and what its recent looks through the watched folders did. "
                      "Looks that found nothing new are not listed. Kept until MediaFlo is closed.",
             "empty": "Nothing yet. Each look that finds new files is listed here.",
-            "run": "Run now", "retry": "Look again", "clear": "Clear", "close": "Close", "override": "Try now…",
+            "run": "Run now", "retry": "Look again", "clear": "Clear", "close": "Close", "override": "Try now",
             "runTip": "Look through the watched folders now and apply what can be applied on its own.",
             "retryTip": "Look now, trying the files earlier looks set aside as if they were new. Files in your list are still left to you.",
             "clearTip": "Remove the finished looks from the list. Files and Undo are not changed.",
@@ -182,7 +183,8 @@ class ActivityDialog(QDialog):
         log = self.window.automation_log
         enabled = self.window.automation_action.isEnabled()
         idle = log.current is None and self.window.automation_worker is None
-        state = {"level": level, "headline": headline, "details": details, "canRun": enabled and idle,
+        state = {"level": level, "headline": headline, "details": details, "detailsLink": settings_link_html(details),
+                 "canRun": enabled and idle,
                  "canPause": enabled, "pause": tr("Resume automation") if self.window.automation_paused else tr("Pause automation"),
                  "canClear": any(not look.running for look in log.looks)}
         self.expanded = {look: self.expanded[look] for look in log.looks if look in self.expanded}
@@ -235,6 +237,10 @@ class ActivityDialog(QDialog):
     @Slot()
     def clearHistory(self):
         self.window.automation_log.clear()
+
+    @Slot(str)
+    def openLink(self, link):
+        self.window.open_link(link)
 
     @Slot(str)
     def tryNow(self, name):

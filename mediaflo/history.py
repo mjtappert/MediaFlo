@@ -32,7 +32,7 @@ class Retention:
 class History:
     def __init__(self, root, retention=Retention(), keep_fast_start=True):
         self.root = Path(root)
-        # Undoing keeps MP4s fast start, as Settings → Save location → Keep MP4s fast start says.
+        # Undoing keeps MP4s fast start, as Settings → Saving files → Keep MP4s fast start says.
         self.keep_fast_start = keep_fast_start
         self.file = self.root / "history.json"
         self.artwork_dir = self.root / "artwork"

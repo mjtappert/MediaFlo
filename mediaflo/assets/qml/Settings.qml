@@ -8,6 +8,62 @@ Item {
     property var ui: settings.state
     property int currentPage: ui.page
     property var current: ui.pages.length ? ui.pages[currentPage] : ({})
+    readonly property bool searching: search.text.trim() !== ""
+    property int highlightedCard: -1
+    property bool revealPending: false
+
+    // The result can open a page before its cards have been positioned.
+    function revealCard() {
+        if (!revealPending)
+            return
+        const card = cards.itemAt(highlightedCard)
+        if (!card || card.y <= 0 || pageScroll.contentHeight < card.y + card.height || pageScroll.height <= 0)
+            return
+        revealPending = false
+        pageScroll.contentY = Math.max(0, Math.min(card.y - 12, pageScroll.contentHeight - pageScroll.height))
+    }
+
+    function openResult(index) {
+        const result = results.model[index]
+        if (!result)
+            return
+        settings.selectPage(result.page)
+        search.clear()
+        pageScroll.forceActiveFocus()
+        highlightedCard = result.card
+        revealPending = true
+        Qt.callLater(root.revealCard)
+    }
+
+    function moveResult(step) {
+        if (results.count > 0) {
+            results.currentIndex = Math.max(0, Math.min(results.count - 1, results.currentIndex + step))
+            results.positionViewAtIndex(results.currentIndex, ListView.Contain)
+        }
+    }
+
+    // A "Settings → Page" link in help text goes to that page; other links open in the browser.
+    function openLink(link) {
+        search.clear()
+        settings.openLink(link)
+    }
+
+    onCurrentPageChanged: {
+        highlightedCard = -1
+        revealPending = false
+        if (pageScroll)
+            pageScroll.contentY = 0
+        if (navigation)
+            navigation.positionViewAtIndex(currentPage, ListView.Contain)
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        onActivated: {
+            search.forceActiveFocus()
+            search.selectAll()
+        }
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -30,36 +86,91 @@ Item {
                     font.weight: Font.Bold
                 }
 
+                TextField {
+                    id: search
+                    objectName: "settingsSearch"
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    leftPadding: 10
+                    rightPadding: 10
+                    placeholderText: root.ui.search
+                    placeholderTextColor: theme.muted
+                    color: theme.text
+                    selectionColor: theme.accent
+                    selectedTextColor: theme.accentText
+                    font.pixelSize: 12
+                    selectByMouse: true
+                    Accessible.name: root.ui.search
+                    background: Rectangle {
+                        radius: 7 * theme.corner
+                        color: theme.sunken
+                        border.color: search.activeFocus ? theme.accent : theme.border
+                    }
+                    onTextChanged: results.currentIndex = 0
+                    onAccepted: root.openResult(results.currentIndex)
+                    Keys.onUpPressed: root.moveResult(-1)
+                    Keys.onDownPressed: root.moveResult(1)
+                    Keys.onEscapePressed: event => {
+                        event.accepted = root.searching
+                        if (event.accepted)
+                            search.clear()
+                    }
+                }
                 Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
-                Column {
+                ListView {
+                    id: navigation
+                    objectName: "settingsNavigation"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 3
-                    Repeater {
-                        model: root.ui.pages
-                        delegate: Rectangle {
-                            objectName: "settingsNavItem"
-                            required property var modelData
-                            required property int index
+                    model: root.ui.pages
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: MediaScrollBar { id: navigationBar }
+                    FastWheel { flickable: navigation }
+                    delegate: Column {
+                        id: entry
+                        required property var modelData
+                        required property int index
+                        width: navigation.width - navigationBar.implicitWidth
+                        spacing: 2
+                        Text {
+                            objectName: "settingsGroupHeading"
                             width: parent.width
-                            height: 36
-                            radius: 8 * theme.corner
-                            color: index === root.currentPage ? theme.selected : (hover.containsMouse ? theme.raised : "transparent")
-                            Text {
-                                anchors { fill: parent; leftMargin: 11; rightMargin: 8 }
-                                verticalAlignment: Text.AlignVCenter
-                                text: modelData.title
-                                color: index === root.currentPage ? theme.accent : theme.text
-                                font.pixelSize: 12
-                                font.weight: index === root.currentPage ? Font.DemiBold : Font.Normal
-                                elide: Text.ElideRight
+                            leftPadding: 4
+                            topPadding: entry.index === 0 ? 0 : 10
+                            bottomPadding: 3
+                            visible: entry.index === 0 || entry.modelData.group !== root.ui.pages[entry.index - 1].group
+                            text: entry.modelData.group
+                            color: theme.text
+                            font.pixelSize: 13
+                            font.weight: Font.Bold
+                            wrapMode: Text.WordWrap
+                        }
+                        ItemDelegate {
+                            id: destination
+                            objectName: "settingsNavItem"
+                            width: parent.width
+                            implicitHeight: Math.max(31, contentItem.implicitHeight + 10)
+                            leftPadding: 13
+                            rightPadding: 6
+                            text: entry.modelData.title
+                            highlighted: entry.index === root.currentPage
+                            onClicked: {
+                                search.clear()
+                                settings.selectPage(entry.index)
                             }
-                            MouseArea {
-                                id: hover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: settings.selectPage(index)
+                            background: Rectangle {
+                                radius: 8 * theme.corner
+                                color: destination.highlighted ? theme.selected
+                                    : (destination.hovered || destination.visualFocus ? theme.raised : "transparent")
+                            }
+                            contentItem: Text {
+                                text: destination.text
+                                color: destination.highlighted ? theme.accent : theme.text
+                                font.pixelSize: 12
+                                font.weight: destination.highlighted ? Font.DemiBold : Font.Normal
+                                verticalAlignment: Text.AlignVCenter
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }
@@ -71,15 +182,99 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+            ColumnLayout {
+                visible: root.searching
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.margins: 18
+                spacing: 10
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.ui.results
+                        color: theme.text
+                        font.pixelSize: 21
+                        font.weight: Font.Bold
+                    }
+                    InspectorButton {
+                        objectName: "settingsClearSearch"
+                        label: root.ui.clearSearch
+                        onClicked: {
+                            search.clear()
+                            search.forceActiveFocus()
+                        }
+                    }
+                }
+                Text {
+                    objectName: "settingsNoSearchResults"
+                    visible: results.count === 0
+                    text: root.ui.noResults
+                    color: theme.muted
+                    font.pixelSize: 12
+                }
+                ListView {
+                    id: results
+                    objectName: "settingsSearchResults"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 4
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.searching ? settings.searchSettings(search.text) : []
+                    currentIndex: count > 0 ? 0 : -1
+                    ScrollBar.vertical: MediaScrollBar { id: resultsBar }
+                    FastWheel { flickable: results }
+                    delegate: ItemDelegate {
+                        id: result
+                        objectName: "settingsSearchResult"
+                        required property var modelData
+                        required property int index
+                        width: results.width - resultsBar.implicitWidth
+                        implicitHeight: 52
+                        text: modelData.label
+                        highlighted: ListView.isCurrentItem
+                        Accessible.name: modelData.label + ", " + modelData.path
+                        onClicked: root.openResult(index)
+                        background: Rectangle {
+                            radius: 8 * theme.corner
+                            color: result.highlighted ? theme.selected : (result.hovered || result.visualFocus ? theme.raised : theme.panel)
+                        }
+                        contentItem: Column {
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                text: result.modelData.label
+                                textFormat: Text.PlainText
+                                color: result.highlighted ? theme.accent : theme.text
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: result.modelData.path
+                                textFormat: Text.PlainText
+                                color: theme.muted
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
             Flickable {
                 id: pageScroll
                 objectName: "settingsScroll"
+                visible: !root.searching
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 contentWidth: width
                 contentHeight: pageContent.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
+                onContentHeightChanged: if (root.revealPending) Qt.callLater(root.revealCard)
+                onHeightChanged: if (root.revealPending) Qt.callLater(root.revealCard)
                 ScrollBar.vertical: MediaScrollBar {
                     objectName: "settingsPageScrollbar"
                 }
@@ -121,16 +316,19 @@ Item {
                         }
                     }
                     Repeater {
+                        id: cards
                         model: root.current.cards || []
                         delegate: Rectangle {
                             required property var modelData
+                            required property int index
                             Layout.fillWidth: true
                             Layout.leftMargin: 18
                             Layout.rightMargin: 18
                             implicitHeight: cardContent.implicitHeight + 30
                             radius: 14 * theme.corner
                             color: theme.panel
-                            border.color: theme.border
+                            border.color: index === root.highlightedCard ? theme.accent : theme.border
+                            onYChanged: if (root.revealPending && index === root.highlightedCard) Qt.callLater(root.revealCard)
 
                             ColumnLayout {
                                 id: cardContent
@@ -147,10 +345,14 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     visible: modelData.description !== ""
-                                    text: modelData.description
+                                    text: modelData.descriptionLink || modelData.description
+                                    textFormat: modelData.descriptionLink ? Text.RichText : Text.PlainText
                                     color: theme.muted
+                                    linkColor: theme.accent
                                     font.pixelSize: 12
                                     wrapMode: Text.WordWrap
+                                    onLinkActivated: link => root.openLink(link)
+                                    HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 }
                                 Repeater {
                                     model: modelData.rows
@@ -163,7 +365,7 @@ Item {
                                             width: parent.width
                                             height: visible ? implicitHeight + 6 : 0
                                             spacing: 8
-                                            visible: modelData.label !== "" && !modelData.pair
+                                            visible: modelData.label !== "" && !modelData.pair && !nameGrid.hasToggles
                                             Image {
                                                 visible: modelData.labelImage !== ""
                                                 source: modelData.labelImage || ""
@@ -174,6 +376,7 @@ Item {
                                                 Layout.preferredHeight: visible ? 24 : 0
                                             }
                                             Text {
+                                                objectName: "settingsRowLabel"
                                                 Layout.fillWidth: true
                                                 visible: modelData.label !== ""
                                                 text: modelData.label
@@ -211,12 +414,43 @@ Item {
 
                                         Column {
                                             objectName: "settingsGridFields"
+                                            readonly property var rows: modelData.gridRows
+                                            readonly property bool hasToggles: rows.some(row => Boolean(row.toggle))
+                                            readonly property real saveWidth: Math.max(38, saveMetrics.advanceWidth(root.ui.save))
                                             width: parent.width
                                             height: visible ? implicitHeight : 0
-                                            visible: modelData.gridRows.length > 0
+                                            visible: rows.length > 0
                                             spacing: 6
+                                            id: nameGrid
+                                            FontMetrics {
+                                                id: saveMetrics
+                                                font: saveHeading.font
+                                            }
+                                            RowLayout {
+                                                width: parent.width
+                                                visible: nameGrid.hasToggles
+                                                spacing: 8
+                                                Item { Layout.preferredWidth: 112 }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.label
+                                                    color: theme.muted
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                Item { Layout.preferredWidth: 28 }
+                                                Text {
+                                                    id: saveHeading
+                                                    Layout.preferredWidth: nameGrid.saveWidth
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: root.ui.save
+                                                    color: theme.muted
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                }
+                                            }
                                             Repeater {
-                                                model: modelData.gridRows
+                                                model: nameGrid.rows
                                                 delegate: RowLayout {
                                                     required property var modelData
                                                     width: parent.width
@@ -224,8 +458,8 @@ Item {
                                                     Text {
                                                         Layout.preferredWidth: 112
                                                         text: modelData.label
-                                                        color: theme.muted
-                                                        font.pixelSize: 11
+                                                        color: nameGrid.hasToggles ? theme.text : theme.muted
+                                                        font.pixelSize: 12
                                                         elide: Text.ElideRight
                                                     }
                                                     SettingsField {
@@ -235,10 +469,20 @@ Item {
                                                         bridge: settings
                                                     }
                                                     Text {
-                                                        Layout.preferredWidth: 36
+                                                        Layout.preferredWidth: 28
                                                         text: modelData.suffix
                                                         color: theme.muted
                                                         font.pixelSize: 11
+                                                    }
+                                                    SettingsToggle {
+                                                        objectName: modelData.toggle ? modelData.toggle.key : ""
+                                                        visible: nameGrid.hasToggles
+                                                        enabled: Boolean(modelData.toggle && modelData.toggle.enabled)
+                                                        Layout.preferredWidth: nameGrid.saveWidth
+                                                        accessibleName: modelData.toggle ? modelData.toggle.label : ""
+                                                        tip: modelData.toggle ? modelData.toggle.tooltip : ""
+                                                        checked: Boolean(modelData.toggle && modelData.toggle.value)
+                                                        onToggled: checked => settings.setChecked(modelData.toggle.key, checked)
                                                     }
                                                 }
                                             }
@@ -274,6 +518,34 @@ Item {
                                                 color: theme.muted
                                                 font.pixelSize: 12
                                                 wrapMode: Text.WordWrap
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            width: parent.width
+                                            height: visible ? implicitHeight + 6 : 0
+                                            visible: Boolean(modelData.sourceCredit)
+                                            objectName: "settingsSourceCredit"
+                                            spacing: 12
+                                            Image {
+                                                objectName: "settingsSourceCreditLogo"
+                                                Layout.preferredWidth: implicitWidth
+                                                Layout.preferredHeight: 18
+                                                source: modelData.labelImage
+                                                sourceSize.height: 36
+                                                fillMode: Image.PreserveAspectFit
+                                                smooth: true
+                                                mipmap: true
+                                            }
+                                            Text {
+                                                objectName: "settingsSourceCreditText"
+                                                Layout.fillWidth: true
+                                                text: modelData.static.length ? modelData.static[0].text : ""
+                                                textFormat: modelData.static.length && modelData.static[0].rich ? Text.RichText : Text.AutoText
+                                                color: theme.muted
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WordWrap
+                                                onLinkActivated: link => Qt.openUrlExternally(link)
                                             }
                                         }
 
@@ -353,7 +625,7 @@ Item {
                                         }
 
                                         Repeater {
-                                            model: !modelData.pair && !modelData.staticHeader && modelData.staticFirst && !modelData.staticFlow ? modelData.static : []
+                                            model: !modelData.pair && !modelData.sourceCredit && !modelData.staticHeader && modelData.staticFirst && !modelData.staticFlow ? modelData.static : []
                                             delegate: ColumnLayout {
                                                 required property var modelData
                                                 width: parent.width
@@ -411,7 +683,7 @@ Item {
                                         }
 
                                         Repeater {
-                                            model: modelData.pair || modelData.staticFirst || modelData.staticFlow || modelData.staticHeader || modelData.gridRows.length > 0 ? [] : modelData.static
+                                            model: modelData.pair || modelData.sourceCredit || modelData.staticFirst || modelData.staticFlow || modelData.staticHeader || modelData.gridRows.length > 0 ? [] : modelData.static
                                             delegate: ColumnLayout {
                                                 required property var modelData
                                                 width: parent.width
@@ -440,10 +712,14 @@ Item {
                                             width: parent.width
                                             height: visible ? implicitHeight : 0
                                             visible: Boolean(modelData.note)
-                                            text: modelData.note || ""
+                                            text: modelData.noteLink || modelData.note || ""
+                                            textFormat: modelData.noteLink ? Text.RichText : Text.PlainText
                                             color: theme.muted
+                                            linkColor: theme.accent
                                             font.pixelSize: 11
                                             wrapMode: Text.WordWrap
+                                            onLinkActivated: link => root.openLink(link)
+                                            HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                         }
                                     }
                                 }
