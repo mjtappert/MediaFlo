@@ -1,14 +1,13 @@
 """The data and actions for the QML review inspector."""
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
-from PySide6.QtGui import QCursor, QDesktopServices, QPixmap
-from PySide6.QtWidgets import QTextEdit
-
+from PySide6.QtGui import QCursor, QDesktopServices
 from . import appsettings
 from .core import FIELDS, SOURCE_NAMES, sidecar_kind
 from .credits import MOVIE_INFO_FIELDS
 from .i18n import tr
 from .poster_sets import poster_set_key
+from .state_controls import TextArea
 from .ui_helpers import match_url, posterdb_url, settings_link_html
 
 
@@ -70,7 +69,7 @@ class ReviewBridge(QObject):
             fields.append({
                 "key": key, "label": tr(label), "group": "credits" if key in MOVIE_INFO_FIELDS else groups.get(key, "more"),
                 "value": w.current_value(key),
-                "enabled": editor.isEnabled(), "multiline": isinstance(editor, QTextEdit),
+                "enabled": editor.isEnabled(), "multiline": isinstance(editor, TextArea),
                 "changed": bool(editor.property("changed")),
                 "note": w.field_notes[key].text(), "noteLink": settings_link_html(w.field_notes[key].text()),
                 "reset": w.reset_buttons[key].isEnabled(),
@@ -219,7 +218,7 @@ class ReviewBridge(QObject):
         editor = self.window.editors.get(key)
         if editor is None:
             return
-        if isinstance(editor, QTextEdit):
+        if isinstance(editor, TextArea):
             editor.setPlainText(value)
         else:
             editor.setText(value)

@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.11.5
+
+- **More cleanup after the move to QML.** The review panel now uses plain state instead of hidden widgets, reducing unnecessary work behind the scenes.
+
 ## 1.11.4
 
 - **Faster and smoother.** Theme changes apply instantly and fade smoothly across the whole window, including from the toggle and from Settings, which also previews a theme as soon as you pick it. Settings opens faster, too.

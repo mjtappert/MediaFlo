@@ -10,9 +10,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QPoint, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-                               QSplitter, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QWidgetAction)
+                               QSplitter, QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from .i18n import plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
@@ -35,7 +35,7 @@ from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout, size_words
 from .queue_store import QueueStore
-from .state_controls import Button, Label, Progress, StatusLine, Switch
+from .state_controls import Button, Label, Progress, StatusLine, Switch, TextArea
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
@@ -1628,11 +1628,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def current_value(self, name):
         editor = self.editors[name]
-        return editor.toPlainText().strip() if isinstance(editor, QTextEdit) else editor.text().strip()
+        return editor.toPlainText().strip() if isinstance(editor, TextArea) else editor.text().strip()
 
     def load_current(self):
         item = self.current
-        self.review_stack.setCurrentWidget(self.review_page if item is not None else self.placeholder)
         self.update_lock_state()
         if item is None:
             return
@@ -1645,7 +1644,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.filename.setText(item.filename)
         for name, editor in self.editors.items():
             value = item.values.get(name, "")
-            if isinstance(editor, QTextEdit):
+            if isinstance(editor, TextArea):
                 editor.setPlainText(value)
             else:
                 editor.setText(value)
