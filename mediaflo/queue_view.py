@@ -265,8 +265,9 @@ class QueueBridge(QObject):
             self.table.dropped.emit(paths)
 
     @Slot(int, int)
-    def resizeColumn(self, logical, width):
-        self.table.horizontalHeader().resizeSection(logical, max(width, 48))
+    def resizeColumnBy(self, logical, delta):
+        header = self.table.horizontalHeader()
+        header.resizeSection(logical, max(header.sectionSize(logical) + delta, 48))
 
     @Slot(int, int)
     def moveColumn(self, logical, position):

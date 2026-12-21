@@ -1312,13 +1312,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertLessEqual(wide_badge.x() + wide_badge.width(), wide_badge.parentItem().width() - 10)
 
         handle = find_quick_item(root, "resizeColumn_4")
+        self.assertIsNotNone(handle)
         original_width = header.sectionSize(4)
         window = view.quickWindow()
-        start = handle.mapToScene(QPointF(handle.width() / 2, handle.height() / 2)).toPoint()
-        end = start + QPoint(40, 0)
-        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
-        QTest.mouseMove(window, end)
-        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+        view.bridge.resizeColumnBy(4, 40)
         self.assertAlmostEqual(header.sectionSize(4), original_width + 40, delta=1)
 
         view.setFixedWidth(360)

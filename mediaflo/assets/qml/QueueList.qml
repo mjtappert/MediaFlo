@@ -182,9 +182,8 @@ FocusScope {
                             hoverEnabled: true
                             cursorShape: Qt.SplitHCursor
                             property real startX: 0
-                            property real startWidth: 0
                             property real offset: 0
-                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x; startWidth = heading.modelData.width }
+                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x }
                             onPositionChanged: mouse => {
                                 if (pressed)
                                     offset = mapToItem(header, mouse.x, 0).x - startX
@@ -193,7 +192,7 @@ FocusScope {
                                 var delta = mapToItem(header, mouse.x, 0).x - startX
                                 offset = 0
                                 if (delta !== 0)
-                                    queue.resizeColumn(heading.modelData.logical, Math.round(startWidth + delta))
+                                    queue.resizeColumnBy(heading.modelData.logical, Math.round(delta))
                             }
                             onCanceled: offset = 0
                             Rectangle {
