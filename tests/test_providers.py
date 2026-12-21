@@ -51,17 +51,29 @@ class TVMazeTests(unittest.TestCase):
 
     def test_details_map_the_episode(self):
         client = TVMaze()
-        show = {"id": 7, "name": "Show", "premiered": "2020-01-02", "genres": ["Drama"], "network": {"name": "HBO"}}
-        episode = {"name": "Pilot", "airdate": "2020-01-02", "summary": "<p>Start.</p>",
+        show = {"id": 7, "name": "Show", "premiered": "2020-01-02", "genres": ["Drama"], "network": {"name": "HBO"},
+                "_embedded": {"cast": [{"person": {"name": "Regular"}}],
+                              "crew": [{"type": "Executive Producer", "person": {"name": "Producer"}},
+                                       {"type": "Director", "person": {"name": "Show Director"}}]}}
+        episode = {"id": 10, "name": "Pilot", "airdate": "2020-01-02", "summary": "<p>Start.</p>",
                    "image": {"original": "https://img/e.jpg"}}
+        extended = {**episode, "rating": {"average": 8.2},
+                    "_embedded": {"guestcast": [{"person": {"name": "Regular"}}, {"person": {"name": "Guest"}}],
+                                  "guestcrew": [{"guestCrewType": "Director", "person": {"name": "Director"}}]}}
         item = Item(path=Path("/tmp/Show.mp4"), kind="tv", season=1, episode=1)
-        with patch.object(client.session, "get", side_effect=[response(show), response(episode)]):
+        with patch.object(client.session, "get", side_effect=[response(show), response(episode), response(extended)]) as get:
             values, image = client.details(item, {"id": 7})
+        self.assertEqual(get.call_args.args[0], "https://api.tvmaze.com/episodes/10")
+        self.assertEqual(get.call_args.kwargs["params"], {"embed[]": ["guestcast", "guestcrew"]})
         self.assertEqual(values["title"], "Pilot")
         self.assertEqual(values["series"], "Show")
         self.assertEqual(values["episode_id"], "S01E01")
         self.assertEqual(values["network"], "HBO")
         self.assertEqual(values["description"], "Start.")
+        self.assertEqual([values[key] for key in ("cast", "directors", "producers", "viewer_score")],
+                         ["Regular; Guest", "Director; Show Director", "Producer", "8.2"])
+        self.assertNotIn("content_rating", values)
+        self.assertNotIn("studio", values)
         self.assertEqual(image, "https://img/e.jpg")
 
     def test_missing_episode_is_reported(self):
@@ -98,20 +110,51 @@ class TVDBTests(unittest.TestCase):
                                     "overview": "Text", "poster_path": "https://img/p.jpg"}])
 
     def test_episode_details_match_season_and_number(self):
-        client = TVDB("secret")
+        client = TVDB("secret", country="GB")
         series = {"name": "Show", "firstAired": "2019-05-01", "genres": [{"name": "Drama"}],
-                  "originalNetwork": {"name": "BBC"}}
+                  "originalNetwork": {"name": "BBC"}, "characters": [{"peopleType": "Actor", "personName": "Lead"}],
+                  "companies": [{"name": "Studio", "companyType": {"companyTypeName": "Production Company"}}],
+                  "contentRatings": [{"country": "gbr", "name": "15"}]}
         episodes = {"episodes": [{"seasonNumber": 1, "number": 2, "name": "Other"},
-                                 {"seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2019-05-01",
+                                 {"id": 44, "seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2019-05-01",
                                   "overview": "Start.", "image": "https://img/e.jpg"}]}
+        extended = {"characters": [{"peopleType": "Guest Star", "name": "Character", "personName": "Guest"},
+                                   {"peopleType": "Director", "personName": "Director"}],
+                    "contentRatings": [{"country": "usa", "name": "TV-MA"}]}
         item = Item(path=Path("/tmp/Show.mp4"), kind="tv", season=1, episode=1)
         with patch.object(client.session, "post", return_value=response({"data": {"token": "t"}})), \
-             patch.object(client.session, "get", side_effect=[response({"data": series}), response({"data": episodes})]):
+             patch.object(client.session, "get", side_effect=[response({"data": data})
+                                                             for data in (series, episodes, extended)]) as get:
             values, image = client.details(item, {"id": 123})
+        self.assertTrue(get.call_args.args[0].endswith("/episodes/44/extended"))
         self.assertEqual(values["title"], "Pilot")
         self.assertEqual(values["series_year"], "2019")
         self.assertEqual(values["network"], "BBC")
+        self.assertEqual([values[key] for key in ("cast", "directors", "studio", "content_rating", "content_rating_country")],
+                         ["Lead; Guest", "Director", "Studio", "15", "GB"])
         self.assertEqual(image, "https://img/e.jpg")
+
+    def test_movie_maps_production_companies_and_certification_not_popularity(self):
+        client = make_client("tvdb", "secret", country="AU")
+        movie = {"name": "Movie", "score": 8.2, "companies": {"production": [{"name": "Studio"}],
+                 "distributor": [{"name": "Distributor"}]},
+                 "characters": [{"peopleType": "Executive Producer", "personName": "Producer"}],
+                 "contentRatings": [{"country": "usa", "name": "R"}, {"country": "aus", "name": "M"}]}
+        with patch.object(client, "get", return_value=movie):
+            values, _ = client.details(Item(path=Path("Movie.mp4")), {"id": 24})
+        self.assertEqual([values[key] for key in ("producers", "studio", "content_rating", "content_rating_country")],
+                         ["Producer", "Studio", "M", "AU"])
+        self.assertNotIn("viewer_score", values)
+
+    def test_series_studio_fallback_reads_the_tvdb_company_groups(self):
+        client = TVDB("secret")
+        series = {"name": "Show", "firstAired": "2020-01-01", "genres": [], "companies": {
+            "studio": [{"name": "Studio"}], "production": [{"name": "Producer Company"}],
+            "network": [{"name": "Network"}]}}
+        episodes = {"episodes": [{"id": 44, "seasonNumber": 1, "number": 1, "name": "Pilot"}]}
+        with patch.object(client, "get", side_effect=[series, episodes, {}]):
+            values, _ = client.details(Item(path=Path("Show.mp4"), kind="tv", season=1, episode=1), {"id": 7})
+        self.assertEqual(values["studio"], "Studio; Producer Company")
 
 
 class MetadataSourceSettingTests(unittest.TestCase):

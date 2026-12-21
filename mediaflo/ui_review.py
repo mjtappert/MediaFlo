@@ -6,19 +6,20 @@ import os
 from pathlib import Path
 import shiboken6
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QPalette, QPixmap
+from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QMenu, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTabWidget,
                                QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import plural, tr
 from . import appsettings, keystore
+from .credits import MOVIE_INFO_FIELDS
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind,
                    output_path, sidecar_kind, subtitle_entries, tvmaze_still_option)
 from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_streams, move_to_trash, reorder_mkv_tracks,
                            remove_audio_tracks, subtitle_tracks, track_kind, track_state)
 from .dialogs import (ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, SubtitleTracksDialog, TrackNamesDialog, TrackOrderDialog,
-                      MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog)
+                      MediaPropertiesDialog, PosterSetDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog)
 from .properties import file_size_text, probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
@@ -26,6 +27,7 @@ from .art_tiles import ArtTile, ReplaceArtworkDialog
 from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
 from .crop_dialog import SquareCropDialog
 from .posters import existing_posters, poster_options, show_folder
+from .poster_sets import poster_set_key, poster_set_place, read_poster_set, season_from_filename, write_poster_set
 from .cards import Card, banner_label, hint, row_of, set_banner
 from .cleanup_dialog import SubtitleCleanupDialog
 from .subtitle_cleanup import DEFAULT_FIXES, FIXES, clean, encoded
@@ -253,8 +255,10 @@ class ReviewTabs:
         self.filename_note = name_card.add_row(tr("Filename"), self.filename, " ")
         cards = {"details": Card(tr("Details"), label_width=INSPECTOR_LABEL_WIDTH),
                  "episode": Card(tr("Episode"), label_width=INSPECTOR_LABEL_WIDTH),
+                 "credits": Card(tr("Credits"), label_width=INSPECTOR_LABEL_WIDTH),
                  "more": Card(tr("More"), label_width=INSPECTOR_LABEL_WIDTH)}
-        groups = {"title": "details", "date": "details", "description": "details", "genre": "details", "content_rating": "details",
+        groups = {"title": "details", "date": "details", "description": "details", "genre": "details",
+                  "content_rating": "details", "viewer_score": "details",
                   "series": "episode", "season": "episode", "episode": "episode", "episode_id": "episode", "network": "episode"}
         for name, (label, _) in FIELDS.items():
             editor = QTextEdit() if name == "description" else QLineEdit()
@@ -276,7 +280,7 @@ class ReviewTabs:
             lock.toggled.connect(self.update_field_states)
             controls = row_of(editor, reset, lock, stretch=False)
             controls.layout().setStretch(0, 1)
-            note = cards[groups.get(name, "more")].add_row(tr(label), controls, " ")
+            note = cards["credits" if name in MOVIE_INFO_FIELDS else groups.get(name, "more")].add_row(tr(label), controls, " ")
             note.setObjectName("fieldNote")
             self.editors[name] = editor
             self.locks[name] = lock
@@ -369,6 +373,10 @@ class ReviewTabs:
         posterdb.setOpenExternalLinks(True)
         posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…"))
         self.poster_group.add_wide(posterdb)
+        self.import_poster_set_button = QPushButton(tr("Import poster set…"))
+        self.import_poster_set_button.setToolTip(tr("Choose downloaded images or a ZIP, assign show and season posters, and save them in one undoable step."))
+        self.import_poster_set_button.clicked.connect(self.import_poster_set)
+        self.poster_group.add_wide(self.import_poster_set_button)
         self.poster_group.setVisible(False)
         return self.poster_group
 
@@ -414,6 +422,8 @@ class ReviewTabs:
         show = show_folder(target.path, layout) if item.kind == "tv" else None
         source = SOURCE_NAMES.get(item.match_source, tr("the matched source"))
         missing = []
+        queued = {target: data for target, data, _type in
+                  self.queued_poster_sets.get(poster_set_key(item), {}).get("images", [])}
         for which, tile in self.poster_rows.items():
             if which in ("show", "season"):
                 tile.setVisible(item.kind == "tv")
@@ -444,6 +454,12 @@ class ReviewTabs:
                 reason = tr("A movie needs a folder of its own for this.") if which == "square" else tr("Needs a show folder to go in.")
                 status = tr("Chosen: {v0}").format(v0=choice[2]) + " · " + reason if choice else reason
                 image, placeholder = (choice[0] if choice else None), "—"
+            elif which in ("show", "season") and queued.get("show" if which == "show" else f"season:{item.season}"):
+                image, placeholder = queued["show" if which == "show" else f"season:{item.season}"], ""
+                size = QImage.fromData(image).size()
+                facts = tr("ThePosterDB · {v0} × {v1} px").format(v0=size.width(), v1=size.height())
+                status = (tr("⚠ Replaces the existing {v0} with {v1}").format(v0=existing[0].name, v1=facts) if existing
+                          else facts + " · " + tr("saved when you apply"))
             elif choice and existing:
                 status, image, placeholder = tr("⚠ Replaces the existing {v0} with {v1}").format(v0=existing[0].name, v1=choice[2]), choice[0], ""
             elif choice:
@@ -574,6 +590,110 @@ class ReviewTabs:
             QMessageBox.warning(self, tr("Invalid artwork"), str(error))
             return
         self.record_art_choice(item, which, data, image_type, Path(filename).name)
+
+    def import_poster_set(self):
+        item = self.current
+        if self.busy or item is None or not item.matched or item.kind not in ("tv", "movie") or item.tmdb_id is None:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, tr("Choose poster images or a ZIP"), str(item.path.parent),
+            tr("Poster images and ZIP files (*.jpg *.jpeg *.png *.zip *.JPG *.JPEG *.PNG *.ZIP)"))
+        if not paths:
+            return
+        try:
+            images = read_poster_set(paths)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, tr("Could not read poster set"), str(error))
+            return
+
+        target, layout = self.planned_target(item)
+        names = appsettings.art_names(self.settings)
+        file_named = appsettings.art_naming(self.settings) == "mediaflo"
+        root = show_folder(target.path, layout) if item.kind == "tv" else target.path.parent
+        if root is None:
+            QMessageBox.warning(self, tr("Poster folder not found"),
+                                tr("MediaFlo could not tell which folder this show's posters go in."))
+            return
+
+        target_options = [{"value": "show" if item.kind == "tv" else "movie",
+                           "label": tr("Show poster") if item.kind == "tv" else tr("Movie poster")}]
+        seasons = set()
+        if item.kind == "tv":
+            seasons.update(candidate.season for candidate in self.items
+                           if candidate.matched and candidate.kind == "tv" and candidate.match_source == item.match_source
+                           and candidate.tmdb_id == item.tmdb_id)
+            seasons.update(image["season"] for image in images if image["season"] is not None)
+            for season in sorted(seasons):
+                label = tr("Specials poster") if season == 0 else tr("Season {v0} poster").format(v0=season)
+                target_options.append({"value": f"season:{season}", "label": label})
+
+        def resolve_target(value, image):
+            place = poster_set_place(target, layout, names, value, file_named)
+            if place is None:
+                return None
+            folder, stem = place
+            extension = "png" if image["type"] == "png" else "jpg"
+            return {"folder": folder, "stem": stem, "destination": folder / f"{stem}.{extension}",
+                    "existing": existing_posters(folder, stem)}
+
+        def apply_set(assignments, remove_alternates, queue=False):
+            if queue:
+                earlier = self.queued_poster_sets.get(poster_set_key(item), {})
+                self.queued_poster_sets[poster_set_key(item)] = {"covers": earlier.get("covers", {}),
+                    "images": [(entry["target"], entry["data"], entry["type"]) for entry in assignments],
+                    "names": names, "file_named": file_named, "remove_alternates": remove_alternates}
+                if item.kind == "movie":
+                    self.use_queued_cover(item, next((entry for entry in assignments if entry["target"] == "movie"), None))
+                self.statusBar().showMessage(plural(len(assignments), "{v0} poster will be saved when its files are applied.",
+                                                    "{v0} posters will be saved when their files are applied.").format(
+                    v0=len(assignments)), 8000)
+                self.update_poster_controls()
+                self.refresh()
+                return
+            if not root.is_dir():
+                raise FileNotFoundError(tr("The poster folder does not exist yet: {v0}. Use Save with video to save "
+                                           "the posters when the files are applied.").format(v0=root))
+            batch_id, count = write_poster_set(
+                [(entry["folder"], entry["stem"], entry["data"], entry["type"]) for entry in assignments],
+                self.history, remove_alternates)
+            if batch_id:
+                self.statusBar().showMessage(
+                    tr("Imported {v0} posters. Use Undo… to restore earlier files.").format(v0=count), 8000)
+            self.update_poster_controls()
+
+        dialog = PosterSetDialog(images, target_options, resolve_target, apply_set, self)
+        dialog.exec()
+
+    def use_queued_cover(self, item, entry):
+        """Make a movie poster saved to go with its video the cover art of that movie's files, so the preview shows it
+        and the files get it too. Files whose artwork is kept are left alone."""
+        if entry is None:
+            return
+        key = poster_set_key(item)
+        covers = self.queued_poster_sets[key]["covers"]
+        for target in self.items:
+            if (target is item or not target.lock_artwork) and poster_set_key(target) == key and not sidecar_kind(target.path):
+                covers.setdefault(id(target), (target, target.custom_artwork, target.custom_artwork_type,
+                                               target.custom_artwork_source, target.artwork_choice))
+                target.custom_artwork, target.custom_artwork_type = entry["data"], entry["type"]
+                target.custom_artwork_source = "ThePosterDB"
+                target.artwork_choice = "custom"
+        self.update_artwork_preview()
+
+    def discard_queued_posters(self, item):
+        """Forget the poster set waiting for `item`'s files, and the cover art it gave a movie's files."""
+        entry = self.queued_poster_sets.pop(poster_set_key(item), None)
+        if entry is None:
+            return
+        posters = [data for target, data, _type in entry["images"] if target == "movie"]
+        for target, *before in entry.get("covers", {}).values():
+            # Only files still showing the imported poster go back; a cover chosen since is kept.
+            if posters and target.custom_artwork is posters[0]:
+                (target.custom_artwork, target.custom_artwork_type, target.custom_artwork_source,
+                 target.artwork_choice) = before
+        self.update_artwork_preview()
+        self.update_poster_controls()
+        self.refresh()
 
     def reset_poster(self, which):
         if self.current is not None:
@@ -1055,6 +1175,7 @@ class ReviewTabs:
         # Details read for names in the meantime, or after the file was written, are newer.
         if item.media is None and not self.jobs.locked(item):
             item.media = details or {}
+        self.refresh_statuses()
         if item is self.current:
             self.update_file_summary()
 
@@ -1188,7 +1309,7 @@ class ReviewTabs:
             source = item.artwork_source or "Selected artwork"
         pixmap = QPixmap()
         if data and pixmap.loadFromData(data):
-            # The inspector's cover art is up to 170 × 225.
+            # The inspector shows cover art up to 128 × 173; the larger thumbnail keeps it sharp when scaled.
             self.artwork_sharp = sharp_thumbnail(pixmap, 170, 225)
             self.artwork_label.setPixmap(pixmap.scaled(136, 136, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             source += tr("\n{v0} × {v1} pixels").format(v0=pixmap.width(), v1=pixmap.height())

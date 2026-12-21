@@ -5,6 +5,7 @@ import shutil
 import time
 from dataclasses import replace
 from pathlib import Path
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
@@ -19,6 +20,7 @@ from .properties import probe_media
 from .history import blocked_by
 from .providers import make_client
 from .artwork import planned_artwork, write_server_artwork
+from .poster_sets import poster_set_key, write_queued_poster_sets
 from .inplace import DoesNotFit, NoRoom, fast_start, make_fast_start
 from .queue_flyout import size_words
 
@@ -39,6 +41,14 @@ def transfer_reporter(control, **where):
         control.describe(**where, percent=int(copied * 100 / size) if size else 100, copied=copied, size=size, speed=speed)
 
     return report
+
+
+def queued_poster_name(target):
+    """"show poster", "movie poster", or "Season N poster" for a poster set's target."""
+    if target.startswith("season:"):
+        season = target.partition(":")[2]
+        return tr("specials poster") if season == "0" else tr("Season {v0} poster").format(v0=season)
+    return tr("show poster") if target == "show" else tr("movie poster")
 
 
 class Applying:
@@ -344,6 +354,7 @@ class Applying:
         write_posters = appsettings.poster_kinds(self.settings)
         art_kinds, art_names = appsettings.art_kinds(self.settings), appsettings.art_names(self.settings)
         keys, languages, choices = self.source_keys(), self.language_settings(), dict(self.poster_choices)
+        queued_posters, written_posters = dict(self.queued_poster_sets), []
         peers = [replace(item, values=item.values.copy()) for item in self.items]
 
         # With clean up on apply, each file's subtitles, as they are now, are cleaned once it is applied.
@@ -370,15 +381,19 @@ class Applying:
                 except Exception as error:
                     item.status = "Failed: " + str(error)
                     outcomes.append((item, str(error), []))
+            applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
+            if queued_posters:
+                written, poster_warnings = write_queued_poster_sets(applied, layout, queued_posters)
+                written_posters.extend(written)
+                outcomes = [(item, error, warnings + poster_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             if (write_posters or art_kinds) and not control.cancelled:
-                applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
                 art_warnings = write_server_artwork(applied, layout, keys, languages, choices, write_posters, art_kinds, art_names)
                 outcomes = [(item, error, warnings + art_warnings.get(id(item), [])) for item, error, warnings in outcomes]
             control.report(len(selected), len(selected))
             return outcomes
 
         self.run_job(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)), selected, apply_all,
-                     lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled))
+                     lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled, written_posters))
 
     def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file, and ask again before deleting files already at the
@@ -404,6 +419,12 @@ class Applying:
                                           appsettings.art_names(self.settings))
                 steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0) if replacing
                           else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0) for _, filename, replacing in planned]
+                queued = self.queued_poster_sets.get(poster_set_key(item))
+                if queued and not sidecar_kind(item.path):
+                    for target, data, _type in queued["images"]:
+                        size = QImage.fromData(data).size()
+                        steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
+                            v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
                 rows.append((item.path.name, steps, "", plan.target))
                 if plan.replaces:
                     replacing[id(item)] = tuple(plan.replaces)
@@ -466,7 +487,9 @@ class Applying:
         else:
             self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
 
-    def applied(self, selected, outcomes, cancelled=False):
+    def applied(self, selected, outcomes, cancelled=False, written_posters=()):
+        for key in written_posters:
+            self.queued_poster_sets.pop(key, None)
         logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
         if logs:
             self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)

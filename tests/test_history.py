@@ -1,4 +1,5 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,8 @@ from mutagen.mp4 import MP4, MP4FreeForm
 
 from datetime import datetime, timedelta
 
-from mediaflo.core import RATING_ATOM, apply_item, guess, read_existing
+from mediaflo.core import RATING_ATOM, VIEWER_SCORE_ATOM, apply_item, guess, read_existing
+from mediaflo.credits import MOVIE_INFO_ATOM
 from mediaflo.history import History, Retention, blocked_by, undo_steps
 
 
@@ -102,6 +104,38 @@ class UndoTests(unittest.TestCase):
         self.history.record("Applied 1 file(s)", [item.undo_log])
         self.undo_latest()
         self.assertFalse(nfo.exists())
+
+    def test_mp4_credits_preserve_locked_fields_and_other_movie_info_and_undo(self):
+        video = self.make_video("show.mp4", "Old title")
+        original = {"directors": [{"name": "Original Director"}], "cast": [{"name": "Actor", "role": "Lead"}],
+                    "screenwriters": [{"name": "Writer"}]}
+        raw = plistlib.dumps(original, fmt=plistlib.FMT_BINARY)
+        tags = MP4(video)
+        tags.tags[MOVIE_INFO_ATOM] = [MP4FreeForm(raw, dataformat=0)]
+        tags.save()
+        item = guess(video)
+        read_existing(item)
+        self.assertEqual(item.existing["directors"], "Original Director")
+        item.locks = {"directors"}
+        item.values = {"directors": "New Director", "cast": "Actor; Guest", "producers": "Producer",
+                       "studio": "Studio", "network": "Network", "viewer_score": "8.4"}
+        item.matched = True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        item.filename = video.name
+        apply_item(item)
+        tags = MP4(video).tags
+        self.assertEqual(tags["tvnn"], ["Network"])
+        self.assertEqual(tags[VIEWER_SCORE_ATOM], [b"8.4"])
+        self.assertEqual(plistlib.loads(tags[MOVIE_INFO_ATOM][0]), {
+            **original, "cast": [{"name": "Actor", "role": "Lead"}, {"name": "Guest"}],
+            "producers": [{"name": "Producer"}], "studio": "Studio",
+        })
+        self.history.record("Apply credits", [item.undo_log])
+        self.assertEqual(self.undo_latest()[1], [])
+        tags = MP4(video).tags
+        self.assertNotIn(VIEWER_SCORE_ATOM, tags)
+        restored = tags[MOVIE_INFO_ATOM][0]
+        self.assertEqual((bytes(restored), restored.dataformat), (raw, 0))
 
     def apply_with_artwork(self, video):
         item = guess(video)

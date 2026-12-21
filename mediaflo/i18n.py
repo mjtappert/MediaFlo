@@ -2114,5 +2114,100 @@ FRENCH.update({  # QML: match review and welcome
     "Loading poster…": "Chargement de l'affiche…",
     "Match files": "Associer les fichiers",
     "Content rating": "Classification",
+    "Viewer score (out of 10)": "Note du public (sur 10)",
+    "Viewer score must be a number from 0 to 10.": "La note du public doit être un nombre de 0 à 10.",
+    "Credits": "Générique",
+    "Directors": "Réalisation",
+    "Producers": "Production",
+    "Cast": "Distribution",
+    "Production studios": "Studios de production",
+    "The existing MP4 movie-info tag could not be read; it was left unchanged.":
+        "Les informations du film dans le fichier MP4 n'ont pas pu être lues et n'ont pas été modifiées.",
     "Rating for {v0}, from the country in Settings → Metadata": "Classification pour {v0}, selon le pays choisi dans Paramètres → Métadonnées",
+})
+
+FRENCH.update({  # Poster set import and issue triage
+    "Needs review": "À vérifier",
+    "Next issue": "Problème suivant",
+    "Select the next file or issue that needs review.": "Sélectionner le prochain fichier ou problème à vérifier.",
+    "Video details unreadable": "Détails vidéo illisibles",
+    "Review episode order": "Vérifier l'ordre des épisodes",
+    "Check the matched title": "Vérifier le titre associé",
+    "Check subtitle links and languages": "Vérifier les liens et langues des sous-titres",
+    "Video details could not be read": "Impossible de lire les détails vidéo",
+    "Import poster set": "Importer un lot d'affiches",
+    "Import poster set…": "Importer un lot d'affiches…",
+    "Open ThePosterDB ↗": "Ouvrir ThePosterDB ↗",
+    "{v0} × {v1} px": "{v0} × {v1} px",
+    "Saves as {v0}": "Enregistrée sous {v0}",
+    "Not imported": "Non importée",
+    "Download posters or a ZIP from ThePosterDB in your browser, then import them here.":
+        "Téléchargez des affiches ou un ZIP depuis ThePosterDB dans votre navigateur, puis importez-les ici.",
+    "Poster sets": "Lots d'affiches",
+    "Posters you download yourself, such as a set or ZIP from ThePosterDB.":
+        "Les affiches que vous téléchargez vous-même, comme un lot ou un ZIP de ThePosterDB.",
+    "Show Import poster set and Open ThePosterDB on the Artwork tab":
+        "Afficher Importer un lot d'affiches et Ouvrir ThePosterDB dans l'onglet Images",
+    "They sit at the top of Artwork for media servers. A poster set already waiting to be saved is still shown.":
+        "Ils se trouvent en haut d'Images pour les serveurs multimédias. Un lot d'affiches en attente d'enregistrement reste affiché.",
+    "Choose a destination for each poster. Nothing is written until you apply this set.":
+        "Choisissez une destination pour chaque affiche. Rien n'est écrit avant l'application du lot.",
+    "Season numbers in filenames are assigned automatically when they are unambiguous. Other images start as “Don't import this image”.":
+        "Les numéros de saison présents dans les noms sont associés automatiquement s'ils ne sont pas ambigus. Les autres images sont ignorées par défaut.",
+    "Add season…": "Ajouter une saison…",
+    "Add season": "Ajouter une saison",
+    "Season number": "Numéro de saison",
+    "Choose at least one poster to apply.": "Choisissez au moins une affiche à appliquer.",
+    "MediaFlo will not replace a symbolic link: {v0}": "MediaFlo ne remplacera pas un lien symbolique : {v0}",
+    "{v0}. Some files could not be restored: {v1}": "{v0}. Certains fichiers n'ont pas pu être restaurés : {v1}",
+    "Choose downloaded images or a ZIP, assign show and season posters, and save them in one undoable step.":
+        "Choisissez des images téléchargées ou un ZIP, associez les affiches aux séries et aux saisons, puis enregistrez-les en une seule opération annulable.",
+    "Choose poster images or a ZIP": "Choisir des images d'affiche ou un ZIP",
+    "Apply now": "Appliquer maintenant",
+    "ThePosterDB · {v0} × {v1} px": "ThePosterDB · {v0} × {v1} px",
+    "saved when you apply": "enregistrée lors de l'application",
+    "Save the {v0} from ThePosterDB ({v1} × {v2} px)": "Enregistrer depuis ThePosterDB : {v0} ({v1} × {v2} px)",
+    "specials poster": "affiche des épisodes spéciaux",
+    "show poster": "affiche de la série",
+    "movie poster": "affiche du film",
+    "Save with video": "Enregistrer avec la vidéo",
+    "Save the posters now, named for the files as they will be once applied.":
+        "Enregistrer les affiches maintenant, nommées d'après les fichiers tels qu'ils seront une fois appliqués.",
+    "Save the posters when this show's or movie's files are applied, so they are named for the files' final names and labels.":
+        "Enregistrer les affiches lors de l'application des fichiers de cette série ou de ce film, afin qu'elles portent leurs noms et étiquettes définitifs.",
+    "{v0} poster will be saved when its files are applied.": "{v0} affiche sera enregistrée lors de l'application de ses fichiers.",
+    "{v0} posters will be saved when their files are applied.": "{v0} affiches seront enregistrées lors de l'application de leurs fichiers.",
+    "A poster from the poster set could not be saved: {v0}": "Une affiche du lot n'a pas pu être enregistrée : {v0}",
+    "MediaFlo could not tell which folder it goes in.": "MediaFlo n'a pas pu déterminer dans quel dossier elle va.",
+    "Each destination can have only one poster in this set.": "Chaque destination ne peut avoir qu'une seule affiche dans ce lot.",
+    "Existing poster files are shown below; applying will ask before replacing them.":
+        "Les affiches existantes sont indiquées ci-dessous ; une confirmation sera demandée avant leur remplacement.",
+    "Don't import this image": "Ne pas importer cette image",
+    "Specials poster": "Affiche des épisodes spéciaux",
+    "Movie poster": "Affiche du film",
+    "Poster images and ZIP files (*.jpg *.jpeg *.png *.zip *.JPG *.JPEG *.PNG *.ZIP)":
+        "Images d'affiche et fichiers ZIP (*.jpg *.jpeg *.png *.zip *.JPG *.JPEG *.PNG *.ZIP)",
+    "{v0} poster assigned": "{v0} affiche associée",
+    "{v0} posters assigned": "{v0} affiches associées",
+    "Replace existing posters?": "Remplacer les affiches existantes ?",
+    "The poster set will replace or add files at these destinations. Undo can restore files that are replaced or removed.":
+        "Le lot ajoutera ou remplacera des fichiers à ces destinations. Annuler permet de restaurer les fichiers remplacés ou supprimés.",
+    "Remove existing posters with a different file extension": "Supprimer les anciennes affiches ayant une autre extension",
+    "Could not apply poster set": "Impossible d'appliquer le lot d'affiches",
+    "Imported poster set": "Lot d'affiches importé",
+    "Imported {v0} posters. Use Undo… to restore earlier files.": "{v0} affiches importées. Utilisez Annuler… pour restaurer les fichiers précédents.",
+    "Poster folder not found": "Dossier d'affiches introuvable",
+    "MediaFlo could not tell which folder this show's posters go in.":
+        "MediaFlo n'a pas pu déterminer dans quel dossier vont les affiches de cette série.",
+    "The poster folder does not exist yet: {v0}. Use Save with video to save the posters when the files are applied.":
+        "Le dossier d'affiches n'existe pas encore : {v0}. Utilisez Enregistrer avec la vidéo pour enregistrer les affiches lors de l'application des fichiers.",
+    "Could not read poster set": "Impossible de lire le lot d'affiches",
+    "Could not read {v0}: {v1}": "Impossible de lire {v0} : {v1}",
+    "Could not read poster archive {v0}: {v1}": "Impossible de lire l'archive d'affiches {v0} : {v1}",
+    "Could not read {v0} from {v1}.": "Impossible de lire {v0} depuis {v1}.",
+    "{v0} in {v1} exceeds the 20 MB image limit.": "{v0} dans {v1} dépasse la limite de 20 Mo.",
+    "The selected poster set is larger than 200 MB.": "Le lot d'affiches sélectionné dépasse 200 Mo.",
+    "The selected poster set contains more than 100 images.": "Le lot d'affiches sélectionné contient plus de 100 images.",
+    "No JPEG or PNG images were found in the selected files.": "Aucune image JPEG ou PNG n'a été trouvée dans les fichiers sélectionnés.",
+    "Two posters are assigned to the same destination: {v0}": "Deux affiches sont associées à la même destination : {v0}",
 })

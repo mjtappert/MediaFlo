@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 import unittest.mock
+import zipfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -13,6 +14,9 @@ from PySide6.QtWidgets import QApplication
 
 from mediaflo import artwork
 from mediaflo.core import FolderLayout, Item
+from mediaflo.history import History
+from mediaflo.poster_sets import (poster_set_key, poster_set_place, read_poster_set, season_from_filename,
+                                  write_poster_set, write_queued_poster_sets)
 
 
 def jpeg(width, height):
@@ -21,6 +25,15 @@ def jpeg(width, height):
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "JPEG")
+    return bytes(buffer.data())
+
+
+def png(width, height):
+    image = QImage(width, height, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.darkCyan)
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
     return bytes(buffer.data())
 
 
@@ -79,6 +92,111 @@ class ArtOptionsTests(unittest.TestCase):
         data, image_type = artwork.best_art(client, "movie", 42, "square")
         square = QImage.fromData(data)
         self.assertEqual((square.width(), square.height(), image_type), (1080, 1080, "jpeg"))
+
+    def test_import_poster_destinations_use_the_media_folder_and_selected_season(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            show = root / "Show"
+            season_one, season_three = show / "Season 01", show / "Season 03"
+            season_one.mkdir(parents=True)
+            season_three.mkdir()
+            episode = season_one / "Show - S01E01.mkv"
+            item = Item(path=episode, kind="tv", season=1)
+            names = {"show": "Poster", "season": "{season_folder}/Season{season:02d}"}
+            self.assertEqual(artwork.art_place(item, None, "show", names), (show, "Poster"))
+            self.assertEqual(artwork.art_place(item, None, "season", names, season=3),
+                             (season_three, "Season03"))
+            movie = root / "Movie" / "Movie.mkv"
+            movie.parent.mkdir()
+            movie.touch()
+            self.assertEqual(artwork.art_place(Item(path=movie), None, "movie_poster", names),
+                             (movie.parent, "Poster"))
+
+
+class PosterSetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def test_reads_images_from_zip_and_only_guesses_unambiguous_seasons(self):
+        archive = self.root / "posters.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("Show/Season 01.jpg", jpeg(200, 300))
+            bundle.writestr("Show/Season 02 poster.png", png(200, 300))
+            bundle.writestr("Show/Season 02 S03.jpg", jpeg(200, 300))
+            bundle.writestr("Show/theme.txt", "not an image")
+        images = read_poster_set([archive])
+        self.assertEqual([image["season"] for image in images], [1, 2, None])
+        self.assertEqual(season_from_filename("Poster S01 Season 02.jpg"), None)
+
+    def test_existing_other_extension_can_be_removed_and_restored_by_undo(self):
+        folder = self.root / "Show"
+        folder.mkdir()
+        old = folder / "Poster.jpg"
+        old.write_bytes(b"earlier poster")
+        new = jpeg(200, 300)
+        history = History(self.root / "history")
+
+        batch, count = write_poster_set([(folder, "Poster", new, "jpeg")], history, remove_alternates=True)
+        target = folder / "Poster.jpg"
+        self.assertEqual(count, 1)
+        self.assertEqual(target.read_bytes(), new)
+        description, problems = history.undo(batch)
+        self.assertEqual(description, "Imported poster set")
+        self.assertEqual(problems, [])
+        self.assertEqual(old.read_bytes(), b"earlier poster")
+
+    def test_keeps_other_extensions_when_not_requested_and_rejects_duplicate_targets(self):
+        folder = self.root / "Show"
+        folder.mkdir()
+        old = folder / "Poster.jpg"
+        old.write_bytes(b"earlier poster")
+        history = History(self.root / "history")
+        data = png(100, 150)
+
+        batch, _count = write_poster_set([(folder, "Poster", data, "png")], history, remove_alternates=False)
+        self.assertEqual(old.read_bytes(), b"earlier poster")
+        self.assertTrue((folder / "Poster.png").exists())
+        history.undo(batch)
+        self.assertEqual(old.read_bytes(), b"earlier poster")
+        self.assertFalse((folder / "Poster.png").exists())
+        with self.assertRaises(ValueError):
+            write_poster_set([(folder, "Poster", data, "png"), (folder, "Poster", data, "png")],
+                             history, remove_alternates=True)
+
+    def test_mediaflo_naming_names_a_movie_poster_for_its_file(self):
+        movie = self.root / "Movie (2020)" / "Movie (2020) [4K].mkv"
+        item = Item(path=movie, kind="movie")
+        names = {"show": "Poster", "movie_poster": "Poster"}
+        self.assertEqual(poster_set_place(item, None, names, "movie", file_named=True),
+                         (movie.parent, "Movie (2020) [4K]"))
+        self.assertIsNone(poster_set_place(item, None, names, "show", file_named=True))
+
+    def test_queued_sets_are_written_once_where_the_applied_files_went_and_undone(self):
+        folder = self.root / "Movie (2020)"
+        folder.mkdir()
+        old = folder / "Movie (2020) [4K].jpg"
+        old.write_bytes(b"earlier")
+        movie = Item(path=folder / "Movie (2020) [4K].mkv", kind="movie", tmdb_id=7, match_source="tmdb")
+        movie.undo_log = {"created": [], "replaced": []}
+        twin = Item(path=folder / "Movie (2020) [4K].en.srt", kind="movie", tmdb_id=7, match_source="tmdb")
+        twin.undo_log = {"created": [], "replaced": []}
+        data = png(100, 150)
+        queued = {poster_set_key(movie): {"images": [("movie", data, "png")], "names": {},
+                                         "file_named": True, "remove_alternates": True}}
+
+        written, warnings = write_queued_poster_sets([movie, twin], None, queued)
+        self.assertEqual((written, warnings), ([poster_set_key(movie)], {}))
+        self.assertEqual((folder / "Movie (2020) [4K].png").read_bytes(), data)
+        self.assertFalse(old.exists())
+        self.assertEqual(movie.undo_log["created"], [str(folder / "Movie (2020) [4K].png")])
+        self.assertEqual(movie.undo_log["replaced"], [{"path": str(old), "data": b"earlier"}])
+        self.assertEqual(twin.undo_log, {"created": [], "replaced": []})
 
 
 def poster_with_words_at_the_top(width=200, height=300, words=90):

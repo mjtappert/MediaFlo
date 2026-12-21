@@ -17,25 +17,36 @@ Item {
         anchors.fill: parent
         spacing: 8
 
-        Column {
+        RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 4
             Layout.rightMargin: 4
-            spacing: 3
-            Text {
-                width: parent.width
-                text: root.ui.title || qsTr("Select a file")
-                color: theme.text
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-                elide: Text.ElideMiddle
+            spacing: 10
+            Column {
+                Layout.fillWidth: true
+                spacing: 3
+                Text {
+                    width: parent.width
+                    text: root.ui.title || qsTr("Select a file")
+                    color: theme.text
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideMiddle
+                }
+                Text {
+                    width: parent.width
+                    text: root.ui.subtitle || ""
+                    color: theme.muted
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
             }
-            Text {
-                width: parent.width
-                text: root.ui.subtitle || ""
-                color: theme.muted
-                font.pixelSize: 12
-                elide: Text.ElideRight
+            InspectorButton {
+                objectName: "nextIssue"
+                Layout.alignment: Qt.AlignTop
+                visible: (root.ui.issues || 0) > 0
+                label: qsTr("Next issue (%1) ›").arg(root.ui.issues || 0)
+                onClicked: review.nextIssue()
             }
         }
 
@@ -394,13 +405,22 @@ Item {
                 }
             }
             Repeater {
-                model: ["details", "episode", "more"]
+                model: ["details", "episode", "credits", "more"]
                 delegate: InspectorCard {
                     required property string modelData
                     property string groupName: modelData
                     width: parent.width
                     visible: groupName !== "episode" || root.ui.metadata.episodeVisible
-                    title: groupName === "details" ? qsTr("Details") : groupName === "episode" ? qsTr("Episode") : qsTr("More")
+                    title: groupName === "details" ? qsTr("Details") : groupName === "episode" ? qsTr("Episode")
+                         : groupName === "credits" ? qsTr("Credits") : qsTr("More")
+                    Text {
+                        visible: groupName === "credits"
+                        width: parent.width
+                        text: qsTr("Separate multiple names with semicolons.")
+                        color: theme.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
                     Repeater {
                         model: root.ui.metadata.fields.filter(field => field.group === groupName)
                         delegate: Column {
@@ -527,8 +547,9 @@ Item {
                     spacing: 12
                     Image {
                         objectName: "coverArtworkImage"
-                        Layout.preferredWidth: Math.min(170, parent.width * 0.45)
-                        Layout.preferredHeight: Math.min(225, Layout.preferredWidth * 1.35)
+                        Layout.preferredWidth: Math.min(128, parent.width * 0.45)
+                        Layout.preferredHeight: Layout.preferredWidth * 1.35
+                        Layout.alignment: Qt.AlignTop
                         source: root.ui.artwork.preview
                         fillMode: Image.PreserveAspectFit
                         mipmap: true
@@ -605,6 +626,53 @@ Item {
                 title: qsTr("Artwork for media servers")
                 description: qsTr("Images saved beside the files for Plex, Jellyfin, and Kodi. Choose a tile to replace its image.")
                 visible: root.ui.artwork.tilesVisible
+                Flow {
+                    objectName: "posterSetActions"
+                    width: parent.width
+                    spacing: 8
+                    visible: root.ui.artwork.posterSetsShown
+                    InspectorButton {
+                        objectName: "importPosterSet"
+                        label: qsTr("Import poster set…")
+                        enabled: root.ui.enabled && root.ui.artwork.importEnabled
+                        onClicked: review.importPosterSet()
+                    }
+                    InspectorButton {
+                        objectName: "openPosterDb"
+                        label: qsTr("Open ThePosterDB ↗")
+                        onClicked: review.openPosterDb()
+                    }
+                }
+                Text {
+                    width: parent.width
+                    visible: root.ui.artwork.posterSetsShown
+                    text: qsTr("Download posters or a ZIP from ThePosterDB in your browser, then import them here.")
+                    color: theme.muted
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    objectName: "queuedPosterSet"
+                    width: parent.width
+                    spacing: 8
+                    visible: root.ui.artwork.queuedPosters > 0
+                    Text {
+                        width: parent.width - discardQueued.width - parent.spacing
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.ui.artwork.queuedPosters === 1
+                              ? qsTr("1 imported poster will be saved when you apply this file.")
+                              : qsTr("%1 imported posters will be saved when you apply this file.").arg(root.ui.artwork.queuedPosters)
+                        color: theme.text
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+                    InspectorButton {
+                        id: discardQueued
+                        objectName: "discardQueuedPosters"
+                        label: qsTr("Discard")
+                        onClicked: review.discardQueuedPosters()
+                    }
+                }
                 Grid {
                     id: artworkGrid
                     objectName: "artworkGrid"

@@ -4,6 +4,7 @@ import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .credits import split_names
 from .i18n import tr
 
 
@@ -17,8 +18,23 @@ def _common(root, item):
     _text(root, "plot", values.get("description"))
     for genre in (values.get("genre") or "").split(","):
         _text(root, "genre", genre.strip())
-    _text(root, "studio", values.get("network"))
-    _text(root, "mpaa", values.get("content_rating"))
+    def effective_value(field):
+        reviewed = "" if field in item.locks else (values.get(field) or "").strip()
+        return reviewed or item.existing.get(field, "")
+
+    studios = split_names(effective_value("studio"))
+    for studio in studios or [effective_value("network")]:
+        _text(root, "studio", studio)
+    for field, tag in (("directors", "director"), ("producers", "producer")):
+        for name in split_names(effective_value(field)):
+            _text(root, tag, name)
+    for name in split_names(effective_value("cast")):
+        _text(ET.SubElement(root, "actor"), "name", name)
+    _text(root, "mpaa", effective_value("content_rating"))
+    if score := effective_value("viewer_score"):
+        ratings = ET.SubElement(root, "ratings")
+        rating = ET.SubElement(ratings, "rating", name="viewer", max="10", default="true")
+        _text(rating, "value", score)
     if item.tmdb_id:
         unique = ET.SubElement(root, "uniqueid", type=item.match_source or "tmdb", default="true")
         unique.text = str(item.tmdb_id)

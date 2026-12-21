@@ -4,7 +4,8 @@ import re
 
 import requests
 
-from .core import TMDB, EpisodeMissing, show_words
+from .core import TMDB, EpisodeMissing, show_words, viewer_score
+from .credits import is_producer, joined_names
 from .i18n import tr
 
 
@@ -12,6 +13,9 @@ IMAGE_TYPES = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
 
 
 TVDB_LANGUAGES = {"en": "eng", "fr": "fra", "de": "deu", "es": "spa", "it": "ita", "pt": "por", "ja": "jpn", "ko": "kor", "zh": "zho"}
+TVDB_COUNTRIES = {"US": "usa", "GB": "gbr", "FR": "fra", "DE": "deu", "CA": "can", "AU": "aus",
+                  "ES": "esp", "IT": "ita",
+                  "JP": "jpn", "KR": "kor", "CN": "chn"}
 
 
 def make_client(source, key="", language="en", artwork_language="en", country="US"):
@@ -20,7 +24,7 @@ def make_client(source, key="", language="en", artwork_language="en", country="U
     if source == "tvmaze":
         return TVMaze(artwork_language)
     if source == "tvdb":
-        return TVDB(key, language, artwork_language)
+        return TVDB(key, language, artwork_language, country)
     return TMDB(key, language, artwork_language, country)
 
 
@@ -54,6 +58,48 @@ def plain_text(html):
 
 def year_of(date):
     return (date or "")[:4]
+
+
+def tvmaze_credits(show, episode):
+    show_credits = show.get("_embedded") or {}
+    guest_credits = episode.get("_embedded") or {}
+    cast = (show_credits.get("cast") or []) + (guest_credits.get("guestcast") or [])
+    guest_crew = guest_credits.get("guestcrew") or []
+    crew = guest_crew + (show_credits.get("crew") or [])
+
+    def person(credit):
+        return (credit.get("person") or {}).get("name")
+
+    def role(credit):
+        return credit.get("guestCrewType") or credit.get("type") or ""
+
+    return {
+        "cast": joined_names(person(credit) for credit in cast),
+        "directors": joined_names(person(credit) for credit in crew
+                                  if role(credit).casefold() == "director"),
+        "producers": joined_names(person(credit) for credit in crew
+                                  if is_producer(role(credit))),
+    }
+
+
+def tvdb_credits(credits, series_credits=()):
+    return {
+        "cast": joined_names(credit.get("personName") for credit in (*series_credits, *credits)
+                             if (credit.get("peopleType") or "").casefold() in {"actor", "guest star"}),
+        "directors": joined_names(credit.get("personName") for credit in credits
+                                  if (credit.get("peopleType") or "").casefold() == "director"),
+        "producers": joined_names(credit.get("personName") for credit in (*credits, *series_credits)
+                                  if is_producer(credit.get("peopleType"))),
+    }
+
+
+def tvdb_studios(companies):
+    if isinstance(companies, dict):
+        return joined_names(company.get("name") for kind in ("studio", "production")
+                            for company in companies.get(kind) or [])
+    return joined_names(company.get("name") for company in companies
+                        if (company.get("companyType") or {}).get("companyTypeName", "").casefold()
+                        in {"studio", "production", "production company"})
 
 
 class TVMaze:
@@ -126,18 +172,19 @@ class TVMaze:
         raise ValueError(tr("Episode S{v0:02d}E{v1:02d} is not in this episode order.").format(v0=season, v1=episode))
 
     def details(self, item, result):
-        show = self.get(f"shows/{result['id']}")
+        show = self.get(f"shows/{result['id']}", **{"embed[]": ["cast", "crew"]})
         if item.episode_order:
             episode = self.ordered_episode(item)
-            values, image = self.episode_values(item, show, episode)
-            return values, image
-        try:
-            episode = self.get(f"shows/{result['id']}/episodebynumber", season=item.season, number=item.episode)
-        except requests.HTTPError as error:
-            if error.response is not None and error.response.status_code == 404:
-                raise EpisodeMissing(tr("TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(
-                    v0=item.season, v1=item.episode, v2=show_words(show.get("name", ""), (show.get("premiered") or "")[:4]))) from error
-            raise
+        else:
+            try:
+                episode = self.get(f"shows/{result['id']}/episodebynumber", season=item.season, number=item.episode)
+            except requests.HTTPError as error:
+                if error.response is not None and error.response.status_code == 404:
+                    raise EpisodeMissing(tr("TVmaze has no episode S{v0:02d}E{v1:02d} for {v2}.").format(
+                        v0=item.season, v1=item.episode, v2=show_words(show.get("name", ""), (show.get("premiered") or "")[:4]))) from error
+                raise
+        if episode.get("id"):
+            episode = self.get(f"episodes/{episode['id']}", **{"embed[]": ["guestcast", "guestcrew"]})
         return self.episode_values(item, show, episode)
 
     @staticmethod
@@ -147,6 +194,7 @@ class TVMaze:
                   "series_year": year_of(show.get("premiered")), "season": str(item.season), "episode": str(item.episode),
                   "episode_id": f"S{item.season:02d}E{item.episode:02d}", "genre": ", ".join(show.get("genres") or []),
                   "network": ((show.get("network") or show.get("webChannel") or {}).get("name") or "")}
+        values.update(tvmaze_credits(show, episode), viewer_score=viewer_score((episode.get("rating") or {}).get("average")))
         image = ((episode.get("image") or {}).get("original") or (episode.get("image") or {}).get("medium"))
         return {key: value for key, value in values.items() if value}, image
 
@@ -182,11 +230,12 @@ class TVDB:
     source = "tvdb"
     base = "https://api4.thetvdb.com/v4/"
 
-    def __init__(self, key, language="en", artwork_language="en"):
+    def __init__(self, key, language="en", artwork_language="en", country="US"):
         self.key = key.strip()
         if not self.key:
             raise ValueError(tr("Enter your TheTVDB API key in Settings first."))
         self.language = TVDB_LANGUAGES.get(language, "eng")
+        self.country = country.upper()
         self.artwork_language = artwork_language
         self.session = requests.Session()
         self.token = None
@@ -226,6 +275,12 @@ class TVDB:
             release = (movie.get("first_release") or {}).get("date") or ""
             values = {"title": movie.get("name"), "date": release, "description": movie.get("overview"),
                       "genre": ", ".join(genre["name"] for genre in movie.get("genres") or [])}
+            companies = movie.get("companies") or {}
+            values.update(tvdb_credits(movie.get("characters") or []),
+                          studio=joined_names(company.get("name") for group in ("studio", "production")
+                                              for company in companies.get(group) or []),
+                          network=", ".join(company["name"] for company in companies.get("network") or []))
+            self.add_content_rating(values, movie)
             return {key: value for key, value in values.items() if value}, movie.get("image")
         series = self.get(f"series/{identifier}/extended") or {}
         # Episodes are numbered by the series' order of that name: default, or another such as dvd or absolute.
@@ -239,13 +294,29 @@ class TVDB:
             raise EpisodeMissing(tr("TheTVDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(
                 v0=item.season, v1=item.episode, v2=show_words(series.get("name", "this series"), year_of(series.get("firstAired")))))
         episode = matches[0]
+        extended = self.get(f"episodes/{episode['id']}/extended") if episode.get("id") else None
+        extended = extended or {}
         values = {"title": episode.get("name"), "date": episode.get("aired"), "description": episode.get("overview"),
                   "series": series.get("name"), "series_year": year_of(series.get("firstAired")),
                   "season": str(item.season), "episode": str(item.episode),
                   "episode_id": f"S{item.season:02d}E{item.episode:02d}",
                   "genre": ", ".join(genre["name"] for genre in series.get("genres") or []),
                   "network": (series.get("originalNetwork") or {}).get("name") or ""}
+        values.update(tvdb_credits(extended.get("characters") or [], series.get("characters") or []),
+                      studio=tvdb_studios(extended.get("companies") or []) or tvdb_studios(series.get("companies") or []))
+        if networks := ", ".join(network["name"] for network in extended.get("networks") or []):
+            values["network"] = networks
+        self.add_content_rating(values, extended, series)
         return {key: value for key, value in values.items() if value}, episode.get("image")
+
+    def add_content_rating(self, values, *records):
+        country = self.country.casefold()
+        country_codes = {country, TVDB_COUNTRIES.get(self.country, country)}
+        for record in records:
+            for rating in record.get("contentRatings") or []:
+                if (rating.get("country") or "").casefold() in country_codes and rating.get("name"):
+                    values.update(content_rating=rating["name"], content_rating_country=self.country)
+                    return
 
     def episode_orders(self, identifier):
         """The other orders the series' episodes come in, as [(order, name, kind)]: its season types other than the

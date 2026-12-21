@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
+    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
     QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
@@ -899,6 +899,134 @@ class ArtworkPicker(QuickDialog):
         super().done(result)
 
 
+class PosterSetDialog(QuickDialog):
+    """Map downloaded image files to a show's or movie's poster destinations before writing them."""
+
+    def __init__(self, images, targets, resolve_target, apply_callback, parent=None):
+        super().__init__(tr("Import poster set"), parent, size=(860, 680), minimum=(620, 480))
+        self.images = list(images)
+        self.target_options = [{"value": "skip", "label": tr("Don't import this image")}, *targets]
+        self.resolve_target = resolve_target
+        self.apply_callback = apply_callback
+        self.rows = RowModel(("name", "thumb", "details", "target", "choices", "destination", "existing"), self)
+        self.entries = []
+        self.show_qml("PosterSetImport", {
+            "title": tr("Import poster set"),
+            "summary": tr("Choose a destination for each poster. Nothing is written until you apply this set."),
+            "mapTip": tr("Season numbers in filenames are assigned automatically when they are unambiguous. "
+                         "Other images start as “Don't import this image”."),
+            "addSeason": tr("Add season…"),
+            "apply": tr("Apply now"),
+            "applyTip": tr("Save the posters now, named for the files as they will be once applied."),
+            "queue": tr("Save with video"),
+            "queueTip": tr("Save the posters when this show's or movie's files are applied, so they are named for "
+                           "the files' final names and labels."),
+            "cancel": tr("Cancel"),
+            "duplicate": tr("Each destination can have only one poster in this set."),
+            "existing": tr("Existing poster files are shown below; applying will ask before replacing them."),
+        }, posterRows=self.rows)
+        for index, image in enumerate(self.images):
+            full = QImage.fromData(image["data"])
+            thumbnail = full.scaled(
+                QSize(74, 108), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            thumb = self.view.images.put(f"poster-set-{index}", thumbnail)
+            details = " · ".join(part for part in (
+                tr("{v0} × {v1} px").format(v0=full.width(), v1=full.height()) if not full.isNull() else "",
+                "PNG" if image["type"] == "png" else "JPEG", size_text(len(image["data"]))) if part)
+            target = f"season:{image['season']}" if image["season"] is not None else "skip"
+            if target not in {option["value"] for option in self.target_options}:
+                target = "skip"
+            row = {"name": image["name"], "thumb": thumb, "details": details, "target": target,
+                   "choices": self.target_options, "destination": "", "existing": ""}
+            self.entries.append({"image": image, "target": target, "place": None, "existing": []})
+            self.rows.set_rows([*self.rows.rows, row])
+            self._update_row(index, target)
+        self._publish()
+
+    def _update_row(self, index, target):
+        place = self.resolve_target(target, self.images[index]) if target != "skip" else None
+        self.entries[index]["target"] = target
+        self.entries[index]["place"] = place
+        existing = place["existing"] if place else []
+        self.entries[index]["existing"] = existing
+        destination = tr("Saves as {v0}").format(v0=place["destination"]) if place else tr("Not imported")
+        existing_text = "\n".join(str(path) for path in existing)
+        self.rows.update(index, target=target, destination=destination, existing=existing_text)
+        self._publish()
+
+    @Slot(int, str)
+    def assign_row(self, index, target):
+        if 0 <= index < len(self.entries) and target in {option["value"] for option in self.target_options}:
+            self._update_row(index, target)
+
+    @Slot()
+    def add_season(self):
+        number, accepted = QInputDialog.getInt(self, tr("Add season"), tr("Season number"), 1, 0, 999)
+        if not accepted:
+            return
+        value = f"season:{number}"
+        if value not in {option["value"] for option in self.target_options}:
+            self.target_options.append({"value": value, "label": tr("Season {v0} poster").format(v0=number)})
+            self.changed.emit()
+            for index, entry in enumerate(self.entries):
+                self.rows.update(index, choices=self.target_options)
+
+    def _publish(self):
+        chosen = [entry["target"] for entry in self.entries if entry["target"] != "skip"]
+        duplicate = len(chosen) != len(set(chosen))
+        count = len(chosen)
+        self.set_state(
+            canApply=count > 0 and not duplicate,
+            assigned=tr("{v0} poster assigned").format(v0=count) if count == 1
+            else tr("{v0} posters assigned").format(v0=count),
+            duplicate=duplicate,
+        )
+
+    @Slot(bool)
+    def apply_set(self, queue=False):
+        if not self.state["canApply"]:
+            return
+        for index, entry in enumerate(self.entries):
+            if entry["target"] != "skip":
+                self._update_row(index, entry["target"])
+        assigned = [entry for entry in self.entries if entry["target"] != "skip"]
+        if any(entry["place"] is None for entry in assigned):
+            QMessageBox.warning(self, tr("Could not apply poster set"), tr("MediaFlo could not tell which folder it goes in."))
+            return
+        existing = [path for entry in assigned for path in entry["existing"]]
+        remove_alternates = False
+        action = tr("Save with video") if queue else tr("Apply now")
+        if existing:
+            box = QMessageBox(QMessageBox.Icon.Warning, tr("Replace existing posters?"),
+                              tr("The poster set will replace or add files at these destinations. "
+                                 "Undo can restore files that are replaced or removed."),
+                              QMessageBox.StandardButton.NoButton, self)
+            alternate_files = [path for entry in assigned for path in entry["existing"]
+                               if path.suffix.casefold() != Path(entry["place"]["destination"]).suffix.casefold()]
+            checkbox = None
+            if alternate_files:
+                checkbox = QCheckBox(tr("Remove existing posters with a different file extension"))
+                checkbox.setChecked(True)
+                box.setCheckBox(checkbox)
+            box.setDetailedText("\n".join(str(path) for path in existing))
+            apply_button = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
+            cancel_button = box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(cancel_button)
+            box.setEscapeButton(cancel_button)
+            box.exec()
+            if box.clickedButton() is not apply_button:
+                return
+            remove_alternates = bool(checkbox and checkbox.isChecked())
+        assignments = [{"target": entry["target"], "folder": entry["place"]["folder"], "stem": entry["place"]["stem"],
+                        "data": entry["image"]["data"], "type": entry["image"]["type"]} for entry in assigned]
+        try:
+            self.apply_callback(assignments, remove_alternates, queue)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, tr("Could not apply poster set"), str(error))
+            return
+        self.accept()
+
+
 def release_notes():
     try:
         changelog = Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
@@ -1657,7 +1785,12 @@ class SettingsDialog(QDialog):
         servers.add_row(tr("Also save"), art_list, tr("Saved in the show folder, or the movie's folder, when files are applied, from the matched source. "
                                                       "A movie sharing its folder gets its file name in front, as in Dune (2021)-fanart.jpg. "
                                                       "Existing files are kept unless you pick one in the Artwork tab."))
-        self.artwork_page, _ = page(tr("Artwork"), tr("How cover images are saved beside your videos, and the artwork media servers show."), sidecars, servers)
+        poster_sets = Card(tr("Poster sets"), tr("Posters you download yourself, such as a set or ZIP from ThePosterDB."))
+        self.poster_sets = QCheckBox(tr("Show Import poster set and Open ThePosterDB on the Artwork tab"))
+        self.poster_sets.setChecked(appsettings.poster_sets_shown(settings))
+        poster_sets.add_row("", self.poster_sets, tr("They sit at the top of Artwork for media servers. A poster set already waiting to be saved is still shown."))
+        self.artwork_page, _ = page(tr("Artwork"), tr("How cover images are saved beside your videos, and the artwork media servers show."),
+                                    sidecars, servers, poster_sets)
         self.tabs.addTab(self.artwork_page, tr("Artwork"))
 
         # Metadata

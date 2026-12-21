@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .core import rank_artwork_options, template_fields
+from .core import folder_season, rank_artwork_options, template_fields
 from .i18n import tr
 from .posters import best_poster, existing_posters, poster_options, show_folder, write_poster
 
@@ -233,20 +233,36 @@ def movie_own_folder(target, layout=None):
     return target.parent.name.casefold() == target.stem.casefold()
 
 
-def art_place(item, layout, key, names=None):
+def art_place(item, layout, key, names=None, season=None):
     """(folder, stem) where `item`'s artwork of the kind `key` goes once applied, named as `names` says, or None when
     it has no safe place. Show posters and the others go in the show folder, season posters where their name puts
-    them, and a movie's in its folder."""
+    them, and a movie's poster in its folder or beside its file."""
     names = names or NAMING[DEFAULT_NAMING]
     target = Path(item.path)
-    season = item.season or 0
     if item.kind == "tv":
         show = show_folder(target, layout)
         if show is None:
             return None
-        season_folder = target.parent.name if target.parent.parent == show else f"Season {season:02d}"
-        parts = [part for part in names[key].format(season=season, season_folder=season_folder).split("/") if part.strip()]
+        number = (item.season or 0) if season is None else season
+        season_folder = f"Season {number:02d}"
+        if key == "season":
+            current_folder = target.parent
+            if current_folder.parent == show and folder_season(current_folder.name) == number:
+                season_folder = current_folder.name
+            else:
+                try:
+                    existing = next((path.name for path in show.iterdir()
+                                     if path.is_dir() and folder_season(path.name) == number), None)
+                    season_folder = existing or season_folder
+                except OSError:
+                    pass
+        parts = [part for part in names[key].format(season=number, season_folder=season_folder).split("/") if part.strip()]
         return show.joinpath(*parts[:-1]), parts[-1]
+    if key == "season":
+        return None
+    if key == "movie_poster":
+        stem = names["show"].format(season=0, season_folder="").split("/")[-1]
+        return (target.parent, stem) if movie_own_folder(target, layout) else (target.parent, f"{target.stem}-{stem}")
     if key in POSTER_KEYS:
         return None
     stem = names[key].format(season=0, season_folder="").split("/")[-1]

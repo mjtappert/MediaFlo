@@ -13,6 +13,7 @@ from pathlib import Path
 from string import Formatter
 
 import requests
+from .credits import MOVIE_INFO_ATOM, is_producer, joined_names, read_movie_info, write_movie_info
 from .i18n import plural, tr
 from .nfo import write_nfo
 from .fileops import add_name, claim, copy_file, move_file, same_drive
@@ -52,6 +53,14 @@ def tv_content_rating(data, country):
 
 
 RATING_ATOM = "----:com.apple.iTunes:iTunEXTC"
+VIEWER_SCORE_ATOM = "----:com.apple.iTunes:ViewerRating"
+
+
+def viewer_score(value):
+    """A provider's audience average on a ten-point scale, or empty when no score is available."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= 10:
+        return str(value)
+    return ""
 # iTunes stores a rating as "system|rating|code|". The code orders ratings for parental controls; only the US
 # codes are filled in, and other countries leave it empty, which players that show the rating do not need.
 US_RATING_CODES = {"mpaa": {"G": 100, "PG": 200, "PG-13": 300, "R": 400, "NC-17": 500},
@@ -89,11 +98,16 @@ FIELDS = {
     "description": ("Description", "ldes"),
     "genre": ("Genres", "\xa9gen"),
     "content_rating": ("Content rating", "----:com.apple.iTunes:iTunEXTC"),
+    "viewer_score": ("Viewer score (out of 10)", VIEWER_SCORE_ATOM),
     "series": ("Series", "tvsh"),
     "season": ("Season", "tvsn"),
     "episode": ("Episode", "tves"),
     "episode_id": ("Episode ID", "tven"),
     "network": ("Network", "tvnn"),
+    "directors": ("Directors", MOVIE_INFO_ATOM),
+    "producers": ("Producers", MOVIE_INFO_ATOM),
+    "cast": ("Cast", MOVIE_INFO_ATOM),
+    "studio": ("Production studios", MOVIE_INFO_ATOM),
     "album": ("Album", "\xa9alb"),
     "artist": ("Artist", "\xa9ART"),
     "comment": ("Comment", "\xa9cmt"),
@@ -166,6 +180,7 @@ class Item:
     subtitle_overrides: dict = field(default_factory=dict)
     values: dict = field(default_factory=dict)
     existing: dict = field(default_factory=dict)
+    movie_info_tag: tuple[tuple[str, int], ...] | None = None
     locks: set = field(default_factory=set)
     tmdb_artwork: bytes | None = None
     tmdb_artwork_type: str = ""
@@ -554,12 +569,21 @@ def read_existing(item):
 
     tags = MP4(item.path).tags or {}
     for name, (_, atom) in FIELDS.items():
+        if atom == MOVIE_INFO_ATOM:
+            continue
         value = tags.get(atom)
         if value:
-            item.existing[name] = rating_from_tag(value[0]) if atom == RATING_ATOM else str(value[0])
+            if atom == RATING_ATOM:
+                item.existing[name] = rating_from_tag(value[0])
+            elif atom == VIEWER_SCORE_ATOM:
+                item.existing[name] = bytes(value[0]).decode("utf-8", "replace")
+            else:
+                item.existing[name] = str(value[0])
     if tags.get(RATING_ATOM):
         # Kept whole so Undo puts back the rating system and code too.
         item.existing["content_rating_tag"] = bytes(tags[RATING_ATOM][0]).decode("utf-8", "replace")
+    item.existing.update(read_movie_info(tags, item.path))
+    item.movie_info_tag = tuple((bytes(value).hex(), int(value.dataformat)) for value in tags.get(MOVIE_INFO_ATOM, []))
     covers = tags.get("covr") or []
     item.existing_artwork = bool(covers)
     item.existing_artwork_data = bytes(covers[0]) if covers else None
@@ -803,6 +827,21 @@ def missing_in_order(season, episode):
     return ValueError(tr("This episode order has no episode S{v0:02d}E{v1:02d}.").format(v0=season, v1=episode))
 
 
+def tmdb_credits(data, companies, series=None):
+    credits = data.get("credits") or {}
+    series_credits = (series or {}).get("credits") or {}
+    crew = credits.get("crew") or data.get("crew") or []
+    cast = (credits.get("cast") or series_credits.get("cast") or []) + (
+        credits.get("guest_stars") or data.get("guest_stars") or [])
+    return {
+        "directors": joined_names(person.get("name") for person in crew if person.get("job") == "Director"),
+        "producers": joined_names(person.get("name") for person in crew + (series_credits.get("crew") or [])
+                                  if is_producer(person.get("job"))),
+        "cast": joined_names(person.get("name") for person in cast),
+        "studio": joined_names(company.get("name") for company in companies or []),
+    }
+
+
 class TMDB:
     source = "tmdb"
 
@@ -958,16 +997,17 @@ class TMDB:
     def details(self, item, result):
         identifier = result["id"]
         if item.kind == "movie":
-            data = self.get(f"movie/{identifier}", append_to_response="release_dates")
+            data = self.get(f"movie/{identifier}", append_to_response="release_dates,credits")
             values = {"title": data.get("title"), "date": data.get("release_date"),
                       "description": data.get("overview"),
                       "genre": ", ".join(genre["name"] for genre in data.get("genres", []))}
             rating = movie_certification(data.get("release_dates") or {}, self.region)
+            values.update(tmdb_credits(data, data.get("production_companies")))
             if rating:
                 values.update(content_rating=rating, content_rating_country=self.region)
             image = data.get("poster_path")
         else:
-            series = self.get(f"tv/{identifier}", append_to_response="content_ratings")
+            series = self.get(f"tv/{identifier}", append_to_response="content_ratings,credits")
             rating = tv_content_rating(series.get("content_ratings") or {}, self.region)
             if rating:
                 values = {"content_rating": rating, "content_rating_country": self.region}
@@ -975,7 +1015,7 @@ class TMDB:
                 values = {}
             season, episode = self.aired_episode(identifier, item)
             try:
-                data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}")
+                data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}", append_to_response="credits")
             except Exception as error:
                 if not is_not_found(error):
                     raise
@@ -988,7 +1028,10 @@ class TMDB:
                            "episode_id": f"S{item.season:02d}E{item.episode:02d}",
                            "genre": ", ".join(genre["name"] for genre in series.get("genres", [])),
                            "network": ", ".join(network["name"] for network in series.get("networks", []))})
+            values.update(tmdb_credits(data, series.get("production_companies"), series))
             image = data.get("still_path")
+        if score := viewer_score(data.get("vote_average")):
+            values["viewer_score"] = score
         return {key: value for key, value in values.items() if value}, image
 
     def artwork(self, image):
@@ -1764,6 +1807,10 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             number = int(value)
             if number < 0 or number > 0xffffffff:
                 raise ValueError(tr("{v0} must be a non-negative integer.").format(v0=FIELDS[name][0]))
+    score = item.values.get("viewer_score", "").strip()
+    if score and "viewer_score" not in item.locks and not (
+            re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", score) and 0 <= float(score) <= 10):
+        raise ValueError(tr("Viewer score must be a number from 0 to 10."))
     return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start)
 
 
@@ -1901,6 +1948,8 @@ def tag_changer(item):
 
     def change(audio):
         for name, (_, atom) in FIELDS.items():
+            if atom == MOVIE_INFO_ATOM:
+                continue
             value = item.values.get(name, "").strip()
             if name in item.locks or not value:
                 continue
@@ -1909,7 +1958,11 @@ def tag_changer(item):
                 if value != item.existing.get(name, "").strip():
                     audio.tags[atom] = [MP4FreeForm(rating_tag(value, item.values.get("content_rating_country"), item.kind))]
                 continue
+            if atom == VIEWER_SCORE_ATOM:
+                audio.tags[atom] = [MP4FreeForm(value.encode("utf-8"))]
+                continue
             audio.tags[atom] = [int(value) if name in NUMERIC_FIELDS else value]
+        write_movie_info(audio.tags, item.values, item.locks)
         if not item.lock_artwork:
             if item.artwork_choice == "remove":
                 audio.tags.pop("covr", None)
@@ -2147,6 +2200,11 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
+    if original["tags"] is not None:
+        if item.path.suffix.lower() in MKV_SUFFIXES:
+            original["tags"]["credits_snapshot"] = True
+        elif item.movie_info_tag is not None:
+            original["tags"]["movie_info_tag"] = item.movie_info_tag
     plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
                                     fast_start=fast_start), replace)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}

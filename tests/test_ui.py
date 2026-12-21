@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -21,7 +22,7 @@ from mediaflo import __version__, appsettings, ui_review
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
-from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, RenumberEpisodesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
+from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, PosterSetDialog, RenumberEpisodesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.library import LazyIndex
@@ -348,11 +349,70 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertNotIn("Audio languages…", [action.text() for action in menu.actions()])
         self.assertNotIn("Remove audio tracks…", [action.text() for action in menu.actions()])
 
+    def test_needs_review_filter_and_next_issue_visit_each_issue_tab(self):
+        next_issue = self.window.inspector_view.root.findChild(QQuickItem, "nextIssue")
+        self.assertFalse(next_issue.isVisible())
+
+        path = self.folder / "Show.S01E01.mkv"
+        path.touch()
+        item = Item(path=path, filename=path.name, matched=True, match_source="tmdb", tmdb_id=1,
+                    match_confidence="weak", status="Check match: episode order — review", media={})
+        self.window.items = [item]
+        self.window.refresh()
+        subtitle = SubtitleEntry(self.folder / "Show.S01E01.en.srt", None, blocking=True, ambiguous=True)
+        self.window.subtitle_cache[id(item)] = [subtitle]
+        self.window.refresh_statuses()
+
+        self.assertEqual(self.window.group_counts()["review"], 1)
+        self.window.show_filter("review")
+        self.assertFalse(self.window.table.isRowHidden(0))
+        self.assertTrue(next_issue.isVisible())
+        self.assertEqual(next_issue.property("label"), "Next issue (1) ›")
+        for expected_tab in (0, 3, 0):
+            self.window.review_bridge.nextIssue()
+            self.assertEqual(self.window.details.currentIndex(), expected_tab)
+        self.assertEqual(self.window.next_issue_cursor, (id(item), "details"))
+
+    def test_poster_set_dialog_guesses_season_numbers_and_maps_images(self):
+        data = QImage(200, 300, QImage.Format.Format_RGB32)
+        data.fill(Qt.GlobalColor.darkCyan)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        data.save(buffer, "JPEG")
+        image = {"name": "Season 02 poster.jpg", "data": bytes(buffer.data()), "type": "jpeg", "season": 2}
+        folder = self.folder / "Show"
+        folder.mkdir()
+        targets = [{"value": "season:2", "label": "Season 2 poster"}]
+        dialog = PosterSetDialog([image], targets,
+                                 lambda target, _image: {"folder": folder, "stem": "Season02",
+                                                         "destination": folder / "Season02.jpg", "existing": []},
+                                 lambda *_args: None, self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.rows.rows[0]["target"], "season:2")
+        self.assertIn("200 × 300 px · JPEG", dialog.rows.rows[0]["details"])
+        self.assertIsInstance(dialog.rows.rows[0]["destination"], str)
+        self.assertIn(str(folder / "Season02.jpg"), dialog.rows.rows[0]["destination"])
+        self.assertTrue(dialog.state["canApply"])
+        dialog.assign_row(0, "skip")
+        self.assertFalse(dialog.state["canApply"])
+
+        calls = []
+        dialog = PosterSetDialog([image], targets,
+                                 lambda target, _image: {"folder": folder, "stem": "Season02",
+                                                         "destination": folder / "Season02.jpg", "existing": []},
+                                 lambda *args: calls.append(args), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.apply_set(True)
+        [(assignments, remove_alternates, queue)] = calls
+        self.assertEqual((assignments[0]["target"], assignments[0]["type"], remove_alternates, queue),
+                         ("season:2", "jpeg", False, True))
+
     def test_content_rating_can_be_typed_reset_and_kept_like_other_fields(self):
         path = self.folder / "Movie.mp4"
         path.touch()
         item = Item(path=path, filename=path.name, matched=True, match_source="tmdb",
-                    values={"title": "Movie", "content_rating": "12A", "content_rating_country": "GB"})
+                    values={"title": "Movie", "content_rating": "12A", "content_rating_country": "GB",
+                            "viewer_score": "8.4", "directors": "Director"})
         item.proposed = dict(item.values)
         item.existing = {"content_rating": "15"}
         item.match_signature = (item.kind, item.query, item.season, item.episode)
@@ -377,6 +437,8 @@ class BatchWorkflowTests(unittest.TestCase):
             return None
 
         self.assertEqual(rating()["group"], "details")
+        self.assertEqual(find_quick_item(self.window.inspector_view.root, "field_directors").property("text"), "Director")
+        self.assertEqual(find_quick_item(self.window.inspector_view.root, "field_viewer_score").property("text"), "8.4")
         self.assertEqual(rating()["note"], "In the file now: 15")
         self.assertEqual(find_quick_item(self.window.inspector_view.root, "field_content_rating").property("text"), "12A")
 
@@ -715,6 +777,115 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(more)
         right = more.mapToItem(tile, QPointF(more.width(), more.height() / 2)).x()
         self.assertLessEqual(right, tile.width())
+
+    def test_artwork_tab_shows_poster_set_import_and_posterdb_link(self):
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, kind="movie", filename="Movie (2020).mkv", matched=True, tmdb_id=1, match_source="tmdb")
+        item.values["title"] = "Ted & Friends"
+        self.window.items = [item]
+        self.window.current = item
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        self.window.review_bridge.setTab(2)
+        QTest.qWait(50)
+
+        root = self.window.inspector_view.root
+        import_button = root.findChild(QQuickItem, "importPosterSet")
+        posterdb = root.findChild(QQuickItem, "openPosterDb")
+        self.assertIsNotNone(import_button)
+        self.assertIsNotNone(posterdb)
+        self.assertTrue(import_button.isVisible() and import_button.width() > 0)
+        self.assertTrue(posterdb.isVisible() and posterdb.width() > 0)
+        self.assertTrue(import_button.property("enabled"))
+        grid = root.findChild(QQuickItem, "artworkGrid")
+        self.assertLess(import_button.mapToItem(grid, QPointF(0, 0)).y(), 0)
+        self.window.settings.setValue("artwork/poster_sets", False)
+        self.window.review_bridge.sync()
+        QTest.qWait(50)
+        self.assertFalse(root.findChild(QQuickItem, "posterSetActions").isVisible())
+        self.window.settings.setValue("artwork/poster_sets", True)
+        self.window.review_bridge.sync()
+        QTest.qWait(50)
+
+        with patch.object(self.window, "import_poster_set") as importing:
+            self.window.review_bridge.importPosterSet()
+        importing.assert_called_once()
+        with patch("mediaflo.review_view.QDesktopServices.openUrl") as opening:
+            self.window.review_bridge.openPosterDb()
+        self.assertEqual(opening.call_args.args[0].toString(QUrl.ComponentFormattingOption.FullyEncoded),
+                         "https://theposterdb.com/search?term=Ted+%26+Friends&section=movies")
+
+    def test_poster_set_apply_now_keeps_previews_and_save_with_video_queues(self):
+        folder = self.folder / "Movie (2020)"
+        folder.mkdir()
+        path = folder / "Movie (2020).mkv"
+        path.touch()
+        item = Item(path=path, kind="movie", filename="Movie (2020) [4K].mkv", matched=True, tmdb_id=1, match_source="tmdb")
+        self.window.items = [item]
+        self.window.current = item
+        self.window.settings.setValue("artwork/naming", "mediaflo")
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        preview_key = self.window.preview_key(item, "background")
+        self.window.art_previews[preview_key] = ("best", b"image")
+        image = {"name": "poster.png", "data": b"png-bytes", "type": "png", "season": None}
+        captured = {}
+
+        def fake_dialog(images, targets, resolve, apply, parent):
+            captured.update(resolve=resolve, apply=apply)
+            return SimpleNamespace(exec=lambda: None)
+
+        with patch("mediaflo.ui_review.read_poster_set", return_value=[image]), \
+                patch("mediaflo.ui_review.QFileDialog.getOpenFileNames", return_value=([str(folder / "set.zip")], "")), \
+                patch("mediaflo.ui_review.PosterSetDialog", fake_dialog), \
+                patch.object(self.window, "load_art_previews"):
+            self.window.import_poster_set()
+            place = captured["resolve"]("movie", image)
+            self.assertEqual((place["folder"], place["stem"]), (folder, "Movie (2020) [4K]"))
+            captured["apply"]([{"target": "movie", "folder": folder, "stem": "Movie (2020) [4K]",
+                                "data": b"png-bytes", "type": "png"}], False, False)
+            self.assertEqual((folder / "Movie (2020) [4K].png").read_bytes(), b"png-bytes")
+            self.assertEqual(self.window.art_previews.get(preview_key), ("best", b"image"))
+
+            captured["apply"]([{"target": "movie", "folder": folder, "stem": "Movie (2020) [4K]",
+                                "data": b"png-bytes", "type": "png"}], True, True)
+        self.assertEqual(self.window.queued_poster_sets[("tmdb", 1, "movie")]["images"], [("movie", b"png-bytes", "png")])
+        # The queued movie poster becomes the cover art, from ThePosterDB, until it is discarded.
+        self.assertEqual((item.artwork, item.artwork_choice, item.artwork_source), (b"png-bytes", "custom", "ThePosterDB"))
+        self.window.review_bridge.setTab(2)
+        QTest.qWait(50)
+        notice = self.window.inspector_view.root.findChild(QQuickItem, "queuedPosterSet")
+        self.assertTrue(notice.isVisible())
+        self.window.review_bridge.discardQueuedPosters()
+        self.assertEqual(self.window.queued_poster_sets, {})
+        self.assertEqual((item.custom_artwork, item.artwork_choice), (None, "auto"))
+
+    def test_queued_season_poster_replaces_the_source_preview_on_its_tile(self):
+        season = self.folder / "Show (2020)" / "Season 01"
+        season.mkdir(parents=True)
+        path = season / "Show - S01E01.mkv"
+        path.touch()
+        item = Item(path=path, kind="tv", season=1, episode=1, filename=path.name, matched=True, tmdb_id=3,
+                    match_source="tmdb", values={"series": "Show"})
+        self.window.items = [item]
+        self.window.current = item
+        picture = QImage(200, 300, QImage.Format.Format_RGB32)
+        picture.fill(Qt.GlobalColor.darkCyan)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        picture.save(buffer, "JPEG")
+        self.window.queued_poster_sets[("tmdb", 3, "tv")] = {
+            "images": [("season:1", bytes(buffer.data()), "jpeg")], "names": {}, "file_named": False, "remove_alternates": False}
+        with patch.object(self.window, "load_art_previews"):
+            self.window.refresh()
+            self.window.load_current()
+        tile = self.window.poster_rows["season"]
+        self.assertEqual(tile.status.text(), "ThePosterDB · 200 × 300 px · saved when you apply")
+        self.assertFalse(tile.preview.icon().isNull())
+        self.assertIn("Loading", self.window.poster_rows["show"].empty.text())
 
     def test_settings_qml_loads_all_pages_and_updates_python_controls(self):
         from PySide6.QtQuickWidgets import QQuickWidget
@@ -1098,6 +1269,74 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("Old.mp4", self.window.table.item(rows["Old.mp4"], 2).toolTip())
         self.assertFalse(self.window.table.item(rows["Same.mp4"], 2).font().bold())
         self.assertEqual(self.window.table.item(rows["Same.mp4"], 2).toolTip(), "Name unchanged")
+
+    def test_queue_switches_to_filename_first_cards_and_keeps_subtitle_warnings_clickable(self):
+        path = self.folder / "Ted 2 (2012).mp4"
+        path.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        item = self.window.items[0]
+        item.filename = "Ted 2 (2015).mp4"
+        self.window.refresh()
+        status = self.window.table.item(0, 4)
+        status.setData(PILL_ROLE, ("orange", "Review the match for the proposed movie title"))
+        subtitle = self.window.table.item(0, 3)
+        subtitle.setText("Subtitles need attention")
+        subtitle.setData(PILL_ROLE, ("red", "This subtitle has a long language and forced-caption warning"))
+        subtitle.setData(Qt.ItemDataRole.UserRole, "red")
+
+        header = self.window.table.horizontalHeader()
+        for column, width in ((4, 237), (2, 185), (5, 120), (3, 263)):
+            header.resizeSection(column, width)
+        self.window.resize(1400, 680)
+        view = self.window.queue_view
+        view.setFixedWidth(760)
+        view.rows.reload()
+        QTest.qWait(80)
+
+        root = view.root
+
+        def find_quick_item(parent, name):
+            if parent.isVisible() and parent.objectName() == name:
+                return parent
+            for child in parent.childItems():
+                found = find_quick_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        self.assertFalse(root.property("compact"))
+        wide_badge = find_quick_item(root, "wideSubtitle")
+        self.assertIsNotNone(wide_badge)
+        self.assertLess(wide_badge.width(), wide_badge.implicitWidth())
+        self.assertLessEqual(wide_badge.x() + wide_badge.width(), wide_badge.parentItem().width() - 10)
+
+        handle = find_quick_item(root, "resizeColumn_4")
+        rendered_width = handle.parentItem().width()
+        start = handle.mapToScene(QPointF(handle.width() / 2, handle.height() / 2)).toPoint()
+        end = start + QPoint(40, 0)
+        QTest.mousePress(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+        QTest.mouseMove(view, end)
+        QTest.mouseRelease(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+        self.assertAlmostEqual(header.sectionSize(4), rendered_width + 40, delta=1)
+
+        view.setFixedWidth(360)
+        QTest.qWait(80)
+        self.assertTrue(root.property("compact"))
+        self.assertIsNone(find_quick_item(root, "wideSubtitle"))
+        proposed = find_quick_item(root, "proposedName")
+        detail = find_quick_item(root, "proposedDetail")
+        badge = find_quick_item(root, "compactSubtitle")
+        self.assertIsNotNone(proposed)
+        self.assertEqual(proposed.property("text"), "Ted 2 (2015).mp4")
+        self.assertGreater(proposed.width(), 290)
+        self.assertEqual(proposed.width(), detail.width())
+        self.assertGreater(badge.mapToScene(QPointF()).y(), detail.mapToScene(QPointF()).y())
+        self.assertLess(badge.width(), badge.implicitWidth())
+        self.assertLessEqual(badge.x() + badge.width(), badge.parentItem().width())
+        point = badge.mapToScene(QPointF(badge.width() / 2, badge.height() / 2)).toPoint()
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+        self.assertIs(self.window.details.currentWidget(), self.window.subtitle_tab)
 
     def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
         video = self.folder / "Movie.mp4"
@@ -1857,6 +2096,40 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn(str(sidecar), question.call_args.args[2])
         apply.assert_not_called()
 
+    def test_queued_poster_set_is_previewed_and_saved_with_the_applied_movie(self):
+        picture = QImage(100, 150, QImage.Format.Format_RGB32)
+        picture.fill(Qt.GlobalColor.darkCyan)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        picture.save(buffer, "PNG")
+        poster = bytes(buffer.data())
+        folder = self.folder / "Movie (2020)"
+        folder.mkdir()
+        item = Item(path=folder / "movie.mp4", kind="movie", filename="Movie (2020) [4K].mp4", values={"title": "Movie"},
+                    matched=True, tmdb_id=5, match_source="tmdb", match_signature=("movie", "", 0, 0))
+        item.path.touch()
+        self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectAll()
+        self.window.queued_poster_sets[("tmdb", 5, "movie")] = {
+            "images": [("movie", poster, "png")], "names": {}, "file_named": True, "remove_alternates": False}
+
+        def applying(item, *_args):
+            item.path = folder / "Movie (2020) [4K].mp4"
+            item.status = "Done"
+            item.undo_log = {"original": str(folder / "movie.mp4"), "current": str(item.path), "renames": [], "created": [], "tags": {}}
+            return []
+
+        with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch("mediaflo.ui_apply.apply_item", side_effect=applying), \
+             patch.object(QMessageBox, "information"):
+            preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.window.apply_checked()
+            self.wait_for_worker()
+        steps = [text for _kind, text, _size in preview.call_args.args[0][0][1]]
+        self.assertIn("Save the movie poster from ThePosterDB (100 × 150 px)", steps)
+        self.assertEqual((folder / "Movie (2020) [4K].png").read_bytes(), poster)
+        self.assertEqual(self.window.queued_poster_sets, {})
+
     def test_media_properties_for_selected_file(self):
         self.assertFalse(self.window.properties_button.isEnabled())
         video = self.folder / "Movie.mp4"
@@ -2361,6 +2634,7 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.default_language.setText("fr")
         dialog.rename_standard.setChecked(False)
         dialog.warn_overwrite.setChecked(False)
+        dialog.poster_sets.setChecked(False)
         dialog.episode_order_kind.setCurrentIndex(dialog.episode_order_kind.findData("dvd"))
         dialog.tmdb_key.setText("new-key")
         dialog.poster_boxes["season"].setChecked(True)
@@ -2389,6 +2663,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(restored.size_units.currentData(), "decimal")
         self.assertEqual(restored.tmdb_key.text(), "new-key")
         self.assertFalse(restored.warn_overwrite.isChecked())
+        self.assertFalse(restored.poster_sets.isChecked())
         self.assertEqual([box.isChecked() for box in restored.poster_boxes.values()], [False, True])
         self.assertEqual(restored.artwork_language.currentData(), "textless")
 
