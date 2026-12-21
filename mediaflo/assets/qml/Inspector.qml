@@ -68,6 +68,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 5
                             Text {
+                                objectName: "inspectorTabLabel" + index
                                 text: modelData
                                 color: root.currentTab === index ? theme.accent : theme.muted
                                 font.pixelSize: 13

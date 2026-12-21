@@ -5,15 +5,12 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import shiboken6
-from PySide6.QtCore import QLocale, QTimer, Qt
-from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QMenu, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTabWidget,
-                               QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QObject, QLocale, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox, QPushButton
 
 from .i18n import plural, tr
 from . import appsettings, keystore
-from .credits import MOVIE_INFO_FIELDS
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind,
                    output_path, sidecar_kind, subtitle_entries, tvmaze_still_option)
 from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_streams, move_to_trash, reorder_mkv_tracks,
@@ -23,20 +20,20 @@ from .dialogs import (ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, Su
 from .properties import file_size_text, probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
-from .art_tiles import ArtTile, ReplaceArtworkDialog
+from .art_tiles import ReplaceArtworkDialog
 from .icons import set_icon
 from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
 from .crop_dialog import SquareCropDialog
 from .posters import existing_posters, poster_options, show_folder
-from .poster_sets import poster_set_key, poster_set_place, read_poster_set, season_from_filename, write_poster_set
-from .cards import Card, banner_label, hint, row_of, set_banner
+from .poster_sets import poster_set_key, poster_set_place, read_poster_set, write_poster_set
+from .cards import set_banner
 from .cleanup_dialog import SubtitleCleanupDialog
-from .subtitle_cleanup import DEFAULT_FIXES, FIXES, clean, encoded
+from .subtitle_cleanup import FIXES, clean, encoded
 from .subtitle_convert import CONVERTIBLE, convert_to_srt
-from .source_logos import LOGOS, SourceLogo
-from .subtitle_cards import SubtitleList, own_summary_state, summary_state
+from .subtitle_cards import card_state, own_summary_state, summary_state
+from .state_controls import Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
-from .ui_helpers import (CONFIDENCE_TEXT, INSPECTOR_LABEL_WIDTH, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
+from .ui_helpers import (CONFIDENCE_TEXT, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
                          match_url, read_image_file, subtitle_kind)
 from .quick import QuickPanel
 from .review_view import ReviewBridge
@@ -50,46 +47,219 @@ def sharp_thumbnail(pixmap, width, height, scale=3):
     return thumbnail
 
 
+class InspectorTabs(QObject):
+    """The selected QML inspector tab and whether its controls can be edited."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self._index = 0
+        self._enabled = False
+        self._labels = [tr("Match"), tr("Metadata"), tr("Artwork"), tr("Subtitles")]
+        self._pages = [object() for _ in self._labels]
+
+    def count(self):
+        return len(self._pages)
+
+    def currentIndex(self):
+        return self._index
+
+    def setCurrentIndex(self, index):
+        if 0 <= index < self.count() and index != self._index:
+            self._index = index
+            self.currentChanged.emit(index)
+
+    def currentWidget(self):
+        return self.widget(self._index)
+
+    def widget(self, index):
+        return self._pages[index] if 0 <= index < self.count() else None
+
+    def indexOf(self, page):
+        return self._pages.index(page) if page in self._pages else -1
+
+    def setCurrentWidget(self, page):
+        self.setCurrentIndex(self.indexOf(page))
+
+    def setTabText(self, index, text):
+        if 0 <= index < self.count():
+            self._labels[index] = text
+
+    def isEnabled(self):
+        return self._enabled
+
+    def setEnabled(self, enabled):
+        self._enabled = bool(enabled)
+
+
+class InspectorCard(QObject):
+    """Small bits of inspector state that QML groups into cards."""
+
+    def __init__(self, title="", description=""):
+        super().__init__()
+        self.title = title
+        self.description = description
+        self._hidden = False
+
+    def setVisible(self, visible):
+        self._hidden = not visible
+
+    def isHidden(self):
+        return self._hidden
+
+
+class TilePreview:
+    def __init__(self):
+        self._icon = QIcon()
+
+    def icon(self):
+        return self._icon
+
+    def iconSize(self):
+        return QSize(156, 88)
+
+
+class PosterTile(QObject):
+    browse = Signal(str)
+    adjust = Signal(str)
+    choose_file = Signal(str)
+    use_best = Signal(str)
+    toggled = Signal(str, bool)
+
+    def __init__(self, key, menu, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.menu = menu
+        self.name = Label(parent=self)
+        self.caption = Label(parent=self)
+        self.status = Label(parent=self)
+        self.empty = Label(parent=self)
+        self.preview = TilePreview()
+        self.switch = Switch(tr("Save"), parent=self)
+        self.switch.toggled.connect(lambda checked: self.toggled.emit(key, checked))
+        self._hidden = False
+
+    def setVisible(self, visible):
+        self._hidden = not visible
+
+    def isHidden(self):
+        return self._hidden
+
+    def setToolTip(self, tooltip):
+        self._tooltip = tooltip
+
+    def show_state(self, name, caption, status, on, image=None, placeholder=""):
+        self.name.setText(name)
+        self.caption.setText(caption)
+        self.status.setText(status)
+        self.switch.blockSignals(True)
+        self.switch.setChecked(on)
+        self.switch.blockSignals(False)
+        pixmap = QPixmap()
+        if image and pixmap.loadFromData(image):
+            self.preview._icon = QIcon(pixmap.scaled(self.preview.iconSize(), Qt.AspectRatioMode.KeepAspectRatio,
+                                                       Qt.TransformationMode.SmoothTransformation))
+            self.empty.setText("")
+        else:
+            self.preview._icon = QIcon()
+            self.empty.setText(placeholder)
+
+
+class SubtitleLanguage(LineEdit):
+    editingFinished = Signal()
+    activated = Signal(int)
+
+    def currentText(self):
+        return self.text()
+
+    def setCurrentText(self, value):
+        self.setText(value)
+
+    def lineEdit(self):
+        return self
+
+
+class SubtitleCardState(QObject):
+    def __init__(self, entry, override, on_change, parent=None):
+        super().__init__(parent)
+        self.entry = entry
+        self.level, badge_text, outcome_text = card_state(entry)
+        self.badge = Label("● " + badge_text, parent=self)
+        self.outcome = Label(outcome_text, parent=self)
+        self.notes = []
+        self.note_levels = []
+        if entry.blocking:
+            fix = "" if entry.ambiguous else " " + tr("Choose its language below to fix it.")
+            self.add_note("red", entry.message.rstrip(".") + "." + fix)
+        if entry.episode_only and entry.destination is not None:
+            self.add_note("orange", tr("Linked by episode number only. Check that it belongs to this video."))
+        for level, message in entry.issues:
+            self.add_note(level, message)
+        if "language" in entry.guessed and not override.get("language"):
+            self.add_note("yellow", tr("Its language, {v0}, was read from its text, not its name. Change it below if that is wrong.").format(v0=entry.language))
+        guessed = [tr("CC/SDH") if name == "captions" else tr("Forced") for name in entry.guessed if name != "language"]
+        if guessed and not override:
+            self.add_note("yellow", tr("Marked {v0} from its text, not its name. Untick it if that is wrong.").format(v0=tr(" and ").join(guessed)))
+        if entry.reason:
+            self.add_note("", tr("Linked because: {v0}").format(v0=entry.reason))
+        self.language = SubtitleLanguage(override.get("language", entry.language), parent=self)
+        self.language.setPlaceholderText(entry.detected_language or "—")
+        self.captions = Switch(tr("CC/SDH"), entry.captions, parent=self)
+        self.forced = Switch(tr("Forced"), entry.forced, parent=self)
+        self.manual = Label(tr("Set by hand"), parent=self) if override else None
+        self.captions.toggled.connect(lambda checked: on_change(entry, captions=checked))
+        self.forced.toggled.connect(lambda checked: on_change(entry, forced=checked))
+        self.language.editingFinished.connect(lambda: on_change(entry, language=self.language.currentText()))
+        self.language.activated.connect(lambda _index: on_change(entry, language=self.language.currentText()))
+
+    def add_note(self, level, text):
+        self.notes.append(Label(("● " if level else "") + text, parent=self))
+        self.note_levels.append(level)
+
+    def text(self):
+        parts = [self.badge.text(), self.entry.path.name, self.outcome.text(), *(note.text() for note in self.notes),
+                 self.language.currentText(), tr("CC/SDH") if self.captions.isChecked() else "",
+                 tr("Forced") if self.forced.isChecked() else ""]
+        return " | ".join([*parts, self.manual.text()] if self.manual else parts)
+
+
+class SubtitleListState(QObject):
+    def __init__(self, on_change, parent=None):
+        super().__init__(parent)
+        self.on_change = on_change
+        self.cards = []
+
+    def set_entries(self, entries, overrides):
+        order = {"red": 0, "orange": 1, "yellow": 2, "muted": 3, "rename": 4, "ready": 5}
+        entries = sorted(entries, key=lambda entry: order[card_state(entry)[0]])
+        self.cards = [SubtitleCardState(entry, overrides.get(str(entry.path), {}), self.on_change, self) for entry in entries]
+
+    def rowCount(self):
+        return len(self.cards)
+
+
 class ReviewTabs:
     def build_inspector(self):
-        self.review_controls = QWidget(self)
-        self.review_controls.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-        self.review_controls.hide()
-        self.details = QTabWidget()
-        self.details.setObjectName("inspector")
-        self.details.tabBar().setObjectName("inspectorTabs")
-        self.details.currentChanged.connect(self.mark_inspector_tab)
-        self.details.addTab(self.scrolled(self.build_match_page()), tr("Match"))
-        self.details.addTab(self.scrolled(self.build_metadata_page()), tr("Metadata"))
-        self.details.addTab(self.scrolled(self.build_artwork_page()), tr("Artwork"))
-        self.subtitle_tab = self.scrolled(self.build_subtitle_page())
-        self.details.addTab(self.subtitle_tab, tr("Subtitles"))
-        self.details.setEnabled(False)
-        self.mark_inspector_tab(0)
-        self.placeholder = QLabel(tr("Select a file to review its match, metadata, artwork, and subtitles."))
-        self.placeholder.setObjectName("welcome")
-        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setWordWrap(True)
-        self.review_page = QWidget()
-        review = QVBoxLayout(self.review_page)
-        review.setContentsMargins(0, 0, 0, 0)
-        review.setSpacing(6)
-        self.inspector_header = QLabel()
-        self.inspector_header.setTextFormat(Qt.TextFormat.RichText)
-        self.inspector_header.setWordWrap(True)
-        self.inspector_header.setContentsMargins(4, 0, 4, 0)
-        review.addWidget(self.inspector_header)
-        self.lock_banner = banner_label()
+        self.details = InspectorTabs()
+        self.subtitle_tab = self.details.widget(3)
+        self.lock_banner = Label(role="banner")
         self.lock_banner.setVisible(False)
-        review.addWidget(self.lock_banner)
-        review.addWidget(self.details, 1)
-        self.review_stack = QStackedWidget()
-        self.review_stack.addWidget(self.placeholder)
-        self.review_stack.addWidget(self.review_page)
-        controller_layout = QVBoxLayout(self.review_controls)
-        controller_layout.setContentsMargins(0, 0, 0, 0)
-        controller_layout.addWidget(self.review_stack)
-        self.review_controls.setFixedSize(1, 1)
+        self.build_match_page()
+        self.build_metadata_page()
+        self.build_artwork_page()
+        self.build_subtitle_page()
+        def adopt(value):
+            if isinstance(value, Control):
+                value.setParent(self)
+            elif isinstance(value, InspectorCard | InspectorTabs):
+                value.setParent(self)
+            elif isinstance(value, dict):
+                for child in value.values():
+                    adopt(child)
+
+        for value in self.__dict__.values():
+            adopt(value)
 
         self.review_bridge = ReviewBridge(self, self)
         self.details.currentChanged.connect(self.review_bridge.sync)
@@ -105,286 +275,7 @@ class ReviewTabs:
             bridge.sync()
 
     def mark_inspector_tab(self, index=None):
-        """Show the active inspector tab in the full text colour and the others muted."""
-        active = self.details.currentIndex() if index is None else index
-        bright = self.palette().color(QPalette.ColorRole.WindowText)
-        muted = QColor(bright)
-        muted.setAlphaF(0.7)
-        for tab in range(self.details.count()):
-            self.details.tabBar().setTabTextColor(tab, bright if tab == active else muted)
-
-    @staticmethod
-    def scrolled(widget):
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(widget)
-        return scroll
-
-    def inspector_page(self, *widgets):
-        """A review tab's contents: a status banner and cards, spaced like the Subtitles tab."""
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
-        for widget in widgets:
-            layout.addWidget(widget)
-        layout.addStretch()
-        return page
-
-    def build_match_page(self):
-        self.match_banner = banner_label()
-        self.match_card = Card(tr("Match"), label_width=0)
-        result = QWidget()
-        result_layout = QHBoxLayout(result)
-        result_layout.setContentsMargins(0, 0, 0, 0)
-        result_layout.setSpacing(14)
-        self.match_poster = QLabel()
-        self.match_poster.setObjectName("artworkPreview")
-        self.match_poster.setFixedSize(92, 138)
-        self.match_poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        result_layout.addWidget(self.match_poster, 0, Qt.AlignmentFlag.AlignTop)
-        info = QVBoxLayout()
-        info.setSpacing(4)
-        self.match_title = QLabel()
-        self.match_title.setObjectName("cardTitle")
-        self.match_title.setWordWrap(True)
-        self.match_meta = hint("")
-        self.match_overview = hint("")
-        self.match_link = QLabel()
-        self.match_link.setOpenExternalLinks(True)
-        # The source's logo beside the link credits where the match's details come from.
-        self.match_source_logo = SourceLogo(height=14)
-        for widget in (self.match_title, self.match_meta, self.match_overview):
-            info.addWidget(widget)
-        info.addWidget(row_of(self.match_source_logo, self.match_link))
-        # The order the show's season and episode numbers count in, when it is not the usual one.
-        self.episode_order_label = hint("")
-        self.episode_order_label.setToolTip(tr("Change it for the selected files with More ▾ → Episode order."))
-        info.addWidget(self.episode_order_label)
-        info.addStretch()
-        result_layout.addLayout(info, 1)
-        self.match_card.add_wide(result)
-
-        search = Card(tr("Search"), tr("Change these and search again if the match is wrong."), label_width=INSPECTOR_LABEL_WIDTH)
-        self.kind = QComboBox()
-        self.kind.addItem(tr("Movie"), "movie")
-        self.kind.addItem(tr("TV episode"), "tv")
-        self.kind.currentIndexChanged.connect(self.update_episode_fields)
-        search.add_row(tr("Type"), self.kind)
-        self.query = QLineEdit()
-        self.query.setPlaceholderText(tr("Movie or series title"))
-        self.query.returnPressed.connect(self.find_matches)
-        search.add_row(tr("Title"), self.query)
-        self.season = QSpinBox()
-        self.season.setRange(0, 999)
-        self.season.setPrefix("Season ")
-        self.episode = QSpinBox()
-        self.episode.setRange(0, 9999)
-        self.episode.setPrefix("Episode ")
-        self.episode_fields = row_of(self.season, self.episode)
-        self.episode_label = QLabel(tr("Episode"))
-        self.episode_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        search.grid.addWidget(self.episode_label, search.next_row, 0)
-        search.grid.addWidget(self.episode_fields, search.next_row, 1)
-        search.next_row += 1
-        self.search_again_button = QPushButton(tr("Search again"))
-        self.search_again_button.setObjectName("emphasis")
-        set_icon(self.search_again_button, "search")
-        self.search_again_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
-        self.search_again_button.clicked.connect(self.find_matches)
-        self.unmatch_button = QPushButton(tr("Unmatch"))
-        self.unmatch_button.setToolTip(tr("Clear the match and go back to the file's own name and tags."))
-        self.unmatch_button.clicked.connect(self.unmatch)
-        search.add_row("", row_of(self.search_again_button, self.unmatch_button))
-
-        # The buttons for every file sit above the list; these only build the menu they share.
-        self.search_button = QPushButton(tr("Match selected"))
-        self.search_button.setObjectName("emphasis")
-        set_icon(self.search_button, "search")
-        self.search_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
-        self.search_button.clicked.connect(self.find_matches)
-        match_all_menu = QMenu(self)
-        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None))
-        for source in ("tmdb", "tvdb", "tvmaze"):
-            match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]), lambda _checked=False, name=source: self.match_all(name))
-        match_all_menu.addSeparator()
-        # The kind of episode order TV files are matched in; the same choice as in Settings → Matching & metadata.
-        order_menu = match_all_menu.addMenu(tr("TV episode order"))
-        order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
-        self.match_all_button = QPushButton()
-        self.match_all_button.setText(tr("Match all ▾"))
-        self.match_all_button.setToolTip(tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."))
-        self.match_all_button.setMenu(match_all_menu)
-        set_icon(self.match_all_button, "wand")
-
-        file_card = Card(tr("File"), label_width=0)
-        self.properties_button = set_icon(QPushButton(tr("Media properties")), "info")
-        self.properties_button.setToolTip(tr("Inspect the selected file's video, audio, and subtitle tracks."))
-        self.properties_button.clicked.connect(self.show_media_properties)
-        self.audio_languages_button = set_icon(QPushButton(tr("Audio languages")), "audio")
-        self.audio_languages_button.setToolTip(tr("Change the language of audio tracks, without re-encoding or copying the file."))
-        self.audio_languages_button.clicked.connect(self.change_audio_languages)
-        # Every change to a file's tracks, none of which re-encodes anything, in one menu.
-        tracks_menu = QMenu(self)
-        self.audio_tracks_action = tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
-        self.audio_tracks_action.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
-        self.subtitle_tracks_action = tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
-        self.subtitle_tracks_action.setToolTip(tr("Set the language and the default, forced, and SDH flags of embedded subtitles, in place."))
-        self.track_names_action = tracks_menu.addAction(tr("Track names…"), self.change_track_names)
-        self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
-        self.track_order_action = tracks_menu.addAction(tr("Track order…"), self.change_track_order)
-        self.track_order_action.setToolTip(tr("Change the playback order of MKV tracks without re-encoding."))
-        tracks_menu.addSeparator()
-        self.compare_tracks_action = tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
-        self.compare_tracks_action.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
-        self.compare_tracks_action.setEnabled(False)
-        tracks_menu.setToolTipsVisible(True)
-        self.tracks_menu = tracks_menu
-        self.tracks_button = QPushButton(tr("Tracks ▾"))
-        self.tracks_button.setToolTip(tr("Remove audio tracks, change subtitle flags, track names, or playback order without re-encoding, or compare tracks across files."))
-        self.tracks_button.setMenu(tracks_menu)
-        file_card.add_wide(row_of(self.properties_button, self.audio_languages_button, self.tracks_button))
-        self.file_summary = hint("")
-        self.file_facts: list[dict[str, str]] = []
-        self.file_layout: tuple[str, str, str] | None = None
-        file_card.add_wide(self.file_summary)
-        return self.inspector_page(self.match_banner, self.match_card, search, file_card)
-
-    def build_metadata_page(self):
-        self.metadata_banner = banner_label()
-        name_card = Card(tr("Name"), label_width=INSPECTOR_LABEL_WIDTH)
-        self.filename = QLineEdit()
-        self.filename.setPlaceholderText(tr("Proposed filename"))
-        self.filename.textEdited.connect(self.filename_edited)
-        self.filename.editingFinished.connect(self.refresh_subtitles)
-        self.filename_note = name_card.add_row(tr("Filename"), self.filename, " ")
-        cards = {"details": Card(tr("Details"), label_width=INSPECTOR_LABEL_WIDTH),
-                 "episode": Card(tr("Episode"), label_width=INSPECTOR_LABEL_WIDTH),
-                 "credits": Card(tr("Credits"), label_width=INSPECTOR_LABEL_WIDTH),
-                 "more": Card(tr("More"), label_width=INSPECTOR_LABEL_WIDTH)}
-        groups = {"title": "details", "date": "details", "description": "details", "genre": "details",
-                  "content_rating": "details", "viewer_score": "details",
-                  "series": "episode", "season": "episode", "episode": "episode", "episode_id": "episode", "network": "episode"}
-        for name, (label, _) in FIELDS.items():
-            editor = QTextEdit() if name == "description" else QLineEdit()
-            if name == "description":
-                editor.setFixedHeight(84)
-            editor.textChanged.connect(self.update_field_states)
-            reset = QToolButton()
-            reset.setObjectName("icon")
-            reset.setText("↺")
-            reset.setToolTip(tr("Reset to the proposed value"))
-            reset.setAccessibleName(tr("Reset {v0}").format(v0=label))
-            reset.clicked.connect(lambda _checked=False, field_name=name: self.reset_field(field_name))
-            lock = QToolButton()
-            lock.setObjectName("keep")
-            lock.setText(tr("Keep"))
-            lock.setCheckable(True)
-            lock.setToolTip(tr("Keep the file's current value for this field, even if empty."))
-            lock.setAccessibleName(tr("Keep the existing {v0}").format(v0=tr(label)))
-            lock.toggled.connect(self.update_field_states)
-            controls = row_of(editor, reset, lock, stretch=False)
-            controls.layout().setStretch(0, 1)
-            note = cards["credits" if name in MOVIE_INFO_FIELDS else groups.get(name, "more")].add_row(tr(label), controls, " ")
-            note.setObjectName("fieldNote")
-            self.editors[name] = editor
-            self.locks[name] = lock
-            self.field_notes[name] = note
-            self.reset_buttons[name] = reset
-        self.episode_card = cards["episode"]
-        return self.inspector_page(self.metadata_banner, name_card, *cards.values())
-
-    def build_artwork_page(self):
-        self.artwork_banner = banner_label()
-        cover = Card(tr("Cover art"), label_width=0)
-        top = QWidget()
-        top_layout = QHBoxLayout(top)
-        top_layout.setContentsMargins(0, 0, 0, 0)
-        top_layout.setSpacing(14)
-        self.artwork_label = QLabel(tr("No artwork"))
-        self.artwork_label.setObjectName("artworkPreview")
-        self.artwork_label.setFixedSize(150, 150)
-        self.artwork_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        top_layout.addWidget(self.artwork_label, 0, Qt.AlignmentFlag.AlignTop)
-        controls = QVBoxLayout()
-        controls.setSpacing(8)
-        self.artwork_mode = QComboBox()
-        self.artwork_mode.setObjectName("artworkMode")
-        for label, value in (("Use matched image", "auto"), ("Keep embedded", "keep"),
-                             ("Remove artwork", "remove"), ("Chosen image", "custom")):
-            self.artwork_mode.addItem(tr(label), value)
-        self.artwork_mode.setToolTip(tr("Matched image uses the match's poster or still. Remove deletes the embedded artwork on apply, but not sidecar images."))
-        self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
-        controls.addWidget(self.artwork_mode)
-        self.artwork_lock = QCheckBox(tr("Keep existing artwork"))
-        self.artwork_lock.setToolTip(tr("Keep the video's embedded artwork, whatever is selected here."))
-        self.artwork_lock.toggled.connect(self.update_artwork_preview)
-        self.artwork_lock.clicked.connect(self.artwork_lock_clicked)
-        controls.addWidget(self.artwork_lock)
-        self.artwork_all = QCheckBox()
-        self.artwork_all.setToolTip(tr("Give every selected file the same artwork choice, lock, and image. Browse artwork stays per file."))
-        self.artwork_all.setChecked(self.settings.value("artwork/apply_to_selected", False, type=bool))
-        self.artwork_all.toggled.connect(lambda checked: self.settings.setValue("artwork/apply_to_selected", checked))
-        self.artwork_all.setVisible(False)
-        controls.addWidget(self.artwork_all)
-        self.artwork_info = hint("")
-        controls.addWidget(self.artwork_info)
-        controls.addStretch()
-        top_layout.addLayout(controls, 1)
-        cover.add_wide(top)
-        self.artwork_tmdb = set_icon(QPushButton(tr("Browse artwork")), "image")
-        self.artwork_tmdb.setToolTip(tr("Choose a poster or episode image from the matched source."))
-        self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
-        self.artwork_local = set_icon(QPushButton(tr("Choose file")), "folder")
-        self.artwork_local.setToolTip(tr("Choose a JPEG or PNG image from your computer."))
-        self.artwork_local.clicked.connect(self.choose_local_artwork)
-        self.artwork_frame = set_icon(QPushButton(tr("Grab frame")), "camera")
-        self.artwork_frame.setToolTip(tr("Use a full-quality frame from the video as artwork."))
-        self.artwork_frame.clicked.connect(self.grab_frame_artwork)
-        cover.add_wide(row_of(self.artwork_tmdb, self.artwork_local, self.artwork_frame))
-        self.artwork_hint = hint("")
-        cover.add_wide(self.artwork_hint)
-        sidecar = Card(tr("Sidecar image"), label_width=0)
-        self.sidecar = QCheckBox(tr("Save artwork as an image file beside each video you apply"))
-        self.sidecar.setToolTip(tr("Also save the image beside the file, replacing any sidecar with the same name."))
-        self.sidecar.setChecked(self.settings.value("artwork/save_sidecar", False, type=bool))
-        sidecar.add_wide(self.sidecar)
-        return self.inspector_page(self.artwork_banner, cover, sidecar, self.build_poster_group())
-
-    def build_poster_group(self):
-        """Artwork for media servers: a tile for each kind of image, previewing the one that will be saved."""
-        self.poster_group = Card(tr("Artwork for media servers"), tr("Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi®. Click a picture to choose another."),
-                                 label_width=0)
-        # The best image of each kind, found in the background when a file is shown: {preview key: (path, thumbnail)}.
-        self.art_previews, self.art_loading, self.art_unavailable = {}, set(), set()
-        grid_holder = QWidget()
-        grid = QGridLayout(grid_holder)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(14)
-        self.poster_rows = {}
-        for number, which in enumerate(("show", "season", *(kind.key for kind in ART_KINDS))):
-            tile = ArtTile(which, crops=which == "square")
-            tile.browse.connect(self.browse_poster)
-            tile.adjust.connect(self.adjust_square)
-            tile.choose_file.connect(self.choose_poster_file)
-            tile.use_best.connect(self.reset_poster)
-            tile.toggled.connect(self.art_switched)
-            grid.addWidget(tile, number // 3, number % 3, Qt.AlignmentFlag.AlignTop)
-            self.poster_rows[which] = tile
-        grid.setColumnStretch(3, 1)
-        self.poster_group.add_wide(grid_holder)
-        posterdb = QLabel(f"<a href='https://theposterdb.com/'>{html.escape(tr('Open ThePosterDB'))} ↗</a>")
-        posterdb.setOpenExternalLinks(True)
-        posterdb.setToolTip(tr("Open ThePosterDB in your browser. Download a poster there, then choose it with ▾ → Choose file…"))
-        self.poster_group.add_wide(posterdb)
-        self.import_poster_set_button = set_icon(QPushButton(tr("Import poster set")), "import")
-        self.import_poster_set_button.setToolTip(tr("Choose downloaded images or a ZIP, assign show and season posters, and save them in one undoable step."))
-        self.import_poster_set_button.clicked.connect(self.import_poster_set)
-        self.poster_group.add_wide(self.import_poster_set_button)
-        self.poster_group.setVisible(False)
-        return self.poster_group
+        self.sync_review()
 
     def poster_key(self, item, which):
         if which in ("show", "season"):
@@ -734,29 +625,6 @@ class ReviewTabs:
             data, image_type = dialog.selection
             self.record_art_choice(item, which, data, image_type, SOURCE_NAMES[dialog.selection_source])
 
-    def build_subtitle_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
-        self.subtitles = QCheckBox(tr("Rename matching subtitles with the videos you apply"))
-        self.subtitles.setChecked(self.settings.value("subtitles/rename", True, type=bool))
-        self.subtitles.toggled.connect(self.subtitle_rename_changed)
-        layout.addWidget(self.subtitles)
-        self.subtitle_banner = QLabel()
-        self.subtitle_banner.setObjectName("subtitleSummary")
-        self.subtitle_banner.setWordWrap(True)
-        self.subtitle_banner.setTextFormat(Qt.TextFormat.RichText)
-        layout.addWidget(self.subtitle_banner)
-        self.subtitle_hint = QLabel()
-        self.subtitle_hint.setObjectName("hint")
-        self.subtitle_hint.setWordWrap(True)
-        layout.addWidget(self.subtitle_hint)
-        self.subtitle_list = SubtitleList(self.override_subtitle)
-        layout.addWidget(self.subtitle_list)
-        layout.addStretch()
-        return page
-
     def update_episode_fields(self):
         tv = self.kind.currentData() == "tv"
         self.episode_fields.setVisible(tv)
@@ -796,16 +664,12 @@ class ReviewTabs:
             self.match_link.setText(f"<a href='{url}'>{html.escape(tr('Open on {v0}').format(v0=source))} ↗</a>" if url else "")
             self.match_link.setToolTip(tr("{v0} ID {v1}").format(v0=source, v1=item.tmdb_id))
             # A source with no logo is already named by the link beside it.
-            self.match_source_logo.set_source(item.match_source or "tmdb" if (item.match_source or "tmdb") in LOGOS else "", url)
             pixmap = QPixmap()
             data = item.tmdb_artwork or item.existing_artwork_data
             if data and pixmap.loadFromData(data):
                 self.match_poster_sharp = sharp_thumbnail(pixmap, 92, 138)
-                self.match_poster.setPixmap(self.match_poster_sharp)
             else:
                 self.match_poster_sharp = None
-                self.match_poster.clear()
-                self.match_poster.setText(tr("No image"))
         ordered = item.matched and item.kind == "tv" and bool(item.episode_order)
         self.episode_order_label.setText(tr("Episode order: {v0}").format(v0=item.episode_order_name or tr("Chosen order")) if ordered else "")
         self.episode_order_label.setVisible(ordered)
@@ -1239,8 +1103,6 @@ class ReviewTabs:
             existing = item.existing.get(name, "")
             locked = self.locks[name].isChecked()
             editor.setProperty("changed", not locked and value != existing)
-            editor.style().unpolish(editor)
-            editor.style().polish(editor)
             if not locked and value != existing and not sidecar:
                 changed.append(tr(FIELDS[name][0]))
             proposed = item.proposed.get(name, "")
@@ -1257,7 +1119,7 @@ class ReviewTabs:
                 text = tr("Rating for {v0}, from the country in Settings → Matching & metadata").format(v0=item.values["content_rating_country"])
             else:
                 text = ""
-            note.setText(note.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(editor.width(), 200)))
+            note.setText(text)
             note.setToolTip(existing or tr("No embedded value"))
             note.setVisible(bool(text))
         renamed = item.filename and self.filename.text().strip() != item.path.name
@@ -1280,7 +1142,7 @@ class ReviewTabs:
             return
         value = item.proposed.get(name, "")
         editor = self.editors[name]
-        if isinstance(editor, QTextEdit):
+        if isinstance(editor, TextArea):
             editor.setPlainText(value)
         else:
             editor.setText(value)
@@ -1335,8 +1197,7 @@ class ReviewTabs:
             for control in (self.artwork_mode, self.artwork_tmdb, self.artwork_local, self.artwork_frame):
                 control.setEnabled(False)
             self.artwork_sharp = None
-            self.artwork_label.clear()
-            self.artwork_label.setText(tr("No artwork"))
+            self.artwork_sharp = None
             self.artwork_info.setText("")
             self.artwork_hint.setText("")
             set_banner(self.artwork_banner, "muted", tr("No artwork for this file"),
@@ -1358,12 +1219,9 @@ class ReviewTabs:
         if data and pixmap.loadFromData(data):
             # The inspector shows cover art up to 128 × 173; the larger thumbnail keeps it sharp when scaled.
             self.artwork_sharp = sharp_thumbnail(pixmap, 170, 225)
-            self.artwork_label.setPixmap(pixmap.scaled(136, 136, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             source += tr("\n{v0} × {v1} pixels").format(v0=pixmap.width(), v1=pixmap.height())
         else:
             self.artwork_sharp = None
-            self.artwork_label.clear()
-            self.artwork_label.setText("Preview unavailable" if data else "No artwork")
             if data:
                 source += "\nResolution unavailable"
         if locked:
@@ -1372,7 +1230,6 @@ class ReviewTabs:
         self.artwork_mode.blockSignals(True)
         self.artwork_mode.setCurrentIndex(self.artwork_mode.findData(choice))
         self.artwork_mode.blockSignals(False)
-        self.artwork_mode.model().item(self.artwork_mode.findData("custom")).setEnabled(item.custom_artwork is not None)
         can_browse = item.matched and item.tmdb_id is not None
         self.artwork_tmdb.setEnabled(not locked and can_browse)
         source = SOURCE_NAMES.get(item.match_source, "")
@@ -1476,6 +1333,148 @@ class ReviewTabs:
         else:
             self.statusBar().showMessage(summary, 8000)
 
+    def build_match_page(self):
+        self.match_banner = Label(role="banner")
+        self.match_card = InspectorCard(tr("Match"))
+        self.match_title = Label()
+        self.match_meta = Label()
+        self.match_overview = Label()
+        self.match_link = Label()
+        self.episode_order_label = Label()
+        self.episode_order_label.setToolTip(tr("Change it for the selected files with More ▾ → Episode order."))
+        self.match_poster_sharp = None
+        self.kind = Choice(((tr("Movie"), "movie"), (tr("TV episode"), "tv")))
+        self.kind.currentIndexChanged.connect(self.update_episode_fields)
+        self.query = LineEdit(placeholder=tr("Movie or series title"))
+        self.query.returnPressed.connect(self.find_matches)
+        self.season = Number(maximum=999)
+        self.episode = Number(maximum=9999)
+        self.episode_fields = InspectorCard()
+        self.episode_label = Label(tr("Episode"))
+
+        self.search_button = QPushButton(tr("Match selected"))
+        self.search_button.setObjectName("emphasis")
+        set_icon(self.search_button, "search")
+        self.search_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
+        self.search_button.clicked.connect(self.find_matches)
+        match_all_menu = QMenu(self)
+        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None))
+        for source in ("tmdb", "tvdb", "tvmaze"):
+            match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]),
+                                     lambda _checked=False, name=source: self.match_all(name))
+        match_all_menu.addSeparator()
+        order_menu = match_all_menu.addMenu(tr("TV episode order"))
+        order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
+        self.match_all_button = QPushButton(tr("Match all ▾"))
+        self.match_all_button.setToolTip(tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."))
+        self.match_all_button.setMenu(match_all_menu)
+        set_icon(self.match_all_button, "wand")
+
+        self.tracks_menu = QMenu(self)
+        self.audio_tracks_action = self.tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
+        self.audio_tracks_action.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
+        self.subtitle_tracks_action = self.tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
+        self.subtitle_tracks_action.setToolTip(tr("Set the language and the default, forced, and SDH flags of embedded subtitles, in place."))
+        self.track_names_action = self.tracks_menu.addAction(tr("Track names…"), self.change_track_names)
+        self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
+        self.track_order_action = self.tracks_menu.addAction(tr("Track order…"), self.change_track_order)
+        self.track_order_action.setToolTip(tr("Change the playback order of MKV tracks without re-encoding."))
+        self.tracks_menu.addSeparator()
+        self.compare_tracks_action = self.tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
+        self.compare_tracks_action.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
+        self.compare_tracks_action.setEnabled(False)
+        self.tracks_menu.setToolTipsVisible(True)
+        self.properties_button = Button(tr("Media properties"), tr("Inspect the selected file's video, audio, and subtitle tracks."))
+        self.properties_button.setEnabled(False)
+        self.properties_button.clicked.connect(self.show_media_properties)
+        self.audio_languages_button = Button(tr("Audio languages"), tr("Change the language of audio tracks, without re-encoding or copying the file."))
+        self.audio_languages_button.setEnabled(False)
+        self.audio_languages_button.clicked.connect(self.change_audio_languages)
+        self.tracks_button = Button(tr("Tracks ▾"), tr("Remove audio tracks, change subtitle flags, track names, or playback order without re-encoding, or compare tracks across files."))
+        self.tracks_button.setMenu(self.tracks_menu)
+        self.file_summary = Label()
+        self.file_facts: list[dict[str, str]] = []
+        self.file_layout: tuple[str, str, str] | None = None
+
+    def build_metadata_page(self):
+        self.metadata_banner = Label(role="banner")
+        self.filename = LineEdit(placeholder=tr("Proposed filename"))
+        self.filename.textEdited.connect(self.filename_edited)
+        self.filename.editingFinished.connect(self.refresh_subtitles)
+        self.filename_note = Label()
+        self.editors, self.locks, self.field_notes, self.reset_buttons = {}, {}, {}, {}
+        for name, (label, _) in FIELDS.items():
+            editor = TextArea() if name == "description" else LineEdit()
+            editor.textChanged.connect(self.update_field_states)
+            reset = Button("↺", tr("Reset to the proposed value"), "reset")
+            reset.setAccessibleName(tr("Reset {v0}").format(v0=label))
+            reset.clicked.connect(lambda field_name=name: self.reset_field(field_name))
+            lock = Switch(tr("Keep"))
+            lock.setToolTip(tr("Keep the file's current value for this field, even if empty."))
+            lock.setAccessibleName(tr("Keep the existing {v0}").format(v0=tr(label)))
+            lock.toggled.connect(self.update_field_states)
+            self.editors[name], self.locks[name] = editor, lock
+            self.field_notes[name], self.reset_buttons[name] = Label(), reset
+        self.episode_card = InspectorCard(tr("Episode"))
+
+    def build_artwork_page(self):
+        self.artwork_banner = Label(role="banner")
+        self.artwork_sharp = None
+        self.artwork_mode = Choice(tuple((tr(label), value) for label, value in (
+            ("Use matched image", "auto"), ("Keep embedded", "keep"), ("Remove artwork", "remove"), ("Chosen image", "custom"))))
+        self.artwork_mode.setToolTip(tr("Matched image uses the match's poster or still. Remove deletes the embedded artwork on apply, but not sidecar images."))
+        self.artwork_mode.currentIndexChanged.connect(self.artwork_mode_changed)
+        self.artwork_lock = Switch(tr("Keep existing artwork"),
+                                   tooltip=tr("Keep the video's embedded artwork, whatever is selected here."))
+        self.artwork_lock.toggled.connect(self.update_artwork_preview)
+        self.artwork_lock.clicked.connect(self.artwork_lock_clicked)
+        self.artwork_all = Switch()
+        self.artwork_all.setToolTip(tr("Give every selected file the same artwork choice, lock, and image. Browse artwork stays per file."))
+        self.artwork_all.setChecked(self.settings.value("artwork/apply_to_selected", False, type=bool))
+        self.artwork_all.toggled.connect(lambda checked: self.settings.setValue("artwork/apply_to_selected", checked))
+        self.artwork_info, self.artwork_hint = Label(), Label()
+        self.artwork_tmdb = Button(tr("Browse artwork"), tr("Choose a poster or episode image from the matched source."), "image")
+        self.artwork_tmdb.clicked.connect(self.choose_tmdb_artwork)
+        self.artwork_local = Button(tr("Choose file"), tr("Choose a JPEG or PNG image from your computer."), "folder")
+        self.artwork_local.clicked.connect(self.choose_local_artwork)
+        self.artwork_frame = Button(tr("Grab frame"), tr("Use a full-quality frame from the video as artwork."), "camera")
+        self.artwork_frame.clicked.connect(self.grab_frame_artwork)
+        self.sidecar = Switch(tr("Save artwork as an image file beside each video you apply"),
+                              self.settings.value("artwork/save_sidecar", False, type=bool),
+                              tr("Also save the image beside the file, replacing any sidecar with the same name."))
+        self.sidecar.toggled.connect(lambda checked: self.settings.setValue("artwork/save_sidecar", checked))
+        self.poster_group = InspectorCard(tr("Artwork for media servers"),
+            tr("Saved beside the files when they are applied, for Plex, Jellyfin, and Kodi®. Click a picture to choose another."))
+        self.poster_group.setVisible(False)
+        self.art_previews, self.art_loading, self.art_unavailable = {}, set(), set()
+        self.poster_rows = {}
+        for which in ("show", "season", *(kind.key for kind in ART_KINDS)):
+            menu = QMenu(self)
+            tile = PosterTile(which, menu, self)
+            tile.browse.connect(self.browse_poster)
+            tile.adjust.connect(self.adjust_square)
+            tile.choose_file.connect(self.choose_poster_file)
+            tile.use_best.connect(self.reset_poster)
+            tile.toggled.connect(self.art_switched)
+            if which == "square":
+                menu.addAction(tr("Adjust the square…"), lambda key=which: self.adjust_square(key))
+            menu.addAction(tr("Choose from the matched source…"), lambda key=which: self.browse_poster(key))
+            menu.addAction(tr("Choose file…"), lambda key=which: self.choose_poster_file(key))
+            menu.addAction(tr("Use the best one"), lambda key=which: self.reset_poster(key))
+            self.poster_rows[which] = tile
+        self.import_poster_set_button = Button(tr("Import poster set"),
+            tr("Choose downloaded images or a ZIP, assign show and season posters, and save them in one undoable step."),
+            "import")
+        self.import_poster_set_button.clicked.connect(self.import_poster_set)
+
+    def build_subtitle_page(self):
+        self.subtitles = Switch(tr("Rename matching subtitles with the videos you apply"),
+                                self.settings.value("subtitles/rename", True, type=bool))
+        self.subtitles.toggled.connect(self.subtitle_rename_changed)
+        self.subtitle_banner = Label(role="banner")
+        self.subtitle_hint = Label()
+        self.subtitle_list = SubtitleListState(self.override_subtitle, self)
+
     def choose_tmdb_artwork(self):
         self.save_current()
         item = self.current
@@ -1554,19 +1553,6 @@ class ReviewTabs:
 
     def update_inspector_header(self):
         """Name the file being reviewed, what it will be called, and what it is matched to."""
-        item = self.current
-        if item is None:
-            self.sync_review()
-            return
-        parts = []
-        if item.filename and item.filename != item.path.name:
-            parts.append("→ " + html.escape(item.filename))
-        if item.matched:
-            parts.append(html.escape(tr("matched to {v0} {v1}").format(v0=SOURCE_NAMES.get(item.match_source, ""), v1=item.tmdb_id)))
-        else:
-            parts.append(html.escape(tr("not matched yet")))
-        muted = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
-        self.inspector_header.setText(f"<b>{html.escape(item.path.name)}</b><br><span style='color: {muted}'>{' · '.join(parts)}</span>")
         self.sync_review()
 
     def show_subtitle_banner(self, level, headline, details=""):

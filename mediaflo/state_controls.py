@@ -78,6 +78,9 @@ class Control(QObject):
     def setFocus(self):
         """QML owns keyboard focus; validation asking for it is harmless."""
 
+    def clear(self):
+        self.setText("")
+
 
 class Label(Control):
     """Text shown as it is, such as an example or a status line. `role` tells QML how to style it."""
@@ -89,6 +92,7 @@ class Label(Control):
 
 
 class Switch(Control):
+    clicked = Signal(bool)
     toggled = Signal(bool)
 
     def __init__(self, text="", checked=False, tooltip="", parent=None):
@@ -108,6 +112,7 @@ class Switch(Control):
     def click(self):
         if self._enabled:
             self.toggle()
+            self.clicked.emit(self._checked)
 
 
 class ActionList(QObject):
@@ -163,6 +168,8 @@ class Button(Control):
 class LineEdit(Control):
     textChanged = Signal(str)
     textEdited = Signal(str)
+    editingFinished = Signal()
+    returnPressed = Signal()
 
     def __init__(self, text="", placeholder="", tooltip="", password=False, parent=None):
         super().__init__(text, tooltip, parent)

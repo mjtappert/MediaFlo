@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QStatusBar, QTableWidget, QTextEdit, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolButton, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -108,6 +108,16 @@ def preview_rows(table):
     if hasattr(table, "cards"):
         return [card.text() for card in table.cards]
     return [" | ".join(table.item(row, column).text() for column in range(table.columnCount())) for row in range(table.rowCount())]
+
+
+def find_quick_item(parent, name):
+    if parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        found = find_quick_item(child, name)
+        if found is not None:
+            return found
+    return None
 
 
 class QueueLayoutTests(unittest.TestCase):
@@ -251,11 +261,13 @@ class QueueLayoutTests(unittest.TestCase):
                 window.table.selectRow(0)
                 self.app.processEvents()
                 window.details.setCurrentIndex(1)
-                review = window.details.widget(1)
-                self.assertEqual(review.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-                self.assertGreater(review.verticalScrollBar().maximum(), 0)
-                review.verticalScrollBar().setValue(review.verticalScrollBar().maximum())
-                self.assertEqual(review.verticalScrollBar().value(), review.verticalScrollBar().maximum())
+                window.inspector_view.setFixedHeight(180)
+                self.app.processEvents()
+                review = find_quick_item(window.inspector_view.root, "inspectorScroll")
+                self.assertIsNotNone(review)
+                self.assertGreater(review.property("contentHeight"), review.height())
+                review.setProperty("contentY", review.property("contentHeight") - review.height())
+                self.assertGreater(review.property("contentY"), 0)
 
                 splitter = window.findChild(QSplitter)
                 previous_width = window.queue_view.width()
@@ -766,6 +778,20 @@ class BatchWorkflowTests(unittest.TestCase):
         self.addCleanup(dialog.deleteLater)
         browse = next(control for control in dialog.settings_bridge.controls.values() if control.text() == "Browse")
         self.assertEqual(dialog.settings_bridge._control(browse)["icon"], "folder")
+
+    def test_review_inspector_uses_state_controls_instead_of_hidden_widgets(self):
+        from mediaflo.state_controls import LineEdit, TextArea
+        from mediaflo.ui_review import InspectorTabs, PosterTile, SubtitleListState
+
+        self.assertNotIsInstance(self.window.details, QWidget)
+        self.assertIsInstance(self.window.details, InspectorTabs)
+        self.assertIsInstance(self.window.editors["title"], LineEdit)
+        self.assertIsInstance(self.window.editors["description"], TextArea)
+        self.assertIsInstance(self.window.subtitle_list, SubtitleListState)
+        self.assertTrue(all(isinstance(tile, PosterTile) for tile in self.window.poster_rows.values()))
+        self.assertFalse(hasattr(self.window, "review_controls"))
+        self.assertEqual(self.window.findChildren(QTabWidget), [])
+        self.assertEqual(self.window.findChildren(QScrollArea), [])
 
     def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
         from PySide6.QtQuickWidgets import QQuickWidget
@@ -4711,16 +4737,16 @@ class WindowTests(unittest.TestCase):
             with patch("mediaflo.ui.QSettings", return_value=settings):
                 window = MainWindow()
             self.addCleanup(window.deleteLater)
-            bar = window.details.tabBar()
             window.show()
             self.app.processEvents()
             for mode in ("light", "dark"):
                 window.theme.set_mode(mode)
                 self.app.processEvents()
-                text = window.palette().color(QPalette.ColorRole.WindowText)
-                self.assertEqual(bar.tabTextColor(bar.currentIndex()).name(), text.name(), mode)
-                self.assertEqual(bar.tabTextColor(1).name(), text.name(), mode)
-                self.assertLess(bar.tabTextColor(1).alphaF(), 1)
+                QTest.qWait(window.inspector_view.theme.DURATION + 50)
+                active = find_quick_item(window.inspector_view.root, "inspectorTabLabel0")
+                inactive = find_quick_item(window.inspector_view.root, "inspectorTabLabel1")
+                self.assertEqual(active.property("color").name(), window.inspector_view.theme.property("accent").name(), mode)
+                self.assertEqual(inactive.property("color").name(), window.inspector_view.theme.property("muted").name(), mode)
             window.close()
 
     def test_windows_share_one_theme_that_follows_the_saved_appearance(self):
