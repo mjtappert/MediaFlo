@@ -8,6 +8,7 @@
 - **Simpler artwork settings.** **Settings → Artwork → For media servers** lists each image with its filename and its own **Save** switch, including show and season posters. Hover over a switch for details.
 - **Links to Settings.** Wherever MediaFlo mentions a Settings page, such as the API key notice, the content rating note, or Automation activity, click it to open that page.
 - **Buttons with icons.** Buttons such as **Match selected**, **Undo**, **Search again**, and **Choose file** now show a small icon before their name, in place of the trailing "…". Menu items keep the "…" when they open a window.
+- **Tidier filter and sort.** Filtering and sorting are two small buttons at the end of the filter chips. The magnifier opens into the filter box (or press Ctrl+F), which folds away again when it is empty; the sort button shows the current order, such as **Name A–Z**, and lists the others. The buttons above the list no longer wrap the filter box onto a line of its own.
 - **Look through files while they are written.** Files in the write queue can be selected and their tabs opened to see what is being written. Their controls stay greyed out until the job finishes.
 - **Back after the 1.11.0 redesign.** **Settings → About** shows the TMDB, TheTVDB, and TVmaze logos beside their credits again, and the Tools list marks each program green when it is available and red when it is missing.
 - **"None" in the Subtitles column.** Files with no subtitles show a grey **None** badge again, so an empty cell no longer looks like information that has not loaded yet.

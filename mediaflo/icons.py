@@ -39,6 +39,7 @@ DRAWINGS = {
     "remove": '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
     "search": '<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25l3.25 3.25"/>',
     "settings": _gear(),
+    "sort": '<path d="M5 13V3M2.75 5.25L5 3l2.25 2.25"/><path d="M11 3v10M8.75 10.75L11 13l2.25-2.25"/>',
     "trash": '<path d="M3 4.5h10M6.5 4.5V3h3v1.5"/><path d="M4.25 4.5l.65 8.6a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9l.65-8.6"/>',
     "undo": '<path d="M5.5 2.75L2.75 5.5l2.75 2.75"/><path d="M2.75 5.5h6.5a3.75 3.75 0 0 1 0 7.5H6.5"/>',
     "wand": '<path d="M2.75 13.25l7.5-7.5"/><path d="M11.75 2v3M10.25 3.5h3M13.5 7.25v2M12.5 8.25h2M6 2.5v2M5 3.5h2"/>',
@@ -98,11 +99,14 @@ def _apply(button):
     role = button.objectName()
     color = colors["accentText"] if role == "primary" else colors["accent"] if role == "emphasis" else colors["text"]
     drawn = f'{button.property("mediafloIcon")} {color.name()} {colors["muted"].name()}'
+    # A button with only an icon keeps it centred, with no space after it for text.
+    gap = GAP if button.text() else 0
+    drawn = f"{drawn} {gap}"
     if button.property("mediafloIconDrawn") == drawn:
         return
     button.setProperty("mediafloIconDrawn", drawn)
-    button.setIcon(icon(button.property("mediafloIcon"), color, colors["muted"], GAP))
-    button.setIconSize(QSize(16 + GAP, 16))
+    button.setIcon(icon(button.property("mediafloIcon"), color, colors["muted"], gap))
+    button.setIconSize(QSize(16 + gap, 16))
 
 
 def set_icon(button, name):

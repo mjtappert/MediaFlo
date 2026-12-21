@@ -230,7 +230,7 @@ class QueueLayoutTests(unittest.TestCase):
                 buttons = [window.add_button, window.search_button, window.match_all_button, window.remove_button]
                 for button in buttons:
                     self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
-                self.assertGreater(window.queue_filter_text.geometry().top(), window.add_button.geometry().top())
+                self.assertGreater(window.sort_button.mapTo(window, QPoint(0, 0)).y(), window.add_button.mapTo(window, QPoint(0, 0)).y())
                 # With no files, the empty details under the list give their room to it; a file brings them back.
                 self.assertFalse(window.splitter.widget(1).isVisible())
                 window.items = [Item(path=Path(directory) / "Movie.mp4")]
@@ -245,6 +245,48 @@ class QueueLayoutTests(unittest.TestCase):
                 self.assertTrue(window.splitter.widget(1).isVisible())
             finally:
                 window.close()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
+
+    def test_the_filter_opens_from_its_magnifier_and_the_sort_button_names_the_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.items = [Item(path=Path(directory) / name) for name in ("Beta.mp4", "Alpha.mp4")]
+                window.refresh()
+                window.resize(1200, 700)
+                window.show()
+                QTest.qWait(50)
+                chips = window.filter_buttons["all"].mapTo(window, QPoint(0, 0)).y()
+                self.assertEqual(window.sort_button.mapTo(window, QPoint(0, 0)).y(), chips)
+                self.assertFalse(window.queue_filter_text.isVisible())
+
+                QTest.mouseClick(window.queue_filter_button, Qt.MouseButton.LeftButton)
+                self.assertTrue(window.queue_filter_text.isVisible())
+                self.assertFalse(window.queue_filter_button.isVisible())
+                self.assertTrue(window.queue_filter_text.hasFocus())
+                QTest.keyClicks(window.queue_filter_text, "alp")
+                self.assertEqual([row for row in range(window.table.rowCount()) if not window.table.isRowHidden(row)], [1])
+                window.queue_view.setFocus()
+                self.app.processEvents()
+                self.assertTrue(window.queue_filter_text.isVisible(), "a filter with text stays open")
+                window.queue_filter_text.setFocus()
+                QTest.keyClick(window.queue_filter_text, Qt.Key.Key_Escape)
+                self.assertFalse(window.queue_filter_text.isVisible())
+                self.assertEqual(window.queue_filter_text.text(), "")
+                self.assertFalse(any(window.table.isRowHidden(row) for row in range(window.table.rowCount())))
+
+                self.assertEqual(window.sort_button.text(), "Name A–Z")
+                window.sort_actions["size_desc"].trigger()
+                self.assertEqual(window.sort_button.text(), "Largest first")
+                window.sort_actions["original_desc"].trigger()
+                self.assertEqual([item.path.name for item in window.items], ["Beta.mp4", "Alpha.mp4"])
+            finally:
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    window.close()
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()

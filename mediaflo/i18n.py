@@ -2079,3 +2079,14 @@ FRENCH.update({  # Searching the Undo changes window
     "No changes match your search.": "Aucune modification ne correspond à votre recherche.",
     "Try other words, or clear the search.": "Essayez d'autres mots, ou effacez la recherche.",
 })
+
+FRENCH.update({  # The filter magnifier and the sort button above the file list
+    "Filter files by name (Ctrl+F)": "Filtrer les fichiers par nom (Ctrl+F)",
+    "Name A–Z": "Nom A–Z",
+    "Name Z–A": "Nom Z–A",
+    "New name A–Z": "Nouveau nom A–Z",
+    "New name Z–A": "Nouveau nom Z–A",
+    "Largest first": "Plus gros d'abord",
+    "Smallest first": "Plus petits d'abord",
+    "Sort: {v0}": "Tri : {v0}",
+})

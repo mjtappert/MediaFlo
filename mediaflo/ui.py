@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
@@ -310,8 +310,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         layout = QVBoxLayout(pane)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        # Both rows wrap in a narrow window rather than squeezing their buttons.
-        toolbar = FlowLayout(spacing=8, last_right=True)
+        # The buttons and the filter chips wrap in a narrow window rather than squeezing; the filter box and the sort
+        # menu share the row between them at any width.
+        toolbar = FlowLayout(spacing=8)
         self.queue_toolbar = toolbar
         add_menu = QMenu(self)
         add_menu.addAction(tr("Add files…"), self.add_files).setShortcut(QKeySequence("Ctrl+O"))
@@ -370,16 +371,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         toolbar.addWidget(self.remove_button)
         # The overflow menu comes last.
         toolbar.addWidget(more)
-        self.queue_filter_text = QLineEdit()
-        self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
-        self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
-        self.queue_filter_text.setObjectName("queueFilter")
-        self.queue_filter_text.setClearButtonEnabled(True)
-        self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
-                                         QLineEdit.ActionPosition.LeadingPosition)
-        self.queue_filter_text.setFixedWidth(160)
-        self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
-        toolbar.addWidget(self.queue_filter_text)
         layout.addLayout(toolbar)
         filters = FlowLayout(spacing=6, last_right=True)
         self.queue_filter_layout = filters
@@ -395,21 +386,52 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.filter_group.addButton(button)
             self.filter_buttons[key] = button
             filters.addWidget(button)
-        self.sort_combo = QComboBox()
-        self.sort_combo.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
-        for label, value in (("Original name A–Z", "original_asc"), ("Original name Z–A", "original_desc"),
-                             ("Proposed name A–Z", "new_asc"), ("Proposed name Z–A", "new_desc"),
-                             ("Size, largest first", "size_desc"), ("Size, smallest first", "size_asc"),
-                             ("Queue order", "queue")):
-            self.sort_combo.addItem(tr(label), value)
-        self.sort_combo.currentIndexChanged.connect(lambda _index: self.sort_queue(self.sort_combo.currentData()))
-        sort = QWidget()
-        sort_layout = QHBoxLayout(sort)
-        sort_layout.setContentsMargins(0, 0, 0, 0)
-        sort_layout.setSpacing(6)
-        sort_layout.addWidget(QLabel(tr("Sort")))
-        sort_layout.addWidget(self.sort_combo)
-        filters.addWidget(sort)
+        # Filtering and sorting sit together at the end of the chips: a magnifier that opens into the filter box,
+        # and a sort button whose menu says what each order does.
+        list_tools = QWidget()
+        tools_layout = QHBoxLayout(list_tools)
+        tools_layout.setContentsMargins(0, 0, 0, 0)
+        tools_layout.setSpacing(6)
+        self.queue_filter_button = set_icon(QPushButton(), "search")
+        self.queue_filter_button.setObjectName("chip")
+        self.queue_filter_button.setToolTip(tr("Filter files by name (Ctrl+F)"))
+        self.queue_filter_button.setAccessibleName(tr("Filter files by name"))
+        self.queue_filter_button.clicked.connect(self.open_queue_filter)
+        self.queue_filter_text = QLineEdit()
+        self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
+        self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
+        self.queue_filter_text.setObjectName("queueFilter")
+        self.queue_filter_text.setClearButtonEnabled(True)
+        self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
+                                         QLineEdit.ActionPosition.LeadingPosition)
+        self.queue_filter_text.setFixedWidth(180)
+        self.queue_filter_text.hide()
+        self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
+        self.queue_filter_text.textChanged.connect(self.fit_queue_filter)
+        self.queue_filter_text.installEventFilter(self)
+        QShortcut(QKeySequence.StandardKey.Find, self, self.open_queue_filter)
+        tools_layout.addWidget(self.queue_filter_button)
+        tools_layout.addWidget(self.queue_filter_text)
+        sort_menu = QMenu(self)
+        self.sort_group = QActionGroup(self)
+        self.sort_actions = {}
+        for short, label, value in (("Name A–Z", "Original name A–Z", "original_asc"), ("Name Z–A", "Original name Z–A", "original_desc"),
+                                    ("New name A–Z", "Proposed name A–Z", "new_asc"), ("New name Z–A", "Proposed name Z–A", "new_desc"),
+                                    ("Largest first", "Size, largest first", "size_desc"), ("Smallest first", "Size, smallest first", "size_asc"),
+                                    ("Queue order", "Queue order", "queue")):
+            action = sort_menu.addAction(tr(label))
+            action.setCheckable(True)
+            action.setData((value, tr(short)))
+            action.triggered.connect(lambda _checked=False, value=value: self.choose_sort(value))
+            self.sort_group.addAction(action)
+            self.sort_actions[value] = action
+        self.sort_button = set_icon(QPushButton(), "sort")
+        self.sort_button.setObjectName("chip")
+        self.sort_button.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
+        self.sort_button.setMenu(sort_menu)
+        tools_layout.addWidget(self.sort_button)
+        self.show_sort("original_asc")
+        filters.addWidget(list_tools)
         layout.addLayout(filters)
         self.table = DropTable()
         self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
@@ -1522,6 +1544,48 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             target -= 1
         self.items.insert(target, item)
         self.refresh_queue_order()
+
+    def show_sort(self, choice):
+        action = self.sort_actions[choice]
+        action.setChecked(True)
+        self.sort_button.setText(action.data()[1])
+        self.sort_button.setAccessibleName(tr("Sort: {v0}").format(v0=action.text()))
+
+    def choose_sort(self, choice):
+        self.show_sort(choice)
+        self.sort_queue(choice)
+
+    def open_queue_filter(self):
+        self.queue_filter_button.hide()
+        self.queue_filter_text.show()
+        self.queue_filter_text.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.queue_filter_text.selectAll()
+
+    def fit_queue_filter(self, text):
+        """An active filter always shows its text; an empty one folds away once it is not being typed in."""
+        if text:
+            self.queue_filter_button.hide()
+            self.queue_filter_text.show()
+        else:
+            self.close_queue_filter()
+
+    def close_queue_filter(self, force=False):
+        """Fold the filter box back into its magnifier once it is empty and no longer being typed in."""
+        if not force and (self.queue_filter_text.text() or self.queue_filter_text.hasFocus()):
+            return
+        self.queue_filter_text.clear()
+        self.queue_filter_text.hide()
+        self.queue_filter_button.show()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, "queue_filter_text", None):
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.close_queue_filter(force=True)
+                self.queue_view.setFocus()
+                return True
+            if event.type() == QEvent.Type.FocusOut:
+                QTimer.singleShot(0, self.queue_filter_text, self.close_queue_filter)
+        return super().eventFilter(watched, event)
 
     def sort_queue(self, choice):
         self.save_current()
