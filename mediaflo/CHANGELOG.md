@@ -2,18 +2,26 @@
 
 ## 1.11.3
 
-- **Settings are easier to find.** The Settings sidebar is grouped into **App**, **Media workflow**, **Automation & history**, and **Help**. **Metadata** is now **Matching & metadata**, and **Save location** is now **Saving files**. Each page is split into short cards, and the sidebar headings are easier to read.
-- **Search Settings.** Type in the box above the sidebar, or press Ctrl+F, to search every page. Choosing a result opens its page and highlights the matching card.
-- **Search Undo.** Type in the box above the list in the **Undo** window, or press Ctrl+F, to find a change by what it did, its day or time, or the old or new name of a file it touched.
-- **Simpler artwork settings.** **Settings → Artwork → For media servers** lists each image with its filename and its own **Save** switch, including show and season posters. Hover over a switch for details.
-- **Links to Settings.** Wherever MediaFlo mentions a Settings page, such as the API key notice, the content rating note, or Automation activity, click it to open that page.
-- **Buttons with icons.** Buttons such as **Match selected**, **Undo**, **Search again**, and **Choose file** now show a small icon before their name, in place of the trailing "…". Menu items keep the "…" when they open a window.
-- **Tidier filter and sort.** Filtering and sorting are two small buttons at the end of the filter chips. The magnifier (or Ctrl+F) opens a flyout without moving the toolbar, and stays highlighted while a name filter is active. The sort button shows the current order, such as **Name A–Z**, and lists the others.
-- **Look through files while they are written.** Files in the write queue can be selected and their tabs opened to see what is being written. Their controls stay greyed out until the job finishes.
-- **Back after the 1.11.0 redesign.** **Settings → About** shows the TMDB, TheTVDB, and TVmaze logos beside their credits again, and the Tools list marks each program green when it is available and red when it is missing.
-- **"None" in the Subtitles column.** Files with no subtitles show a grey **None** badge again, so an empty cell no longer looks like information that has not loaded yet.
-- **Compare tracks opens without a focus outline.** The first option no longer opens outlined; the outline shows when you move to an option with Tab, and Tab now moves straight from one option to the next.
-- **Smaller downloads.** Since the 1.11.0 redesign, the installers and packages had bundled every Qt Quick module, including a copy of Chromium MediaFlo never uses, which roughly doubled their size. They now carry only the modules MediaFlo's windows need, and each build checks that every window still loads.
+### Highlights
+
+- **Smaller downloads.** Installers and packages now include only the Qt modules MediaFlo uses, rather than unused components such as the embedded browser. Each build also checks that all QML windows load.
+- **Search Settings.** Search across every Settings page, or press Ctrl+F. Choose a result to open its page and highlight the matching card.
+- **Search Undo history.** Find a change by description, date, time, or a filename it touched. Use the search box or press Ctrl+F in the **Undo** window.
+
+### Workflow improvements
+
+- **A clearer Settings layout.** Pages are grouped into **App**, **Media workflow**, **Automation & history**, and **Help**. The **Metadata** and **Save location** pages have clearer names, and settings are organized into short cards.
+- **Easier artwork settings.** **Settings → Artwork → For media servers** shows each image's filename and **Save** switch, including show and season posters.
+- **Open files while they are being written.** Select queued files and open their tabs to see what's being written. Editing controls remain unavailable until the job finishes.
+- **Quicker access to Settings.** Click Settings links in places such as API key notices, content-rating notes, and Automation activity to open the relevant page.
+- **Compact queue filtering and sorting.** The magnifier or Ctrl+F opens a search flyout without shifting the toolbar. It stays highlighted while a filter is active; the sort button shows the current order and the available choices.
+
+### Interface fixes
+
+- **Clearer track comparison focus.** The Compare tracks window no longer outlines the first option on opening. Tab moves directly between options and shows focus as you navigate.
+- **Clearer subtitle status.** Files without subtitles show a grey **None** badge instead of an empty cell.
+- **Restored metadata-provider status.** **Settings → About** again shows the TMDB, TheTVDB, and TVmaze logos and uses green and red to show which tools are available.
+- **More recognizable buttons.** Common actions such as **Match selected**, **Undo**, **Search again**, and **Choose file** now have icons. Menu items that open a window retain the trailing "…".
 
 ## 1.11.2
 
