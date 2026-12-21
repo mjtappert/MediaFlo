@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.11.4
+
+- **Faster and smoother.** Theme changes apply instantly and fade smoothly across the whole window, including from the toggle and from Settings, which also previews a theme as soon as you pick it. Settings opens faster, too.
+- **Cleanup after the move to QML.** Settings and the bottom bar of the main window are now drawn entirely in QML, without the hidden older controls they used behind the scenes, so the app does less work in the background.
+- **A tidier File card.** The Fast start badge sits on the Video tile, aligned with the resolution and codec, and the card shows how many audio tracks a file has and their languages.
+- **Clearer Media properties.** Details are grouped by track with even, compact spacing, and long values wrap.
+- **Bug fixes.** Queue table headers no longer disappear at certain window sizes, the **Insert label** menu in Automation settings lists its labels again, and an Automation settings note no longer hides the one before it.
+
 ## 1.11.3
 
 ### Highlights
