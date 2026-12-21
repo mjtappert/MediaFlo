@@ -60,8 +60,9 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(settings.value("appearance"), "dark")
             controller.set_mode("light")
             self.assertEqual(self.app.palette().color(role).name(), "#f1f3f6")
-            controller.set_mode("system")
+            controller.preview_mode("system")
             self.assertEqual(self.app.palette().color(role).name(), "#fafafa")
+            self.assertEqual(settings.value("appearance"), "light")
             controller.deleteLater()
             self.app.processEvents()
 

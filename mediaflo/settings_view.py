@@ -6,7 +6,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot, Qt, QSignalBlocker, 
 from PySide6.QtGui import QDesktopServices, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractButton, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QScrollArea, QSpinBox, QTextEdit, QWidget,
+    QSpinBox, QTextEdit, QWidget,
 )
 
 from .cards import Card
@@ -332,10 +332,9 @@ class SettingsBridge(QObject):
         pages = []
         self.controls.clear()
         for index in range(self.dialog.tabs.count()):
-            scroll = self.dialog.tabs.widget(index)
-            body = scroll.widget() if isinstance(scroll, QScrollArea) else scroll
+            body = self.dialog.tabs.widget(index)
             layout = body.layout()
-            title = self.dialog.tabs.tabText(index)
+            title = self.dialog.page_titles[body]
             description = ""
             cards = []
             for position in range(layout.count()):
@@ -346,7 +345,7 @@ class SettingsBridge(QObject):
                     description = widget.text()
                 elif isinstance(widget, Card):
                     cards.append(self._card(widget))
-            pages.append({"title": title, "description": description, "cards": cards, "group": self.dialog.page_groups[scroll]})
+            pages.append({"title": title, "description": description, "cards": cards, "group": self.dialog.page_groups[body]})
         self._state = {"pages": pages, "page": self.dialog.tabs.currentIndex(),
                        "search": tr("Search settings"), "results": tr("Search results"),
                        "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}

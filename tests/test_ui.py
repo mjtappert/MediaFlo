@@ -25,6 +25,7 @@ from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS,
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
 from mediaflo.dialogs import ApplyPreviewDialog, WelcomeDialog, ArtworkPicker, BatchEditDialog, FrameGrabDialog, BatchRenameDialog, MatchReviewDialog, MediaPropertiesDialog, PosterSetDialog, RenumberEpisodesDialog, ResultsDialog, SettingsDialog, TrackComparisonDialog, UndoDialog
 from mediaflo.history import History, Retention
+from mediaflo.properties import media_details
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.library import LazyIndex
 from mediaflo.ui import MainWindow, linked_subtitle_labels
@@ -98,6 +99,46 @@ class QueueLayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_fast_start_and_artwork_badges_appear_in_both_queue_layouts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            settings = QSettings(str(folder / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            box = b"\x00\x00\x00\x08"
+            files = [folder / name for name in ("Ready.mp4", "Rewrite.mp4", "Leave.mp4", "Movie.mkv")]
+            files[0].write_bytes(box + b"moov" + box + b"mdat")
+            for path in files[1:3]:
+                path.write_bytes(box + b"mdat" + box + b"moov")
+            files[3].touch()
+            window.items = [Item(path, filename=path.name, media={}) for path in files]
+            window.items[0].matched = True
+            window.items[2].status = "Done"
+            appsettings.set_poster_kinds(settings, ("show", "season"))
+            window.show()
+            self.app.processEvents()
+
+            def visible_items(parent, name):
+                for child in parent.childItems():
+                    if child.isVisible():
+                        if child.objectName() == name:
+                            yield child
+                        yield from visible_items(child, name)
+
+            with patch("mediaflo.ui.planned_artwork", return_value=[("poster", "poster.jpg", False),
+                                                                  ("season", "season01.jpg", False)]):
+                window.refresh()
+                for width, compact in ((560, True), (1600, False)):
+                    window.resize(width, 900)
+                    QTest.qWait(50)
+                    root = window.queue_view.root
+                    self.assertEqual(root.property("compact"), compact)
+                    bolts = list(visible_items(root, "fastStartBolt"))
+                    self.assertCountEqual([bolt.property("source").fileName() for bolt in bolts], ["ready", "rename", "orange"])
+                    self.assertTrue(all(bolt.property("sourceSize").width() >= 20 for bolt in bolts))
+                    self.assertEqual([badge.property("label") for badge in visible_items(root, "plannedArtworkCount")], ["+2 images"])
 
     def test_queue_layout_persists_after_reopening(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -257,7 +298,11 @@ class QueueLayoutTests(unittest.TestCase):
             with patch("mediaflo.ui.QSettings", return_value=settings):
                 window = MainWindow()
             try:
-                window.items = [Item(path=Path(directory) / name) for name in ("Beta.mp4", "Alpha.mp4")]
+                window.items = [
+                    Item(path=Path(directory) / "Beta.mp4", matched=True, status="Check match"),
+                    Item(path=Path(directory) / "Alpha.mp4"),
+                    Item(path=Path(directory) / "Extra.mp4", status="Match failed"),
+                ]
                 window.refresh()
                 window.resize(770, 700)
                 window.show()
@@ -266,6 +311,15 @@ class QueueLayoutTests(unittest.TestCase):
 
                 def positions():
                     return [(control.mapTo(window, QPoint()), control.size()) for control in controls]
+
+                for width in (560, 770):
+                    window.resize(width, 700)
+                    QTest.qWait(50)
+                    top = window.filter_buttons["all"].mapTo(window, QPoint()).y()
+                    self.assertEqual(window.queue_filter_button.mapTo(window, QPoint()).y(), top)
+                    self.assertEqual(window.sort_button.mapTo(window, QPoint()).y(), top)
+                    if width == 560:
+                        self.assertGreater(window.filter_buttons["attention"].mapTo(window, QPoint()).y(), top)
 
                 before = positions()
                 QTest.mouseClick(window.queue_filter_button, Qt.MouseButton.LeftButton)
@@ -309,7 +363,7 @@ class QueueLayoutTests(unittest.TestCase):
                 window.sort_actions["size_desc"].trigger()
                 self.assertEqual(window.sort_button.text(), "Largest first")
                 window.sort_actions["original_desc"].trigger()
-                self.assertEqual([item.path.name for item in window.items], ["Beta.mp4", "Alpha.mp4"])
+                self.assertEqual([item.path.name for item in window.items], ["Extra.mp4", "Beta.mp4", "Alpha.mp4"])
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
                     window.close()
@@ -1540,7 +1594,7 @@ class BatchWorkflowTests(unittest.TestCase):
             header.resizeSection(column, width)
         self.window.resize(1400, 680)
         view = self.window.queue_view
-        view.setFixedWidth(760)
+        view.setFixedWidth(620)
         view.rows.reload()
         QTest.qWait(80)
 
@@ -1556,6 +1610,7 @@ class BatchWorkflowTests(unittest.TestCase):
             return None
 
         self.assertFalse(root.property("compact"))
+        self.assertIsNone(find_quick_item(root, "compactQueueHeading"))
         wide_badge = find_quick_item(root, "wideSubtitle")
         self.assertIsNotNone(wide_badge)
         self.assertLess(wide_badge.width(), wide_badge.implicitWidth())
@@ -1571,6 +1626,7 @@ class BatchWorkflowTests(unittest.TestCase):
         view.setFixedWidth(360)
         QTest.qWait(80)
         self.assertTrue(root.property("compact"))
+        self.assertEqual(find_quick_item(root, "compactQueueHeading").property("text"), "Files")
         self.assertIsNone(find_quick_item(root, "wideSubtitle"))
         proposed = find_quick_item(root, "proposedName")
         detail = find_quick_item(root, "proposedDetail")
@@ -2390,7 +2446,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_media_properties_for_selected_file(self):
         self.assertFalse(self.window.properties_button.isEnabled())
         video = self.folder / "Movie.mp4"
-        video.touch()
+        video.write_bytes(b"\x00\x00\x00\x08moov\x00\x00\x00\x08mdat")
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, [video])
         data = {"streams": [{"codec_type": "video", "width": 1920, "height": 1080},
@@ -2398,6 +2454,29 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog = MediaPropertiesDialog(video, data, self.window)
         self.assertIn("Audio track 1", [section["title"] for section in dialog.sections])
         self.assertIn("1920 × 1080", [field["value"] for section in dialog.sections for field in section["fields"]])
+        badge = dialog.view.root.findChild(QQuickItem, "propertiesFastStart")
+        self.assertEqual(badge.property("label"), "Fast start")
+        path_field = dialog.view.root.findChild(QQuickItem, "propertiesPath")
+        self.assertEqual(path_field.property("text"), str(video))
+        self.assertTrue(path_field.property("selectByMouse"))
+        dialog.show()
+        QTest.qWait(50)
+        rows = []
+        pending = [dialog.view.root]
+        while pending:
+            current = pending.pop()
+            if current.objectName() == "propertyRow":
+                rows.append(current)
+            pending.extend(current.childItems())
+        self.assertEqual(len(rows), sum(len(section["fields"]) for section in dialog.sections))
+        for row in rows:
+            self.assertGreater(row.height(), 0)
+            next_rows = [other for other in rows if other.parentItem() == row.parentItem() and other.y() > row.y()]
+            if next_rows:
+                gap = min(other.y() for other in next_rows) - row.y() - row.height()
+                self.assertGreaterEqual(gap, 0)
+                self.assertLessEqual(gap, 5)
+        dialog.hide()
         dialog.deleteLater()
         with patch("mediaflo.ui_review.probe_media", return_value=data) as probe, \
              patch("mediaflo.ui_review.MediaPropertiesDialog.exec", return_value=0) as show:
@@ -2571,7 +2650,7 @@ class BatchWorkflowTests(unittest.TestCase):
         settings_button = next(button for button in buttons if button.text() == "Settings")
         self.assertIsNone(settings_button.menu())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
-        self.assertEqual([dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
+        self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
                          ["General", "File list", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
                           "Artwork", "Automation", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
@@ -4473,6 +4552,72 @@ class WindowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_file_card_counts_other_audio_tracks_and_distinct_languages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "Movie.mkv"
+            video.touch()
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.show()
+            self.app.processEvents()
+
+            def track(codec, channels, language, default=False):
+                return {"codec_type": "audio", "codec_name": codec, "channels": channels,
+                        "tags": {"language": language}, "disposition": {"default": default}}
+
+            default = track("ac3", 6, "eng", True)
+            alternate = track("aac", 2, "en")
+            french = track("aac", 2, "fra")
+            untagged = track("flac", 2, "und", True)
+            item = Item(video, filename=video.name)
+            window.items = [item]
+            window.current = item
+            for streams, audio, language, tip in (
+                ([alternate, default, french], "AC3 5.1 +2", "ENG +1", "Other audio languages: FRA"),
+                ([alternate, default], "AC3 5.1 +1", "ENG", ""),
+                ([french, untagged], "FLAC 2.0 +1", "Unknown language +1", "Other audio languages: FRA"),
+                ([alternate, french], "AAC 2.0 +1", "EN +1", "Other audio languages: FRA"),
+            ):
+                with self.subTest(audio=audio, language=language):
+                    item.media = media_details({"streams": streams})
+                    window.update_file_summary()
+                    self.app.processEvents()
+                    facts = {fact["label"]: fact for fact in window.review_bridge.state["match"]["fileFacts"]}
+                    self.assertEqual(facts["Audio"]["value"], audio)
+                    self.assertEqual(facts["Language"]["value"], language)
+                    self.assertEqual(facts["Language"].get("tip", ""), tip)
+                    pending = [window.inspector_view.root]
+                    values = []
+                    while pending:
+                        parent = pending.pop()
+                        if parent.objectName() == "fileFactValue" and parent.isVisible():
+                            values.append(parent.property("text"))
+                        pending.extend(parent.childItems())
+                    self.assertIn(audio, values)
+                    self.assertIn(language, values)
+
+    def test_file_card_refreshes_saved_media_without_an_audio_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "Movie.mkv"
+            video.touch()
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            saved = {"audio": "AAC", "channels": "2.0", "language": "ENG", "languages": "ENG"}
+            window.current = Item(video, filename=video.name, media=saved)
+            with patch("mediaflo.ui_review.read_media_details", return_value={**saved, "audio_track_count": 2}) as read:
+                window.update_file_summary()
+                self.assertIn("AAC 2.0", window.file_summary.text())
+                self.assertNotIn("+1", window.file_summary.text())
+                window.pool.waitForDone()
+                self.app.processEvents()
+                self.assertIn("AAC 2.0 +1", window.file_summary.text())
+                window.update_file_summary()
+                read.assert_called_once_with(video)
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_the_file_card_reads_the_video_details_by_itself(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -4501,6 +4646,58 @@ class WindowTests(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(window.file_summary.text(),
                              f"1080p · H264 · AC3 5.1 · ENG · {video.stat().st_size / 1024:,.0f} KiB · Becomes fast start")
+            info = window.review_bridge.state["match"]
+            self.assertEqual(info["fileFacts"][:3], [
+                {"kind": "video", "label": "Video", "value": "1080p · H264"},
+                {"kind": "audio", "label": "Audio", "value": "AC3 5.1"},
+                {"kind": "language", "label": "Language", "value": "ENG"},
+            ])
+            self.assertEqual(info["fileLayout"][:2], ["rename", "Becomes fast start"])
+            window.show()
+            badge_placements = set()
+            for width in (850, 1500):
+                window.resize(width, 900)
+                QTest.qWait(35)
+                if width == 1500:
+                    window.splitter.setSizes([1100, 350])
+                    QTest.qWait(35)
+                pending = [window.inspector_view.root]
+                items = {}
+                values = []
+                while pending:
+                    node = pending.pop()
+                    if node.objectName() in {"fileFastStart", "videoFact", "videoFactLabel", "fileActions"} and node.isVisible():
+                        items[node.objectName()] = node
+                    if node.objectName() == "fileFactValue" and node.isVisible():
+                        values.append(node)
+                    pending.extend(node.childItems())
+                badge, tile, actions = (items[name] for name in ("fileFastStart", "videoFact", "fileActions"))
+                self.assertEqual(badge.property("label"), "Becomes fast start")
+                self.assertAlmostEqual(badge.width(), badge.implicitWidth(), delta=1)
+                offset = badge.mapToItem(tile, QPointF())
+                self.assertGreaterEqual(offset.x(), 0)
+                self.assertGreaterEqual(offset.y(), 0)
+                self.assertLessEqual(offset.x() + badge.width(), tile.width())
+                self.assertLessEqual(offset.y() + badge.height(), tile.height())
+                self.assertAlmostEqual(tile.width() - offset.x() - badge.width(), 8, delta=1)
+                label = items["videoFactLabel"]
+                label_offset = label.mapToItem(tile, QPointF())
+                inline = offset.y() < label_offset.y() + label.height()
+                badge_placements.add(inline)
+                if inline:
+                    self.assertGreaterEqual(offset.x() - label_offset.x() - label.width(), 9)
+                self.assertGreaterEqual(actions.mapToItem(tile, QPointF()).y(), tile.height())
+                self.assertEqual(tile.parentItem().property("columns"), 4 if width == 850 else 2)
+                grid = tile.parentItem()
+                first_row = [value for value in values if value.parentItem().parentItem().y() == tile.y()]
+                self.assertEqual(len(first_row), grid.property("columns"))
+                video_value = tile.findChild(QQuickItem, "fileFactValue")
+                for value in first_row:
+                    self.assertAlmostEqual(value.mapToItem(grid, QPointF()).y(), video_value.mapToItem(grid, QPointF()).y(), delta=0.5)
+                if not inline:
+                    self.assertGreaterEqual(offset.y(), video_value.mapToItem(tile, QPointF()).y() + video_value.height() + 3)
+                self.assertAlmostEqual(actions.mapToItem(grid, QPointF()).y() - grid.height(), 10, delta=1)
+            self.assertEqual(badge_placements, {True, False})
             self.assertFalse(window.busy)
             # Shown again, it is not read a second time.
             with patch("mediaflo.ui_review.read_media_details") as read:
@@ -4541,6 +4738,83 @@ class WindowTests(unittest.TestCase):
             with patch.object(self.app, "setStyleSheet") as restyle:
                 windows[1].theme.reload()
             restyle.assert_not_called()
+
+    def test_settings_previews_theme_in_open_windows_and_only_saves_on_accept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "settings.ini")
+            settings = QSettings(path, QSettings.Format.IniFormat)
+            settings.setValue("appearance", "light")
+            settings.sync()
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+                other_window = MainWindow()
+            for main in (window, other_window):
+                self.addCleanup(main.deleteLater)
+                main.items = [Item(Path(directory) / "Movie.mkv", filename="Movie.mkv")]
+                main.refresh()
+                main.show()
+
+            for action in ("cancel", "escape", "close", "save"):
+                with self.subTest(action=action):
+                    def use_selector(dialog):
+                        dialog.show()
+                        view = dialog.settings_view
+                        QTest.qWait(50)
+                        bridge = dialog.settings_bridge
+                        key = next(key for key, widget in bridge.controls.items() if widget is dialog.appearance)
+                        def click(item):
+                            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+                            QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=center)
+
+                        def visible_item(root, name):
+                            pending = [root]
+                            while pending:
+                                item = pending.pop()
+                                if item.objectName() == name and item.isVisible():
+                                    return item
+                                pending.extend(item.childItems())
+                            return None
+
+                        field = visible_item(view.root, key)
+                        self.assertIsNotNone(field)
+                        selector = visible_item(field, "settingsSelectControl")
+                        self.assertIsNotNone(selector)
+                        click(selector)
+                        QTest.qWait(50)
+                        option = visible_item(view.quickWindow().contentItem(), f"selectOption_{dialog.appearance.findData('dark')}")
+                        self.assertIsNotNone(option)
+                        with patch.object(window, "refresh", wraps=window.refresh) as refresh, \
+                             patch.object(other_window, "refresh", wraps=other_window.refresh) as other_refresh:
+                            click(option)
+                            self.app.processEvents()
+                        refresh.assert_not_called()
+                        other_refresh.assert_not_called()
+                        self.assertEqual(dialog.appearance.currentData(), "dark")
+                        for panel in (dialog.settings_view, window.queue_view, other_window.queue_view):
+                            self.assertEqual(panel.rootContext().contextProperty("theme")["window"].name(), "#17191e")
+                        self.assertIn("background: #17191e", self.app.styleSheet())
+                        self.assertEqual(settings.value("appearance"), "light")
+                        if action == "cancel":
+                            bridge.reject()
+                        elif action == "escape":
+                            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+                        elif action == "close":
+                            dialog.close()
+                        else:
+                            bridge.accept()
+                        self.assertFalse(dialog.isVisible())
+                        return dialog.result()
+
+                    with patch.object(SettingsDialog, "exec", use_selector):
+                        window.configure()
+                    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                    self.app.processEvents()
+                    self.assertEqual(window.findChildren(SettingsDialog), [])
+                    mode, color = ("dark", "#17191e") if action == "save" else ("light", "#f1f3f6")
+                    self.assertEqual(QSettings(path, QSettings.Format.IniFormat).value("appearance"), mode)
+                    self.assertEqual(window.theme.mode, mode)
+                    self.assertEqual(other_window.queue_view.rootContext().contextProperty("theme")["window"].name(), color)
+                    self.assertIn(f"background: {color}", self.app.styleSheet())
 
     def test_select_search_review_and_switch(self):
         with tempfile.TemporaryDirectory() as directory:

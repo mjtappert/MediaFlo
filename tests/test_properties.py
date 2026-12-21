@@ -12,7 +12,7 @@ from mediaflo.properties import (bitrate_text, compare_tracks, duration_text, ff
                                  read_media_details, read_track_languages, tool_version, track_labels, track_languages)
 
 
-NO_DETAILS = dict.fromkeys(MEDIA_FIELDS, "")
+NO_DETAILS = {**dict.fromkeys(MEDIA_FIELDS, ""), "audio_track_count": 0}
 
 
 class ToolVersionTests(unittest.TestCase):
@@ -78,7 +78,7 @@ class MediaDetailsTests(unittest.TestCase):
         tracks = ({"codec_name": "aac", "channels": 2, "channel_layout": "stereo"},
                   {"codec_name": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos", "channels": 6, "channel_layout": "5.1(side)",
                    "disposition": {"default": 1}})
-        self.assertEqual(self.details(None, *tracks), {**NO_DETAILS, "audio": "EAC3 Atmos", "channels": "5.1"})
+        self.assertEqual(self.details(None, *tracks), {**NO_DETAILS, "audio": "EAC3 Atmos", "channels": "5.1", "audio_track_count": 2})
         self.assertEqual(self.details(None, tracks[0])["channels"], "2.0")
         for codec, profile, expected in (("dts", "DTS-HD MA", "DTS-HD MA"), ("dts", "DTS-HD MA + DTS:X", "DTS-X"), ("dts", "DTS 96/24", "DTS"),
                                          ("truehd", "Dolby TrueHD + Dolby Atmos", "TrueHD Atmos"), ("pcm_s24le", "", "PCM"), ("opus", "", "Opus")):

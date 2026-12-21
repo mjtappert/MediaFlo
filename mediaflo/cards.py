@@ -4,7 +4,7 @@ with their labels in one aligned column and each hint under the control it expla
 import html
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 
 LABEL_WIDTH = 160
@@ -175,7 +175,7 @@ def dialog_shell(dialog, title, summary=""):
 
 
 def page(title, summary, *cards):
-    """A scrolling page with a title, a one-line summary, and its cards. Returns (scroll area, layout)."""
+    """A Settings page's backing controls; QML supplies its scrolling and layout."""
     body = QWidget()
     body.setObjectName("page")
     layout = QVBoxLayout(body)
@@ -190,9 +190,4 @@ def page(title, summary, *cards):
     for card in cards:
         layout.addWidget(card)
     layout.addStretch()
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.Shape.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    scroll.setWidget(body)
-    return scroll, layout
+    return body, layout

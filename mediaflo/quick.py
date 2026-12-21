@@ -99,13 +99,13 @@ class QuickPanel(QQuickWidget):
             QQuickStyle.setStyle("MediaFlo")
         super().__init__(parent)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        colors = theme_colors()
-        self.setClearColor(colors["window"])
+        self._theme_colors = theme_colors()
+        self.setClearColor(self._theme_colors["window"])
         self.images = ImageStore(scheme)
         self.engine().addImageProvider(scheme, self.images)
         self.engine().addImportPath(str(STYLE_DIR))
         context = self.rootContext()
-        context.setContextProperty("theme", colors)
+        context.setContextProperty("theme", self._theme_colors)
         context.setContextProperty("icons", ICONS)
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
@@ -122,9 +122,10 @@ class QuickPanel(QQuickWidget):
         # Light, Dark, and Omarchy theme changes reach QML as the palette changes.
         if event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
             colors = theme_colors()
-            self.setClearColor(colors["window"])
-            self.rootContext().setContextProperty("theme", colors)
-            self.prepare()
+            if colors != self._theme_colors:
+                self._theme_colors = colors
+                self.setClearColor(colors["window"])
+                self.rootContext().setContextProperty("theme", colors)
         return super().event(event)
 
 

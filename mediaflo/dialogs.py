@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPalett
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
-    QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
+    QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -51,15 +51,17 @@ class MediaPropertiesDialog(QuickDialog):
     def __init__(self, path, data, parent=None, units="binary"):
         super().__init__(tr("Media properties"), parent, size=(640, 680), minimum=(460, 360))
         close_only(self)
+        state = is_fast_start(path)
         self.sections = []
         for title, fields in media_property_sections(data, units):
             if title == "File":
-                state = is_fast_start(path)
                 if state is not None:
                     fields = [*fields, ("Fast start", tr("Yes: its index comes before the video, so it plays while it downloads or streams")
                                         if state else tr("No: its index is at the end, so it has to download completely before it plays"))]
             self.sections.append({"title": tr(title), "fields": [{"name": tr(name), "value": str(value)} for name, value in fields]})
-        words = {"title": tr("Media properties"), "path": str(path), "close": tr("Close")}
+        words = {"title": tr("Media properties"), "name": Path(path).name, "path": str(path), "close": tr("Close"),
+                 "layout": tr("Fast start") if state else tr("Not fast start") if state is not None else "",
+                 "layoutLevel": "ready" if state else "orange"}
         self.show_qml("MediaProperties", words, sections=self.sections)
 
 
@@ -1372,35 +1374,10 @@ class SettingsDialog(QDialog):
         self.setWindowTitle(tr("MediaFlo settings"))
         self.resize(920, 700)
         self.setMinimumSize(720, 520)
-        outer = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-
-        side = QFrame()
-        side.setObjectName("settingsSide")
-        side.setFixedWidth(200)
-        side_layout = QVBoxLayout(side)
-        side_layout.setContentsMargins(12, 18, 12, 12)
-        heading = QLabel(tr("Settings"))
-        heading.setObjectName("pageTitle")
-        heading.setContentsMargins(8, 0, 0, 0)
-        side_layout.addWidget(heading)
-        side_layout.addSpacing(8)
-        self.nav = QListWidget()
-        self.nav.setObjectName("settingsNav")
-        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        side_layout.addWidget(self.nav, 1)
-        outer.addWidget(side)
-
-        right = QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(0)
-        self.tabs = QTabWidget()
-        self.tabs.setObjectName("settingsPages")
-        self.tabs.tabBar().setVisible(False)
-        self.tabs.setDocumentMode(True)
-        right.addWidget(self.tabs, 1)
-        outer.addLayout(right, 1)
+        self.tabs = QStackedWidget(self)
+        self.tabs.hide()
 
         # General
         theme = Card(tr("Appearance"))
@@ -1408,7 +1385,7 @@ class SettingsDialog(QDialog):
         for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark")):
             self.appearance.addItem(tr(label), mode)
         self.appearance.setCurrentIndex(self.appearance.findData(appearance))
-        theme.add_row(tr("Theme"), self.appearance, tr("System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette."))
+        theme.add_row(tr("Theme"), self.appearance, tr("Preview immediately. Save to keep the theme, or Cancel to restore it."))
         self.interface_language = QComboBox()
         for label, value in ((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")):
             self.interface_language.addItem(label, value)
@@ -1936,6 +1913,7 @@ class SettingsDialog(QDialog):
                       "artwork": self.artwork_page, "automation": self.automation_page, "undo": self.undo_page,
                       "shortcuts": self.shortcuts_page, "about": about_page}
         self.page_groups = {}
+        self.page_titles = {}
         for group, members in (
                 (tr("App"), ((tr("General"), general_page), (tr("File list"), self.file_list_page))),
                 (tr("Media workflow"), ((tr("Matching & metadata"), metadata_page), (tr("Filenames"), self.filenames_page),
@@ -1944,43 +1922,16 @@ class SettingsDialog(QDialog):
                 (tr("Automation & history"), ((tr("Automation"), self.automation_page), (tr("Undo history"), self.undo_page))),
                 (tr("Help"), ((tr("Keyboard shortcuts"), self.shortcuts_page), (tr("About"), about_page)))):
             for title, member in members:
-                self.tabs.addTab(member, title)
+                self.tabs.addWidget(member)
                 self.page_groups[member] = group
+                self.page_titles[member] = title
 
-        # Each entry is as tall as its text plus the padding the theme gives it, so entries never overlap.
-        row_height = self.nav.fontMetrics().height() + 22
-        for index in range(self.tabs.count()):
-            entry = QListWidgetItem(self.tabs.tabText(index))
-            entry.setSizeHint(QSize(0, row_height))
-            self.nav.addItem(entry)
-        self.nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
-        self.tabs.currentChanged.connect(self.nav.setCurrentRow)
-        self.nav.setCurrentRow(0)
         self.settings_bridge = SettingsBridge(self, self)
         self.settings_view = QuickPanel("Settings", "settings", {"settings": self.settings_bridge}, self)
         self.settings_view.setObjectName("settingsQml")
         self.settings_bridge.panel = self.settings_view
         self.settings_bridge.sync()
-        self.nav.hide()
-        side.hide()
-        self.tabs.hide()
-        right.insertWidget(1, self.settings_view, 1)
-
-        bar = QFrame()
-        bar.setObjectName("dialogBar")
-        bar_layout = QHBoxLayout(bar)
-        bar_layout.setContentsMargins(26, 10, 26, 12)
-        saving_note = hint(tr("Changes apply when you save."))
-        saving_note.setWordWrap(False)
-        bar_layout.addWidget(saving_note)
-        bar_layout.addStretch()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("primary")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        bar_layout.addWidget(buttons)
-        bar.hide()
-        right.addWidget(bar)
+        outer.addWidget(self.settings_view)
 
     @staticmethod
     def tools_card():
@@ -2153,7 +2104,7 @@ class SettingsDialog(QDialog):
         self.library_worker = Worker(lambda control: library.refresh(root, control), reports_progress=True)
         self.library_worker.signals.detail.connect(self.library_progress)
         self.library_worker.signals.finished.connect(self.library_read)
-        self.library_worker.signals.failed.connect(lambda message: self.library_read(None, message))
+        self.library_worker.signals.failed.connect(self.library_read_failed)
         self.reread_button.setText(tr("Stop reading"))
         self.library_status.setText(tr("Reading the library…"))
         self.library_worker.start()
@@ -2176,6 +2127,10 @@ class SettingsDialog(QDialog):
             shows, movies = index.counts()
             self.library_status.setText(tr("Found {v0} and {v1} in the save location.").format(
                 v0=plural(shows, "{v0} show", "{v0} shows").format(v0=shows), v1=plural(movies, "{v0} movie", "{v0} movies").format(v0=movies)))
+
+    @Slot(str)
+    def library_read_failed(self, problem):
+        self.library_read(None, problem)
 
     def done(self, result):
         # Closing Settings stops a library read still running.

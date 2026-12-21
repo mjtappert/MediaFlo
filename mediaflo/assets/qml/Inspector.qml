@@ -336,12 +336,102 @@ Item {
                 title: qsTr("File")
                 Text {
                     width: parent.width
+                    visible: root.ui.match.fileFacts.length === 0
                     text: root.ui.match.fileSummary
+                    textFormat: Text.PlainText
                     color: theme.muted
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
                 }
+                GridLayout {
+                    id: fileGrid
+                    width: parent.width
+                    columns: width >= 440 ? 4 : width >= 210 ? 2 : 1
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    uniformCellWidths: !showLayout
+                    readonly property var facts: root.ui.match.fileFacts
+                    readonly property var layoutStatus: root.ui.match.fileLayout
+                    readonly property bool showLayout: layoutStatus[1] !== ""
+                    readonly property int badgeHeight: 18
+                    visible: facts.length > 0 || showLayout
+                    Repeater {
+                        model: fileGrid.showLayout && fileGrid.facts[0]?.kind !== "video"
+                               ? [{kind: "video", label: root.ui.match.videoLabel, value: ""}].concat(fileGrid.facts)
+                               : fileGrid.facts
+                        Rectangle {
+                            required property var modelData
+                            readonly property bool hasLayout: modelData.kind === "video" && fileGrid.showLayout
+                            readonly property int badgeGap: 10
+                            objectName: modelData.kind === "video" ? "videoFact" : ""
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: hasLayout ? Math.min(fileGrid.width, fastStart.implicitWidth + 16) : 0
+                            Layout.preferredWidth: hasLayout ? factLabel.implicitWidth + fastStart.implicitWidth + badgeGap + 16 : 100
+                            Layout.fillHeight: true
+                            implicitHeight: fact.implicitHeight + 16
+                                + (hasLayout && !factHeading.inlineBadge ? 4 + fastStart.height : 0)
+                            radius: 8 * theme.corner
+                            color: theme.sunken
+                            HoverHandler { id: factHover }
+                            ToolTip.visible: factHover.hovered && !!modelData.tip
+                            ToolTip.text: modelData.tip || ""
+                            Column {
+                                id: fact
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                                spacing: fileGrid.showLayout ? 5 : 3
+                                Item {
+                                    id: factHeading
+                                    width: parent.width
+                                    readonly property bool inlineBadge: hasLayout
+                                        && factLabel.implicitWidth + fastStart.implicitWidth + badgeGap <= width
+                                    implicitHeight: Math.max(factLabel.height, fileGrid.showLayout ? fileGrid.badgeHeight : 0)
+                                    Text {
+                                        id: factLabel
+                                        objectName: modelData.kind === "video" ? "videoFactLabel" : ""
+                                        width: Math.min(implicitWidth, parent.width)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.label
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        color: theme.muted
+                                        font.pixelSize: 12
+                                    }
+                                }
+                                Text {
+                                    objectName: "fileFactValue"
+                                    visible: text !== ""
+                                    width: parent.width
+                                    text: modelData.value
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: theme.text
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
+                                    Accessible.description: modelData.tip || ""
+                                }
+                            }
+                            StatusPill {
+                                id: fastStart
+                                objectName: modelData.kind === "video" ? "fileFastStart" : ""
+                                visible: hasLayout
+                                anchors { right: fact.right }
+                                y: fact.y + (factHeading.inlineBadge ? (factHeading.height - height) / 2 : fact.height + 4)
+                                width: Math.min(implicitWidth, fact.width)
+                                height: fileGrid.badgeHeight
+                                label: fileGrid.layoutStatus[1]
+                                level: fileGrid.layoutStatus[0]
+                                Accessible.name: fileGrid.layoutStatus[2]
+                                HoverHandler { id: fastStartHover }
+                                ToolTip.visible: visible && fastStartHover.hovered
+                                ToolTip.text: fileGrid.layoutStatus[2]
+                            }
+                        }
+                    }
+                }
                 Flow {
+                    objectName: "fileActions"
                     width: parent.width
                     spacing: 8
                     InspectorButton { label: qsTr("Media properties"); iconName: "info"; enabled: root.ui.enabled && root.ui.match.propertiesEnabled; onClicked: review.showProperties() }

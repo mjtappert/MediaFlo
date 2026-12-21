@@ -741,7 +741,7 @@ Item {
                     anchors.rightMargin: 22
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("Changes apply when you save.")
+                        text: qsTr("Save to keep your changes.")
                         color: theme.muted
                         font.pixelSize: 11
                     }

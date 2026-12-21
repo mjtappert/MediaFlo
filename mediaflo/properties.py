@@ -170,13 +170,13 @@ def language_code(stream):
 
 
 def media_details(data):
-    """Short names for a file's main video and audio tracks, for use in filenames.
+    """Short names for a file's main video and audio tracks, plus the audio track count for the File card.
 
     Returns resolution (2160p), quality (the resolution with 2160p as 4K and 4320p as 8K), codec (H265), hdr (HDR10,
     HLG, or DV; empty without HDR), audio (EAC3), channels (5.1), language (ENG, for the main audio track), and
-    languages (JPN+ENG, for every audio track). A detail that cannot be told is empty. HDR10+ is reported as HDR10: it
+    languages (JPN+ENG, for every audio track). Unknown filename fields are empty. HDR10+ is reported as HDR10: it
     is marked on frames, not the track."""
-    details = dict.fromkeys(MEDIA_FIELDS, "")
+    details: dict[str, str | int] = dict.fromkeys(MEDIA_FIELDS, "")
     streams = [stream for stream in data.get("streams", []) if isinstance(stream, dict)]
     video = next((stream for stream in streams
                   if stream.get("codec_type") == "video" and not (stream.get("disposition") or {}).get("attached_pic")), None)
@@ -193,6 +193,7 @@ def media_details(data):
         else:
             details["hdr"] = {"smpte2084": "HDR10", "arib-std-b67": "HLG"}.get(video.get("color_transfer"), "")
     tracks = [stream for stream in streams if stream.get("codec_type") == "audio"]
+    details["audio_track_count"] = len(tracks)
     audio = next((stream for stream in tracks if (stream.get("disposition") or {}).get("default")), tracks[0] if tracks else None)
     if audio:
         codec, profile = audio.get("codec_name") or "", audio.get("profile") or ""

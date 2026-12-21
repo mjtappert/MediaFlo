@@ -378,7 +378,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         # The overflow menu comes last.
         toolbar.addWidget(more)
         layout.addLayout(toolbar)
-        filters = FlowLayout(spacing=6, last_right=True)
+        filters_row = QHBoxLayout()
+        filters_row.setSpacing(6)
+        filters = FlowLayout(spacing=6)
         self.queue_filter_layout = filters
         self.filter_buttons = {}
         self.filter_group = QButtonGroup(self)
@@ -441,8 +443,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.sort_button.setMenu(sort_menu)
         tools_layout.addWidget(self.sort_button)
         self.show_sort("original_asc")
-        filters.addWidget(list_tools)
-        layout.addLayout(filters)
+        filters_row.addLayout(filters, 1)
+        filters_row.addWidget(list_tools, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(filters_row)
         self.table = DropTable()
         self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -873,9 +876,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             cell.setToolTip(tr(text))
 
     def configure(self, _checked=False, page=""):
-        dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
+        previous_theme = self.theme.mode
+        dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
+        try:
+            self._configure_dialog(dialog, page, previous_theme)
+        finally:
+            dialog.deleteLater()
+
+    def _configure_dialog(self, dialog, page, previous_theme):
         dialog.show_page(page)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+        dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
+        accepted = False
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            if not accepted:
+                self.theme.preview_mode(previous_theme)
+        if accepted:
             options = dialog.options()
             previous = self.naming()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
@@ -1176,9 +1193,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     if fast is not None:
                         cell.setData(BADGE_ROLE, fast[0])
                         cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
-                if column == 2 and text == item.path.name:
-                    cell.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
-                elif column == 2:
+                if column == 2 and text != item.path.name:
                     font = cell.font()
                     font.setBold(True)
                     cell.setFont(font)
@@ -1989,8 +2004,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if event.type() == QEvent.Type.PaletteChange and hasattr(self, "details"):
             self.mark_inspector_tab()
             self.update_inspector_header()
-            if self.items:
-                self.refresh()
 
     def closeEvent(self, event):
         if self.tray is not None and not self.quitting:
