@@ -129,11 +129,12 @@ class MatchAllSourceChoiceTests(unittest.TestCase):
         self.window.table.selectRow(0)
         with patch("mediaflo.core.TMDB.search") as tmdb_search, \
              patch("mediaflo.providers.TVDB.search") as tvdb_search, \
-             patch.object(QMessageBox, "information") as information:
+             patch.object(MainWindow, "explain_settings") as explain:
             self.window.match_all("tvdb")
             self.wait_for_worker()
-        information.assert_called_once()
-        self.assertIn("TheTVDB API key", information.call_args.args[2])
+        explain.assert_called_once()
+        self.assertIn("TheTVDB API key", explain.call_args.args[1])
+        self.assertEqual(explain.call_args.args[2], "metadata")
         tvdb_search.assert_not_called()
         tmdb_search.assert_not_called()
         self.assertFalse(item.matched)
