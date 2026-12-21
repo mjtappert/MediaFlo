@@ -3,7 +3,8 @@ import QtQuick.Controls
 
 ScrollBar {
     id: root
-    implicitWidth: 16
+    implicitWidth: 14
+    implicitHeight: 14
     padding: 2
     policy: ScrollBar.AsNeeded
     visible: size < 1

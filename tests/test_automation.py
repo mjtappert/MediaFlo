@@ -431,7 +431,8 @@ class AutomationSettingTests(unittest.TestCase):
             video, target = Path(folder) / "Downloads" / "Dune.mp4", Path(folder) / "Media" / "Dune.mp4"
             window.settings.setValue("automation/enabled", True)
             window.schedule_automation()
-            self.assertTrue(window.automation_button.isVisibleTo(window))
+            window.footer_view.bridge.sync()
+            self.assertTrue(window.footer_view.bridge.state["automation"]["visible"])
             self.assertIn("next look", window.automation_button.text())
             look = window.automation_log.start(manual=True)
             window.automation_log.report(look, {"path": str(video), "state": "applying"})

@@ -51,12 +51,14 @@ class Applying:
             organize = tr(", into the folders set in Settings") if appsettings.folder_layout(self.settings) else ""
             self.move_files.setToolTip(tr("Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.").format(
                 v0=destination, v1=organize))
+        self.sync_footer()
 
     def refresh_collection_option(self):
         """Show Collection ▾ only when files can be moved to the save location and collections are set."""
         destination = self.settings.value("output/directory", "", type=str)
         self.collection_button.setVisible(bool(destination and appsettings.folder_layout(self.settings).collections))
         self.update_collection_button()
+        self.sync_footer()
 
     def update_collection_button(self):
         """Name the collection the selected files go into, or say they go into more than one."""
@@ -67,6 +69,7 @@ class Applying:
         name = next(iter(chosen)) if len(chosen) == 1 else ""
         self.collection_button.setText(tr("Into {v0} ▾").format(v0=name.replace("&", "&&")) if name else
                                        tr("Into several collections ▾") if chosen else tr("Collection ▾"))
+        self.sync_footer()
 
     def fill_collection_menu(self, menu):
         """List the collections, the one every selected file is going into checked. A collection removed from Settings

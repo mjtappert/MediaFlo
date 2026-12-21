@@ -48,35 +48,11 @@ FocusScope {
         return Qt.point(Math.round(point.x), Math.round(point.y))
     }
 
-    component Pill: Rectangle {
-        property string label
-        property string level: "muted"
-        readonly property color tone: theme[level] !== undefined ? theme[level] : theme.muted
-        height: 24
-        width: pillText.implicitWidth + 33
-        radius: height / 2
-        color: Qt.rgba(tone.r, tone.g, tone.b, 0.16)
-        border.width: 1
-        border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.32)
-        Behavior on color { ColorAnimation { duration: 180 } }
-        Rectangle {
-            x: 10; anchors.verticalCenter: parent.verticalCenter
-            width: 7; height: 7; radius: 3.5
-            color: parent.tone
-        }
-        Text {
-            id: pillText
-            x: 23; anchors.verticalCenter: parent.verticalCenter
-            text: parent.label
-            color: theme.text
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-        }
-    }
+    component Pill: StatusPill {}
 
     Rectangle {
         anchors.fill: parent
-        radius: 14
+        radius: 14 * theme.corner
         color: theme.sunken
         border.color: Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.08)
         clip: true
@@ -233,14 +209,14 @@ FocusScope {
                 // Each file is a rounded card: tinted by its state, lifted on hover, accent-edged when selected.
                 Rectangle {
                     anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
-                    radius: 10
+                    radius: 10 * theme.corner
                     color: row.tint
                     visible: row.tint.a > 0 && !row.selected
                 }
                 Rectangle {
                     id: card
                     anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
-                    radius: 10
+                    radius: 10 * theme.corner
                     color: row.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16)
                                         : (rowHover.hovered ? Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.045) : "transparent")
                     border.width: row.selected ? 1 : 0
@@ -277,7 +253,7 @@ FocusScope {
 
                             Rectangle {
                                 anchors { fill: parent; topMargin: 6; bottomMargin: 6; rightMargin: 6 }
-                                radius: 8
+                                radius: 8 * theme.corner
                                 visible: cell.key === "subtitles" && row.concern
                                 // A faint wash and outline, so the pill drawn on it in the same colour stays readable.
                                 color: Qt.rgba(row.concernTint.r, row.concernTint.g, row.concernTint.b, subtitleHover.hovered ? 0.16 : 0.09)
@@ -464,7 +440,9 @@ FocusScope {
                 anchors.fill: parent
                 anchors.margins: 18
                 property color stroke: root.dropping ? theme.rename : theme.muted
+                property real corner: 14 * theme.corner
                 onStrokeChanged: requestPaint()
+                onCornerChanged: requestPaint()
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
                 onPaint: {
@@ -475,7 +453,7 @@ FocusScope {
                     ctx.strokeStyle = stroke
                     if (root.dropping)
                         ctx.fillStyle = Qt.rgba(stroke.r, stroke.g, stroke.b, 0.12)
-                    var r = 14, w = width - 2, h = height - 2
+                    var r = corner, w = width - 2, h = height - 2
                     ctx.beginPath()
                     ctx.roundedRect(1, 1, w, h, r, r)
                     if (root.dropping)

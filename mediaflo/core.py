@@ -31,6 +31,51 @@ COUNTRIES = [("US", "United States"), ("GB", "United Kingdom"), ("CA", "Canada")
 
 def tmdb_language(code, country="US"):
     return f"{code}-{country}"
+
+
+def movie_certification(data, country):
+    """The preferred non-empty movie certification for `country`, favoring theatrical releases."""
+    releases = next((entry.get("release_dates", []) for entry in data.get("results", [])
+                     if (entry.get("iso_3166_1") or "").upper() == country.upper()), [])
+    priority = {3: 0, 2: 1, 4: 2, 5: 3, 6: 4, 1: 5}
+    for release in sorted(enumerate(releases), key=lambda pair: (priority.get(pair[1].get("type"), 6), pair[0])):
+        certification = (release[1].get("certification") or "").strip()
+        if certification:
+            return certification
+    return ""
+
+
+def tv_content_rating(data, country):
+    """The TV content rating for `country`, or an empty string when TMDB has none."""
+    return next(((entry.get("rating") or "").strip() for entry in data.get("results", [])
+                 if (entry.get("iso_3166_1") or "").upper() == country.upper() and (entry.get("rating") or "").strip()), "")
+
+
+RATING_ATOM = "----:com.apple.iTunes:iTunEXTC"
+# iTunes stores a rating as "system|rating|code|". The code orders ratings for parental controls; only the US
+# codes are filled in, and other countries leave it empty, which players that show the rating do not need.
+US_RATING_CODES = {"mpaa": {"G": 100, "PG": 200, "PG-13": 300, "R": 400, "NC-17": 500},
+                   "us-tv": {"TV-Y": 100, "TV-Y7": 200, "TV-G": 300, "TV-PG": 400, "TV-14": 500, "TV-MA": 600}}
+
+
+def rating_from_tag(raw):
+    """The rating label in an iTunEXTC value such as "mpaa|PG-13|300|", or the value itself when it has no system."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    parts = text.split("|")
+    return (parts[1] if len(parts) > 1 else parts[0]).strip()
+
+
+def rating_tag(rating, country, kind):
+    """The iTunEXTC value for `rating` from `country`'s system for a movie or, with kind "tv", a TV show."""
+    country = (country or "US").upper()
+    if country == "US":
+        system = "us-tv" if kind == "tv" else "mpaa"
+    else:
+        system = ("uk" if country == "GB" else country.lower()) + ("-tv" if kind == "tv" else "-movie")
+    code = US_RATING_CODES.get(system, {}).get(rating, "")
+    return f"{system}|{rating}|{code}|".encode()
+
+
 SUPPORTED = {".mp4", ".m4v", ".mkv"}
 MKV_SUFFIXES = {".mkv"}
 # Files beside a video that can also be matched and renamed on their own, when no video in the list claims them.
@@ -43,6 +88,7 @@ FIELDS = {
     "date": ("Release date", "\xa9day"),
     "description": ("Description", "ldes"),
     "genre": ("Genres", "\xa9gen"),
+    "content_rating": ("Content rating", "----:com.apple.iTunes:iTunEXTC"),
     "series": ("Series", "tvsh"),
     "season": ("Season", "tvsn"),
     "episode": ("Episode", "tves"),
@@ -510,7 +556,10 @@ def read_existing(item):
     for name, (_, atom) in FIELDS.items():
         value = tags.get(atom)
         if value:
-            item.existing[name] = str(value[0])
+            item.existing[name] = rating_from_tag(value[0]) if atom == RATING_ATOM else str(value[0])
+    if tags.get(RATING_ATOM):
+        # Kept whole so Undo puts back the rating system and code too.
+        item.existing["content_rating_tag"] = bytes(tags[RATING_ATOM][0]).decode("utf-8", "replace")
     covers = tags.get("covr") or []
     item.existing_artwork = bool(covers)
     item.existing_artwork_data = bytes(covers[0]) if covers else None
@@ -909,13 +958,21 @@ class TMDB:
     def details(self, item, result):
         identifier = result["id"]
         if item.kind == "movie":
-            data = self.get(f"movie/{identifier}")
+            data = self.get(f"movie/{identifier}", append_to_response="release_dates")
             values = {"title": data.get("title"), "date": data.get("release_date"),
                       "description": data.get("overview"),
                       "genre": ", ".join(genre["name"] for genre in data.get("genres", []))}
+            rating = movie_certification(data.get("release_dates") or {}, self.region)
+            if rating:
+                values.update(content_rating=rating, content_rating_country=self.region)
             image = data.get("poster_path")
         else:
-            series = self.get(f"tv/{identifier}")
+            series = self.get(f"tv/{identifier}", append_to_response="content_ratings")
+            rating = tv_content_rating(series.get("content_ratings") or {}, self.region)
+            if rating:
+                values = {"content_rating": rating, "content_rating_country": self.region}
+            else:
+                values = {}
             season, episode = self.aired_episode(identifier, item)
             try:
                 data = self.get(f"tv/{identifier}/season/{season}/episode/{episode}")
@@ -924,13 +981,13 @@ class TMDB:
                     raise
                 show = show_words(series.get("name") or result.get("name") or "", (series.get("first_air_date") or "")[:4])
                 raise EpisodeMissing(tr("TMDB has no episode S{v0:02d}E{v1:02d} for {v2}.").format(v0=season, v1=episode, v2=show)) from None
-            values = {"title": data.get("name"), "date": data.get("air_date"),
-                      "description": data.get("overview"), "series": series.get("name"),
-                      "series_year": (series.get("first_air_date") or result.get("first_air_date") or "")[:4],
-                      "season": str(item.season), "episode": str(item.episode),
-                      "episode_id": f"S{item.season:02d}E{item.episode:02d}",
-                      "genre": ", ".join(genre["name"] for genre in series.get("genres", [])),
-                      "network": ", ".join(network["name"] for network in series.get("networks", []))}
+            values.update({"title": data.get("name"), "date": data.get("air_date"),
+                           "description": data.get("overview"), "series": series.get("name"),
+                           "series_year": (series.get("first_air_date") or result.get("first_air_date") or "")[:4],
+                           "season": str(item.season), "episode": str(item.episode),
+                           "episode_id": f"S{item.season:02d}E{item.episode:02d}",
+                           "genre": ", ".join(genre["name"] for genre in series.get("genres", [])),
+                           "network": ", ".join(network["name"] for network in series.get("networks", []))})
             image = data.get("still_path")
         return {key: value for key, value in values.items() if value}, image
 
@@ -1370,6 +1427,8 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
     item_series, _, item_number = episode_identity(item)
     # Names are compared before the file is looked at, since on a network drive each look is a round trip.
     for candidate, stem_key, series_key, number_key in index.subtitles_for(item, item_stem, item_series, item_number):
+        if item.subtitle_overrides.get(str(candidate), {}).get("skip"):
+            continue
         # With no series on either side the subtitle cannot score as the same episode, so it is not looked at.
         same_episode = bool(item_series) and series_key == item_series and (not number_key or not item_number or number_key == item_number)
         if not (candidate.name[:len(item.path.stem)].casefold() == item.path.stem.casefold() or stem_key == item_stem or same_episode):
@@ -1838,12 +1897,17 @@ def change_summary(steps):
 
 def tag_changer(item):
     """A function that writes the item's reviewed tags and artwork into a mutagen MP4 object."""
-    from mutagen.mp4 import MP4Cover
+    from mutagen.mp4 import MP4Cover, MP4FreeForm
 
     def change(audio):
         for name, (_, atom) in FIELDS.items():
             value = item.values.get(name, "").strip()
             if name in item.locks or not value:
+                continue
+            if atom == RATING_ATOM:
+                # An unchanged rating keeps the file's own value, with its rating system and code.
+                if value != item.existing.get(name, "").strip():
+                    audio.tags[atom] = [MP4FreeForm(rating_tag(value, item.values.get("content_rating_country"), item.kind))]
                 continue
             audio.tags[atom] = [int(value) if name in NUMERIC_FIELDS else value]
         if not item.lock_artwork:

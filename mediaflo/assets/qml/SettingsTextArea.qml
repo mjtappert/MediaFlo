@@ -5,11 +5,10 @@ Rectangle {
     id: root
     property string text: ""
     property string placeholder: ""
-    property bool enabled: true
     property int preferredHeight: 80
     signal edited(string value)
     implicitHeight: preferredHeight
-    radius: 8
+    radius: 8 * theme.corner
     color: theme.window
     border.width: input.activeFocus ? 1 : 0
     border.color: theme.accent

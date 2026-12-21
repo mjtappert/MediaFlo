@@ -28,7 +28,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 40
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.sunken
             border.width: 1
             border.color: search.activeFocus ? theme.accent : theme.border
@@ -80,7 +80,7 @@ Rectangle {
                 required property int index
                 width: list.width - bar.implicitWidth
                 implicitHeight: 34
-                radius: 6
+                radius: 6 * theme.corner
                 color: ListView.isCurrentItem ? theme.selected : hover.hovered ? theme.panel : "transparent"
                 HoverHandler { id: hover }
                 TapHandler {

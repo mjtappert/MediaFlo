@@ -6,7 +6,7 @@ Rectangle {
     property string details: ""
     readonly property color tint: theme[level] || theme.muted
     implicitHeight: body.implicitHeight + 18
-    radius: 9
+    radius: 9 * theme.corner
     color: Qt.rgba(tint.r, tint.g, tint.b, 0.14)
     border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.34)
     Rectangle { width: 4; height: parent.height; radius: 2; color: parent.tint }

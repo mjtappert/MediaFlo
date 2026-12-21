@@ -2,7 +2,7 @@
 far through it, the whole job's progress, the time taken and left, and the jobs waiting their turn. It follows the
 theme through the app style sheet (QFrame#flyout and the flyout* names)."""
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
 
@@ -75,15 +75,15 @@ def rule():
 
 
 class QueueFlyout(QWidget):
-    """Shown while the pointer is over any of the widgets given to `watch`, or over the card itself; updated with
-    `show_queue`. Clicking the card or a watched widget opens the menu of `menu_button`."""
+    """Shown while the pointer is over the write queue in the status line (reported with `hover`), or over the card
+    itself; updated with `show_queue`. Clicking the card calls `open_menu`."""
 
-    def __init__(self, parent, menu_button):
+    def __init__(self, parent, open_menu):
         super().__init__(parent, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.anchors = []
-        self.menu_button = menu_button
+        self.anchor = QRect()
+        self.open_menu = open_menu
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -136,24 +136,14 @@ class QueueFlyout(QWidget):
         self.hide_timer.setInterval(400)
         self.hide_timer.timeout.connect(self.hide)
 
-    def watch(self, *widgets):
-        for widget in widgets:
-            widget.installEventFilter(self)
-            widget.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.anchors.append(widget)
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.Enter and watched.isVisible():
+    def hover(self, inside, anchor):
+        """The pointer moved onto (`inside`) or off the queue, whose global QRect is `anchor`."""
+        if inside:
+            self.anchor = QRect(anchor)
             self.hide_timer.stop()
             self.popup()
-        elif event.type() == QEvent.Type.Leave:
+        else:
             self.hide_timer.start()
-        elif event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-            self.hide()
-            if watched is not self.menu_button:
-                self.open_menu()
-                return True
-        return False
 
     def enterEvent(self, event):
         self.hide_timer.stop()
@@ -169,10 +159,6 @@ class QueueFlyout(QWidget):
             self.open_menu()
         super().mousePressEvent(event)
 
-    def open_menu(self):
-        if self.menu_button.isVisible():
-            self.menu_button.showMenu()
-
     def popup(self):
         if not self.parent().jobs.active:
             return
@@ -182,13 +168,13 @@ class QueueFlyout(QWidget):
         self.show()
 
     def place(self):
-        """Open above the status bar, with its right edge at the queue button's, and keep it on the screen."""
-        anchor = next((widget for widget in reversed(self.anchors) if widget.isVisible()), None)
-        if anchor is None:
+        """Open above the status line, with its right edge at the queue's, and keep it on the screen."""
+        anchor = self.anchor
+        if anchor.isNull():
             return
-        corner = anchor.mapToGlobal(QPoint(anchor.width(), 0))
+        corner = QPoint(anchor.x() + anchor.width(), anchor.y())
         position = QPoint(corner.x() - self.width(), corner.y() - self.height() - 8)
-        screen = (anchor.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        screen = (QGuiApplication.screenAt(corner) or self.parent().screen() or QGuiApplication.primaryScreen()).availableGeometry()
         position.setX(max(screen.left() + 8, min(position.x(), screen.right() - self.width() - 8)))
         position.setY(max(screen.top() + 8, position.y()))
         self.move(position)

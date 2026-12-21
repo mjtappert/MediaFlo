@@ -35,7 +35,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitWidth: 112
         implicitHeight: 36
-        radius: 8
+        radius: 8 * theme.corner
         color: theme.window
         border.width: input.activeFocus ? 1 : 0
         border.color: theme.accent
@@ -87,7 +87,7 @@ ColumnLayout {
         Layout.preferredWidth: 28
         Layout.fillHeight: true
         enabled: current + delta >= root.minimum && current + delta <= root.maximum
-        radius: 5
+        radius: 5 * theme.corner
         color: pointer.containsMouse && enabled ? theme.raised : "transparent"
         Text {
             anchors.centerIn: parent

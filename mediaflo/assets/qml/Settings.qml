@@ -5,9 +5,9 @@ import QtQuick.Controls
 Item {
     id: root
     objectName: "settingsRoot"
-    property var state: settings.state
-    property int currentPage: state.page
-    property var current: state.pages.length ? state.pages[currentPage] : ({})
+    property var ui: settings.state
+    property int currentPage: ui.page
+    property var current: ui.pages.length ? ui.pages[currentPage] : ({})
 
     RowLayout {
         anchors.fill: parent
@@ -36,14 +36,14 @@ Item {
                     Layout.fillHeight: true
                     spacing: 3
                     Repeater {
-                        model: root.state.pages
+                        model: root.ui.pages
                         delegate: Rectangle {
                             objectName: "settingsNavItem"
                             required property var modelData
                             required property int index
                             width: parent.width
                             height: 36
-                            radius: 8
+                            radius: 8 * theme.corner
                             color: index === root.currentPage ? theme.selected : (hover.containsMouse ? theme.raised : "transparent")
                             Text {
                                 anchors { fill: parent; leftMargin: 11; rightMargin: 8 }
@@ -128,7 +128,7 @@ Item {
                             Layout.leftMargin: 18
                             Layout.rightMargin: 18
                             implicitHeight: cardContent.implicitHeight + 30
-                            radius: 14
+                            radius: 14 * theme.corner
                             color: theme.panel
                             border.color: theme.border
 
@@ -254,7 +254,7 @@ Item {
                                                 objectName: "settingsShortcutKeycap"
                                                 Layout.preferredWidth: pairKey.implicitWidth + 18
                                                 Layout.preferredHeight: 28
-                                                radius: 7
+                                                radius: 7 * theme.corner
                                                 color: theme.raised
                                                 border.color: theme.border
                                                 Text {

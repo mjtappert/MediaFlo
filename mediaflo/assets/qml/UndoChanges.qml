@@ -34,7 +34,7 @@ DialogPage {
             SplitView.preferredWidth: 440
             SplitView.minimumWidth: 300
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
 
             ColumnLayout {
@@ -108,7 +108,7 @@ DialogPage {
                             color: row.current ? theme.selected : rowHover.hovered ? theme.panel : "transparent"
                             border.width: row.current ? 1 : 0
                             border.color: theme.accent
-                            radius: 6
+                            radius: 6 * theme.corner
                             HoverHandler { id: rowHover }
                             TapHandler {
                                 onTapped: { dialog.select(row.index); changeList.forceActiveFocus() }
@@ -171,7 +171,7 @@ DialogPage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: theme.panel
-                radius: 10
+                radius: 10 * theme.corner
                 border.color: theme.border
 
                 ColumnLayout {

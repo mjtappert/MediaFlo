@@ -18,6 +18,7 @@ def _common(root, item):
     for genre in (values.get("genre") or "").split(","):
         _text(root, "genre", genre.strip())
     _text(root, "studio", values.get("network"))
+    _text(root, "mpaa", values.get("content_rating"))
     if item.tmdb_id:
         unique = ET.SubElement(root, "uniqueid", type=item.match_source or "tmdb", default="true")
         unique.text = str(item.tmdb_id)

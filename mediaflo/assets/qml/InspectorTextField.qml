@@ -4,20 +4,20 @@ Rectangle {
     id: root
     property string text: ""
     property string placeholder: ""
-    property bool enabled: true
     property bool echoMode: false
     property int preferredHeight: 36
+    property int rightInset: 0
     signal accepted(string value)
     signal submitted(string value)
     implicitHeight: preferredHeight
-    radius: 8
+    radius: 8 * theme.corner
     color: theme.window
     border.width: input.activeFocus ? 1 : 0
     border.color: theme.accent
     opacity: enabled ? 1 : 0.48
     TextInput {
         id: input
-        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+        anchors { fill: parent; leftMargin: 10; rightMargin: 10 + root.rightInset }
         text: root.text
         color: theme.text
         font.pixelSize: 13

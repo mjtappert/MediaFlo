@@ -14,6 +14,8 @@ SCRATCH = tempfile.mkdtemp(prefix="mediaflo-tests-")
 atexit.register(shutil.rmtree, SCRATCH, True)
 os.environ["XDG_CONFIG_HOME"] = os.path.join(SCRATCH, "config")
 os.environ["XDG_DATA_HOME"] = os.path.join(SCRATCH, "data")
+# The desktop's window rounding would otherwise reshape the corners the UI tests click and measure.
+os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
 
 from PySide6.QtCore import QSettings  # noqa: E402
 

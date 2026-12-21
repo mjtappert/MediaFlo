@@ -23,7 +23,7 @@ Item {
     Rectangle {
         id: box
         width: 18; height: 18
-        radius: root.round ? 9 : 5
+        radius: root.round ? 9 : 5 * theme.corner
         anchors.verticalCenter: parent.verticalCenter
         color: root.checked && !root.round ? theme.accent : theme.window
         border.width: root.activeFocus ? 2 : root.checked && !root.round ? 0 : 1

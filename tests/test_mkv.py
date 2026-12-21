@@ -118,9 +118,11 @@ class MkvToolNixTests(unittest.TestCase):
         image = self.folder / "cover.png"
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=32x48:d=0.1", "-frames:v", "1", "-y", str(image)], check=True)
         artwork = image.read_bytes()
-        mkv.write_mkv(video, {"title": "Pilot", "series": "Show", "season": "1", "episode": "2"}, artwork=artwork, artwork_type="png")
+        mkv.write_mkv(video, {"title": "Pilot", "series": "Show", "season": "1", "episode": "2", "content_rating": "TV-14"},
+                      artwork=artwork, artwork_type="png")
         values, _, has_cover, cover = mkv.read_mkv(video)
-        self.assertEqual((values["title"], values["series"], values["season"], values["episode"]), ("Pilot", "Show", "1", "2"))
+        self.assertEqual((values["title"], values["series"], values["season"], values["episode"], values["content_rating"]),
+                         ("Pilot", "Show", "1", "2", "TV-14"))
         self.assertTrue(has_cover)
         self.assertEqual(cover, artwork)
         mkv.restore_mkv(video, {"title": "Old title"}, False, None)

@@ -18,7 +18,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: form.implicitHeight + 28
-            radius: 14
+            radius: 14 * theme.corner
             color: theme.panel
             border.color: theme.border
 
@@ -36,7 +36,7 @@ DialogPage {
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 36
-                        radius: 8
+                        radius: 8 * theme.corner
                         color: theme.window
                         border.width: pattern.activeFocus ? 1 : 0
                         border.color: theme.accent
@@ -162,7 +162,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: orderRow.implicitHeight + 16
-            radius: 12
+            radius: 12 * theme.corner
             color: theme.panel
             border.color: theme.border
 
@@ -204,7 +204,7 @@ DialogPage {
             Layout.fillHeight: true
             Layout.minimumHeight: 120
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
 
             ColumnLayout {
@@ -262,7 +262,7 @@ DialogPage {
                         readonly property bool current: ListView.isCurrentItem
                         width: files.width - filesBar.implicitWidth
                         implicitHeight: 36
-                        radius: 6
+                        radius: 6 * theme.corner
                         color: current ? theme.selected : rowMouse.containsMouse ? theme.panel : "transparent"
                         border.width: current ? 1 : 0
                         border.color: theme.accent

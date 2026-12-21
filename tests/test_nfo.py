@@ -23,24 +23,28 @@ class NfoTests(unittest.TestCase):
 
     def test_movie_nfo_has_title_year_plot_genres_and_tmdb_id(self):
         item = Item(path=self.folder / "Dune.mp4", kind="movie", match_source="tmdb", tmdb_id=438631,
-                    values={"title": "Dune", "date": "2021-10-22", "description": "Desert planet.", "genre": "Science Fiction, Adventure"})
+                    values={"title": "Dune", "date": "2021-10-22", "description": "Desert planet.", "genre": "Science Fiction, Adventure",
+                            "content_rating": "PG-13"})
         root = ET.fromstring(build_nfo(item))
         self.assertEqual(root.tag, "movie")
         self.assertEqual(root.findtext("title"), "Dune")
         self.assertEqual(root.findtext("year"), "2021")
         self.assertEqual(root.findtext("plot"), "Desert planet.")
+        self.assertEqual(root.findtext("mpaa"), "PG-13")
         self.assertEqual([genre.text for genre in root.findall("genre")], ["Science Fiction", "Adventure"])
         unique = root.find("uniqueid")
         self.assertEqual((unique.get("type"), unique.get("default"), unique.text), ("tmdb", "true", "438631"))
 
     def test_episode_nfo_has_season_episode_and_show(self):
         item = Item(path=self.folder / "Show - S01E02.mp4", kind="tv", season=1, episode=2, match_source="tvmaze", tmdb_id=9,
-                    values={"title": "Pilot", "series": "Show", "date": "2020-01-02", "network": "HBO"})
+                    values={"title": "Pilot", "series": "Show", "date": "2020-01-02", "network": "HBO",
+                            "content_rating": "TV-MA"})
         root = ET.fromstring(build_nfo(item))
         self.assertEqual(root.tag, "episodedetails")
         self.assertEqual((root.findtext("showtitle"), root.findtext("season"), root.findtext("episode")), ("Show", "1", "2"))
         self.assertEqual(root.findtext("aired"), "2020-01-02")
         self.assertEqual(root.findtext("studio"), "HBO")
+        self.assertEqual(root.findtext("mpaa"), "TV-MA")
         self.assertEqual(root.find("uniqueid").get("type"), "tvmaze")
 
     def test_special_characters_are_escaped(self):

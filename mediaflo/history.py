@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from mutagen.mp4 import MP4Cover
+from mutagen.mp4 import MP4Cover, MP4FreeForm
 
-from .core import FIELDS
+from .core import FIELDS, RATING_ATOM, rating_tag
 from .i18n import tr
 from .fileops import move_file
 from .inplace import write_tags_safely
@@ -62,7 +62,8 @@ class History:
             entries.append({"original": log["original"], "current": log["current"], "renames": log["renames"],
                             "created": log["created"], "replaced": replaced, "deleted": log.get("deleted", []), "tags": log["tags"],
                             "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file,
-                            "tracks": {str(index): fields for index, fields in (log.get("tracks") or {}).items()}})
+                            "tracks": {str(index): fields for index, fields in (log.get("tracks") or {}).items()},
+                            "track_order": list(log.get("track_order") or [])})
         batches = self.batches()
         batch = {"id": uuid.uuid4().hex, "time": datetime.now().isoformat(timespec="seconds"),
                  "description": description, "entries": entries}
@@ -188,6 +189,8 @@ def undo_steps(entry):
         steps.append((tr("Put back its earlier cover art") if entry.get("had_artwork") else tr("Remove its cover art, as it had none before"), False))
     if entry.get("tracks"):
         steps.append((tr("Put back the earlier languages, flags, and names of its audio and subtitle tracks"), False))
+    if entry.get("track_order"):
+        steps.append((tr("Put back the earlier order of its tracks"), False))
     for old, new in reversed(entry.get("renames", [])):
         old_path, new_path = Path(old), Path(new)
         if new_path.parent == old_path.parent:
@@ -239,6 +242,12 @@ def undo_entry(entry, backup_folder=None, keep_fast_start=True):
             edit_tracks(current, {int(index): fields for index, fields in entry["tracks"].items()})
         except Exception as error:
             problems.append(tr("Could not put back the tracks of {v0}: {v1}").format(v0=current.name, v1=error))
+    if current.exists() and entry.get("track_order"):
+        from .audio_tracks import reorder_mkv_tracks
+        try:
+            reorder_mkv_tracks(current, entry["track_order"])
+        except Exception as error:
+            problems.append(tr("Could not put back the track order of {v0}: {v1}").format(v0=current.name, v1=error))
     for old, new in reversed(entry["renames"]):
         new_path, old_path = Path(new), Path(old)
         if new_path.exists() and not old_path.exists():
@@ -264,7 +273,11 @@ def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
         for name, (_, atom) in FIELDS.items():
             if name in entry["tags"]:
                 value = entry["tags"][name]
-                tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
+                if atom == RATING_ATOM:
+                    raw = entry["tags"].get("content_rating_tag")
+                    tags.tags[atom] = [MP4FreeForm(raw.encode() if raw else rating_tag(value, "US", "movie"))]
+                else:
+                    tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
             else:
                 tags.tags.pop(atom, None)
         if entry.get("had_artwork") and entry.get("artwork_file") and Path(entry["artwork_file"]).exists():

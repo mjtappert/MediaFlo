@@ -21,7 +21,7 @@ DialogPage {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         implicitHeight: form.implicitHeight + 28
         height: implicitHeight
-        radius: 14
+        radius: 14 * theme.corner
         color: theme.panel
         border.color: theme.border
 
@@ -49,7 +49,7 @@ DialogPage {
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 36
-                        radius: 8
+                        radius: 8 * theme.corner
                         color: theme.window
                         border.width: input.activeFocus ? 1 : 0
                         border.color: theme.accent

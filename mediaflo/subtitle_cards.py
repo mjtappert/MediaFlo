@@ -22,6 +22,10 @@ def content_level(entry):
     return max((level for level, _ in entry.issues), key=CONCERN_ORDER.get, default="")
 
 
+def content_message(entry):
+    return max(entry.issues, key=lambda issue: CONCERN_ORDER[issue[0]], default=("", ""))[1]
+
+
 def card_state(entry):
     """(level, badge, outcome) for one subtitle: how it looks, its one-word state, and what Apply will do to it."""
     content = content_level(entry)
@@ -60,8 +64,11 @@ def summary_state(entries):
         return "red", headline, counts
     if checks:
         level = max((state for state in states if state in ("red", "orange", "yellow")), key=CONCERN_ORDER.get)
-        return level, plural(checks, "Ready to apply, but {v0} subtitle should be checked.",
-                             "Ready to apply, but {v0} subtitles should be checked.").format(v0=checks), counts
+        issue = max((issue for entry in entries if card_state(entry)[0] in ("red", "orange", "yellow")
+                     for issue in entry.issues), key=lambda value: CONCERN_ORDER[value[0]], default=("", ""))[1]
+        headline = issue or plural(checks, "Ready to apply, but {v0} subtitle should be checked.",
+                                   "Ready to apply, but {v0} subtitles should be checked.").format(v0=checks)
+        return level, headline, counts
     if not renamed and not ready:
         return "muted", plural(total, "The linked subtitle will not be renamed.", "None of the {v0} linked subtitles will be renamed.").format(v0=total), counts
     return "ready", plural(total, "The linked subtitle is ready.", "All {v0} linked subtitles are ready.").format(v0=total), counts
@@ -72,9 +79,13 @@ def own_summary_state(entry):
     if entry.blocking:
         return "red", tr("This subtitle is not applied until its language is set."), ""
     level = card_state(entry)[0]
+    outcome = card_state(entry)[2]
+    issue = content_message(entry)
+    if issue:
+        return level, issue, outcome
     if entry.destination == entry.path:
         return level, tr("This subtitle's name is already right."), ""
-    return level, tr("This subtitle is renamed on its own, not with a video."), "→ " + entry.destination.name
+    return level, tr("This subtitle is renamed on its own, not with a video."), outcome
 
 
 class SubtitleCard(QFrame):
@@ -113,6 +124,7 @@ class SubtitleCard(QFrame):
         layout.addWidget(self.outcome)
 
         self.notes = []
+        self.note_levels = []
         if entry.blocking:
             fix = "" if entry.ambiguous else " " + tr("Choose its language below to fix it.")
             self.add_note("red", entry.message.rstrip(".") + "." + fix)
@@ -176,6 +188,7 @@ class SubtitleCard(QFrame):
         else:
             note.setObjectName("hint")
         self.notes.append(note)
+        self.note_levels.append(level)
         self.layout().addWidget(note)
 
     def text(self):

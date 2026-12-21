@@ -17,7 +17,7 @@ DialogPage {
             Layout.fillWidth: true
             Layout.maximumWidth: 480
             Layout.preferredHeight: width * 9 / 16
-            radius: 10
+            radius: 10 * theme.corner
             color: theme.sunken
             border.color: theme.border
             clip: true
@@ -70,12 +70,12 @@ DialogPage {
                     height: 4
                     radius: 2
                     color: theme.border
-                    Rectangle { width: slider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.accent }
+                    Rectangle { width: slider.visualPosition * parent.width; height: parent.height; radius: 2 * theme.corner; color: theme.accent }
                 }
                 handle: Rectangle {
                     x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
                     y: slider.topPadding + slider.availableHeight / 2 - height / 2
-                    width: 18; height: 18; radius: 9
+                    width: 18; height: 18; radius: theme.corner > 0 ? 9 : 2
                     color: slider.pressed ? theme.accent : theme.raised
                     border.color: slider.activeFocus ? theme.accent : theme.border
                     border.width: slider.activeFocus ? 2 : 1
@@ -99,7 +99,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 52
-            radius: 12
+            radius: 12 * theme.corner
             color: theme.panel
             border.color: theme.border
             visible: scopes.length > 1

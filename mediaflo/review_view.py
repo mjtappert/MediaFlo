@@ -4,7 +4,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtGui import QCursor, QPixmap
 from PySide6.QtWidgets import QTextEdit
 
-from .core import FIELDS, SOURCE_NAMES
+from .core import FIELDS, SOURCE_NAMES, sidecar_kind
 from .i18n import tr
 from .ui_helpers import match_url
 
@@ -59,8 +59,8 @@ class ReviewBridge(QObject):
 
         source = SOURCE_NAMES.get(item.match_source, "")
         groups = {"title": "details", "date": "details", "description": "details", "genre": "details",
-                  "series": "episode", "season": "episode", "episode": "episode", "episode_id": "episode",
-                  "network": "episode"}
+                  "content_rating": "details", "series": "episode", "season": "episode", "episode": "episode",
+                  "episode_id": "episode", "network": "episode"}
         fields = []
         for key, (label, _) in FIELDS.items():
             editor = w.editors[key]
@@ -90,11 +90,15 @@ class ReviewBridge(QObject):
             entry = card.entry
             subtitle_rows.append({
                 "index": index, "name": entry.path.name, "badge": card.badge.text(), "level": card.level,
-                "outcome": card.outcome.text(), "notes": [note.text() for note in card.notes],
+                "outcome": card.outcome.text(),
+                "notes": [{"text": note.text(), "level": level} for note, level in zip(card.notes, card.note_levels)],
                 "language": card.language.currentText(), "detected": entry.detected_language or "",
                 "captions": card.captions.isChecked(), "forced": card.forced.isChecked(),
                 "manual": bool(card.manual), "blocking": entry.blocking,
                 "ambiguous": entry.ambiguous,
+                "problem": card.level in ("red", "orange", "yellow"),
+                "canExclude": not sidecar_kind(item.path),
+                "excludeLabel": tr("Don't link this subtitle"), "trashLabel": tr("Move to trash"),
             })
 
         values = item.values
@@ -127,6 +131,10 @@ class ReviewBridge(QObject):
                 "banner": self.banner(w.metadata_banner), "filename": w.filename.text(),
                 "filenameNote": w.filename_note.text(), "fields": fields,
                 "episodeVisible": not w.episode_card.isHidden(),
+                "anyReset": any(field["reset"] for field in fields),
+                "canKeep": any(field["lockEnabled"] for field in fields),
+                "allKept": any(field["lockEnabled"] for field in fields)
+                and all(field["locked"] for field in fields if field["lockEnabled"]),
             },
             "artwork": {
                 "banner": self.banner(w.artwork_banner), "preview": self.image("artwork-preview", artwork),
@@ -213,9 +221,25 @@ class ReviewBridge(QObject):
         self.window.update_field_states()
         self.sync()
 
+    @Slot(bool)
+    def setAllLocked(self, checked):
+        for lock in self.window.locks.values():
+            if lock.isEnabled():
+                lock.setChecked(checked)
+        self.window.update_field_states()
+        self.sync()
+
     @Slot(str)
     def resetField(self, key):
         self.window.reset_field(key)
+        self.sync()
+
+    @Slot()
+    def resetAllFields(self):
+        for key, button in self.window.reset_buttons.items():
+            if button.isEnabled():
+                self.window.reset_field(key)
+        self.window.update_field_states()
         self.sync()
 
     @Slot(str)
@@ -301,6 +325,14 @@ class ReviewBridge(QObject):
             self.window.override_subtitle(entry, forced=value.lower() == "true")
         elif key == "reset":
             self.window.override_subtitle(entry, language="", captions=entry.detected_captions, forced=entry.detected_forced)
+
+    @Slot(int)
+    def excludeSubtitle(self, index):
+        self.window.exclude_subtitle(index)
+
+    @Slot(int)
+    def trashSubtitle(self, index):
+        self.window.trash_subtitle(index)
 
     @Slot()
     def showProperties(self):

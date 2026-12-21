@@ -7,7 +7,6 @@ Item {
     property string label: ""
     property string key: ""
     property var options: []
-    property bool enabled: true
     readonly property bool popupOpen: menu.visible
     readonly property real popupX: menu.x
     readonly property real popupY: menu.y
@@ -25,7 +24,7 @@ Item {
         implicitHeight: 34
         width: implicitWidth
         height: implicitHeight
-        radius: 8
+        radius: 8 * theme.corner
         color: pointer.containsMouse ? theme.raised : "transparent"
         border.width: 1
         border.color: theme.border
@@ -90,7 +89,7 @@ Item {
                 ? origin.y + 2 : Math.max(0, top - height - 2)
         }
         background: Rectangle {
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.raised
             border.color: theme.border
         }
@@ -106,7 +105,7 @@ Item {
                 height: 34
                 Rectangle {
                     anchors.fill: parent
-                    radius: 6
+                    radius: 6 * theme.corner
                     color: pointer.containsMouse ? theme.panel : "transparent"
                 }
                 Text {

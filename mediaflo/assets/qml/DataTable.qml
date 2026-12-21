@@ -38,7 +38,7 @@ Rectangle {
     }
 
     color: theme.sunken
-    radius: 10
+    radius: 10 * theme.corner
     border.color: theme.border
     implicitHeight: 200
 
@@ -98,7 +98,7 @@ Rectangle {
                 color: current ? theme.selected : rowHover.hovered ? theme.panel : "transparent"
                 border.width: current ? 1 : 0
                 border.color: theme.accent
-                radius: 6
+                radius: 6 * theme.corner
                 HoverHandler { id: rowHover }
                 TapHandler {
                     enabled: table.selectable
@@ -129,7 +129,7 @@ Rectangle {
                                 implicitWidth: Math.min(cell.width, pillText.implicitWidth + 18)
                                 implicitHeight: pillText.implicitHeight + 6
                                 width: implicitWidth
-                                radius: height / 2
+                                radius: theme.corner > 0 ? height / 2 : 2
                                 color: Qt.rgba(tint.r, tint.g, tint.b, 0.18)
                                 border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.5)
                                 Text {

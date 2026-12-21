@@ -26,7 +26,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: form.implicitHeight + 28
-            radius: 14
+            radius: 14 * theme.corner
             color: theme.panel
             border.color: theme.border
 

@@ -15,7 +15,7 @@ Item {
         id: gridPanel
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
         width: parent.width * 0.6
-        radius: 12
+        radius: 12 * theme.corner
         color: theme.panel
         border.color: theme.border
 
@@ -52,7 +52,7 @@ Item {
                     id: card
                     anchors.fill: parent
                     anchors.margins: 6
-                    radius: 10
+                    radius: 10 * theme.corner
                     color: cell.current ? theme.selected : (mouse.containsMouse ? theme.raised : "transparent")
                     border.width: cell.current ? 2 : 0
                     border.color: theme.accent
@@ -65,14 +65,14 @@ Item {
                         anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 8 }
                         width: parent.width - 16
                         height: 150
-                        radius: 8
+                        radius: 8 * theme.corner
                         color: theme.raised
                         clip: true
 
                         // A soft pulse while the thumbnail downloads.
                         Rectangle {
                             anchors.fill: parent
-                            radius: 8
+                            radius: 8 * theme.corner
                             color: theme.border
                             visible: thumbImage.status !== Image.Ready
                             SequentialAnimation on opacity {
@@ -109,7 +109,7 @@ Item {
                         anchors { top: sizeText.bottom; topMargin: 5; horizontalCenter: parent.horizontalCenter }
                         height: languageText.implicitHeight + 4
                         width: languageText.implicitWidth + 14
-                        radius: height / 2
+                        radius: theme.corner > 0 ? height / 2 : 2
                         color: cell.current ? theme.accent : theme.raised
                         Text {
                             id: languageText
@@ -149,7 +149,7 @@ Item {
     Rectangle {
         id: previewPanel
         anchors { left: gridPanel.right; leftMargin: 16; right: parent.right; top: parent.top; bottom: parent.bottom }
-        radius: 12
+        radius: 12 * theme.corner
         color: theme.panel
         border.color: theme.border
 

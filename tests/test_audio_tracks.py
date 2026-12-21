@@ -14,7 +14,7 @@ from mutagen.mp4 import MP4, MP4Cover
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mediaflo import audio_tracks
-from mediaflo.dialogs import AudioLanguagesDialog, AudioTracksDialog, CommandPalette, SubtitleTracksDialog, TrackNamesDialog
+from mediaflo.dialogs import AudioLanguagesDialog, AudioTracksDialog, CommandPalette, SubtitleTracksDialog, TrackNamesDialog, TrackOrderDialog
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.mkv import tool as mkv_tool
 from mediaflo.properties import probe_media
@@ -80,6 +80,14 @@ class CommandTests(unittest.TestCase):
         command = audio_tracks.mkvmerge_command("mkvmerge", "in.mkv", "out.mkv", [2, 4], 4, data)
         self.assertEqual(command[command.index("--audio-tracks") + 1], "2,3")
         self.assertEqual([command[number + 1] for number, part in enumerate(command) if part == "--default-track-flag"], ["2:0", "3:1"])
+
+    def test_track_order_command_lists_every_track_and_rejects_incomplete_orders(self):
+        data = {"streams": [stream(0, "video"), stream(1, "audio"), stream(2, "subtitle"),
+                            stream(3, "video", disposition={"attached_pic": 1}, tags={"filename": "cover.jpg"})]}
+        command = audio_tracks.mkvmerge_order_command("mkvmerge", "in.mkv", "out.mkv", data, [2, 0, 1])
+        self.assertEqual(command[command.index("--track-order") + 1], "0:2,0:0,0:1")
+        with self.assertRaisesRegex(RuntimeError, "every track exactly once"):
+            audio_tracks.mkvmerge_order_command("mkvmerge", "in.mkv", "out.mkv", data, [2, 0])
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and ffmpeg_executable(), "FFmpeg is needed")
@@ -226,6 +234,50 @@ class AudioLanguageTests(unittest.TestCase):
         kind = audio_tracks.track_kind
         self.assertEqual(audio_tracks.plan_languages([aac, ac3], {kind(aac): "eng", kind(ac3): "spa"}), ({2: "spa"}, ""))
         self.assertEqual(audio_tracks.plan_languages([aac], {kind(ac3): "spa"})[0], {})
+
+
+@unittest.skipUnless(mkv_tool("mkvmerge") and shutil.which("ffmpeg") and ffmpeg_executable(), "MKVToolNix and FFmpeg are needed")
+class MkvTrackOrderTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    def test_tracks_can_be_reordered_and_undo_restores_the_original_order_and_attachments(self):
+        source = make_video(self.folder / "source.mkv", ["-metadata", "title=Pilot"])
+        cover = self.folder / "cover.jpg"
+        cover.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 64)
+        video = self.folder / "movie.mkv"
+        subprocess.run([mkv_tool("mkvmerge"), "-q", "--title", "Pilot", "-o", str(video), "--attachment-name", "cover.jpg",
+                        "--attachment-mime-type", "image/jpeg", "--attach-file", str(cover), str(source)], check=True)
+        original = probe_media(video)
+        before = [(track["codec_type"], track.get("codec_name")) for track in audio_tracks.mkv_track_streams(original)]
+        progress = []
+
+        undo_order = audio_tracks.reorder_mkv_tracks(video, [2, 0, 1], progress.append)
+        reordered = probe_media(video)
+        self.assertEqual(undo_order, [1, 2, 0])
+        self.assertEqual([(track["codec_type"], track.get("codec_name")) for track in audio_tracks.mkv_track_streams(reordered)],
+                         [before[index] for index in (2, 0, 1)])
+        self.assertEqual((audio_tracks.audio_tracks(reordered)[0]["title"], audio_tracks.audio_tracks(reordered)[1]["default"]),
+                         ("Surround", True))
+        self.assertEqual((reordered["format"].get("tags") or {}).get("title"), "Pilot")
+        self.assertEqual([(stream.get("tags") or {}).get("filename") for stream in reordered["streams"]
+                          if (stream.get("disposition") or {}).get("attached_pic")], ["cover.jpg"])
+        self.assertEqual(progress[-1], 100)
+
+        redo_order = audio_tracks.reorder_mkv_tracks(video, undo_order)
+        restored = probe_media(video)
+        self.assertEqual(redo_order, [2, 0, 1])
+        self.assertEqual([(track["codec_type"], track.get("codec_name")) for track in audio_tracks.mkv_track_streams(restored)], before)
+
+    def test_cancelled_remux_leaves_the_original_and_no_temporary_copy(self):
+        source = make_video(self.folder / "source.mkv")
+        original = source.read_bytes()
+        with patch("mediaflo.audio_tracks.run_copy", side_effect=audio_tracks.Cancelled), self.assertRaises(audio_tracks.Cancelled):
+            audio_tracks.reorder_mkv_tracks(source, [2, 0, 1])
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(list(self.folder.iterdir()), [source])
 
 
 class TrackEditTests(unittest.TestCase):
@@ -386,6 +438,17 @@ class TrackDialogTests(unittest.TestCase):
         self.assertEqual(dialog.plans()[0][1], {1: {"name": ""}, 2: {"name": ""}})
         self.assertEqual(dialog.plans()[1][1], {})
         self.assertTrue(dialog.state["canChange"])
+
+    def test_track_order_dialog_moves_tracks_and_enables_apply_only_when_changed(self):
+        dialog = TrackOrderDialog("movie.mkv", [(0, "Video · H264"), (1, "Audio · AAC"), (2, "Subtitle · SRT")])
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.state["canChange"])
+        dialog.move_track(2, -1)
+        self.assertEqual(dialog.track_order(), [0, 2, 1])
+        self.assertTrue(dialog.state["canChange"])
+        dialog.move_track(1, 1)
+        self.assertEqual(dialog.track_order(), [0, 1, 2])
+        self.assertFalse(dialog.state["canChange"])
 
     def test_palette_finds_commands_with_every_typed_word(self):
         actions = [("Add files", "Ctrl+O", None), ("Match all files", "", None), ("Audio languages", "", None)]
