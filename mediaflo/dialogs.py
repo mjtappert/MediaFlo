@@ -29,7 +29,7 @@ from .inplace import fast_start as is_fast_start
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
 from .mkv import tool as mkv_tool
-from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, tool_version, track_labels
+from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, size_text, tool_version, track_labels
 from .source_logos import SourceLogo, title_url
 from .subtitle_cards import LEVEL_COLORS, tint
 from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable, bolt_pixmap
@@ -47,11 +47,11 @@ class MediaPropertiesDialog(QuickDialog):
     """What FFprobe found in a file, one card per section. `sections` holds {title, fields: [{name, value}]}, translated;
     every value can be selected and copied."""
 
-    def __init__(self, path, data, parent=None):
+    def __init__(self, path, data, parent=None, units="binary"):
         super().__init__(tr("Media properties"), parent, size=(640, 680), minimum=(460, 360))
         close_only(self)
         self.sections = []
-        for title, fields in media_property_sections(data):
+        for title, fields in media_property_sections(data, units):
             if title == "File":
                 state = is_fast_start(path)
                 if state is not None:
@@ -523,6 +523,43 @@ class TrackNamesDialog(QuickDialog):
         changing = sum(not reason for *_, reason in self.plans())
         self.set_state(summary=plural(changing, "{v0} file will change.", "{v0} files will change.").format(v0=changing) if changing
                        else tr("Type a new name, or clear one, to change the files."), canChange=bool(changing))
+
+    @Slot()
+    def change(self):
+        if self.state.get("canChange"):
+            self.accept()
+
+
+class TrackOrderDialog(QuickDialog):
+    """Choose one MKV's track order. `tracks` contains (original position, display label) pairs."""
+
+    def __init__(self, filename, tracks, parent=None):
+        super().__init__(tr("Track order"), parent, size=(720, 520), minimum=(560, 400))
+        self.tracks = [{"position": position, "label": label} for position, label in tracks]
+        self.model = RowModel(("position", "label"), self)
+        self.model.set_rows(self.tracks)
+        words = {"title": tr("Track order"), "summary": tr("Move tracks up or down to set their playback order."),
+                 "filename": filename, "up": tr("Move up"), "down": tr("Move down"),
+                 "empty": tr("This file has fewer than two tracks."), "apply": tr("Change order"), "cancel": tr("Cancel")}
+        self.update_state()
+        self.show_qml("TrackOrder", words, orderRows=self.model)
+
+    def track_order(self):
+        return [row["position"] for row in self.tracks]
+
+    @Slot(int, int)
+    def move_track(self, index, direction):
+        target = index + direction
+        if not 0 <= index < len(self.tracks) or not 0 <= target < len(self.tracks):
+            return
+        row = self.tracks.pop(index)
+        self.tracks.insert(target, row)
+        self.model.set_rows(self.tracks)
+        self.update_state()
+
+    def update_state(self):
+        changed = self.track_order() != list(range(len(self.tracks)))
+        self.set_state(canChange=changed)
 
     @Slot()
     def change(self):
@@ -1247,6 +1284,11 @@ class SettingsDialog(QDialog):
             self.interface_language.addItem(label, value)
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, tr("Takes effect the next time MediaFlo opens."))
+        self.size_units = QComboBox()
+        self.size_units.addItem(tr("GB / MB (decimal)"), "decimal")
+        self.size_units.addItem(tr("GiB / MiB (binary)"), "binary")
+        self.size_units.setCurrentIndex(self.size_units.findData(appsettings.size_units(settings)))
+        theme.add_row(tr("File sizes"), self.size_units, tr("Choose decimal or binary units for displayed file sizes."))
         background = Card(tr("In the background"))
         self.keep_in_tray = QCheckBox(tr("Keep MediaFlo running in the system tray when its window is closed"))
         self.keep_in_tray.setChecked(tray.keeps_running(settings))
@@ -1368,8 +1410,8 @@ class SettingsDialog(QDialog):
         writing.add_row(tr("In the file list"), legend, tr("Each MP4's new name shows one of these, once applied, for what the file is."))
         self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"))
         self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
-        self.write_nfo.setToolTip(tr("Saves the title, plot, and ID in an XML file beside each video."))
-        writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, and ID."))
+        self.write_nfo.setToolTip(tr("Saves the title, plot, content rating, and ID in an XML file beside each video."))
+        writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, content rating, and ID."))
         self.output_page, _ = page(tr("Save location"), tr("Where applied files go, and what is saved with them."), location, folders, writing)
         self.update_folder_example()
         self.tabs.addTab(self.output_page, tr("Save location"))
@@ -1649,7 +1691,8 @@ class SettingsDialog(QDialog):
         for code, name in COUNTRIES:
             self.metadata_country.addItem(tr(name), code)
         self.metadata_country.setCurrentIndex(max(0, self.metadata_country.findData(settings.value("metadata/country", "US", type=str))))
-        languages.add_row(tr("Country"), self.metadata_country, tr("Country affects TMDB only; TVmaze and TheTVDB do not offer languages or countries."))
+        languages.add_row(tr("Country"), self.metadata_country,
+                          tr("Country affects TMDB search results and content ratings; TVmaze and TheTVDB do not offer languages or countries."))
         self.artwork_language = QComboBox()
         self.artwork_language.addItem(tr("Any language"), "")
         self.artwork_language.addItem(tr("Textless (no words)"), TEXTLESS)
@@ -1692,7 +1735,7 @@ class SettingsDialog(QDialog):
             try:
                 changes, size = history.storage()
                 used = " " + plural(changes, "It holds {v0} change now, using {v1}.", "It holds {v0} changes now, using {v1}.").format(
-                    v0=changes, v1=QLocale(current_language()).formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat))
+                    v0=changes, v1=size_text(size, appsettings.size_units(settings)))
             except (OSError, ValueError):
                 used = ""
         undo.add_row(tr("Keep changes"), row_of(self.undo_limit, self.undo_value),

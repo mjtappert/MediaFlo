@@ -75,33 +75,35 @@ def bitrate_text(value):
         return "Unknown"
 
 
-def size_text(size):
-    """A file size such as 4.37 GiB, 734.2 MiB, or 12 KiB."""
-    if size >= 1024 ** 3:
-        return f"{size / 1024 ** 3:,.2f} GiB"
-    if size >= 1024 ** 2:
-        return f"{size / 1024 ** 2:,.1f} MiB"
-    return f"{size / 1024:,.0f} KiB"
+def size_text(size, units="binary"):
+    """A file size using binary (GiB, MiB, KiB) or decimal (GB, MB, KB) units."""
+    base = 1000 if units == "decimal" else 1024
+    labels = ("GB", "MB", "KB") if units == "decimal" else ("GiB", "MiB", "KiB")
+    if size >= base ** 3:
+        return f"{size / base ** 3:,.2f} {labels[0]}"
+    if size >= base ** 2:
+        return f"{size / base ** 2:,.1f} {labels[1]}"
+    return f"{size / base:,.0f} {labels[2]}"
 
 
-def file_size_text(path):
+def file_size_text(path, units="binary"):
     """The size of the file at `path`, or "" when it cannot be read."""
     try:
-        return size_text(os.path.getsize(path))
+        return size_text(os.path.getsize(path), units)
     except OSError:
         return ""
 
 
-def media_property_sections(data):
+def media_property_sections(data, units="binary"):
     container = data.get("format") or {}
     try:
         size = int(container.get("size"))
-        size_text = f"{size / (1024 ** 2):,.1f} MiB" if size >= 0 else "Unknown"
+        formatted_size = size_text(size, units) if size >= 0 else "Unknown"
     except (TypeError, ValueError, OverflowError):
-        size_text = "Unknown"
+        formatted_size = "Unknown"
     sections = [("File", [("Container", container.get("format_name") or "Unknown"),
                           ("Duration", duration_text(container.get("duration"))),
-                          ("Size", size_text), ("Overall bitrate", bitrate_text(container.get("bit_rate")))])]
+                          ("Size", formatted_size), ("Overall bitrate", bitrate_text(container.get("bit_rate")))])]
     counts = {"video": 0, "audio": 0, "subtitle": 0}
     for stream in data.get("streams", []):
         if not isinstance(stream, dict):

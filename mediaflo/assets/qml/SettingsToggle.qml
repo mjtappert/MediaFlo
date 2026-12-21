@@ -5,7 +5,6 @@ Item {
     id: root
     property string label: ""
     property bool checked: false
-    property bool enabled: true
     signal toggled(bool checked)
     implicitHeight: Math.max(track.height, description.implicitHeight)
     implicitWidth: row.implicitWidth
@@ -20,13 +19,13 @@ Item {
             id: track
             Layout.preferredWidth: 38
             Layout.preferredHeight: 22
-            radius: 11
+            radius: theme.corner > 0 ? 11 : 2
             color: root.checked ? theme.accent : theme.border
             Behavior on color { ColorAnimation { duration: 140 } }
             Rectangle {
                 width: 18
                 height: 18
-                radius: 9
+                radius: theme.corner > 0 ? 9 : 2
                 y: 2
                 x: root.checked ? track.width - width - 2 : 2
                 color: "#ffffff"

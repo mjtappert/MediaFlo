@@ -150,7 +150,7 @@ class FlyoutTests(unittest.TestCase):
         from PySide6.QtWidgets import QWidget
         parent = QWidget()
         self.addCleanup(parent.deleteLater)
-        flyout = QueueFlyout(parent, QWidget(parent))
+        flyout = QueueFlyout(parent, lambda: None)
         queue = JobQueue(QThreadPool.globalInstance())
         release = threading.Event()
         self.addCleanup(QThreadPool.globalInstance().waitForDone)
@@ -222,26 +222,29 @@ class WindowQueueTests(unittest.TestCase):
         self.assertEqual(self.window.target_items(), [])
         self.assertEqual(self.window.table.item(0, 4).data(PILL_ROLE), ("rename", "Writing…"))
         flyout = self.window.jobs_flyout
-        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Enter))
+        bridge = self.window.footer_view.bridge
+        bridge.sync()
+        self.assertTrue(bridge.state["jobs"]["visible"] and bridge.state["jobsProgress"]["visible"])
+        bridge.hoverJobs(True, 600, 40, 120, 22)
         self.assertTrue(flyout.isVisible())
         self.assertEqual((flyout.title.text(), flyout.file.text()), ("Remove audio tracks from 1 file", "e01.mp4"))
         self.assertEqual((flyout.file_count.text(), flyout.file_state.text(), flyout.file_bar.value()), ("File 1 of 2", "40% copied", 40))
         self.assertEqual((flyout.job_percent.text(), flyout.job_bar.value(), flyout.job_bar.maximum()), ("25%", 1, 4))
         self.assertTrue(flyout.elapsed.text().startswith("Running for"))
         self.assertFalse(flyout.waiting.isVisibleTo(flyout))
-        QApplication.sendEvent(self.window.jobs_progress, QEvent(QEvent.Type.Leave))
+        bridge.hoverJobs(False, 600, 40, 120, 22)
         QApplication.sendEvent(flyout, QEvent(QEvent.Type.Enter))
         time.sleep(0.5)
         self.app.processEvents()
         self.assertTrue(flyout.isVisible(), "the card stays open while the pointer is over it")
         QApplication.sendEvent(flyout, QEvent(QEvent.Type.Leave))
         self.assertTrue(wait_until(lambda: not flyout.isVisible()))
-        with patch.object(self.window.jobs_button, "showMenu") as show_menu:
-            for target in (self.window.jobs_progress, flyout):
-                press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 3), QPointF(5, 3), Qt.MouseButton.LeftButton,
-                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-                QApplication.sendEvent(target, press)
-        self.assertEqual(show_menu.call_count, 2)
+        with patch.object(self.window.jobs_menu, "popup") as popup:
+            bridge.openJobs(600, 40, 120, 22)
+            press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 3), QPointF(5, 3), Qt.MouseButton.LeftButton,
+                                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(flyout, press)
+        self.assertEqual(popup.call_count, 2)
         self.assertIn("Remove audio tracks from 1 file", self.window.jobs_button.text())
 
         self.select(1)
@@ -255,6 +258,8 @@ class WindowQueueTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not self.window.jobs.active))
         self.assertEqual(results, ["done"])
         self.assertFalse(self.window.jobs_button.isVisible())
+        self.window.footer_view.bridge.sync()
+        self.assertFalse(self.window.footer_view.bridge.state["jobs"]["visible"])
         self.assertEqual(self.window.items[1].filename, "Edited.mp4")
         self.select(0)
         self.assertTrue(self.window.details.isEnabled())

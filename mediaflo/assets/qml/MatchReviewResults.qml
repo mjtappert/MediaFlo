@@ -3,16 +3,17 @@ import QtQuick.Controls
 
 // The results for the selected file in the match review: "Leave unchanged" first, then each result as a card with its
 // poster, title, source, overview, and how closely it matches. Python fills `results` (title, detail, overview, level,
-// pill, poster, leave) and keeps currentIndex; picked(index) reports a click or arrow key.
+// pill, poster, leave) and keeps currentIndex; picked(index) reports a click or arrow key, activated(index) a double-click.
 FocusScope {
     id: root
     signal picked(int index)
+    signal activated(int index)
     property alias currentIndex: list.currentIndex
     property alias count: list.count
 
     Rectangle {
         anchors.fill: parent
-        radius: 12
+        radius: 12 * theme.corner
         color: theme.sunken
         border.color: list.activeFocus ? theme.accent : theme.border
     }
@@ -38,7 +39,7 @@ FocusScope {
         FastWheel { flickable: list }
 
         highlight: Rectangle {
-            radius: 10
+            radius: 10 * theme.corner
             color: theme.selected
             border.width: 2
             border.color: theme.accent
@@ -46,6 +47,7 @@ FocusScope {
 
         delegate: Item {
             id: card
+            objectName: "matchResult" + index
             required property int index
             required property string title
             required property string detail
@@ -60,7 +62,7 @@ FocusScope {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 10
+                radius: 10 * theme.corner
                 color: mouse.containsMouse && !card.current ? theme.raised : "transparent"
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
@@ -70,7 +72,7 @@ FocusScope {
                 anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
                 width: card.leave ? 36 : 52
                 height: card.leave ? 36 : 78
-                radius: 6
+                radius: 6 * theme.corner
                 color: theme.raised
                 clip: true
                 Text {
@@ -143,6 +145,7 @@ FocusScope {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: { list.forceActiveFocus(); root.picked(card.index) }
+                onDoubleClicked: if (!card.leave) root.activated(card.index)
             }
         }
     }

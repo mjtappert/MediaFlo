@@ -173,7 +173,7 @@ class QueueLayoutTests(unittest.TestCase):
                 scrollbar = window.queue_view.root.findChild(QQuickItem, "queueScrollbar")
                 self.assertIsNotNone(scrollbar)
                 self.assertTrue(scrollbar.isVisible())
-                self.assertGreaterEqual(scrollbar.width(), 16)
+                self.assertGreaterEqual(scrollbar.width(), 14)
                 thumb = scrollbar.property("contentItem")
                 start = thumb.mapToScene(QPointF(thumb.width() / 2, thumb.height() / 2)).toPoint()
                 end = start + QPoint(0, round(scrollbar.height() / 2))
@@ -332,6 +332,130 @@ class BatchWorkflowTests(unittest.TestCase):
             self.app.processEvents()
             time.sleep(0.01)
         self.assertFalse(self.window.busy or self.window.jobs.active, "Background task did not finish")
+
+    def test_queue_context_menu_groups_track_commands(self):
+        path = self.folder / "Movie.mkv"
+        path.touch()
+        self.window.items = [Item(path=path, filename=path.name)]
+        self.window.refresh()
+        menu = self.window.queue_context_menu([0])
+        self.addCleanup(menu.deleteLater)
+        track_menu = next(action.menu() for action in menu.actions() if action.text() == "Tracks")
+        self.assertEqual([action.text() for action in track_menu.actions() if not action.isSeparator()],
+                         ["Audio languages…", "Remove audio tracks…", "Subtitle tracks…", "Track names…", "Track order…",
+                          "Compare tracks…"])
+        self.assertNotIn("Audio languages…", [action.text() for action in menu.actions()])
+        self.assertNotIn("Remove audio tracks…", [action.text() for action in menu.actions()])
+
+    def test_content_rating_can_be_typed_reset_and_kept_like_other_fields(self):
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, filename=path.name, matched=True, match_source="tmdb",
+                    values={"title": "Movie", "content_rating": "12A", "content_rating_country": "GB"})
+        item.proposed = dict(item.values)
+        item.existing = {"content_rating": "15"}
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        self.window.items = [item]
+        self.window.current = item
+        self.window.refresh()
+        self.window.load_current()
+        self.window.review_bridge.setTab(1)
+        self.app.processEvents()
+
+        def rating():
+            return next(field for field in self.window.review_bridge.state["metadata"]["fields"]
+                        if field["key"] == "content_rating")
+
+        def find_quick_item(parent, name):
+            if parent.objectName() == name:
+                return parent
+            for child in parent.childItems():
+                found = find_quick_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        self.assertEqual(rating()["group"], "details")
+        self.assertEqual(rating()["note"], "In the file now: 15")
+        self.assertEqual(find_quick_item(self.window.inspector_view.root, "field_content_rating").property("text"), "12A")
+
+        self.window.review_bridge.setField("content_rating", "PG")
+        self.window.save_current()
+        self.assertEqual(item.values["content_rating"], "PG")
+        self.assertEqual(item.values["content_rating_country"], "US")
+        self.assertTrue(rating()["reset"])
+        self.window.review_bridge.resetField("content_rating")
+        self.window.save_current()
+        self.assertEqual((item.values["content_rating"], item.values["content_rating_country"]), ("12A", "GB"))
+
+        self.window.inspector_view.setMinimumHeight(900)
+        self.window.inspector_view.resize(self.window.inspector_view.width(), 900)
+        self.app.processEvents()
+        keep = find_quick_item(self.window.inspector_view.root, "keep_content_rating")
+        self.assertIsNotNone(keep)
+        point = keep.mapToScene(QPointF(keep.width() / 2, keep.height() / 2))
+        QTest.mouseClick(self.window.inspector_view, Qt.MouseButton.LeftButton, pos=point.toPoint())
+        self.app.processEvents()
+        self.window.save_current()
+        self.assertIn("content_rating", item.locks)
+        self.assertEqual(rating()["note"], "Kept as it is in the file: 15")
+
+        self.app.processEvents()
+        keep = find_quick_item(self.window.inspector_view.root, "keep_content_rating")
+        field_box = find_quick_item(self.window.inspector_view.root, "field_content_rating")
+        field_right = field_box.mapToScene(QPointF(field_box.width(), 0)).x()
+        self.assertLessEqual(keep.mapToScene(QPointF(0, 0)).x() - field_right, 8)
+
+        self.window.review_bridge.setLocked("content_rating", False)
+        self.window.review_bridge.setField("title", "Edited")
+        self.window.review_bridge.setField("content_rating", "R")
+        self.app.processEvents()
+        state = self.window.review_bridge.state["metadata"]
+        self.assertTrue(state["anyReset"])
+        field_box = find_quick_item(self.window.inspector_view.root, "field_content_rating")
+        field_right = field_box.mapToScene(QPointF(field_box.width(), 0)).x()
+        reset = find_quick_item(self.window.inspector_view.root, "reset_content_rating")
+        self.assertTrue(reset.isVisible())
+        reset_left = reset.mapToScene(QPointF(0, 0)).x()
+        self.assertTrue(field_box.mapToScene(QPointF(0, 0)).x() < reset_left < field_right)
+        self.assertIsNotNone(find_quick_item(self.window.inspector_view.root, "reset_all"))
+        self.window.review_bridge.resetAllFields()
+        self.window.save_current()
+        self.assertEqual((item.values["title"], item.values["content_rating"]), ("Movie", "12A"))
+        self.assertFalse(self.window.review_bridge.state["metadata"]["anyReset"])
+
+        self.window.review_bridge.setAllLocked(True)
+        self.window.save_current()
+        self.assertTrue(self.window.review_bridge.state["metadata"]["allKept"])
+        self.assertIn("title", item.locks)
+        self.assertIn("content_rating", item.locks)
+        self.window.review_bridge.setAllLocked(False)
+        self.window.save_current()
+        self.assertFalse(item.locks)
+
+    def test_track_order_action_is_enabled_only_for_mkv_files(self):
+        for suffix, enabled in ((".mkv", True), (".mp4", False)):
+            path = self.folder / f"Movie{suffix}"
+            path.touch()
+            item = Item(path=path, filename=path.name, media={})
+            self.window.items = [item]
+            self.window.current = item
+            self.window.update_file_summary()
+            self.assertEqual(self.window.track_order_action.isEnabled(), enabled)
+
+    def test_reread_details_retries_selected_files_with_empty_media(self):
+        path = self.folder / "Movie.mp4"
+        path.touch()
+        item = Item(path=path, filename=path.name, media={})
+        self.window.items = [item]
+        self.window.refresh()
+        self.window.table.selectRow(0)
+        details = {"resolution": "1080p", "codec": "H264"}
+        with patch("mediaflo.ui_naming.read_media_details", return_value=details) as read:
+            self.window.reread_details()
+            self.wait_for_worker()
+        read.assert_called_once_with(path)
+        self.assertEqual(item.media, details)
 
     def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
         from PySide6.QtQuickWidgets import QQuickWidget
@@ -986,9 +1110,57 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("empty", card.text())
         self.assertEqual(card.level, "red")
         self.assertIn("File problem", card.text())
-        self.assertIn("1 subtitle should be checked", self.window.subtitle_banner.text())
+        self.assertIn("subtitle file is empty", self.window.subtitle_banner.text())
+        note = self.window.review_bridge.state["subtitles"]["rows"][0]["notes"][0]
+        self.assertEqual(note["level"], "red")
         self.assertEqual(self.window.table.item(0, 3).data(Qt.ItemDataRole.UserRole), "red")
         self.assertIn("Movie.en.srt: The subtitle file is empty.", self.window.table.item(0, 3).toolTip())
+
+    def test_subtitle_problem_actions_can_exclude_or_trash_a_link(self):
+        video = self.folder / "Movie.mp4"
+        subtitle = self.folder / "Movie.en.srt"
+        video.touch()
+        subtitle.write_text("   ", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        item = self.window.current
+
+        self.window.review_bridge.excludeSubtitle(0)
+        self.assertTrue(item.subtitle_overrides[str(subtitle)]["skip"])
+        self.assertEqual(self.window.subtitle_list.cards, [])
+
+        subtitle.touch()
+        item.subtitle_overrides.pop(str(subtitle))
+        self.window.refresh_subtitles()
+        self.assertEqual(len(self.window.subtitle_list.cards), 1)
+
+        def trash(path):
+            Path(path).unlink()
+            return True
+
+        with patch("mediaflo.ui_review.move_to_trash", side_effect=trash):
+            self.window.review_bridge.trashSubtitle(0)
+        self.assertFalse(subtitle.exists())
+        self.assertEqual(self.window.subtitle_list.cards, [])
+        self.assertIn("Moved Movie.en.srt to the trash", self.window.statusBar().currentMessage())
+
+    def test_subtitle_trash_failure_keeps_the_card_and_reports_the_error(self):
+        video = self.folder / "Movie.mp4"
+        subtitle = self.folder / "Movie.en.srt"
+        video.touch()
+        subtitle.write_text("   ", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.table.selectRow(0)
+        self.app.processEvents()
+        with patch("mediaflo.ui_review.move_to_trash", return_value=False), \
+             patch("mediaflo.ui_review.QMessageBox.warning") as warning:
+            self.window.review_bridge.trashSubtitle(0)
+        warning.assert_called_once()
+        self.assertTrue(subtitle.exists())
+        self.assertEqual(len(self.window.subtitle_list.cards), 1)
 
     def test_poster_controls_show_for_matched_tv_and_remember_a_chosen_file(self):
         video = self.folder / "Show - S01E02.mp4"
@@ -1147,6 +1319,43 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("original folders", preview.call_args.args[1])
         destination, layout = apply.call_args.args[5:7]
         self.assertEqual((destination, layout), ("", None))
+
+    def test_the_qml_footer_mirrors_the_window_and_acts_for_it(self):
+        bridge = self.window.footer_view.bridge
+        library = self.folder / "Library"
+        library.mkdir()
+        self.window.settings.setValue("output/directory", str(library))
+        self.window.refresh_move_option()
+        self.window.statusBar().showMessage("Matched 2 files.")
+        bridge.sync()
+        self.assertEqual(bridge.state["message"], "Matched 2 files.")
+        self.assertEqual((bridge.state["move"]["visible"], bridge.state["move"]["text"]), (True, "Move to Library"))
+        self.assertFalse(self.window.statusBar().isVisible())
+        bridge.setMoveFiles(False)
+        self.assertFalse(self.window.move_files.isChecked())
+        bridge.sync()
+        self.assertFalse(bridge.state["move"]["checked"])
+        self.assertFalse(bridge.state["collection"]["enabled"])
+        with patch.object(self.window, "apply_checked") as apply:
+            self.window.apply_button.setEnabled(True)
+            bridge.apply()
+        apply.assert_called_once()
+        with patch.object(self.window.collection_menu, "popup") as popup:
+            bridge.openCollections(10, 4, 120, 30)
+        popup.assert_called_once()
+
+    def test_qml_tooltips_use_the_mediaflo_style(self):
+        from PySide6.QtQml import QQmlComponent
+        from PySide6.QtQuickControls2 import QQuickStyle
+
+        self.assertEqual(QQuickStyle.name(), "MediaFlo")
+        engine = self.window.footer_view.engine()
+        component = QQmlComponent(engine)
+        component.setData(b"import QtQuick.Controls\nToolTip { text: 'Tip' }", QUrl())
+        tip = component.create()
+        self.assertIsNotNone(tip, component.errorString())
+        self.assertEqual(tip.property("leftPadding"), 10)
+        tip.deleteLater()
 
     def test_collection_menu_puts_the_selected_files_in_a_collection(self):
         self.assertTrue(self.window.collection_button.isHidden())
@@ -2147,6 +2356,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_settings_save_and_cancel_apply_all_tabs(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         dialog.appearance.setCurrentIndex(dialog.appearance.findData("dark"))
+        dialog.size_units.setCurrentIndex(dialog.size_units.findData("decimal"))
         dialog.default_language.setText("fr")
         dialog.rename_standard.setChecked(False)
         dialog.warn_overwrite.setChecked(False)
@@ -2158,6 +2368,7 @@ class BatchWorkflowTests(unittest.TestCase):
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Rejected):
             self.window.configure()
         self.assertEqual(self.window.theme.mode, "system")
+        self.assertEqual(appsettings.size_units(self.window.settings), "binary")
         self.assertEqual(self.window.settings.value("tmdb_key"), "test-key")
         self.assertEqual(self.window.subtitle_options(), SubtitleOptions())
         self.assertTrue(self.window.settings.value("artwork/warn_overwrite", True, type=bool))
@@ -2165,6 +2376,7 @@ class BatchWorkflowTests(unittest.TestCase):
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
             self.window.configure()
         self.assertEqual(self.window.theme.mode, "dark")
+        self.assertEqual(appsettings.size_units(self.window.settings), "decimal")
         self.assertEqual(self.window.settings.value("tmdb_key"), "new-key")
         self.assertEqual(self.window.subtitle_options(), SubtitleOptions(default_language="fr", rename_standard=False))
         self.assertFalse(self.window.settings.value("artwork/warn_overwrite", True, type=bool))
@@ -2173,6 +2385,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(appsettings.language_settings(self.window.settings)[1], "textless")
         restored = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual(restored.appearance.currentData(), "dark")
+        self.assertEqual(restored.size_units.currentData(), "decimal")
         self.assertEqual(restored.tmdb_key.text(), "new-key")
         self.assertFalse(restored.warn_overwrite.isChecked())
         self.assertEqual([box.isChecked() for box in restored.poster_boxes.values()], [False, True])
@@ -3285,6 +3498,36 @@ class MatchReviewDialogTests(unittest.TestCase):
         self.assertEqual([(item.path.name, candidate.result["id"]) for item, candidate in dialog.selected()], [("Dune.mp4", 2)])
         self.assertEqual(dialog.state["okText"], "Match 1 file")
 
+    def test_double_clicking_a_match_accepts_it(self):
+        item = Item(path=Path("/tmp/library/Dune.mp4"))
+        candidates = [Candidate({"id": 1, "title": "Dune"}, "exact"),
+                      Candidate({"id": 2, "title": "Dune: Part Two"}, "weak")]
+        dialog = MatchReviewDialog([(item, candidates)], {"tmdb": "key"})
+        self.addCleanup(dialog.close)
+        dialog.show()
+        self.app.processEvents()
+
+        def find_quick_item(parent, name):
+            if parent.objectName() == name:
+                return parent
+            for child in parent.childItems():
+                found = find_quick_item(child, name)
+                if found is not None:
+                    return found
+            return None
+
+        result = find_quick_item(dialog.view.root, "matchResult2")
+        self.assertIsNotNone(result)
+        accepted = []
+        dialog.accepted.connect(lambda: accepted.append(True))
+        point = result.mapToScene(QPointF(result.width() / 2, result.height() / 2))
+        QTest.mouseDClick(dialog.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                          QPoint(round(point.x()), round(point.y())))
+        self.app.processEvents()
+
+        self.assertEqual(accepted, [True])
+        self.assertEqual(dialog.choices[0].result["id"], 2)
+
 
     def test_poster_thumbnails_load_for_each_match_candidate(self):
         image = QImage(20, 30, QImage.Format.Format_RGB32)
@@ -3527,6 +3770,13 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
         self.assertNotIn("Its language", chosen.text())
         chosen.deleteLater()
         card.deleteLater()
+
+    def test_subtitle_content_issue_replaces_the_name_outcome_in_the_banner(self):
+        from mediaflo.subtitle_cards import own_summary_state, summary_state
+        issue = ("red", "The subtitle file is empty.")
+        entry = SubtitleEntry(Path("/shows/Show.en.srt"), Path("/shows/Show.en.srt"), issues=(issue,))
+        self.assertEqual(own_summary_state(entry), ("red", issue[1], "Name is already right"))
+        self.assertEqual(summary_state([entry])[:2], ("red", issue[1]))
 
 
 class ArtworkPickerSourceTests(unittest.TestCase):

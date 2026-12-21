@@ -7,7 +7,7 @@ Rectangle {
     readonly property color tone: theme[level] !== undefined ? theme[level] : theme.muted
     implicitWidth: pillText.implicitWidth + 30
     implicitHeight: 22
-    radius: height / 2
+    radius: theme.corner > 0 ? height / 2 : 2
     color: Qt.rgba(tone.r, tone.g, tone.b, 0.16)
     border.width: 1
     border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.4)

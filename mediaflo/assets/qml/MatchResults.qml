@@ -11,7 +11,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 12
+        radius: 12 * theme.corner
         color: theme.panel
         border.color: theme.border
     }
@@ -35,7 +35,7 @@ Item {
 
         // The selection slides from card to card.
         highlight: Rectangle {
-            radius: 10
+            radius: 10 * theme.corner
             color: theme.selected
             border.width: 2
             border.color: theme.accent
@@ -57,7 +57,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 10
+                radius: 10 * theme.corner
                 color: mouse.containsMouse && !card.current ? theme.raised : "transparent"
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
@@ -67,7 +67,7 @@ Item {
                 anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
                 width: card.leave ? 36 : 52
                 height: card.leave ? 36 : 78
-                radius: 6
+                radius: 6 * theme.corner
                 color: theme.raised
                 clip: true
                 Text {
@@ -127,7 +127,7 @@ Item {
                 visible: card.pill !== ""
                 width: visible ? pillText.implicitWidth + 22 : 0
                 height: pillText.implicitHeight + 6
-                radius: height / 2
+                radius: theme.corner > 0 ? height / 2 : 2
                 color: Qt.rgba(theme[card.level || "muted"].r, theme[card.level || "muted"].g, theme[card.level || "muted"].b, 0.18)
                 border.color: Qt.rgba(theme[card.level || "muted"].r, theme[card.level || "muted"].g, theme[card.level || "muted"].b, 0.55)
                 Rectangle {

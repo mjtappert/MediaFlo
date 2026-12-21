@@ -1,6 +1,36 @@
 # Change notes
 
+## 1.11.1
+
+This release adds content ratings, track reordering for MKV files, easier field-by-field review, and a set of interface refinements, including corners that follow Omarchy's window rounding.
+
+### New features
+
+- **Content ratings.** Matches from TMDB now include a content rating for the country chosen in **Settings → Metadata**. It is written to `.nfo` files as `<mpaa>`, and embedded in MP4 files as an iTunes rating and in MKV files as a `LAW_RATING` tag. In the Metadata tab you can type a rating yourself, reset it, or keep the one already in the file. Ratings from outside the US are left out of the MP4 iTunes tag, which only has US codes.
+- **Track order.** **Tracks ▾ → Track order…** reorders the tracks of an MKV file with a quick remux and nothing re-encoded, and appears in **Undo…**.
+- **Re-read video details.** Files whose video details could not be read have a button to read them again.
+- **File size units.** **Settings → General** chooses between decimal (GB/MB) and binary (GiB/MiB) sizes.
+- **Double-click to apply a match.** Double-clicking a result in the match window applies it.
+
+### Reviewing metadata
+
+- **Keep and Reset.** Each field has a compact **Keep** chip beside it, and a ↺ inside the field that appears only once you edit it. **Reset all** and **Keep all** at the top of the tab act on every field at once. Fields now fill the space up to the Keep chip.
+
+### Interface
+
+- **Corners follow Omarchy.** With the Omarchy theme, MediaFlo's corners follow Hyprland's window rounding, from rounded down to fully square, and update when you toggle Omarchy's corners.
+- **Shorter right-click menu.** Track actions are grouped in a **Tracks** submenu.
+- **Status bar and footer** are rebuilt in QML to match the rest of the window.
+- **Tooltips and scrollbars** have a cleaner, more modern look, with thinner scrollbars.
+- **Subtitle problems.** Banners lead with the problem, notes are coloured by severity, and problem cards offer **Don't link this subtitle** and **Move to trash**.
+- **Automation activity.** Each file's outcome is shown as a status pill with room at the window edge.
+
+### Fixes
+
+- MediaFlo no longer prints QML warnings when it starts or as you move around the window.
+
 ## 1.11.0
+
 
 MediaFlo's interface has been rebuilt from Qt Widgets in Qt Quick/QML. The main window, review inspector, Settings, and every dialog are new, with smoother motion, a cleaner look, and a layout that works from a half-screen window up. Your files, settings, and workflows carry over unchanged. Alongside the new interface come in-place subtitle and track-name editing, a health check, a command palette, and more.
 

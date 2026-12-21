@@ -28,7 +28,7 @@ Button {
         elide: Text.ElideRight
     }
     background: Rectangle {
-        radius: 8
+        radius: 8 * theme.corner
         color: button.primary ? (button.down ? Qt.darker(theme.accent, 1.15) : button.hovered ? Qt.lighter(theme.accent, 1.1) : theme.accent)
             : button.down || button.hovered ? theme.raised : "transparent"
         border.width: button.primary && !button.activeFocus ? 0 : 1

@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -12,7 +13,9 @@ from PySide6.QtCore import QSettings
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication
 
-from mediaflo.theme import ThemeController, read_omarchy_colors
+from mediaflo import theme as theme_module
+from mediaflo.quick import theme_colors
+from mediaflo.theme import CORNERS, ThemeController, read_omarchy_colors
 
 
 class ThemeTests(unittest.TestCase):
@@ -61,3 +64,27 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(self.app.palette().color(role).name(), "#fafafa")
             controller.deleteLater()
             self.app.processEvents()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Omarchy runs on Linux")
+    def test_omarchy_corners_follow_hyprland_rounding_and_square_off(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "current" / "theme" / "colors.toml"
+            path.parent.mkdir(parents=True)
+            path.write_text('background = "#000000"\nforeground = "#ffffff"\naccent = "#8d8d8d"\n')
+            settings = QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat)
+            try:
+                with patch.object(theme_module, "hyprland_rounding", return_value=0):
+                    controller = ThemeController(self.app, settings, path)
+                    self.assertEqual(theme_colors()["corner"], 0)
+                    self.assertIn("border-radius: 0px", self.app.styleSheet())
+                    self.assertNotRegex(self.app.styleSheet(), r"border-radius: [1-9]")
+                with patch.object(theme_module, "hyprland_rounding", return_value=6):
+                    controller.reload()
+                    self.assertEqual(theme_colors()["corner"], 0.75)
+                    controller.set_mode("dark")
+                    self.assertEqual(theme_colors()["corner"], 1.0)
+            finally:
+                CORNERS["scale"] = 1.0
+                controller.deleteLater()
+                self.app.processEvents()

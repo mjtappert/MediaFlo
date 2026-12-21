@@ -1,11 +1,44 @@
+import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygon
 from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyleFactory, QWidget
+
+
+# How much to scale MediaFlo's corners. With the Omarchy theme it follows Hyprland's window rounding, so square
+# windows get a square MediaFlo; 1 keeps MediaFlo's own corners.
+CORNERS = {"scale": 1.0}
+# The window rounding that matches MediaFlo's own corners: its buttons and fields use 8 px.
+BASE_ROUNDING = 8
+
+
+def hyprland_rounding():
+    """Hyprland's window rounding in pixels, or None outside Hyprland or when it cannot be read."""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or not shutil.which("hyprctl"):
+        return None
+    try:
+        result = subprocess.run(["hyprctl", "-j", "getoption", "decoration:rounding"], capture_output=True, text=True,
+                                timeout=1)
+        return max(0, int(json.loads(result.stdout)["int"]))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+
+
+def corner_scale(rounding):
+    """The scale for MediaFlo's corners from a window rounding: 0 for square, up to 1.5 for very round windows."""
+    return 1.0 if rounding is None else min(1.5, rounding / BASE_ROUNDING)
+
+
+def scale_radii(css, scale):
+    """The stylesheet with every border-radius scaled."""
+    return re.sub(r"border-radius: (\d+)px", lambda match: f"border-radius: {round(int(match.group(1)) * scale)}px", css)
 
 
 def read_omarchy_colors(path):
@@ -157,11 +190,12 @@ def make_palette(background, foreground, accent, selection=None):
 
 
 class MenuStyle(QProxyStyle):
-    """Fusion, with menus and dropdown lists in see-through windows so their rounded corners show no square edges,
+    """Fusion, with menus, dropdown lists, and tooltips in see-through windows so their rounded corners show no square edges,
     and dialog button icons in the button text colour."""
 
     def polish(self, target):
-        if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")):
+        if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")
+                                            or target.inherits("QTipLabel")):
             target.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             target.setWindowFlags(target.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         return super().polish(target)
@@ -208,7 +242,8 @@ class ThemeController(QObject):
         self.watcher = QFileSystemWatcher(self)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
-        self.timer.setInterval(100)
+        # Long enough for Hyprland to reload its config after Omarchy's corners toggle.
+        self.timer.setInterval(300)
         self.timer.timeout.connect(self.reload)
         self.watcher.fileChanged.connect(self.schedule_reload)
         self.watcher.directoryChanged.connect(self.schedule_reload)
@@ -240,7 +275,9 @@ class ThemeController(QObject):
             ancestor = current
             while not ancestor.exists() and ancestor != ancestor.parent:
                 ancestor = ancestor.parent
-            candidates = {ancestor, ancestor.parent, current, self.theme_path.parent, self.theme_path}
+            candidates = {ancestor, ancestor.parent, current, self.theme_path.parent, self.theme_path,
+                          # Omarchy's corners toggle adds or removes a file here.
+                          current.parent / "toggles" / "hypr"}
             self.watcher.addPaths([str(path) for path in candidates if path.exists()])
         colors = read_omarchy_colors(self.theme_path) if sys.platform.startswith("linux") else {}
         if self.mode == "system" and colors:
@@ -257,8 +294,17 @@ class ThemeController(QObject):
         style = self.app.style()
         if isinstance(style, MenuStyle):
             style.icon_color = QColor(palette.color(QPalette.ColorRole.ButtonText))
+        omarchy = self.mode == "system" and bool(colors)
+        scale = corner_scale(hyprland_rounding()) if omarchy else 1.0
+        corners_changed = scale != CORNERS["scale"]
+        CORNERS["scale"] = scale
         self.app.setPalette(palette)
-        self.app.setStyleSheet(self.stylesheet(palette))
+        self.app.setStyleSheet(scale_radii(self.stylesheet(palette), scale))
+        if corners_changed:
+            # QML panels take the theme again on a palette change; tell them when only the corners changed.
+            for widget in QApplication.allWidgets():
+                if hasattr(widget, "rootContext") and hasattr(widget, "images"):
+                    QApplication.sendEvent(widget, QEvent(QEvent.Type.ApplicationPaletteChange))
 
     @staticmethod
     def stylesheet(palette):
@@ -286,6 +332,7 @@ class ThemeController(QObject):
         # Softer outlines and hover fills for buttons, chips, and cards.
         line = mix(background, foreground, 0.17).name()
         hover = mix(background, foreground, 0.08).name()
+        raised = mix(QColor(field), foreground, 0.06).name()
         well = mix(background, QColor("black") if background.lightnessF() < 0.5 else QColor("white"), 0.22 if background.lightnessF() < 0.5 else 0.55).name()
         return f"""
             QWidget#page * {{ font-size: {base * 0.9:.1f}pt; }}
@@ -323,22 +370,14 @@ class ThemeController(QObject):
             QFrame#flyoutRule {{ background: {mix(QColor(field), foreground, 0.14).name()}; border: 0; }}
             QProgressBar#flyoutBar {{ background: {mix(QColor(field), foreground, 0.16).name()}; border: 0; border-radius: 3px; }}
             QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
-            QStatusBar {{ color: {muted}; font-size: {base * 0.9:.1f}pt; }}
-            QStatusBar::item {{ border: 0; }}
-            QStatusBar QLabel {{ color: {muted}; font-size: {base * 0.9:.1f}pt; }}
-            QStatusBar QToolButton#statusChip, QStatusBar QPushButton#statusChip {{ padding: 2px 10px; border: 1px solid {line};
-                border-radius: 10px; background: transparent; color: {muted}; font-size: {base * 0.9:.1f}pt; font-weight: 500; }}
-            QStatusBar QToolButton#statusChip:hover, QStatusBar QPushButton#statusChip:hover {{ background: {hover};
-                border-color: {border}; color: {foreground.name()}; }}
-            QStatusBar QPushButton#statusChip:disabled {{ color: {muted}; background: transparent; border-color: {line}; }}
-            QProgressBar#statusProgress {{ background: {mix(background, foreground, 0.14).name()}; border: 0; border-radius: 3px; }}
-            QProgressBar#statusProgress::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
             QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}
             QFrame#card QLabel#example[problem="true"] {{ color: #d64541; }}
             QFrame#dialogBar {{ border-top: 1px solid {border}; }}
             QMenu {{ background: {field}; border: 1px solid {border}; border-radius: 9px; padding: 6px; }}
+            QToolTip {{ background: {raised}; color: {foreground.name()}; border: 1px solid {line}; border-radius: 8px;
+                        padding: 6px 10px; font-size: {base * 0.9:.1f}pt; }}
             QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 6px; margin: 1px 0; }}
             QMenu::item:selected {{ background: {selected}; color: {foreground.name()}; }}
             QMenu::item:disabled {{ color: {muted}; }}
@@ -395,10 +434,10 @@ class ThemeController(QObject):
             QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {panel}; }}
             QSpinBox::up-arrow {{ image: url({up}); width: 12px; height: 12px; }}
             QSpinBox::down-arrow {{ image: url({down}); width: 12px; height: 12px; }}
-            QScrollBar:vertical {{ background: {border}; width: 18px; margin: 2px 2px 2px 0; border-radius: 8px; }}
-            QScrollBar:horizontal {{ background: {border}; height: 18px; margin: 0 2px 2px 2px; border-radius: 8px; }}
-            QScrollBar::handle:vertical {{ background: {handle}; min-height: 36px; margin: 0 2px; border-radius: 6px; }}
-            QScrollBar::handle:horizontal {{ background: {handle}; min-width: 36px; margin: 2px 0; border-radius: 6px; }}
+            QScrollBar:vertical {{ background: {border}; width: 14px; margin: 2px 2px 2px 0; border-radius: 7px; }}
+            QScrollBar:horizontal {{ background: {border}; height: 14px; margin: 0 2px 2px 2px; border-radius: 7px; }}
+            QScrollBar::handle:vertical {{ background: {handle}; min-height: 36px; margin: 2px; border-radius: 5px; }}
+            QScrollBar::handle:horizontal {{ background: {handle}; min-width: 36px; margin: 2px; border-radius: 5px; }}
             QScrollBar::handle:hover {{ background: {muted}; }}
             QScrollBar::handle:pressed {{ background: {foreground.name()}; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: 0; background: none; }}

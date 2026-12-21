@@ -69,12 +69,13 @@ def main():
     use_own_taskbar_icon()
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
         return smoke_test(sys.argv[2])
+    # The menu entry's name, MediaFlo.desktop, so Wayland desktops show its icon on MediaFlo's windows.
+    # Set before the app exists: Qt registers it with the desktop portal once, at startup.
+    QApplication.setDesktopFileName("MediaFlo")
     app = QApplication(sys.argv)
     app.setApplicationName("MediaFlo")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MediaFlo")
-    # The menu entry's name, MediaFlo.desktop, so Wayland desktops show its icon on MediaFlo's windows.
-    app.setDesktopFileName("MediaFlo")
     configure_language(QSettings().value("appearance/language", "system", type=str))
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):

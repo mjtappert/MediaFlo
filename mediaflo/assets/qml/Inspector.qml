@@ -4,8 +4,14 @@ import QtQuick.Controls
 
 Item {
     id: root
-    property var state: review.state
-    property int currentTab: state.tab || 0
+    // The review bridge's state. It is held while the bridge goes away as the window closes.
+    property var ui: review ? review.state : ({})
+    property int currentTab: ui.tab || 0
+    Binding on ui {
+        when: review !== null
+        value: review ? review.state : ({})
+        restoreMode: Binding.RestoreNone
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -18,7 +24,7 @@ Item {
             spacing: 3
             Text {
                 width: parent.width
-                text: root.state.title || qsTr("Select a file")
+                text: root.ui.title || qsTr("Select a file")
                 color: theme.text
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
@@ -26,7 +32,7 @@ Item {
             }
             Text {
                 width: parent.width
-                text: root.state.subtitle || ""
+                text: root.ui.subtitle || ""
                 color: theme.muted
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -57,8 +63,8 @@ Item {
                                 font.weight: root.currentTab === index ? Font.DemiBold : Font.Normal
                             }
                             Rectangle {
-                                readonly property int blocked: root.state.subtitles
-                                    ? root.state.subtitles.rows.filter(row => row.blocking).length : 0
+                                readonly property int blocked: root.ui.subtitles
+                                    ? root.ui.subtitles.rows.filter(row => row.blocking).length : 0
                                 visible: index === 3 && blocked > 0
                                 width: 18; height: 18; radius: 9
                                 anchors.verticalCenter: parent.verticalCenter
@@ -76,7 +82,7 @@ Item {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            enabled: root.state.enabled
+                            enabled: root.ui.enabled
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: review.setTab(index)
                         }
@@ -87,10 +93,10 @@ Item {
 
         InspectorBanner {
             Layout.fillWidth: true
-            visible: root.state.lock && root.state.lock.headline !== ""
-            level: root.state.lock ? root.state.lock.level : "muted"
-            headline: root.state.lock ? root.state.lock.headline : ""
-            details: root.state.lock ? root.state.lock.details : ""
+            visible: root.ui.lock && root.ui.lock.headline !== ""
+            level: root.ui.lock ? root.ui.lock.level : "muted"
+            headline: root.ui.lock ? root.ui.lock.headline : ""
+            details: root.ui.lock ? root.ui.lock.details : ""
         }
 
         Flickable {
@@ -124,14 +130,14 @@ Item {
                 spacing: 10
                 Loader {
                     width: parent.width
-                    active: root.state.hasItem
-                    visible: root.state.hasItem
+                    active: root.ui.hasItem
+                    visible: root.ui.hasItem
                     sourceComponent: root.currentTab === 0 ? matchPage
                                      : root.currentTab === 1 ? metadataPage
                                      : root.currentTab === 2 ? artworkPage : subtitlesPage
                 }
                 Text {
-                    visible: !root.state.hasItem
+                    visible: !root.ui.hasItem
                     width: parent.width
                     topPadding: 20
                     text: qsTr("Select a file to review its match, metadata, artwork, and subtitles.")
@@ -151,14 +157,14 @@ Item {
             spacing: 10
             InspectorBanner {
                 width: parent.width
-                level: root.state.match.banner.level
-                headline: root.state.match.banner.headline
-                details: root.state.match.banner.details
+                level: root.ui.match.banner.level
+                headline: root.ui.match.banner.headline
+                details: root.ui.match.banner.details
             }
             InspectorCard {
                 width: parent.width
                 title: qsTr("Match")
-                visible: root.state.match.matched
+                visible: root.ui.match.matched
                 RowLayout {
                     width: parent.width
                     spacing: 12
@@ -167,13 +173,13 @@ Item {
                         Layout.preferredWidth: 92
                         Layout.preferredHeight: 138
                         fillMode: Image.PreserveAspectFit
-                        source: root.state.match.poster
+                        source: root.ui.match.poster
                         mipmap: true
                         Rectangle {
                             anchors.fill: parent
-                            radius: 8
+                            radius: 8 * theme.corner
                             color: theme.sunken
-                            visible: !root.state.match.poster
+                            visible: !root.ui.match.poster
                             Text { anchors.centerIn: parent; text: qsTr("No image"); color: theme.muted; font.pixelSize: 12 }
                         }
                     }
@@ -182,7 +188,7 @@ Item {
                         spacing: 5
                         Text {
                             Layout.fillWidth: true
-                            text: root.state.match.title
+                            text: root.ui.match.title
                             color: theme.text
                             font.pixelSize: 15
                             font.weight: Font.Bold
@@ -190,15 +196,15 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: root.state.match.meta
+                            text: root.ui.match.meta
                             color: theme.muted
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
                         }
                         Text {
                             Layout.fillWidth: true
-                            visible: root.state.match.overview !== ""
-                            text: root.state.match.overview
+                            visible: root.ui.match.overview !== ""
+                            text: root.ui.match.overview
                             color: theme.muted
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap
@@ -206,21 +212,21 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            visible: root.state.match.episodeOrder !== ""
-                            text: root.state.match.episodeOrder
+                            visible: root.ui.match.episodeOrder !== ""
+                            text: root.ui.match.episodeOrder
                             color: theme.muted
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
                         Text {
-                            visible: root.state.match.matchUrl !== ""
-                            text: qsTr("Open on %1 ↗").arg(root.state.match.source)
+                            visible: root.ui.match.matchUrl !== ""
+                            text: qsTr("Open on %1 ↗").arg(root.ui.match.source)
                             color: theme.accent
                             font.pixelSize: 12
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: Qt.openUrlExternally(root.state.match.matchUrl)
+                                onClicked: Qt.openUrlExternally(root.ui.match.matchUrl)
                             }
                         }
                     }
@@ -242,11 +248,11 @@ Item {
                         InspectorTextField {
                             objectName: "matchSearchTitle"
                             Layout.fillWidth: true
-                            text: root.state.match.query
+                            text: root.ui.match.query
                             placeholder: qsTr("Movie or series title")
-                            enabled: root.state.enabled
-                            onAccepted: review.setQuery(value)
-                            onSubmitted: {
+                            enabled: root.ui.enabled
+                            onAccepted: value => review.setQuery(value)
+                            onSubmitted: value => {
                                 review.setQuery(value)
                                 review.searchAgain()
                             }
@@ -260,32 +266,32 @@ Item {
                             objectName: "matchSearchType"
                             Layout.fillWidth: true
                             preferredWidth: 140
-                            selected: root.state.match.kind
+                            selected: root.ui.match.kind
                             options: [{value: "movie", label: qsTr("Movie")}, {value: "tv", label: qsTr("TV episode")}]
-                            enabled: root.state.enabled
-                            onChosen: review.setKind(value)
+                            enabled: root.ui.enabled
+                            onChosen: value => review.setKind(value)
                         }
                     }
                 }
                 RowLayout {
-                    visible: root.state.match.episodeVisible
+                    visible: root.ui.match.episodeVisible
                     width: parent.width
                     spacing: 8
                     InspectorNumber {
                         objectName: "matchSearchSeason"
-                        value: root.state.match.season
+                        value: root.ui.match.season
                         label: qsTr("Season")
                         maximum: 999
-                        enabled: root.state.enabled
-                        onAccepted: review.setSeason(value)
+                        enabled: root.ui.enabled
+                        onAccepted: value => review.setSeason(value)
                     }
                     InspectorNumber {
                         objectName: "matchSearchEpisode"
-                        value: root.state.match.episode
+                        value: root.ui.match.episode
                         label: qsTr("Episode")
                         maximum: 9999
-                        enabled: root.state.enabled
-                        onAccepted: review.setEpisode(value)
+                        enabled: root.ui.enabled
+                        onAccepted: value => review.setEpisode(value)
                     }
                     Item { Layout.fillWidth: true }
                 }
@@ -297,7 +303,7 @@ Item {
                         objectName: "matchSearchButton"
                         label: qsTr("Search again…")
                         primary: true
-                        enabled: root.state.enabled
+                        enabled: root.ui.enabled
                         onClicked: {
                             searchButton.forceActiveFocus()
                             review.searchAgain()
@@ -306,7 +312,7 @@ Item {
                     InspectorButton {
                         objectName: "matchSearchUnmatch"
                         label: qsTr("Unmatch")
-                        enabled: root.state.enabled && root.state.match.matched
+                        enabled: root.ui.enabled && root.ui.match.matched
                         onClicked: review.unmatch()
                     }
                 }
@@ -316,7 +322,7 @@ Item {
                 title: qsTr("File")
                 Text {
                     width: parent.width
-                    text: root.state.match.fileSummary
+                    text: root.ui.match.fileSummary
                     color: theme.muted
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
@@ -324,9 +330,9 @@ Item {
                 Flow {
                     width: parent.width
                     spacing: 8
-                    InspectorButton { label: qsTr("Media properties…"); enabled: root.state.enabled && root.state.match.propertiesEnabled; onClicked: review.showProperties() }
-                    InspectorButton { label: qsTr("Audio languages…"); enabled: root.state.enabled && root.state.match.audioLanguagesEnabled; onClicked: review.audioLanguages() }
-                    InspectorButton { label: qsTr("Tracks ▾"); enabled: root.state.enabled && root.state.match.tracksEnabled; onClicked: review.showTracks() }
+                    InspectorButton { label: qsTr("Media properties…"); enabled: root.ui.enabled && root.ui.match.propertiesEnabled; onClicked: review.showProperties() }
+                    InspectorButton { label: qsTr("Audio languages…"); enabled: root.ui.enabled && root.ui.match.audioLanguagesEnabled; onClicked: review.audioLanguages() }
+                    InspectorButton { label: qsTr("Tracks ▾"); enabled: root.ui.enabled && root.ui.match.tracksEnabled; onClicked: review.showTracks() }
                 }
             }
         }
@@ -339,9 +345,34 @@ Item {
             spacing: 10
             InspectorBanner {
                 width: parent.width
-                level: root.state.metadata.banner.level
-                headline: root.state.metadata.banner.headline
-                details: root.state.metadata.banner.details
+                level: root.ui.metadata.banner.level
+                headline: root.ui.metadata.banner.headline
+                details: root.ui.metadata.banner.details
+            }
+            RowLayout {
+                objectName: "metadataActions"
+                // Inset like a card's content, so Keep all sits above the Keep column.
+                width: parent.width - 16
+                spacing: 6
+                visible: root.ui.metadata.canKeep || root.ui.metadata.anyReset
+                Item { Layout.fillWidth: true }
+                InspectorKeepChip {
+                    objectName: "reset_all"
+                    label: qsTr("↺ Reset all")
+                    tip: qsTr("Put every edited field back to the proposed value")
+                    visible: root.ui.metadata.anyReset
+                    enabled: root.ui.enabled
+                    Accessible.role: Accessible.Button
+                    onToggled: review.resetAllFields()
+                }
+                InspectorKeepChip {
+                    objectName: "keep_all"
+                    label: qsTr("Keep all")
+                    tip: qsTr("Keep the file's current value for every field")
+                    checked: root.ui.metadata.allKept
+                    enabled: root.ui.enabled && root.ui.metadata.canKeep
+                    onToggled: checked => review.setAllLocked(checked)
+                }
             }
             InspectorCard {
                 width: parent.width
@@ -349,14 +380,14 @@ Item {
                 Text { text: qsTr("Proposed filename"); color: theme.muted; font.pixelSize: 12 }
                 InspectorTextField {
                     width: parent.width
-                    text: root.state.metadata.filename
+                    text: root.ui.metadata.filename
                     placeholder: qsTr("Proposed filename")
-                    enabled: root.state.enabled
-                    onAccepted: review.setFilename(value)
+                    enabled: root.ui.enabled
+                    onAccepted: value => review.setFilename(value)
                 }
                 Text {
-                    visible: root.state.metadata.filenameNote !== ""
-                    text: root.state.metadata.filenameNote
+                    visible: root.ui.metadata.filenameNote !== ""
+                    text: root.ui.metadata.filenameNote
                     color: theme.muted
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -368,10 +399,10 @@ Item {
                     required property string modelData
                     property string groupName: modelData
                     width: parent.width
-                    visible: groupName !== "episode" || root.state.metadata.episodeVisible
+                    visible: groupName !== "episode" || root.ui.metadata.episodeVisible
                     title: groupName === "details" ? qsTr("Details") : groupName === "episode" ? qsTr("Episode") : qsTr("More")
                     Repeater {
-                        model: root.state.metadata.fields.filter(field => field.group === groupName)
+                        model: root.ui.metadata.fields.filter(field => field.group === groupName)
                         delegate: Column {
                             required property var modelData
                             width: parent.width
@@ -379,22 +410,39 @@ Item {
                             Text { text: modelData.label; color: theme.muted; font.pixelSize: 12 }
                             RowLayout {
                                 width: parent.width
-                                Loader {
+                                spacing: 6
+                                Item {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: modelData.multiline ? 88 : 36
-                                    sourceComponent: modelData.multiline ? descriptionInput : textInput
-                                    onLoaded: item.field = modelData
+                                    Loader {
+                                        anchors.fill: parent
+                                        sourceComponent: modelData.multiline ? descriptionInput : textInput
+                                        onLoaded: item.field = modelData
+                                    }
+                                    // Reset sits inside the field's right edge and only appears once the value is edited.
+                                    InspectorIconButton {
+                                        objectName: "reset_" + modelData.key
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: modelData.multiline ? 14 : 4
+                                        anchors.top: modelData.multiline ? parent.top : undefined
+                                        anchors.topMargin: 4
+                                        anchors.verticalCenter: modelData.multiline ? undefined : parent.verticalCenter
+                                        glyph: "↺"
+                                        tip: qsTr("Reset to the proposed value")
+                                        shown: root.ui.enabled && modelData.reset
+                                        visible: shown
+                                        onClicked: review.resetField(modelData.key)
+                                    }
                                 }
-                                InspectorButton {
-                                    label: "↺"
-                                    enabled: root.state.enabled && modelData.reset
-                                    onClicked: review.resetField(modelData.key)
-                                }
-                                InspectorSwitch {
+                                InspectorKeepChip {
+                                    objectName: "keep_" + modelData.key
+                                    Layout.alignment: modelData.multiline ? Qt.AlignTop : Qt.AlignVCenter
+                                    Layout.topMargin: modelData.multiline ? 6 : 0
                                     label: qsTr("Keep")
+                                    tip: qsTr("Keep the file's current value for this field, even if empty.")
                                     checked: modelData.locked
-                                    enabled: root.state.enabled && modelData.lockEnabled
-                                    onToggled: review.setLocked(modelData.key, checked)
+                                    enabled: root.ui.enabled && modelData.lockEnabled
+                                    onToggled: checked => review.setLocked(modelData.key, checked)
                                 }
                             }
                             Text {
@@ -416,9 +464,11 @@ Item {
         id: textInput
         InspectorTextField {
             property var field
+            objectName: field ? "field_" + field.key : ""
             text: field ? field.value : ""
-            enabled: root.state.enabled && field && field.enabled
-            onAccepted: review.setField(field.key, value)
+            rightInset: field && field.reset ? 28 : 0
+            enabled: root.ui.enabled && field && field.enabled
+            onAccepted: value => review.setField(field.key, value)
         }
     }
     Component {
@@ -427,7 +477,7 @@ Item {
             id: descriptionBox
             objectName: "descriptionBox"
             property var field
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.window
             border.width: input.activeFocus ? 1 : 0
             border.color: theme.accent
@@ -443,14 +493,14 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 TextEdit {
                     id: editor
-                    width: input.width - descriptionBar.implicitWidth
+                    width: input.width - descriptionBar.implicitWidth - (descriptionBox.field && descriptionBox.field.reset ? 28 : 0)
                     height: Math.max(input.height, contentHeight)
                     text: descriptionBox.field ? descriptionBox.field.value : ""
                     color: theme.text
                     font.pixelSize: 13
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
-                    enabled: root.state.enabled && descriptionBox.field && descriptionBox.field.enabled
+                    enabled: root.ui.enabled && descriptionBox.field && descriptionBox.field.enabled
                     onEditingFinished: review.setField(descriptionBox.field.key, text)
                 }
                 ScrollBar.vertical: MediaScrollBar { id: descriptionBar }
@@ -465,9 +515,9 @@ Item {
             spacing: 10
             InspectorBanner {
                 width: parent.width
-                level: root.state.artwork.banner.level
-                headline: root.state.artwork.banner.headline
-                details: root.state.artwork.banner.details
+                level: root.ui.artwork.banner.level
+                headline: root.ui.artwork.banner.headline
+                details: root.ui.artwork.banner.details
             }
             InspectorCard {
                 width: parent.width
@@ -479,14 +529,14 @@ Item {
                         objectName: "coverArtworkImage"
                         Layout.preferredWidth: Math.min(170, parent.width * 0.45)
                         Layout.preferredHeight: Math.min(225, Layout.preferredWidth * 1.35)
-                        source: root.state.artwork.preview
+                        source: root.ui.artwork.preview
                         fillMode: Image.PreserveAspectFit
                         mipmap: true
                         Rectangle {
                             anchors.fill: parent
-                            radius: 8
+                            radius: 8 * theme.corner
                             color: theme.sunken
-                            visible: !root.state.artwork.preview
+                            visible: !root.ui.artwork.preview
                             Text { anchors.centerIn: parent; text: qsTr("No artwork"); color: theme.muted; font.pixelSize: 12 }
                         }
                     }
@@ -497,64 +547,64 @@ Item {
                         InspectorSelect {
                             objectName: "coverArtworkMode"
                             Layout.fillWidth: true
-                            selected: root.state.artwork.mode
-                            options: root.state.artwork.modeChoices.filter(option => option.value !== "custom" || root.state.artwork.customEnabled)
-                            enabled: root.state.enabled && root.state.artwork.modeEnabled
-                            onChosen: review.setArtworkMode(value)
+                            selected: root.ui.artwork.mode
+                            options: root.ui.artwork.modeChoices.filter(option => option.value !== "custom" || root.ui.artwork.customEnabled)
+                            enabled: root.ui.enabled && root.ui.artwork.modeEnabled
+                            onChosen: value => review.setArtworkMode(value)
                         }
                         InspectorSwitch {
                             label: qsTr("Keep existing artwork")
-                            checked: root.state.artwork.lock
-                            enabled: root.state.enabled && root.state.artwork.lockEnabled
-                            onToggled: review.setArtworkLock(checked)
+                            checked: root.ui.artwork.lock
+                            enabled: root.ui.enabled && root.ui.artwork.lockEnabled
+                            onToggled: checked => review.setArtworkLock(checked)
                         }
                         Flow {
                             objectName: "coverArtworkActions"
                             Layout.fillWidth: true
                             width: parent.width
                             spacing: 6
-                            InspectorButton { label: qsTr("Browse matched art…"); enabled: root.state.enabled && root.state.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
-                            InspectorButton { label: qsTr("Choose file…"); enabled: root.state.enabled && root.state.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
-                            InspectorButton { label: qsTr("Grab frame…"); enabled: root.state.enabled && root.state.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
+                            InspectorButton { label: qsTr("Browse matched art…"); enabled: root.ui.enabled && root.ui.artwork.browseEnabled; onClicked: review.browseMatchedArtwork() }
+                            InspectorButton { label: qsTr("Choose file…"); enabled: root.ui.enabled && root.ui.artwork.localEnabled; onClicked: review.chooseLocalArtwork() }
+                            InspectorButton { label: qsTr("Grab frame…"); enabled: root.ui.enabled && root.ui.artwork.frameEnabled; onClicked: review.grabArtworkFrame() }
                         }
                         SettingsToggle {
                             objectName: "coverSidecarToggle"
-                            visible: root.state.artwork.sidecarVisible
+                            visible: root.ui.artwork.sidecarVisible
                             Layout.fillWidth: true
                             label: qsTr("Save artwork as an image beside the video")
-                            checked: root.state.artwork.sidecar
-                            enabled: root.state.enabled && root.state.artwork.sidecarEnabled
-                            onToggled: review.setSidecar(checked)
+                            checked: root.ui.artwork.sidecar
+                            enabled: root.ui.enabled && root.ui.artwork.sidecarEnabled
+                            onToggled: checked => review.setSidecar(checked)
                         }
                     }
                 }
                 Text {
                     width: parent.width
-                    text: root.state.artwork.info
+                    text: root.ui.artwork.info
                     color: theme.muted
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
                 }
                 Text {
                     width: parent.width
-                    text: root.state.artwork.hint
+                    text: root.ui.artwork.hint
                     color: theme.muted
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
                 InspectorSwitch {
-                    visible: root.state.artwork.allVisible
-                    label: root.state.artwork.allText
-                    checked: root.state.artwork.all
-                    enabled: root.state.enabled
-                    onToggled: review.setArtworkAll(checked)
+                    visible: root.ui.artwork.allVisible
+                    label: root.ui.artwork.allText
+                    checked: root.ui.artwork.all
+                    enabled: root.ui.enabled
+                    onToggled: checked => review.setArtworkAll(checked)
                 }
             }
             InspectorCard {
                 width: parent.width
                 title: qsTr("Artwork for media servers")
                 description: qsTr("Images saved beside the files for Plex, Jellyfin, and Kodi. Choose a tile to replace its image.")
-                visible: root.state.artwork.tilesVisible
+                visible: root.ui.artwork.tilesVisible
                 Grid {
                     id: artworkGrid
                     objectName: "artworkGrid"
@@ -562,13 +612,13 @@ Item {
                     columns: width < 460 ? 2 : 3
                     spacing: 10
                     Repeater {
-                    model: root.state.artwork.tiles.filter(tile => tile.visible)
+                    model: root.ui.artwork.tiles.filter(tile => tile.visible)
                     delegate: Rectangle {
                         objectName: "artworkTile"
                         required property var modelData
                         width: (artworkGrid.width - artworkGrid.spacing * (artworkGrid.columns - 1)) / artworkGrid.columns
                         implicitHeight: tileColumn.implicitHeight + 18
-                        radius: 10
+                        radius: 10 * theme.corner
                         color: theme.window
                         border.color: theme.border
                         opacity: modelData.checked ? 1 : 0.62
@@ -590,7 +640,7 @@ Item {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    enabled: root.state.enabled && modelData.enabled
+                                    enabled: root.ui.enabled && modelData.enabled
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: modelData.square ? review.adjustArtwork(modelData.key) : review.browseArtwork(modelData.key)
                                 }
@@ -626,13 +676,13 @@ Item {
                                 InspectorSwitch {
                                     label: qsTr("Save")
                                     checked: modelData.checked
-                                    enabled: root.state.enabled && modelData.enabled
-                                    onToggled: review.setPosterSave(modelData.key, checked)
+                                    enabled: root.ui.enabled && modelData.enabled
+                                    onToggled: checked => review.setPosterSave(modelData.key, checked)
                                 }
                                 InspectorButton {
                                     objectName: "artworkMore"
                                     label: qsTr("More ▾")
-                                    enabled: root.state.enabled && modelData.enabled
+                                    enabled: root.ui.enabled && modelData.enabled
                                     onClicked: review.showArtworkMenu(modelData.key)
                                 }
                             }
@@ -650,28 +700,28 @@ Item {
             width: parent.width
             spacing: 10
             InspectorSwitch {
-                visible: root.state.subtitles.renameVisible
+                visible: root.ui.subtitles.renameVisible
                 label: qsTr("Rename matching subtitles with the video")
-                checked: root.state.subtitles.rename
-                enabled: root.state.enabled
-                onToggled: review.setRenameSubtitles(checked)
+                checked: root.ui.subtitles.rename
+                enabled: root.ui.enabled
+                onToggled: checked => review.setRenameSubtitles(checked)
             }
             InspectorBanner {
                 width: parent.width
-                level: root.state.subtitles.banner.level
-                headline: root.state.subtitles.banner.headline
-                details: root.state.subtitles.banner.details
+                level: root.ui.subtitles.banner.level
+                headline: root.ui.subtitles.banner.headline
+                details: root.ui.subtitles.banner.details
             }
             Text {
-                visible: root.state.subtitles.hint !== ""
+                visible: root.ui.subtitles.hint !== ""
                 width: parent.width
-                text: root.state.subtitles.hint
+                text: root.ui.subtitles.hint
                 color: theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
             }
             Repeater {
-                model: root.state.subtitles.rows
+                model: root.ui.subtitles.rows
                 delegate: InspectorCard {
                     required property var modelData
                     width: parent.width
@@ -680,10 +730,10 @@ Item {
                     Repeater {
                         model: modelData.notes
                         delegate: Text {
-                            required property string modelData
+                            required property var modelData
                             width: parent.width
-                            text: modelData
-                            color: theme.muted
+                            text: modelData.text
+                            color: modelData.level ? theme[modelData.level] : theme.muted
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -695,28 +745,43 @@ Item {
                             Layout.preferredWidth: 90
                             text: modelData.language
                             placeholder: modelData.detected || "—"
-                            enabled: root.state.enabled
-                            onAccepted: review.changeSubtitle(modelData.index, "language", value)
+                            enabled: root.ui.enabled
+                            onAccepted: value => review.changeSubtitle(modelData.index, "language", value)
                         }
                         InspectorSwitch {
                             objectName: "subtitleCaptionsSwitch"
                             label: qsTr("CC/SDH")
                             checked: modelData.captions
-                            enabled: root.state.enabled
-                            onToggled: review.changeSubtitle(modelData.index, "captions", String(checked))
+                            enabled: root.ui.enabled
+                            onToggled: checked => review.changeSubtitle(modelData.index, "captions", String(checked))
                         }
                         InspectorSwitch {
                             objectName: "subtitleForcedSwitch"
                             label: qsTr("Forced")
                             checked: modelData.forced
-                            enabled: root.state.enabled
-                            onToggled: review.changeSubtitle(modelData.index, "forced", String(checked))
+                            enabled: root.ui.enabled
+                            onToggled: checked => review.changeSubtitle(modelData.index, "forced", String(checked))
                         }
                         InspectorButton {
                             visible: modelData.manual
                             label: qsTr("Use the name")
-                            enabled: root.state.enabled
+                            enabled: root.ui.enabled
                             onClicked: review.changeSubtitle(modelData.index, "reset", "")
+                        }
+                    }
+                    RowLayout {
+                        width: parent.width
+                        visible: modelData.problem
+                        InspectorButton {
+                            visible: modelData.canExclude
+                            label: modelData.excludeLabel
+                            enabled: root.ui.enabled
+                            onClicked: review.excludeSubtitle(modelData.index)
+                        }
+                        InspectorButton {
+                            label: modelData.trashLabel
+                            enabled: root.ui.enabled
+                            onClicked: review.trashSubtitle(modelData.index)
                         }
                     }
                 }

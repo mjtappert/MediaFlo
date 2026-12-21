@@ -24,7 +24,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: Math.min(original.implicitHeight + 20, 110)
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.sunken
             border.color: theme.border
             clip: true
@@ -54,7 +54,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.window
             border.width: 1
             border.color: input.activeFocus ? theme.accent : theme.border

@@ -126,7 +126,7 @@ DialogPage {
                             Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: 36
-                                radius: 8
+                                radius: 8 * theme.corner
                                 color: theme.window
                                 border.width: 1
                                 border.color: keyInput.activeFocus ? theme.accent : theme.border

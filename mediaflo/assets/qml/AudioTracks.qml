@@ -68,7 +68,7 @@ DialogPage {
             Layout.fillHeight: true
             Layout.minimumHeight: 140
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
             readonly property int gap: 12
             readonly property int kindCount: headers.length - 2
@@ -156,7 +156,7 @@ DialogPage {
                                     width: table.kindWidth
                                     height: 28
                                     anchors.verticalCenter: parent.verticalCenter
-                                    radius: 6
+                                    radius: 6 * theme.corner
                                     color: modelData.tint ? Qt.rgba(tint.r, tint.g, tint.b, 0.22) : "transparent"
                                     Text {
                                         anchors.fill: parent

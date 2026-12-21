@@ -26,7 +26,7 @@ DialogPage {
         Keys.onSpacePressed: option.toggled(!option.checked)
         Rectangle {
             anchors.fill: parent
-            radius: 6
+            radius: 6 * theme.corner
             color: "transparent"
             border.width: option.activeFocus ? 1 : 0
             border.color: theme.accent
@@ -48,7 +48,7 @@ DialogPage {
         property bool flagged: false
         property bool strong: false
         implicitHeight: label.implicitHeight + 10
-        radius: 5
+        radius: 5 * theme.corner
         color: flagged ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, 0.22) : "transparent"
         Text {
             id: label
@@ -101,7 +101,7 @@ DialogPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
             readonly property int spacing: 6
             readonly property var widths: [0.3, 0.18, 0.2]

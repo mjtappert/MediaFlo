@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mediaflo.core import (DEFAULT_TAG_DELIMITERS, ORGANIZED_TV_FOLDERS, TMDB, FolderLayout, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options,
+from mediaflo.core import (DEFAULT_TAG_DELIMITERS, ORGANIZED_TV_FOLDERS, TMDB, FolderLayout, Item, SubtitleOptions, apply_item, collect, episode_identity, episode_title_query, guess, movie_certification, set_tag_delimiters, label_error, parse_labels, proposed_filename, rank_artwork_options, tv_content_rating,
                            read_existing, safe_component, subtitle_entries, subtitle_plan, template_error, ApplyPlan, describe_apply, plan_apply)
 
 
@@ -22,6 +22,37 @@ class NamingTests(unittest.TestCase):
             values, _ = client.details(item, {"id": 12})
         self.assertEqual(values["series_year"], "2001")
         self.assertEqual(values["date"], "2005-01-01")
+
+    def test_tmdb_movie_certification_uses_the_selected_country_and_prefers_theatrical(self):
+        release_dates = {"results": [
+            {"iso_3166_1": "GB", "release_dates": [{"type": 3, "certification": "12A"}]},
+            {"iso_3166_1": "US", "release_dates": [
+                {"type": 4, "certification": "R"}, {"type": 3, "certification": "PG-13"}]},
+        ]}
+        self.assertEqual(movie_certification(release_dates, "US"), "PG-13")
+        self.assertEqual(movie_certification(release_dates, "CA"), "")
+
+    def test_tmdb_movie_details_include_selected_country_certification(self):
+        client = TMDB("test-key", country="GB")
+        data = {"title": "Movie", "release_dates": {"results": [
+            {"iso_3166_1": "US", "release_dates": [{"type": 3, "certification": "PG-13"}]},
+            {"iso_3166_1": "GB", "release_dates": [{"type": 3, "certification": "12A"}]},
+        ]}}
+        with patch.object(client, "get", return_value=data) as get:
+            values, _ = client.details(guess(Path("Movie.mp4")), {"id": 7})
+        get.assert_called_once_with("movie/7", append_to_response="release_dates")
+        self.assertEqual((values["content_rating"], values["content_rating_country"]), ("12A", "GB"))
+
+    def test_tmdb_tv_details_include_selected_country_content_rating(self):
+        client = TMDB("test-key", country="CA")
+        series = {"name": "Show", "first_air_date": "2020-01-01", "content_ratings": {"results": [
+            {"iso_3166_1": "US", "rating": "TV-14"}, {"iso_3166_1": "CA", "rating": "14+"}]}}
+        with patch.object(client, "get", side_effect=[series, {"name": "Pilot", "air_date": "2020-01-02"}]) as get:
+            values, _ = client.details(Item(Path("Show S01E01.mkv"), kind="tv", season=1, episode=1), {"id": 9})
+        self.assertEqual(get.call_args_list[0].args, ("tv/9",))
+        self.assertEqual(get.call_args_list[0].kwargs, {"append_to_response": "content_ratings"})
+        self.assertEqual((values["content_rating"], values["content_rating_country"]), ("14+", "CA"))
+        self.assertEqual(tv_content_rating(series["content_ratings"], "GB"), "")
 
     def test_artwork_download_uses_original_url(self):
         client = TMDB("test-key")
@@ -165,6 +196,17 @@ class NamingTests(unittest.TestCase):
             (folder / "3 Body ProblemS01E01.en.srt").touch()
             entries = subtitle_entries(guess(video))
             self.assertEqual([entry.path.name for entry in entries], ["3 Body ProblemS01E01.en.srt"])
+
+    def test_subtitle_override_can_exclude_a_link_for_one_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            video = folder / "Movie.mp4"
+            subtitle = folder / "Movie.en.srt"
+            video.touch()
+            subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+            item = guess(video)
+            item.subtitle_overrides[str(subtitle)] = {"skip": True}
+            self.assertEqual(subtitle_entries(item), [])
 
     def test_season_folder_disambiguates_episode_titles_and_series_prefix(self):
         client = TMDB("test-key")

@@ -39,7 +39,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 8
+        radius: 8 * theme.corner
         color: theme.window
         border.width: 1
         border.color: root.invalid ? theme.red : input.activeFocus || menu.visible ? theme.accent : theme.border
@@ -152,7 +152,7 @@ Item {
             }
         }
         background: Rectangle {
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.raised
             border.color: theme.border
         }
@@ -173,7 +173,7 @@ Item {
                 height: 32
                 Rectangle {
                     anchors.fill: parent
-                    radius: 6
+                    radius: 6 * theme.corner
                     color: option.index === list.currentIndex ? theme.selected : pointer.containsMouse ? theme.panel : "transparent"
                 }
                 Text {

@@ -19,6 +19,7 @@ from . import __version__, appsettings, automation, autostart, keystore, library
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
+from .footer_view import AppFooter
 from .header_view import AppHeader
 from .queue_view import QueueView
 from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog
@@ -236,28 +237,27 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.apply_button.setToolTip(tr("Write the selected files (Ctrl+Return)"))
         self.apply_button.clicked.connect(self.apply_checked)
         footer.addWidget(self.apply_button)
-        layout.addLayout(footer)
+        # The footer and the status line are drawn in QML. These widgets, never shown, stay the state it mirrors, so
+        # the rest of the window sets them as before; the status bar likewise keeps the latest message.
+        self.footer_widgets = QWidget(root)
+        self.footer_widgets.setLayout(footer)
+        self.footer_widgets.hide()
+        self.footer_view = AppFooter(self, root)
+        layout.addWidget(self.footer_view)
         self.setCentralWidget(root)
-
-        # The status bar lines up with the window's content and uses the same small, muted text as the footer.
-        self.statusBar().setContentsMargins(12, 0, 18, 6)
-        self.statusBar().setSizeGripEnabled(False)
+        self.statusBar().hide()
+        self.statusBar().messageChanged.connect(self.sync_footer)
+        self.move_files.toggled.connect(self.sync_footer)
         self.summary_label = QLabel()
-        self.summary_label.setObjectName("hint")
         self.progress = QProgressBar()
-        self.progress.setObjectName("statusProgress")
-        self.progress.setTextVisible(False)
-        self.progress.setFixedSize(180, 6)
         self.progress.setVisible(False)
         self.cancel_button = QPushButton(tr("Cancel"))
-        self.cancel_button.setObjectName("statusChip")
         self.cancel_button.setVisible(False)
         self.cancel_button.clicked.connect(self.cancel_task)
         self.statusBar().addPermanentWidget(self.progress)
         self.statusBar().addPermanentWidget(self.cancel_button)
         # What automation is doing, or when it looks next; clicking it shows each file of the recent looks.
         self.automation_button = QToolButton()
-        self.automation_button.setObjectName("statusChip")
         self.automation_button.setAccessibleDescription(tr("What automation is doing. Click to see each file it is working on."))
         self.automation_button.clicked.connect(self.show_automation_activity)
         self.automation_button.setVisible(False)
@@ -265,21 +265,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.automation_log.changed.connect(self.update_automation_status)
         # The write queue: what is being written now and what waits its turn.
         self.jobs_progress = QProgressBar()
-        self.jobs_progress.setObjectName("statusProgress")
-        self.jobs_progress.setTextVisible(False)
-        self.jobs_progress.setFixedSize(140, 6)
         self.jobs_progress.setVisible(False)
         self.jobs_menu = QMenu(self)
         self.jobs_menu.aboutToShow.connect(self.fill_jobs_menu)
         self.jobs_button = QToolButton()
-        self.jobs_button.setObjectName("statusChip")
         self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.jobs_button.setMenu(self.jobs_menu)
         self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
         self.jobs_button.setVisible(False)
         # Hovering over the queue's progress shows the details of the running job and what waits.
-        self.jobs_flyout = QueueFlyout(self, self.jobs_button)
-        self.jobs_flyout.watch(self.jobs_progress, self.jobs_button)
+        self.jobs_flyout = QueueFlyout(self, self.open_jobs_menu)
         self.statusBar().addPermanentWidget(self.jobs_progress)
         self.statusBar().addPermanentWidget(self.jobs_button)
         self.statusBar().addPermanentWidget(self.summary_label)
@@ -288,6 +283,20 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs.failed.connect(self.job_failed)
         self.update_summary()
         self.update_episode_fields()
+        self.footer_view.bridge.sync()
+
+    def sync_footer(self, *_):
+        view = getattr(self, "footer_view", None)
+        if view is not None:
+            view.bridge.schedule()
+
+    def open_jobs_menu(self, anchor=None):
+        """Open the write queue's menu above `anchor` (a global QRect), or above the queue chip."""
+        if not self.jobs.active:
+            return
+        if anchor is None:
+            anchor = self.footer_view.jobs_rect()
+        self.jobs_menu.popup(anchor.topLeft())
 
     def build_queue_pane(self):
         pane = QWidget()
@@ -332,6 +341,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.fast_start_action = more_menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fast_start_action.setToolTip(tr("Write the selected MP4s again with their index first, so they play while they download or stream. "
                                              "No match is needed, and nothing else about them changes."))
+        self.reread_details_action = more_menu.addAction(tr("Re-read video details"), self.reread_details)
+        self.reread_details_action.setToolTip(tr("Read details again for selected videos whose details could not be read."))
         self.health_action = more_menu.addAction(tr("Health check…"), self.health_check)
         self.health_action.setToolTip(tr("Look for files that are not fast start, audio with no language, no single default audio track, "
                                          "or duplicates, and fix them in one go."))
@@ -714,9 +725,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             (tr("Apply selected files"), "Ctrl+Return", self.apply_checked), (tr("Undo…"), "", self.undo_changes),
             (tr("Edit fields…"), "Ctrl+E", self.batch_edit), (tr("Renumber episodes…"), "", self.renumber_episodes),
             (tr("Batch rename…"), "Ctrl+B", self.batch_rename),
+            (tr("Re-read video details"), "", self.reread_details),
             (tr("Media properties…"), "", self.show_media_properties), (tr("Compare tracks…"), "", self.show_track_comparison),
             (tr("Remove audio tracks…"), "", self.change_audio_tracks), (tr("Audio languages…"), "", self.change_audio_languages),
             (tr("Subtitle tracks…"), "", self.change_subtitle_tracks), (tr("Track names…"), "", self.change_track_names),
+            (tr("Track order…"), "", self.change_track_order),
             (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
@@ -885,6 +898,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
+            self.settings.setValue("appearance/size_units", dialog.size_units.currentData())
             self.theme.set_mode(dialog.appearance.currentData())
             previous_language = self.settings.value("appearance/language", "system", type=str)
             self.settings.setValue("appearance/language", dialog.interface_language.currentData())
@@ -1131,7 +1145,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     cell.setData(PILL_ROLE, (level, state))
                 self.table.setItem(row, column, cell)
             size = file_size(item)
-            size_cell = QTableWidgetItem(size_text(size) if size else "")
+            size_cell = QTableWidgetItem(size_text(size, appsettings.size_units(self.settings)) if size else "")
             size_cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             size_cell.setToolTip(tr("{v0} bytes").format(v0=f"{size:,}") if size else "")
             self.table.setItem(row, 5, size_cell)
@@ -1240,13 +1254,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if rewrites:
             total = sum(size for _, size in rewrites)
             tip += "\n\n" + plural(len(rewrites), "{v0} file is written again in full, {v1} in all:", "{v0} files are written again in full, {v1} in all:").format(
-                v0=len(rewrites), v1=size_text(total)) + "\n" + "\n".join(f"• {reason}" for reason in sorted({reason for reason, _ in rewrites}))
-            self.apply_count.setText(self.apply_count.text() + " · " + tr("copies {v0}").format(v0=size_text(total)))
+                v0=len(rewrites), v1=size_text(total, appsettings.size_units(self.settings))) + "\n" + "\n".join(f"• {reason}" for reason in sorted({reason for reason, _ in rewrites}))
+            self.apply_count.setText(self.apply_count.text() + " · " + tr("copies {v0}").format(
+                v0=size_text(total, appsettings.size_units(self.settings))))
         elif selected:
             tip += "\n\n" + tr("Every selected file is changed in place or renamed; nothing is copied.")
         self.apply_button.setToolTip(tip)
         if not self.items:
             self.summary_label.setText(tr("No files in the list"))
+            self.sync_footer()
             return
         matched = sum(item.matched for item in self.items)
         needs_check = sum(item.status.startswith("Check match") for item in self.items)
@@ -1254,6 +1270,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if needs_check:
             text += tr(" · {v0} to check").format(v0=needs_check)
         self.summary_label.setText(text)
+        self.sync_footer()
 
     def full_writes(self, items):
         """[(why, size)] for the files applying writes again in full rather than changing in place or renaming: tags
@@ -1281,15 +1298,24 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         rows = self.selected_rows()
         if not rows:
             return
+        self.queue_context_menu(rows).exec(self.table.viewport().mapToGlobal(position))
+
+    def queue_context_menu(self, rows):
         menu = QMenu(self)
         menu.addAction(tr("Match selected…"), self.find_matches)
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
         menu.addAction(tr("Renumber episodes…"), self.renumber_episodes)
-        menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
-        menu.addAction(tr("Audio languages…"), self.change_audio_languages)
-        menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
-        menu.addAction(tr("Track names…"), self.change_track_names)
+        menu.addAction(tr("Re-read video details"), self.reread_details)
+        tracks_menu = menu.addMenu(tr("Tracks"))
+        tracks_menu.addAction(tr("Audio languages…"), self.change_audio_languages)
+        tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
+        tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
+        tracks_menu.addAction(tr("Track names…"), self.change_track_names)
+        tracks_menu.addAction(tr("Track order…"), self.change_track_order)
+        tracks_menu.addSeparator()
+        tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
+        tracks_menu.setToolTipsVisible(True)
         menu.addAction(tr("Make fast start"), self.make_fast_start)
         self.fill_labels_menu(menu.addMenu(tr("Labels")))
         self.fill_episode_order_menu(menu.addMenu(tr("Episode order")))
@@ -1309,7 +1335,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         go.setToolTip(str(destination) if destination else tr("Match the file first to see where it goes."))
         menu.setToolTipsVisible(True)
         menu.addAction(tr("Remove from list"), self.remove_selected)
-        menu.exec(self.table.viewport().mapToGlobal(position))
+        return menu
 
     def destination_folder(self, item):
         """The folder `item` goes to when applied, from the save location and its folders, or None before it is
@@ -1475,6 +1501,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         item.filename = self.filename.text().strip()
         for name in self.editors:
             item.values[name] = self.current_value(name)
+        # A rating typed for a file is from the country chosen in Settings, unless the match gave its own.
+        rating = item.values.get("content_rating", "")
+        if rating and rating != item.proposed.get("content_rating", ""):
+            item.values["content_rating_country"] = appsettings.language_settings(self.settings)[2]
+        elif item.proposed.get("content_rating_country"):
+            item.values["content_rating_country"] = item.proposed["content_rating_country"]
         item.locks = {name for name, lock in self.locks.items() if lock.isChecked()}
         item.lock_artwork = self.artwork_lock.isChecked()
         if item.matched and item.match_signature != (item.kind, item.query, item.season, item.episode):
@@ -1606,6 +1638,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.worker.cancel()
             self.cancel_button.setEnabled(False)
             self.cancel_button.setText(tr("Cancelling…"))
+            self.sync_footer()
 
     def end_task(self):
         self.worker = None
@@ -1703,6 +1736,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.jobs_flyout.show_queue(self.jobs)
 
     def update_taskbar_progress(self, *, force=False):
+        self.sync_footer()
         # Prefer work initiated in this window to unattended automation.
         if self.worker is not None or self.jobs.active:
             bar = self.progress if self.worker is not None else self.jobs_progress

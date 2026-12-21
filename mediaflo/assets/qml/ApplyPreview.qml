@@ -38,7 +38,7 @@ DialogPage {
             SplitView.minimumHeight: 140
             SplitView.preferredHeight: 360
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
 
             ColumnLayout {
@@ -87,7 +87,7 @@ DialogPage {
                         color: current ? theme.selected : rowHover.hovered ? theme.panel : "transparent"
                         border.width: current ? 1 : 0
                         border.color: theme.accent
-                        radius: 6
+                        radius: 6 * theme.corner
                         HoverHandler { id: rowHover }
                         TapHandler {
                             onTapped: { fileList.currentIndex = row.index; fileList.forceActiveFocus() }
@@ -130,7 +130,7 @@ DialogPage {
                                 Layout.alignment: Qt.AlignVCenter
                                 implicitWidth: pillText.implicitWidth + 18
                                 implicitHeight: pillText.implicitHeight + 6
-                                radius: height / 2
+                                radius: theme.corner > 0 ? height / 2 : 2
                                 color: Qt.rgba(row.tint.r, row.tint.g, row.tint.b, 0.18)
                                 border.color: Qt.rgba(row.tint.r, row.tint.g, row.tint.b, 0.5)
                                 Text {
@@ -170,7 +170,7 @@ DialogPage {
             SplitView.minimumHeight: 110
             SplitView.preferredHeight: 230
             color: theme.panel
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
 
             ColumnLayout {

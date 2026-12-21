@@ -16,7 +16,7 @@ DialogPage {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 52
-            radius: 12
+            radius: 12 * theme.corner
             color: theme.panel
             border.color: theme.border
             RowLayout {
@@ -51,7 +51,7 @@ DialogPage {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: 12
+                radius: 12 * theme.corner
                 color: theme.panel
                 border.color: theme.border
 
@@ -88,7 +88,7 @@ DialogPage {
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: 5
-                            radius: 10
+                            radius: 10 * theme.corner
                             color: cell.current ? theme.selected : (mouse.containsMouse ? theme.raised : "transparent")
                             border.width: cell.current ? 2 : 0
                             border.color: theme.accent
@@ -98,12 +98,12 @@ DialogPage {
                                 anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 8 }
                                 width: parent.width - 16
                                 height: 120
-                                radius: 6
+                                radius: 6 * theme.corner
                                 color: theme.sunken
                                 clip: true
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: 6
+                                    radius: 6 * theme.corner
                                     color: theme.border
                                     visible: thumbImage.status !== Image.Ready
                                     SequentialAnimation on opacity {
@@ -139,7 +139,7 @@ DialogPage {
                                 anchors { top: sizeText.bottom; topMargin: 5; horizontalCenter: parent.horizontalCenter }
                                 height: languageText.implicitHeight + 4
                                 width: Math.min(parent.width - 12, languageText.implicitWidth + 14)
-                                radius: height / 2
+                                radius: theme.corner > 0 ? height / 2 : 2
                                 color: cell.current ? theme.accent : theme.raised
                                 Text {
                                     id: languageText
@@ -183,7 +183,7 @@ DialogPage {
                     Layout.fillHeight: true
                     Layout.preferredHeight: 400
                     Layout.maximumHeight: 400
-                    radius: 12
+                    radius: 12 * theme.corner
                     color: theme.panel
                     border.color: theme.border
 

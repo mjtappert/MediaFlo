@@ -147,13 +147,27 @@ def ffmpeg_command(executable, path, output, data, keep, default):
 def mkvmerge_command(executable, path, output, keep, default, data):
     """The mkvmerge command that copies an MKV with only the `keep` audio tracks and `default` as the default track.
     mkvmerge numbers tracks in the order FFprobe lists them, before any attachments."""
-    tracks = [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") != "attachment"
-              and not ((stream.get("disposition") or {}).get("attached_pic") and (stream.get("tags") or {}).get("filename"))]
+    tracks = mkv_track_streams(data)
     ids = {stream.get("index"): number for number, stream in enumerate(tracks)}
     command = [executable, "--gui-mode", "-o", str(output), "--audio-tracks", ",".join(str(ids[index]) for index in keep)]
     for index in keep:
         command += ["--default-track-flag", f"{ids[index]}:{1 if index == default else 0}"]
     return command + [str(path)]
+
+
+def mkv_track_streams(data):
+    """Streams mkvmerge numbers as tracks, excluding attachments and cover-art pictures."""
+    return [stream for stream in data.get("streams", []) if isinstance(stream, dict) and stream.get("codec_type") != "attachment"
+            and not ((stream.get("disposition") or {}).get("attached_pic") and (stream.get("tags") or {}).get("filename"))]
+
+
+def mkvmerge_order_command(executable, path, output, data, order):
+    """The mkvmerge command that copies every track in the requested order; positions refer to FFprobe track order."""
+    tracks = mkv_track_streams(data)
+    if sorted(order) != list(range(len(tracks))):
+        raise RuntimeError(tr("Choose an order that includes every track exactly once."))
+    track_order = ",".join(f"0:{position}" for position in order)
+    return [executable, "--gui-mode", "--track-order", track_order, "-o", str(output), str(path)]
 
 
 def run_copy(command, duration, progress, cancelled):
@@ -287,6 +301,70 @@ def remove_audio_tracks(path, keep, default, trash=True, progress=lambda percent
         output.unlink(missing_ok=True)
         raise RuntimeError(tr("The new file could not replace the original, which is unchanged: {v0}").format(v0=error)) from error
     progress(100)
+
+
+def reorder_mkv_tracks(path, order, progress=lambda percent: None, cancelled=lambda: False):
+    """Remux an MKV with every track in `order`, without re-encoding. Return the order that restores the prior layout."""
+    path = Path(path)
+    if path.suffix.lower() not in MKV_SUFFIXES:
+        raise RuntimeError(tr("Track order can only be changed in MKV files."))
+    executable = mkv_tool("mkvmerge")
+    if not executable:
+        raise RuntimeError(tr("mkvmerge from MKVToolNix is needed to change MKV files. Install MKVToolNix, then reopen MediaFlo."))
+    if shutil.disk_usage(path.parent).free < free_space_needed(path):
+        raise RuntimeError(tr("There is not enough free space beside the file for its copy ({v0:,.1f} GiB needed).").format(
+            v0=free_space_needed(path) / 1024 ** 3))
+    data = probe_media(path)
+    tracks = mkv_track_streams(data)
+    if sorted(order) != list(range(len(tracks))):
+        raise RuntimeError(tr("Choose an order that includes every track exactly once."))
+    if order == list(range(len(tracks))):
+        raise RuntimeError(tr("The tracks are already in this order."))
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.stem}.mediaflo-order-", suffix=path.suffix, dir=path.parent)
+    os.close(fd)
+    Path(temporary).unlink()
+    output = Path(temporary)
+    try:
+        command = mkvmerge_order_command(executable, path, output, data, order)
+        run_copy(command, duration_of(data), progress, cancelled)
+        copied = probe_media(output)
+        def track_signature(stream):
+            tags = stream.get("tags") or {}
+            disposition = stream.get("disposition") or {}
+            return (stream.get("codec_type"), stream.get("codec_name"),
+                    tuple(sorted((key.casefold(), str(value)) for key, value in tags.items()
+                                 if key.casefold() in ("language", "language_ietf", "title", "name"))),
+                    tuple(sorted(key for key, value in disposition.items() if value and key != "attached_pic")))
+
+        expected = [track_signature(tracks[position]) for position in order]
+        actual = [track_signature(stream) for stream in mkv_track_streams(copied)]
+        if actual != expected:
+            raise RuntimeError(tr("The copied MKV's track order or track details did not read back as expected; the original was kept."))
+        original_tags = {key.casefold(): value for key, value in ((data.get("format") or {}).get("tags") or {}).items()}
+        copied_tags = {key.casefold(): value for key, value in ((copied.get("format") or {}).get("tags") or {}).items()}
+        if original_tags.get("title") != copied_tags.get("title"):
+            raise RuntimeError(tr("The copied MKV's title did not read back as expected; the original was kept."))
+        def attachment_signature(media):
+            return sorted((str(stream.get("codec_name") or ""), str((stream.get("tags") or {}).get("filename") or ""),
+                           str((stream.get("tags") or {}).get("mimetype") or ""))
+                          for stream in media.get("streams", []) if isinstance(stream, dict)
+                          and (stream.get("codec_type") == "attachment"
+                               or (stream.get("disposition") or {}).get("attached_pic")))
+        if attachment_signature(data) != attachment_signature(copied):
+            raise RuntimeError(tr("The copied MKV's attachments did not read back as expected; the original was kept."))
+        before, after = duration_of(data), duration_of(copied)
+        if before and abs(before - after) > max(2.0, before * 0.01):
+            raise RuntimeError(tr("The copy is {v0:.0f} seconds long instead of {v1:.0f}, so the original was kept.").format(
+                v0=after, v1=before))
+        if cancelled():
+            raise Cancelled()
+        shutil.copymode(path, output)
+        os.replace(output, path)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    progress(100)
+    return [order.index(position) for position in range(len(order))]
 
 
 # Languages offered for audio tracks, by the ISO 639-2 code FFmpeg and MKVToolNix write. Any other three-letter code

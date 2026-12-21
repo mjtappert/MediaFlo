@@ -23,7 +23,7 @@ DialogPage {
                 Layout.fillHeight: true
                 Layout.maximumWidth: 320
                 Layout.alignment: Qt.AlignTop | Qt.AlignHCenter
-                radius: 14
+                radius: 14 * theme.corner
                 color: theme.panel
                 border.color: theme.border
 
@@ -43,7 +43,7 @@ DialogPage {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.maximumHeight: 260
-                        radius: 8
+                        radius: 8 * theme.corner
                         color: theme.sunken
                         Image {
                             objectName: "replaceArtworkImage_" + card.key

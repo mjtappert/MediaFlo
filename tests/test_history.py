@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mutagen.mp4 import MP4
+from mutagen.mp4 import MP4, MP4FreeForm
 
 from datetime import datetime, timedelta
 
-from mediaflo.core import apply_item, guess, read_existing
+from mediaflo.core import RATING_ATOM, apply_item, guess, read_existing
 from mediaflo.history import History, Retention, blocked_by, undo_steps
 
 
@@ -60,6 +60,32 @@ class UndoTests(unittest.TestCase):
         self.assertFalse((self.folder / "Dune (2021).mp4").exists())
         self.assertEqual(MP4(video).tags["\xa9nam"], ["Old title"])
         self.assertEqual(self.history.batches(), [])
+
+    def test_content_rating_is_written_kept_and_undone_with_its_rating_system(self):
+        video = self.make_video("dune.mp4", "Old title")
+        tags = MP4(video)
+        tags.tags[RATING_ATOM] = [MP4FreeForm(b"uk-movie|12A|225|")]
+        tags.save()
+        item = guess(video)
+        read_existing(item)
+        self.assertEqual(item.existing["content_rating"], "12A")
+
+        item.values = {**item.existing, "title": "Dune", "content_rating": "PG-13", "content_rating_country": "US"}
+        item.locks = {"content_rating"}
+        item.matched = True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        item.filename = video.name
+        apply_item(item)
+        self.assertEqual(bytes(MP4(video).tags[RATING_ATOM][0]), b"uk-movie|12A|225|")
+
+        read_existing(item)
+        item.locks = set()
+        apply_item(item)
+        self.assertEqual(bytes(MP4(video).tags[RATING_ATOM][0]), b"mpaa|PG-13|300|")
+        self.history.record("Applied 1 file(s)", [item.undo_log])
+
+        self.assertEqual(self.undo_latest()[1], [])
+        self.assertEqual(bytes(MP4(video).tags[RATING_ATOM][0]), b"uk-movie|12A|225|")
 
     def test_undo_removes_files_the_apply_created(self):
         video = self.make_video("show.mp4", "Pilot")
@@ -124,6 +150,19 @@ class UndoTests(unittest.TestCase):
             _, problems = self.undo_latest()
         self.assertEqual(problems, [])
         edit.assert_called_once_with(video, {1: {"language": "eng", "default": True}})
+
+    def test_track_order_changes_can_be_undone(self):
+        video = self.folder / "movie.mkv"
+        video.touch()
+        self.history.record("Reordered tracks", [{"original": str(video), "current": str(video), "renames": [], "created": [],
+                                                  "tags": None, "had_artwork": False, "artwork": None,
+                                                  "track_order": [1, 2, 0]}])
+        entry = self.history.batches()[0]["entries"][0]
+        self.assertIn(("Put back the earlier order of its tracks", False), undo_steps(entry))
+        with patch("mediaflo.audio_tracks.reorder_mkv_tracks") as reorder:
+            _, problems = self.undo_latest()
+        self.assertEqual(problems, [])
+        reorder.assert_called_once_with(video, [1, 2, 0])
 
     def test_changes_are_kept_for_thirty_days_by_default(self):
         for number in range(12):

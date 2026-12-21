@@ -16,7 +16,7 @@ DialogPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
             ColumnLayout {
                 anchors.fill: parent
@@ -94,7 +94,7 @@ DialogPage {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 100
                                 implicitHeight: 34
-                                radius: 8
+                                radius: 8 * theme.corner
                                 color: theme.window
                                 border.width: 1
                                 border.color: input.activeFocus ? theme.accent : theme.border

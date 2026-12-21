@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mediaflo.core import MEDIA_FIELDS
-from mediaflo.properties import (bitrate_text, compare_tracks, duration_text, ffprobe_executable, media_details, media_property_sections, probe_media,
+from mediaflo.properties import (bitrate_text, compare_tracks, duration_text, ffprobe_executable, file_size_text, media_details, media_property_sections, probe_media, size_text,
                                  read_media_details, read_track_languages, tool_version, track_labels, track_languages)
 
 
@@ -43,6 +43,14 @@ class ToolVersionTests(unittest.TestCase):
 
 
 class MediaDetailsTests(unittest.TestCase):
+    def test_file_size_text_supports_decimal_and_binary_units(self):
+        self.assertEqual(size_text(1_500_000_000), "1.40 GiB")
+        self.assertEqual(size_text(1_500_000_000, "decimal"), "1.50 GB")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample"
+            path.write_bytes(b"x" * 1_000_000)
+            self.assertEqual(file_size_text(path, "decimal"), "1.0 MB")
+
     def details(self, video=None, *audio):
         streams = [{"codec_type": "video", "codec_name": "mjpeg", "width": 600, "height": 900, "disposition": {"attached_pic": 1}}]
         streams += [{"codec_type": "video", **video}] if video else []
@@ -169,6 +177,9 @@ class MediaPropertiesTests(unittest.TestCase):
         ]}
         sections = {name: dict(fields) for name, fields in media_property_sections(data)}
         self.assertEqual(sections["File"]["Duration"], "1:02:03")
+        self.assertEqual(sections["File"]["Size"], "1.0 MiB")
+        decimal = {name: dict(fields) for name, fields in media_property_sections(data, "decimal")}
+        self.assertEqual(decimal["File"]["Size"], "1.0 MB")
         self.assertEqual(sections["Video track 1"]["Resolution"], "1920 × 1080")
         self.assertEqual(sections["Video track 1"]["Frame rate"], "23.976 fps")
         self.assertEqual(sections["Audio track 1"]["Language"], "eng")

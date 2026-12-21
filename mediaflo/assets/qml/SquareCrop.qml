@@ -18,7 +18,7 @@ DialogPage {
             objectName: "squareCropArea"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: 12
+            radius: 12 * theme.corner
             color: theme.sunken
             border.color: theme.border
             clip: true
@@ -160,12 +160,12 @@ DialogPage {
                     height: 4
                     radius: 2
                     color: theme.border
-                    Rectangle { width: sizeSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.accent }
+                    Rectangle { width: sizeSlider.visualPosition * parent.width; height: parent.height; radius: 2 * theme.corner; color: theme.accent }
                 }
                 handle: Rectangle {
                     x: sizeSlider.leftPadding + sizeSlider.visualPosition * (sizeSlider.availableWidth - width)
                     y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
-                    width: 18; height: 18; radius: 9
+                    width: 18; height: 18; radius: theme.corner > 0 ? 9 : 2
                     color: sizeSlider.pressed ? theme.accent : theme.raised
                     border.color: sizeSlider.activeFocus ? theme.accent : theme.border
                     border.width: sizeSlider.activeFocus ? 2 : 1

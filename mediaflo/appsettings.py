@@ -28,6 +28,12 @@ def subtitle_options(settings):
                            settings.value("filenames/thumbnails", "keep", type=str))
 
 
+def size_units(settings):
+    """The displayed file-size units: decimal or binary, defaulting to binary for existing installations."""
+    units = settings.value("appearance/size_units", "binary", type=str)
+    return units if units in ("decimal", "binary") else "binary"
+
+
 def name_templates(settings):
     return {"movie": settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
             "tv": settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str)}

@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Item {
     id: root
-    readonly property var state: activity.state
+    readonly property var ui: activity.state
 
     component ActivityButton: Button {
         id: button
@@ -28,7 +28,7 @@ Item {
             elide: Text.ElideRight
         }
         background: Rectangle {
-            radius: 8
+            radius: 8 * theme.corner
             color: button.primary ? theme.accent : button.down || button.hovered ? theme.raised
                 : button.heading ? theme.panel : "transparent"
             border.color: button.activeFocus ? theme.accent : theme.border
@@ -56,16 +56,16 @@ Item {
         }
         InspectorBanner {
             Layout.fillWidth: true
-            level: root.state.level
-            headline: root.state.headline
-            details: root.state.details
+            level: root.ui.level
+            headline: root.ui.headline
+            details: root.ui.details
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: theme.sunken
-            radius: 10
+            radius: 10 * theme.corner
             border.color: theme.border
 
             ListView {
@@ -125,6 +125,7 @@ Item {
                                 spacing: 3
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     Text {
                                         Layout.fillWidth: true
                                         text: row.label
@@ -137,11 +138,11 @@ Item {
                                         ToolTip.text: row.path
                                         ToolTip.delay: 500
                                     }
-                                    Text {
-                                        text: row.status
-                                        color: theme[row.level] || theme.muted
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
+                                    StatusPill {
+                                        objectName: "automationStatus"
+                                        visible: row.status !== ""
+                                        label: row.status
+                                        level: row.level
                                     }
                                 }
                                 Text {
@@ -157,11 +158,13 @@ Item {
                             ActivityButton {
                                 objectName: "automationTryNow"
                                 visible: row.canOverride
-                                enabled: root.state.canRun
+                                enabled: root.ui.canRun
                                 text: words.override
                                 tip: words.overrideTip
                                 onClicked: activity.tryNow(row.path)
                             }
+                            // Keeps the status pill and Try now clear of the list's right edge and scroll bar.
+                            Item { Layout.preferredWidth: 6 }
                         }
                     }
                 }
@@ -182,25 +185,25 @@ Item {
                 objectName: "automationRun"
                 text: words.run
                 tip: words.runTip
-                enabled: root.state.canRun
+                enabled: root.ui.canRun
                 primary: true
                 onClicked: activity.runNow()
             }
             ActivityButton {
-                text: root.state.pause
-                enabled: root.state.canPause
+                text: root.ui.pause
+                enabled: root.ui.canPause
                 onClicked: activity.togglePause()
             }
             ActivityButton {
                 text: words.retry
                 tip: words.retryTip
-                enabled: root.state.canRun
+                enabled: root.ui.canRun
                 onClicked: activity.lookAgain()
             }
             ActivityButton {
                 text: words.clear
                 tip: words.clearTip
-                enabled: root.state.canClear
+                enabled: root.ui.canClear
                 onClicked: activity.clearHistory()
             }
             ActivityButton {

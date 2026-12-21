@@ -42,7 +42,7 @@ Item {
             label: root.field.label || ""
             checked: root.field.value
             enabled: root.field.enabled
-            onToggled: root.bridge.setChecked(root.field.key, checked)
+            onToggled: checked => root.bridge.setChecked(root.field.key, checked)
         }
     }
     Component {
@@ -61,7 +61,7 @@ Item {
             selected: String(root.field.value)
             options: root.field.options.map((label, index) => ({ value: String(index), label: label }))
             enabled: root.field.enabled
-            onChosen: root.bridge.setIndex(root.field.key, Number(value))
+            onChosen: value => root.bridge.setIndex(root.field.key, Number(value))
         }
     }
     Component {
@@ -72,7 +72,7 @@ Item {
             placeholder: root.field.placeholder
             enabled: root.field.enabled
             echoMode: root.field.type === "password"
-            onAccepted: root.bridge.setText(root.field.key, value)
+            onAccepted: value => root.bridge.setText(root.field.key, value)
         }
     }
     Component {
@@ -83,7 +83,7 @@ Item {
             placeholder: root.field.placeholder
             preferredHeight: root.field.height
             enabled: root.field.enabled
-            onEdited: root.bridge.setText(root.field.key, value)
+            onEdited: value => root.bridge.setText(root.field.key, value)
         }
     }
     Component {
@@ -97,7 +97,7 @@ Item {
             minimum: root.field.minimum
             maximum: root.field.maximum
             enabled: root.field.enabled
-            onAccepted: root.bridge.setIndex(root.field.key, value)
+            onAccepted: value => root.bridge.setIndex(root.field.key, value)
         }
     }
     Component {
@@ -107,7 +107,7 @@ Item {
             key: root.field.key
             options: root.field.options
             enabled: root.field.enabled
-            onChosen: root.bridge.triggerMenu(key, index)
+            onChosen: (key, index) => root.bridge.triggerMenu(key, index)
         }
     }
     Component {

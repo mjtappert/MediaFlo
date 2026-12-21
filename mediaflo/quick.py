@@ -7,13 +7,17 @@ from pathlib import Path
 from PySide6.QtCore import Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
+from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout
 
 from .subtitle_cards import LEVEL_COLORS
-from .theme import contrast_text, mix
+from .theme import CORNERS, contrast_text, mix
 
 QML_DIR = Path(__file__).resolve().parent / "assets" / "qml"
+# Fusion with MediaFlo's own tooltips. It is chosen when the first panel is made: creating the application resets
+# the style, and Qt Quick Controls keep the one they first load with.
+STYLE_DIR = QML_DIR / "style"
 
 
 def theme_colors(palette=None):
@@ -31,6 +35,7 @@ def theme_colors(palette=None):
     # A well a little deeper than the window for lists: darker on dark themes, paler on light ones.
     colors["sunken"] = mix(background, QColor("black") if colors["dark"] else QColor("white"), 0.22 if colors["dark"] else 0.55)
     colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
+    colors["corner"] = CORNERS["scale"]
     return colors
 
 
@@ -89,12 +94,15 @@ class QuickPanel(QQuickWidget):
     context properties (such as models). `root` is its top item; its signals are connected by the dialog."""
 
     def __init__(self, name, scheme, properties=None, parent=None):
+        if QQuickStyle.name() != "MediaFlo":
+            QQuickStyle.setStyle("MediaFlo")
         super().__init__(parent)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         colors = theme_colors()
         self.setClearColor(colors["window"])
         self.images = ImageStore(scheme)
         self.engine().addImageProvider(scheme, self.images)
+        self.engine().addImportPath(str(STYLE_DIR))
         context = self.rootContext()
         context.setContextProperty("theme", colors)
         for key, value in (properties or {}).items():

@@ -7,7 +7,7 @@ Rectangle {
     property string title: ""
     property string description: ""
     default property alias contentData: body.data
-    radius: 14
+    radius: 14 * theme.corner
     color: theme.panel
     border.width: 1
     border.color: theme.border

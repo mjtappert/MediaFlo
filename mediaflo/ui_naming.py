@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox
 from .i18n import plural, tr
 from . import appsettings
 from .core import (DEFAULT_LABELS, ID_SAMPLES, MEDIA_FIELDS, MEDIA_SAMPLES, filled_labels,
-                   label_error, media_values, parse_labels, proposed_filename, uses_media)
+                   label_error, media_values, parse_labels, proposed_filename, sidecar_kind, uses_media)
 from .properties import read_media_details
 
 
@@ -88,13 +88,24 @@ class Naming:
             self.settings.setValue("filenames/labels", "\n".join([*presets, labels[0]]))
         self.set_label(labels[0], True)
 
-    def read_details_for_names(self, items, message=""):
+    def reread_details(self):
+        if self.busy:
+            return
+        items = [item for item in self.target_items() if not sidecar_kind(item.path) and item.media == {}]
+        if not items:
+            self.statusBar().showMessage(tr("No selected videos have unreadable details to re-read."), 8000)
+            return
+        self.read_details_for_names(items, tr("Re-reading video details…"), force=True)
+
+    def read_details_for_names(self, items, message="", force=False):
         """Read the resolution, codec, and other details that a template or label asks for, for the matched files not
-        read yet, or read before a detail was added. Proposed names that were not edited by hand are then updated, and
-        `message` is shown."""
+        read yet, or read before a detail was added. With `force`, also re-read files whose details are empty.
+        Proposed names that were not edited by hand are then updated, and `message` is shown."""
         templates = list(self.name_templates().values())
-        pending = [item for item in items if item.matched and not self.jobs.locked(item) and any(map(uses_media, [*templates, *item.labels]))
-                   and (item.media is None or item.media and any(name not in item.media for name in MEDIA_FIELDS))]
+        pending = [item for item in items if not self.jobs.locked(item) and (
+            force and item.media == {} or
+            item.matched and any(map(uses_media, [*templates, *item.labels]))
+            and (item.media is None or item.media and any(name not in item.media for name in MEDIA_FIELDS)))]
         if not pending or self.busy:
             if message:
                 self.statusBar().showMessage(message, 8000)

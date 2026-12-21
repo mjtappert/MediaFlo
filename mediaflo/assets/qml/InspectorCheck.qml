@@ -4,14 +4,13 @@ Item {
     id: root
     property string label: ""
     property bool checked: false
-    property bool enabled: true
     signal toggled(bool checked)
     implicitWidth: box.width + 8 + text.implicitWidth
     implicitHeight: 24
     opacity: enabled ? 1 : 0.48
     Rectangle {
         id: box
-        width: 18; height: 18; radius: 5
+        width: 18; height: 18; radius: 5 * theme.corner
         anchors.verticalCenter: parent.verticalCenter
         color: root.checked ? theme.accent : theme.window
         border.width: root.checked ? 0 : 1

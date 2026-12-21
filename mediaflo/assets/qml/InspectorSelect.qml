@@ -5,7 +5,6 @@ Item {
     id: root
     property string selected: ""
     property var options: []
-    property bool enabled: true
     property int preferredWidth: 180
     signal chosen(string value)
     readonly property string selectedLabel: {
@@ -19,7 +18,7 @@ Item {
     Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 36
-        radius: 8
+        radius: 8 * theme.corner
         color: theme.window
         border.width: menu.visible ? 1 : 0
         border.color: theme.accent
@@ -87,7 +86,7 @@ Item {
         }
 
         background: Rectangle {
-            radius: 8
+            radius: 8 * theme.corner
             color: theme.raised
             border.color: theme.border
         }
@@ -102,7 +101,7 @@ Item {
                     height: 32
                     Rectangle {
                         anchors.fill: parent
-                        radius: 6
+                        radius: 6 * theme.corner
                         color: modelData.value === root.selected ? theme.selected : (mouse.containsMouse ? theme.panel : "transparent")
                     }
                     Text {

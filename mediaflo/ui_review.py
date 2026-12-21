@@ -13,10 +13,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGrid
 
 from .i18n import plural, tr
 from . import appsettings, keystore
-from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind, output_path,
-                   sidecar_kind, subtitle_entries, tvmaze_still_option)
-from .audio_tracks import Cancelled, audio_tracks, edit_tracks, remove_audio_tracks, subtitle_tracks, track_kind, track_state
-from .dialogs import ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, SubtitleTracksDialog, TrackNamesDialog, MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog
+from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind,
+                   output_path, sidecar_kind, subtitle_entries, tvmaze_still_option)
+from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_streams, move_to_trash, reorder_mkv_tracks,
+                           remove_audio_tracks, subtitle_tracks, track_kind, track_state)
+from .dialogs import (ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, SubtitleTracksDialog, TrackNamesDialog, TrackOrderDialog,
+                      MediaPropertiesDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog)
 from .properties import file_size_text, probe_media, read_media_details, read_track_languages
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
@@ -225,6 +227,8 @@ class ReviewTabs:
         self.subtitle_tracks_action.setToolTip(tr("Set the language and the default, forced, and SDH flags of embedded subtitles, in place."))
         self.track_names_action = tracks_menu.addAction(tr("Track names…"), self.change_track_names)
         self.track_names_action.setToolTip(tr("Rename or clear the names of audio and subtitle tracks in MKV files, in place."))
+        self.track_order_action = tracks_menu.addAction(tr("Track order…"), self.change_track_order)
+        self.track_order_action.setToolTip(tr("Change the playback order of MKV tracks without re-encoding."))
         tracks_menu.addSeparator()
         self.compare_tracks_action = tracks_menu.addAction(tr("Compare tracks…"), self.show_track_comparison)
         self.compare_tracks_action.setToolTip(tr("See which audio and subtitle tracks differ between the files in the list."))
@@ -232,7 +236,7 @@ class ReviewTabs:
         tracks_menu.setToolTipsVisible(True)
         self.tracks_menu = tracks_menu
         self.tracks_button = QPushButton(tr("Tracks ▾"))
-        self.tracks_button.setToolTip(tr("Remove audio tracks, change subtitle flags and track names without re-encoding, or compare the tracks of the files in the list."))
+        self.tracks_button.setToolTip(tr("Remove audio tracks, change subtitle flags, track names, or playback order without re-encoding, or compare tracks across files."))
         self.tracks_button.setMenu(tracks_menu)
         file_card.add_wide(row_of(self.properties_button, self.audio_languages_button, self.tracks_button))
         self.file_summary = hint("")
@@ -250,8 +254,8 @@ class ReviewTabs:
         cards = {"details": Card(tr("Details"), label_width=INSPECTOR_LABEL_WIDTH),
                  "episode": Card(tr("Episode"), label_width=INSPECTOR_LABEL_WIDTH),
                  "more": Card(tr("More"), label_width=INSPECTOR_LABEL_WIDTH)}
-        groups = {"title": "details", "date": "details", "description": "details", "genre": "details", "series": "episode",
-                  "season": "episode", "episode": "episode", "episode_id": "episode", "network": "episode"}
+        groups = {"title": "details", "date": "details", "description": "details", "genre": "details", "content_rating": "details",
+                  "series": "episode", "season": "episode", "episode": "episode", "episode_id": "episode", "network": "episode"}
         for name, (label, _) in FIELDS.items():
             editor = QTextEdit() if name == "description" else QLineEdit()
             if name == "description":
@@ -1011,6 +1015,7 @@ class ReviewTabs:
         # Comparing tracks looks at the whole list, so the menu stays open to it beside a subtitle or image.
         for action in (self.audio_tracks_action, self.subtitle_tracks_action, self.track_names_action):
             action.setEnabled(not kind)
+        self.track_order_action.setEnabled(not kind and item.path.suffix.lower() == ".mkv")
         if kind:
             self.file_summary.setText(tr("A subtitle listed on its own: applying it only renames it.") if kind == "subtitle"
                                       else tr("An image listed on its own: applying it only renames it."))
@@ -1025,7 +1030,7 @@ class ReviewTabs:
         layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
         summary = " · ".join(part for part in (details.get("resolution"), details.get("codec"), details.get("hdr"),
                                                " ".join(filter(None, (details.get("audio"), details.get("channels")))),
-                                               details.get("language"), file_size_text(item.path),
+                                               details.get("language"), file_size_text(item.path, appsettings.size_units(self.settings)),
                                                layout_state[1] if layout_state else "") if part)
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
         self.file_summary.setToolTip(layout_state[2] if layout_state else "")
@@ -1080,6 +1085,8 @@ class ReviewTabs:
                 text = tr("Kept as it is in the file: {v0}").format(v0=existing or tr("(empty)"))
             elif existing and value != existing:
                 text = tr("In the file now: {v0}").format(v0=existing)
+            elif name == "content_rating" and value and value == proposed and item.values.get("content_rating_country"):
+                text = tr("Rating for {v0}, from the country in Settings → Metadata").format(v0=item.values["content_rating_country"])
             else:
                 text = ""
             note.setText(note.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(editor.width(), 200)))
@@ -1452,6 +1459,48 @@ class ReviewTabs:
         # The table is rebuilt after the signal that asked for it has finished.
         QTimer.singleShot(0, self.refresh_after_subtitle_change)
 
+    def exclude_subtitle(self, index):
+        item = self.current
+        if item is None or self.busy or sidecar_kind(item.path) or not 0 <= index < len(self.subtitle_list.cards):
+            return
+        entry = self.subtitle_list.cards[index].entry
+        self.save_current()
+        choice = dict(item.subtitle_overrides.get(str(entry.path), {}))
+        if choice.get("skip"):
+            return
+        choice["skip"] = True
+        item.subtitle_overrides[str(entry.path)] = choice
+        self.refresh()
+        self.refresh_subtitles()
+        self.statusBar().showMessage(tr("Stopped linking {v0} to this video.").format(v0=entry.path.name), 10000)
+
+    def trash_subtitle(self, index):
+        item = self.current
+        if item is None or self.busy or not 0 <= index < len(self.subtitle_list.cards):
+            return
+        entry = self.subtitle_list.cards[index].entry
+        if not move_to_trash(entry.path):
+            QMessageBox.warning(self, tr("Could not move subtitle to trash"), tr("The subtitle could not be moved to the trash."))
+            return
+        self.save_current()
+        for target in self.items:
+            target.subtitle_overrides.pop(str(entry.path), None)
+        if sidecar_kind(item.path):
+            row = self.items.index(item)
+            self.items.pop(row)
+            self.queue_order = [queued for queued in self.queue_order if queued is not item]
+            self.item_baselines.pop(id(item), None)
+            self.current = None
+            self.refresh()
+            if self.items:
+                self.table.selectRow(min(row, len(self.items) - 1))
+                self.current = self.items[min(row, len(self.items) - 1)]
+            self.load_current()
+        else:
+            self.refresh()
+            self.refresh_subtitles()
+        self.statusBar().showMessage(tr("Moved {v0} to the trash.").format(v0=entry.path.name), 10000)
+
     @staticmethod
     def set_subtitle_override(item, entry, changes):
         """Apply `changes` to one subtitle's override. A choice that matches the subtitle's name, or an empty
@@ -1481,7 +1530,8 @@ class ReviewTabs:
         if self.busy or self.current is None or sidecar_kind(self.current.path):
             return
         path = self.current.path
-        self.run_worker(lambda: probe_media(path), lambda data: MediaPropertiesDialog(path, data, self).exec(),
+        self.run_worker(lambda: probe_media(path),
+                        lambda data: MediaPropertiesDialog(path, data, self, appsettings.size_units(self.settings)).exec(),
                         message="Reading media properties…")
 
     def show_track_comparison(self):
@@ -1537,6 +1587,74 @@ class ReviewTabs:
     def change_track_names(self):
         """Rename or clear the names of audio and subtitle tracks in the selected MKV files, in place."""
         self.read_tracks(self.show_track_names, "Reading track names…")
+
+    def change_track_order(self):
+        if self.busy:
+            return
+        targets = [target for target in self.target_items() if not sidecar_kind(target.path)]
+        if len(targets) != 1:
+            QMessageBox.information(self, tr("Track order"), tr("Select one MKV file at a time to change its track order."))
+            return
+        if targets[0].path.suffix.lower() != ".mkv":
+            QMessageBox.information(self, tr("Track order"), tr("Track order can only be changed in MKV files."))
+            return
+        self.read_tracks(self.show_track_order, "Reading track order…")
+
+    def show_track_order(self, results):
+        if not results or self.last_cancelled:
+            return
+        target, data, error = results[0]
+        if data is None:
+            QMessageBox.warning(self, tr("Track order"), error)
+            return
+        streams = mkv_track_streams(data)
+        if len(streams) < 2:
+            QMessageBox.information(self, tr("Track order"), tr("This file has fewer than two tracks."))
+            return
+        kinds = {"video": tr("Video"), "audio": tr("Audio"), "subtitle": tr("Subtitle")}
+        rows = []
+        for position, stream in enumerate(streams):
+            tags = stream.get("tags") or {}
+            language = (tags.get("language") or "").upper()
+            title = tags.get("title") or tags.get("name") or ""
+            details = [kinds.get(stream.get("codec_type"), tr("Other")), (stream.get("codec_name") or "").upper(), language, title]
+            rows.append((position, " · ".join(value for value in details if value)))
+        dialog = TrackOrderDialog(target.path.name, rows, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        order = dialog.track_order()
+        if order != list(range(len(order))):
+            self.run_track_order(target, order)
+
+    def run_track_order(self, target, order):
+        logs = []
+
+        def change_all(control):
+            control.describe(file=target.path.name, index=0, count=1, percent=0)
+
+            def report(percent):
+                control.report(percent, 100)
+                control.describe(file=target.path.name, index=0, count=1, percent=percent)
+
+            try:
+                previous_order = reorder_mkv_tracks(target.path, order, report, lambda: control.cancelled)
+            except Cancelled:
+                outcome = (target, tr("Not changed"), tr("Cancelled before the file was replaced."), None)
+            except RuntimeError as error:
+                outcome = (target, tr("Failed"), str(error), None)
+            else:
+                logs.append({"original": str(target.path), "current": str(target.path), "renames": [], "created": [],
+                             "tags": None, "had_artwork": False, "artwork": None, "track_order": previous_order})
+                outcome = (target, tr("Done"), "", read_media_details(target.path))
+            return [outcome]
+
+        def finished(outcomes, cancelled):
+            if logs:
+                self.history.record(tr("Reordered the tracks of one file"), logs)
+            self.audio_tracks_changed(outcomes, title="Track order",
+                                      words=("Reordered the tracks of {v0} file.", "Reordered the tracks of {v0} files."))
+
+        self.run_job(tr("Reordering tracks in {v0}").format(v0=target.path.name), [target], change_all, finished)
 
     def subtitle_languages(self, target, data):
         """The languages of a file's embedded subtitles and of the subtitle files linked to it."""

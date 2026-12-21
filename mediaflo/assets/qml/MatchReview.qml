@@ -54,7 +54,7 @@ DialogPage {
                 Layout.fillHeight: true
                 Rectangle {
                     anchors.fill: parent
-                    radius: 12
+                    radius: 12 * theme.corner
                     color: theme.sunken
                     border.color: files.activeFocus ? theme.accent : theme.border
                 }
@@ -77,7 +77,7 @@ DialogPage {
                     Keys.onDownPressed: if (currentIndex < count - 1) dialog.select_file(currentIndex + 1)
                     FastWheel { flickable: files }
                     highlight: Rectangle {
-                        radius: 10
+                        radius: 10 * theme.corner
                         color: theme.selected
                         border.width: 2
                         border.color: theme.accent
@@ -95,7 +95,7 @@ DialogPage {
                         height: 58
                         Rectangle {
                             anchors.fill: parent
-                            radius: 10
+                            radius: 10 * theme.corner
                             color: fileMouse.containsMouse && !fileRow.current ? theme.raised : "transparent"
                         }
                         Column {
@@ -153,7 +153,7 @@ DialogPage {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 34
-                    radius: 8
+                    radius: 8 * theme.corner
                     color: theme.window
                     border.color: searchInput.activeFocus ? theme.accent : theme.border
                     TextInput {
@@ -191,6 +191,11 @@ DialogPage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 onPicked: index => dialog.choose(index)
+                onActivated: index => {
+                    dialog.choose(index)
+                    if (dialog.state.okEnabled)
+                        dialog.accept_dialog()
+                }
             }
         }
 
@@ -212,7 +217,7 @@ DialogPage {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: 14
+                radius: 14 * theme.corner
                 color: theme.panel
                 border.color: theme.border
 
@@ -226,7 +231,7 @@ DialogPage {
                             Layout.preferredWidth: 100
                             Layout.preferredHeight: 150
                             Layout.alignment: Qt.AlignTop
-                            radius: 8
+                            radius: 8 * theme.corner
                             color: theme.raised
                             clip: true
                             Text {
@@ -415,7 +420,7 @@ DialogPage {
                 // An outline, since the footer has the same colour as the box.
                 Rectangle {
                     anchors.fill: parent
-                    radius: 8
+                    radius: 8 * theme.corner
                     color: "transparent"
                     border.color: theme.border
                 }

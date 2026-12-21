@@ -146,7 +146,7 @@ DialogPage {
                     placeholder: words.find
                     glyph: "⌕"
                     onEdited: searchTimer.restart()
-                    onSubmitted: { searchTimer.stop(); dialog.set_search(text) }
+                    onSubmitted: text => { searchTimer.stop(); dialog.set_search(text) }
                 }
                 Text {
                     objectName: "cleanupMatches"
@@ -218,7 +218,7 @@ DialogPage {
                         objectName: "cleanupReplacement" + index
                         height: 26
                         width: replacementText.implicitWidth + 40
-                        radius: 13
+                        radius: theme.corner > 0 ? 13 : 2
                         color: theme.panel
                         border.color: theme.border
                         Text {
@@ -257,7 +257,7 @@ DialogPage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: theme.sunken
-                radius: 10
+                radius: 10 * theme.corner
                 border.color: theme.border
                 // Column widths shared by the header and the rows.
                 readonly property real rowWidth: changes.width - changesBar.implicitWidth
@@ -398,7 +398,7 @@ DialogPage {
     // A tick box: 0 unticked, 1 partly (some of a file's changes), 2 ticked.
     component Tick: Rectangle {
         property int level: 0
-        width: 18; height: 18; radius: 5
+        width: 18; height: 18; radius: 5 * theme.corner
         color: level > 0 ? theme.accent : theme.window
         border.width: level > 0 ? 0 : 1
         border.color: theme.muted
@@ -420,7 +420,7 @@ DialogPage {
         objectName: "cleanupFix_" + modelData.key
         width: parent ? parent.width : 0
         implicitHeight: fixText.implicitHeight + 12
-        radius: 8
+        radius: 8 * theme.corner
         color: fixPointer.hovered ? theme.raised : "transparent"
         border.width: activeFocus ? 1 : 0
         border.color: theme.accent
@@ -471,7 +471,7 @@ DialogPage {
             shiftInput.text = Qt.binding(() => shift.show(shift.value))
         }
         implicitHeight: 36
-        radius: 8
+        radius: 8 * theme.corner
         color: theme.window
         border.width: shiftInput.activeFocus ? 1 : 0
         border.color: theme.accent
@@ -517,7 +517,7 @@ DialogPage {
         required property real delta
         Layout.preferredWidth: 30
         Layout.fillHeight: true
-        radius: 5
+        radius: 5 * theme.corner
         color: stepPointer.containsMouse ? theme.raised : "transparent"
         Text { anchors.centerIn: parent; text: parent.glyph; color: theme.text; font.pixelSize: 16 }
         MouseArea {
@@ -559,7 +559,7 @@ DialogPage {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             Rectangle {
-                width: 24; height: 24; radius: 6
+                width: 24; height: 24; radius: 6 * theme.corner
                 anchors.verticalCenter: parent.verticalCenter
                 color: foldPointer.containsMouse ? theme.panel : "transparent"
                 Accessible.role: Accessible.Button
@@ -807,7 +807,7 @@ DialogPage {
         objectName: "cleanupChip_" + modelData.fix
         width: Math.min(chipText.implicitWidth + 16, parent ? parent.width : 200)
         height: chipText.implicitHeight + 6
-        radius: height / 2
+        radius: theme.corner > 0 ? height / 2 : 2
         color: kept ? Qt.rgba(tone.r, tone.g, tone.b, modelData.edit ? 0.22 : 0.1) : "transparent"
         border.width: 1
         border.color: kept ? Qt.rgba(tone.r, tone.g, tone.b, 0.35) : theme.border
@@ -927,7 +927,7 @@ DialogPage {
         function focusField() { input.forceActiveFocus(); input.selectAll() }
         implicitHeight: 34
         implicitWidth: 200
-        radius: 8
+        radius: 8 * theme.corner
         color: theme.window
         border.width: 1
         border.color: input.activeFocus ? theme.accent : theme.border

@@ -19,7 +19,7 @@ from .properties import probe_media
 MKV_SUFFIXES = {".mkv"}
 MKV_TAGS = {"title": "TITLE", "date": "DATE_RELEASED", "description": "DESCRIPTION", "genre": "GENRE", "series": "SHOW",
             "season": "SEASON_NUMBER", "episode": "EPISODE_SORT", "episode_id": "EPISODE_ID", "network": "NETWORK",
-            "album": "ALBUM", "artist": "ARTIST", "comment": "COMMENT"}
+            "album": "ALBUM", "artist": "ARTIST", "comment": "COMMENT", "content_rating": "LAW_RATING"}
 READ_ALIASES = {"DATE": "date", "SUMMARY": "description", "SYNOPSIS": "description"}
 IMAGE_TYPES = {"jpeg": ("cover.jpg", "image/jpeg"), "png": ("cover.png", "image/png")}
 
