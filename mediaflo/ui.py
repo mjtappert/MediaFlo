@@ -10,9 +10,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QPoint, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
+                               QSplitter, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QWidgetAction)
 
 from .i18n import plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
@@ -35,6 +35,7 @@ from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout, size_words
 from .queue_store import QueueStore
+from .state_controls import Button, Label, Progress, StatusLine, Switch
 from .subtitle_cards import tint
 from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
@@ -73,6 +74,7 @@ class FilterButton(QPushButton):
 class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def __init__(self, check_updates=False, restore_queue=False, automate=False):
         super().__init__()
+        self.status_line = StatusLine(self)
         self.setWindowTitle(tr("MediaFlo {v0}").format(v0=__version__))
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
         self.resize(1250, 850)
@@ -221,82 +223,62 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.queue_toolbar.insertWidget(2, self.match_all_button)
         self.match_toolbar_heights()
 
-        footer = QHBoxLayout()
-        self.move_files = QCheckBox()
-        self.move_files.setChecked(self.settings.value("output/move_files", True, type=bool))
+        # The footer and the status line are drawn in QML; these objects are the state it shows, so the rest of the
+        # window sets them as it would widgets.
+        self.move_files = Switch("", self.settings.value("output/move_files", True, type=bool), parent=self)
         self.move_files.toggled.connect(lambda checked: (self.settings.setValue("output/move_files", checked), self.refresh()))
-        footer.addWidget(self.move_files)
         # Where moved files go inside the save location, so it sits beside the switch that moves them.
         self.collection_menu = QMenu(self)
         self.collection_menu.aboutToShow.connect(lambda: self.fill_collection_menu(self.collection_menu))
-        self.collection_button = QPushButton()
-        self.collection_button.setToolTip(tr("Choose the collection folder the selected files are moved into"))
-        self.collection_button.setMenu(self.collection_menu)
+        self.collection_button = Button("", tr("Choose the collection folder the selected files are moved into"), parent=self)
         self.move_files.toggled.connect(self.collection_button.setEnabled)
         self.collection_button.setEnabled(self.move_files.isChecked())
-        footer.addWidget(self.collection_button)
         self.refresh_move_option()
         self.refresh_collection_option()
-        footer.addStretch()
-        self.apply_warning = QLabel()
-        self.apply_warning.setStyleSheet(f"color: {tint('red', 1)};")
-        footer.addWidget(self.apply_warning)
-        footer.addSpacing(10)
-        self.apply_count = QLabel()
-        self.apply_count.setObjectName("hint")
-        footer.addWidget(self.apply_count)
-        self.apply_button = QPushButton(tr("Apply selected files"))
-        self.apply_button.setObjectName("primary")
-        self.apply_button.setToolTip(tr("Write the selected files (Ctrl+Return)"))
+        self.apply_warning = Label(parent=self)
+        self.apply_count = Label(parent=self)
+        self.apply_button = Button(tr("Apply selected files"), tr("Write the selected files (Ctrl+Return)"), parent=self)
         self.apply_button.clicked.connect(self.apply_checked)
-        footer.addWidget(self.apply_button)
-        # The footer and the status line are drawn in QML. These widgets, never shown, stay the state it mirrors, so
-        # the rest of the window sets them as before; the status bar likewise keeps the latest message.
-        self.footer_widgets = QWidget(root)
-        self.footer_widgets.setLayout(footer)
-        self.footer_widgets.hide()
         self.footer_view = AppFooter(self, root)
         layout.addWidget(self.footer_view)
         self.setCentralWidget(root)
-        self.statusBar().hide()
-        self.statusBar().messageChanged.connect(self.sync_footer)
-        self.move_files.toggled.connect(self.sync_footer)
-        self.summary_label = QLabel()
-        self.progress = QProgressBar()
+        self.summary_label = Label(parent=self)
+        self.progress = Progress(self)
         self.progress.setVisible(False)
-        self.cancel_button = QPushButton(tr("Cancel"))
+        self.cancel_button = Button(tr("Cancel"), parent=self)
         self.cancel_button.setVisible(False)
         self.cancel_button.clicked.connect(self.cancel_task)
-        self.statusBar().addPermanentWidget(self.progress)
-        self.statusBar().addPermanentWidget(self.cancel_button)
         # What automation is doing, or when it looks next; clicking it shows each file of the recent looks.
-        self.automation_button = QToolButton()
+        self.automation_button = Button(parent=self)
         self.automation_button.setAccessibleDescription(tr("What automation is doing. Click to see each file it is working on."))
         self.automation_button.clicked.connect(self.show_automation_activity)
         self.automation_button.setVisible(False)
-        self.statusBar().addPermanentWidget(self.automation_button)
         self.automation_log.changed.connect(self.update_automation_status)
         # The write queue: what is being written now and what waits its turn.
-        self.jobs_progress = QProgressBar()
+        self.jobs_progress = Progress(self)
         self.jobs_progress.setVisible(False)
         self.jobs_menu = QMenu(self)
         self.jobs_menu.aboutToShow.connect(self.fill_jobs_menu)
-        self.jobs_button = QToolButton()
-        self.jobs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.jobs_button.setMenu(self.jobs_menu)
+        self.jobs_button = Button(parent=self)
         self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
         self.jobs_button.setVisible(False)
         # Hovering over the queue's progress shows the details of the running job and what waits.
         self.jobs_flyout = QueueFlyout(self, self.open_jobs_menu)
-        self.statusBar().addPermanentWidget(self.jobs_progress)
-        self.statusBar().addPermanentWidget(self.jobs_button)
-        self.statusBar().addPermanentWidget(self.summary_label)
+        self.status_line.messageChanged.connect(self.sync_footer)
+        for control in (self.move_files, self.collection_button, self.apply_warning, self.apply_count, self.apply_button,
+                        self.summary_label, self.progress, self.cancel_button, self.automation_button, self.jobs_progress,
+                        self.jobs_button):
+            control.changed.connect(self.sync_footer)
         self.jobs.changed.connect(self.jobs_changed)
         self.jobs.progressed.connect(self.update_jobs_status)
         self.jobs.failed.connect(self.job_failed)
         self.update_summary()
         self.update_episode_fields()
         self.footer_view.bridge.sync()
+
+    def statusBar(self):
+        """The status line's message, which the QML footer shows; there is no QStatusBar."""
+        return self.status_line
 
     def sync_footer(self, *_):
         view = getattr(self, "footer_view", None)
@@ -378,7 +360,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         # The overflow menu comes last.
         toolbar.addWidget(more)
         layout.addLayout(toolbar)
-        filters = FlowLayout(spacing=6, last_right=True)
+        filters_row = QHBoxLayout()
+        filters_row.setSpacing(6)
+        filters = FlowLayout(spacing=6)
         self.queue_filter_layout = filters
         self.filter_buttons = {}
         self.filter_group = QButtonGroup(self)
@@ -441,8 +425,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.sort_button.setMenu(sort_menu)
         tools_layout.addWidget(self.sort_button)
         self.show_sort("original_asc")
-        filters.addWidget(list_tools)
-        layout.addLayout(filters)
+        filters_row.addLayout(filters, 1)
+        filters_row.addWidget(list_tools, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(filters_row)
         self.table = DropTable()
         self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -873,9 +858,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             cell.setToolTip(tr(text))
 
     def configure(self, _checked=False, page=""):
-        dialog = SettingsDialog(self.settings, self.theme.mode, self.subtitle_options(), self)
+        previous_theme = self.theme.mode
+        dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
+        try:
+            self._configure_dialog(dialog, page, previous_theme)
+        finally:
+            dialog.deleteLater()
+
+    def _configure_dialog(self, dialog, page, previous_theme):
         dialog.show_page(page)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+        dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
+        accepted = False
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            if not accepted:
+                self.theme.preview_mode(previous_theme)
+        if accepted:
             options = dialog.options()
             previous = self.naming()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
@@ -1176,9 +1175,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     if fast is not None:
                         cell.setData(BADGE_ROLE, fast[0])
                         cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
-                if column == 2 and text == item.path.name:
-                    cell.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
-                elif column == 2:
+                if column == 2 and text != item.path.name:
                     font = cell.font()
                     font.setBold(True)
                     cell.setFont(font)
@@ -1989,8 +1986,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if event.type() == QEvent.Type.PaletteChange and hasattr(self, "details"):
             self.mark_inspector_tab()
             self.update_inspector_header()
-            if self.items:
-                self.refresh()
 
     def closeEvent(self, event):
         if self.tray is not None and not self.quitting:

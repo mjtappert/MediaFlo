@@ -7,7 +7,7 @@ from .quick import QuickPanel
 
 
 def bar_state(bar):
-    """[visible, busy, fraction] of a hidden QProgressBar."""
+    """[visible, busy, fraction] of a state_controls.Progress."""
     busy = bar.maximum() == 0
     span = max(bar.maximum() - bar.minimum(), 1)
     return {"visible": not bar.isHidden(), "busy": busy,
@@ -20,8 +20,8 @@ def button_state(button):
 
 
 class FooterBridge(QObject):
-    """What AppFooter.qml shows. The window keeps its footer and status bar widgets, hidden, as the state it reads and
-    writes; sync() copies them here, so every existing caller of those widgets keeps working."""
+    """What AppFooter.qml shows. The window keeps its footer and status line as state_controls objects; sync() copies
+    them here whenever one of them changes."""
 
     stateChanged = Signal()
 

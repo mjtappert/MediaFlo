@@ -7,19 +7,18 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPalette, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog,
-    QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
-    QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QTableWidget, QTabWidget, QTableWidgetItem, QTextEdit, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog,
+    QHeaderView, QListWidget, QListWidgetItem, QMessageBox, QRadioButton, QScrollArea, QSlider, QSplitter, QTableWidget,
+    QTabWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
 from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
-from .cards import Card, banner_label, dialog_shell, hint, page, row_of, set_banner, wrapping_switch
+from .cards import banner_label, dialog_shell, set_banner
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
@@ -27,15 +26,15 @@ from .artwork import ART, DEFAULT_NAMING, NAMING, kind_name, name_template_error
 from .frames import ffmpeg_executable, grab_frame, timestamp
 from .inplace import fast_start as is_fast_start
 from .history import UNDO_LIMITS, Retention, undo_steps
-from .icons import set_icon
 from .providers import make_client
 from .mkv import tool as mkv_tool
 from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, size_text, tool_version, track_labels
-from .source_logos import SourceLogo, title_url
+from .source_logos import title_url
 from .subtitle_cards import LEVEL_COLORS, tint
-from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable, bolt_pixmap
+from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
 from .quick import QuickDialog, QuickPanel, RowModel
-from .settings_view import SettingsBridge
+from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
+from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
 
 
@@ -51,15 +50,17 @@ class MediaPropertiesDialog(QuickDialog):
     def __init__(self, path, data, parent=None, units="binary"):
         super().__init__(tr("Media properties"), parent, size=(640, 680), minimum=(460, 360))
         close_only(self)
+        state = is_fast_start(path)
         self.sections = []
         for title, fields in media_property_sections(data, units):
             if title == "File":
-                state = is_fast_start(path)
                 if state is not None:
                     fields = [*fields, ("Fast start", tr("Yes: its index comes before the video, so it plays while it downloads or streams")
                                         if state else tr("No: its index is at the end, so it has to download completely before it plays"))]
             self.sections.append({"title": tr(title), "fields": [{"name": tr(name), "value": str(value)} for name, value in fields]})
-        words = {"title": tr("Media properties"), "path": str(path), "close": tr("Close")}
+        words = {"title": tr("Media properties"), "name": Path(path).name, "path": str(path), "close": tr("Close"),
+                 "layout": tr("Fast start") if state else tr("Not fast start") if state is not None else "",
+                 "layoutLevel": "ready" if state else "orange"}
         self.show_qml("MediaProperties", words, sections=self.sections)
 
 
@@ -1057,32 +1058,42 @@ def source_credit_lines():
 
 
 def source_credits_card():
-    """Each metadata source's logo, or TVmaze's name, beside the credit it asks for. The logos are kept smaller than
-    MediaFlo's own, as TMDB's terms require."""
-    card = Card(tr("Metadata sources"), tr("Titles, details, and artwork come from these services, depending on the sources you use."), label_width=90)
+    """Each metadata source's logo beside the credit it asks for. The logos are kept smaller than MediaFlo's own, as
+    TMDB's terms require."""
+    card = SettingsCard(tr("Metadata sources"), tr("Titles, details, and artwork come from these services, depending on the sources you use."))
     for source, text in source_credit_lines():
-        logo = SourceLogo(source, height=18)
-        card.grid.addWidget(logo, card.next_row, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        credit = QLabel(text)
-        credit.setObjectName("sourceCredit")
-        credit.setWordWrap(True)
-        credit.setTextFormat(Qt.TextFormat.RichText)
-        credit.setOpenExternalLinks(True)
-        card.grid.addWidget(credit, card.next_row, 1)
-        card.next_row += 1
-    note = hint(tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
-                          "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."))
-    card.add_wide(note)
+        card.add_credit(Picture("logo", source, 18), text)
+    card.add_text(Static(tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
+                            "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."), role="hint"))
     return card
 
 
-def app_logo(size=56):
-    """MediaFlo's logo, for a window that also shows the metadata sources' smaller logos."""
-    logo = QLabel()
-    logo.setPixmap(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")).pixmap(size, size))
-    logo.setAccessibleName(tr("MediaFlo logo"))
-    logo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-    return logo
+def tools_card():
+    """The programs MediaFlo runs, whether it can find each one, and what is missing without it."""
+    card = SettingsCard(tr("Tools"), tr("Programs MediaFlo runs to read and write your videos."))
+    vendor = Path(__file__).parent / "vendor"
+    for name, location, flag, use, missing in (
+            ("FFprobe", ffprobe_executable(), "-version", tr("Reads each video's tracks, resolution, codecs, and languages."),
+             tr("Media properties, track comparison, and video-detail labels won't work. Restore MediaFlo's files or install FFmpeg.")),
+            ("FFmpeg", ffmpeg_executable(), "-version", tr("Takes frames from videos for Grab frame."),
+             tr("Grab frame is unavailable. Restore MediaFlo's files or install FFmpeg.")),
+            ("MKVToolNix", mkv_tool("mkvpropedit"), "--version", tr("Writes tags and cover art into MKV files in place, without remuxing them."),
+             tr("MKV files are renamed and moved, but their tags and cover art are not written. Install MKVToolNix (the mkvtoolnix package on Linux, mkvtoolnix.download on Windows), then reopen MediaFlo."))):
+        if location and Path(location).is_relative_to(vendor):
+            level, state = "ready", tr("Included with MediaFlo")
+        elif location:
+            level, state = "ready", tr("Found at {v0}").format(v0=location)
+        else:
+            level, state = "red", tr("Not installed")
+        version, build = tool_version(location, flag)
+        details = ""
+        if version:
+            details = " · " + html.escape(tr("version {v0}").format(v0=version))
+            if build.lstrip("nv") != version:
+                details += f" ({html.escape(build)})"
+        status = f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>{details}"
+        card.add_text(Static(status, rich=True), label=name, note=use if location else use + " " + missing)
+    return card
 
 
 def attribution_html():
@@ -1367,224 +1378,145 @@ TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{s
 
 
 class SettingsDialog(QDialog):
+    """Settings, drawn in QML. Each setting is a plain state control (see state_controls) kept as an attribute, which
+    callers read when Settings is saved; the pages and cards say how QML lays them out."""
+
     def __init__(self, settings, appearance, options, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("MediaFlo settings"))
         self.resize(920, 700)
         self.setMinimumSize(720, 520)
-        outer = QHBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-
-        side = QFrame()
-        side.setObjectName("settingsSide")
-        side.setFixedWidth(200)
-        side_layout = QVBoxLayout(side)
-        side_layout.setContentsMargins(12, 18, 12, 12)
-        heading = QLabel(tr("Settings"))
-        heading.setObjectName("pageTitle")
-        heading.setContentsMargins(8, 0, 0, 0)
-        side_layout.addWidget(heading)
-        side_layout.addSpacing(8)
-        self.nav = QListWidget()
-        self.nav.setObjectName("settingsNav")
-        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        side_layout.addWidget(self.nav, 1)
-        outer.addWidget(side)
-
-        right = QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(0)
-        self.tabs = QTabWidget()
-        self.tabs.setObjectName("settingsPages")
-        self.tabs.tabBar().setVisible(False)
-        self.tabs.setDocumentMode(True)
-        right.addWidget(self.tabs, 1)
-        outer.addLayout(right, 1)
+        self.tabs = PageStack(self)
 
         # General
-        theme = Card(tr("Appearance"))
-        self.appearance = QComboBox()
-        for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark")):
-            self.appearance.addItem(tr(label), mode)
+        theme = SettingsCard(tr("Appearance"))
+        self.appearance = Choice((tr(label), mode) for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark")))
         self.appearance.setCurrentIndex(self.appearance.findData(appearance))
-        theme.add_row(tr("Theme"), self.appearance, tr("System follows your desktop theme. On Omarchy, MediaFlo also follows the active color palette."))
-        self.interface_language = QComboBox()
-        for label, value in ((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")):
-            self.interface_language.addItem(label, value)
+        theme.add_row(tr("Theme"), self.appearance, note=tr("Preview immediately. Save to keep the theme, or Cancel to restore it."))
+        self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")))
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
-        theme.add_row(tr("Interface language"), self.interface_language, tr("Takes effect the next time MediaFlo opens."))
-        self.size_units = QComboBox()
-        self.size_units.addItem(tr("GB / MB (decimal)"), "decimal")
-        self.size_units.addItem(tr("GiB / MiB (binary)"), "binary")
+        theme.add_row(tr("Interface language"), self.interface_language, note=tr("Takes effect the next time MediaFlo opens."))
+        self.size_units = Choice(((tr("GB / MB (decimal)"), "decimal"), (tr("GiB / MiB (binary)"), "binary")))
         self.size_units.setCurrentIndex(self.size_units.findData(appsettings.size_units(settings)))
-        theme.add_row(tr("File sizes"), self.size_units, tr("Choose decimal or binary units for displayed file sizes."))
-        background = Card(tr("In the background"))
-        self.keep_in_tray = QCheckBox(tr("Keep MediaFlo running in the system tray when its window is closed"))
-        self.keep_in_tray.setChecked(tray.keeps_running(settings))
-        self.automation_login = QCheckBox(tr("Start MediaFlo when you log in"))
-        self.automation_login.setChecked(autostart.enabled())
+        theme.add_row(tr("File sizes"), self.size_units, note=tr("Choose decimal or binary units for displayed file sizes."))
+        background = SettingsCard(tr("In the background"))
+        self.keep_in_tray = Switch(tr("Keep MediaFlo running in the system tray when its window is closed"), tray.keeps_running(settings))
+        self.automation_login = Switch(tr("Start MediaFlo when you log in"), autostart.enabled())
         if tray.available():
             tray_note = tr("Automation only works while MediaFlo is running, so turning it on turns this on too. Quit from its icon in the tray.")
         else:
             tray_note = tr("This desktop shows no tray icons, so closing the window quits MediaFlo. On GNOME, the AppIndicator extension adds them.")
             self.keep_in_tray.setEnabled(False)
-        background.add_row("", self.keep_in_tray, tray_note)
-        background.add_row("", self.automation_login, tr("If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens."))
-        general_page, _ = page(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
+        background.add_row("", self.keep_in_tray, note=tray_note)
+        background.add_row("", self.automation_login, note=tr("If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens."))
+        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
 
         # File list
-        opening = Card(tr("When MediaFlo opens"))
-        self.restore_queue = QCheckBox(tr("Restore the file list when MediaFlo starts"))
-        self.restore_queue.setChecked(settings.value("session/restore_queue", True, type=bool))
-        opening.add_row("", self.restore_queue, tr("Keeps files, matches, and edits between sessions. Moved or deleted files are dropped."))
-        self.scan_folder = QLineEdit(settings.value("session/scan_folder", "", type=str))
-        self.scan_folder.setPlaceholderText(tr("None (default)"))
-        browse_scan = set_icon(QPushButton(tr("Browse")), "folder")
+        opening = SettingsCard(tr("When MediaFlo opens"))
+        self.restore_queue = Switch(tr("Restore the file list when MediaFlo starts"), settings.value("session/restore_queue", True, type=bool))
+        opening.add_row("", self.restore_queue, note=tr("Keeps files, matches, and edits between sessions. Moved or deleted files are dropped."))
+        self.scan_folder = LineEdit(settings.value("session/scan_folder", "", type=str), tr("None (default)"))
+        browse_scan = Button(tr("Browse"), icon="folder")
         browse_scan.clicked.connect(self.browse_scan_folder)
-        scan_row = row_of(self.scan_folder, browse_scan, stretch=False)
-        scan_row.layout().setStretch(0, 1)
-        opening.add_row(tr("Scan on start"), scan_row, tr("Scanned with its subfolders each time MediaFlo opens; new videos are added to the list. Leave blank to skip."))
-        finished = Card(tr("After applying"))
-        self.remove_finished = QCheckBox(tr("Remove files from the list once they are applied without problems"))
-        self.remove_finished.setChecked(settings.value("queue/remove_finished", True, type=bool))
-        self.remove_finished.setToolTip(tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        finished.add_row("", self.remove_finished, tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        self.file_list_page, _ = page(tr("File list"), tr("What the list holds when MediaFlo opens, and after files are applied."), opening, finished)
+        opening.add_row(tr("Scan on start"), self.scan_folder, browse_scan,
+                        note=tr("Scanned with its subfolders each time MediaFlo opens; new videos are added to the list. Leave blank to skip."))
+        finished = SettingsCard(tr("After applying"))
+        self.remove_finished = Switch(tr("Remove files from the list once they are applied without problems"),
+                                      settings.value("queue/remove_finished", True, type=bool),
+                                      tr("Files with warnings or failures stay in the list. Undo adds files back."))
+        finished.add_row("", self.remove_finished, note=tr("Files with warnings or failures stay in the list. Undo adds files back."))
+        self.file_list_page = SettingsPage(tr("File list"), tr("What the list holds when MediaFlo opens, and after files are applied."), opening, finished)
 
         # Save location
-        folders = Card(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
-        self.output_directory = QLineEdit(settings.value("output/directory", "", type=str))
-        self.output_directory.setPlaceholderText(tr("Original folder (default)"))
-        browse_output = set_icon(QPushButton(tr("Browse")), "folder")
+        folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
+        self.output_directory = LineEdit(settings.value("output/directory", "", type=str), tr("Original folder (default)"))
+        browse_output = Button(tr("Browse"), icon="folder")
         browse_output.clicked.connect(self.browse_output_directory)
-        folder_row = row_of(self.output_directory, browse_output, stretch=False)
-        folder_row.layout().setStretch(0, 1)
-        folders.add_row(tr("Save location"), folder_row, tr("Leave blank to keep files where they are. Batch rename always stays in the original folder."))
+        folders.add_row(tr("Save location"), self.output_directory, browse_output,
+                        note=tr("Leave blank to keep files where they are. Batch rename always stays in the original folder."))
         layout = appsettings.folder_layout(settings)
-        self.movie_folders = QLineEdit(layout.movie)
-        self.movie_folders.setPlaceholderText(tr("None: movies go straight into the save location"))
+        self.movie_folders = LineEdit(layout.movie, tr("None: movies go straight into the save location"))
         folders.add_row(tr("Movies"), self.movie_folders)
-        self.tv_folders = QLineEdit(layout.tv)
-        self.tv_folders.setPlaceholderText(tr("None: episodes go straight into the save location"))
-        self.tv_folders.setToolTip(tr("For show and season folders, use {v0}").format(v0=ORGANIZED_TV_FOLDERS))
-        folders.add_row(tr("TV"), self.tv_folders, tr("Fields: {v0}. Empty brackets are left out, as in Show () for a show with no year.").format(
+        self.tv_folders = LineEdit(layout.tv, tr("None: episodes go straight into the save location"),
+                                   tr("For show and season folders, use {v0}").format(v0=ORGANIZED_TV_FOLDERS))
+        folders.add_row(tr("TV"), self.tv_folders, note=tr("Fields: {v0}. Empty brackets are left out, as in Show () for a show with no year.").format(
             v0=", ".join("{" + field + "}" for field in FOLDER_FIELDS)))
-        self.collections = QPlainTextEdit("\n".join(layout.collections))
+        self.collections = TextArea("\n".join(layout.collections), "Main\nKids\nAnime", height=80)
         self.collections.setAccessibleName(tr("Collections, one on each line"))
-        self.collections.setPlaceholderText("Main\nKids\nAnime")
-        self.collections.setFixedHeight(104)
-        folders.add_row(tr("Collections"), self.collections, tr("One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first."))
-        layout_now = appsettings.folder_layout(settings)
-        self.specials_folder = QComboBox()
-        self.specials_folder.addItem(tr("A season folder, such as Season 00"), "season")
-        self.specials_folder.addItem(tr("Specials"), "specials")
-        self.specials_folder.setCurrentIndex(1 if layout_now.specials else 0)
+        folders.add_row(tr("Collections"), self.collections, note=tr("One per line, filled in for {collection}; use / for a folder inside another. Choose one for selected files beside Move to under the list. A file already in a collection's folder stays in it; others go in the first."))
+        self.specials_folder = Choice(((tr("A season folder, such as Season 00"), "season"), (tr("Specials"), "specials")))
+        self.specials_folder.setCurrentIndex(1 if layout.specials else 0)
         folders.add_row(tr("Specials go in"), self.specials_folder,
-                        tr("Season 0 episodes, named S00E01. A file in a Specials folder is read as season 0."))
-        self.existing_folders = QCheckBox(tr("Put shows and movies you already have in their existing folders"))
-        self.existing_folders.setChecked(settings.value("output/existing_folders", True, type=bool))
-        folders.add_row("", self.existing_folders, tr("A new episode of a show already in the save location goes in that show's folder and season folder, "
-                                                      "and a movie that has a folder goes in it, wherever the templates would put them."))
-        self.existing_collection = QCheckBox(tr("Choose the collection a show or movie you already have is in"))
-        self.existing_collection.setChecked(settings.value("output/existing_collection", True, type=bool))
-        folders.add_row("", self.existing_collection, tr("Into ▾ and the list show it once a file is matched. Choose another collection to move the file there instead."))
+                        note=tr("Season 0 episodes, named S00E01. A file in a Specials folder is read as season 0."))
+        self.existing_folders = Switch(tr("Put shows and movies you already have in their existing folders"),
+                                       settings.value("output/existing_folders", True, type=bool))
+        folders.add_row("", self.existing_folders, note=tr("A new episode of a show already in the save location goes in that show's folder and season folder, "
+                                                           "and a movie that has a folder goes in it, wherever the templates would put them."))
+        self.existing_collection = Switch(tr("Choose the collection a show or movie you already have is in"),
+                                          settings.value("output/existing_collection", True, type=bool))
+        folders.add_row("", self.existing_collection, note=tr("Into ▾ and the list show it once a file is matched. Choose another collection to move the file there instead."))
         self.library_worker = None
-        reread = self.reread_button = QPushButton(tr("Read the library again"))
-        reread.setToolTip(tr("Read the save location again now, to pick up shows and movies you added, moved, or renamed outside MediaFlo."))
-        reread.clicked.connect(self.reread_library)
-        self.library_status = hint(tr("MediaFlo remembers what is in the save location, adds the files it applies, and reads it again once a day."))
-        library_row = QWidget()
-        library_layout = QVBoxLayout(library_row)
-        library_layout.setContentsMargins(0, 0, 0, 0)
-        library_layout.setSpacing(6)
-        library_layout.addWidget(row_of(reread))
-        library_layout.addWidget(self.library_status)
-        folders.add_row("", library_row)
-        self.folder_example = QLabel()
-        self.folder_example.setObjectName("example")
-        self.folder_example.setWordWrap(True)
-        self.folder_example.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        folders.add_row(tr("Example"), self.folder_example)
+        self.reread_button = Button(tr("Read the library again"),
+                                    tr("Read the save location again now, to pick up shows and movies you added, moved, or renamed outside MediaFlo."))
+        self.reread_button.clicked.connect(self.reread_library)
+        self.library_status = Label(tr("MediaFlo remembers what is in the save location, adds the files it applies, and reads it again once a day."), role="hint")
+        folders.add_row("", self.reread_button, static=(self.library_status,))
+        self.folder_example = Label(role="example")
+        folders.add_text(self.folder_example, label=tr("Example"))
         for box in (self.movie_folders, self.tv_folders, self.collections, self.output_directory):
             box.textChanged.connect(self.update_folder_example)
         self.specials_folder.currentIndexChanged.connect(self.update_folder_example)
-        writing = Card(tr("Writing & sidecars"))
-        self.write_in_place = QCheckBox(tr("Write tags without copying the video when possible"))
-        self.write_in_place.setChecked(settings.value("output/write_in_place", True, type=bool))
-        self.write_in_place.setToolTip(tr("Faster and needs no extra disk space. The changed part is backed up while writing; moving to another drive copies the file."))
-        writing.add_row("", self.write_in_place, tr("Faster and needs no extra disk space. The changed part is backed up while writing."))
-        self.keep_fast_start = QCheckBox(tr("Keep MP4s fast start"))
-        self.keep_fast_start.setChecked(appsettings.keep_fast_start(settings))
-        self.keep_fast_start.setToolTip(tr("Fast start MP4s have their index before the video, so they play while they download or stream."))
-        writing.add_row("", self.keep_fast_start, tr("Fast start MP4s have their index first, so they play while they download or stream. "
-                                                     "A file that is not fast start, or would stop being so, is written again in full; "
-                                                     "otherwise tags are still written in place."))
-        legend = QWidget()
-        legend_rows = QGridLayout(legend)
-        legend_rows.setContentsMargins(0, 0, 0, 0)
-        legend_rows.setHorizontalSpacing(8)
-        legend_rows.setVerticalSpacing(4)
-        for row, (level, meaning) in enumerate((
-                ("ready", tr("Fast start")),
-                ("rename", tr("Becomes fast start when applied")),
-                ("orange", tr("Will not be fast start, with this setting off")))):
-            icon = QLabel()
-            icon.setPixmap(bolt_pixmap(level, 20, self.devicePixelRatioF()))
-            legend_rows.addWidget(icon, row, 0)
-            legend_rows.addWidget(hint(meaning), row, 1)
-        legend_rows.setColumnStretch(1, 1)
-        writing.add_row(tr("In the file list"), legend, tr("Each MP4's new name shows one of these, once applied, for what the file is."))
-        self.write_nfo = QCheckBox(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"))
-        self.write_nfo.setChecked(settings.value("output/write_nfo", False, type=bool))
-        self.write_nfo.setToolTip(tr("Saves the title, plot, content rating, and ID in an XML file beside each video."))
-        writing.add_row("", self.write_nfo, tr("A small XML file beside each video with its title, plot, content rating, and ID."))
-        self.output_page, _ = page(tr("Saving files"), tr("Where applied files go, and what is saved with them."), folders, writing)
+        writing = SettingsCard(tr("Writing & sidecars"))
+        self.write_in_place = Switch(tr("Write tags without copying the video when possible"), settings.value("output/write_in_place", True, type=bool),
+                                     tr("Faster and needs no extra disk space. The changed part is backed up while writing; moving to another drive copies the file."))
+        writing.add_row("", self.write_in_place, note=tr("Faster and needs no extra disk space. The changed part is backed up while writing."))
+        self.keep_fast_start = Switch(tr("Keep MP4s fast start"), appsettings.keep_fast_start(settings),
+                                      tr("Fast start MP4s have their index before the video, so they play while they download or stream."))
+        writing.add_row("", self.keep_fast_start, note=tr("Fast start MP4s have their index first, so they play while they download or stream. "
+                                                          "A file that is not fast start, or would stop being so, is written again in full; "
+                                                          "otherwise tags are still written in place."))
+        writing.add_legend(tr("In the file list"), ((Picture("bolt", level, 20), meaning) for level, meaning in (
+            ("ready", tr("Fast start")),
+            ("rename", tr("Becomes fast start when applied")),
+            ("orange", tr("Will not be fast start, with this setting off")))),
+            note=tr("Each MP4's new name shows one of these, once applied, for what the file is."))
+        self.write_nfo = Switch(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"), settings.value("output/write_nfo", False, type=bool),
+                                tr("Saves the title, plot, content rating, and ID in an XML file beside each video."))
+        writing.add_row("", self.write_nfo, note=tr("A small XML file beside each video with its title, plot, content rating, and ID."))
+        self.output_page = SettingsPage(tr("Saving files"), tr("Where applied files go, and what is saved with them."), folders, writing)
         self.update_folder_example()
 
         # Automation
         chosen = automation.options(settings)
-        auto = Card(tr("Automation"))
-        self.automation_enabled = QCheckBox(tr("Apply new files in the watched folders on their own"))
-        self.automation_enabled.setChecked(chosen.enabled)
-        auto.add_row("", self.automation_enabled, tr("Off by default. While MediaFlo is open, it looks through the folders below at the interval you choose, "
-                                                     "matches each new video, and applies the ones it is sure of to the save location. Each look that applies "
-                                                     "files is one change in Undo. Files it is not sure of stay where they are."))
-        self.automation_folders = QPlainTextEdit("\n".join(chosen.folders))
-        self.automation_folders.setAccessibleName(tr("Folders to watch, one on each line"))
+        auto = SettingsCard(tr("Automation"))
+        self.automation_enabled = Switch(tr("Apply new files in the watched folders on their own"), chosen.enabled)
+        auto.add_row("", self.automation_enabled, note=tr("Off by default. While MediaFlo is open, it looks through the folders below at the interval you choose, "
+                                                          "matches each new video, and applies the ones it is sure of to the save location. Each look that applies "
+                                                          "files is one change in Undo. Files it is not sure of stay where they are."))
         # A generic example; ~ and %USERPROFILE% are filled in when the folders are read.
-        self.automation_folders.setPlaceholderText("%USERPROFILE%\\Downloads" if sys.platform == "win32" else "~/Downloads")
-        self.automation_folders.setFixedHeight(80)
-        add_watched = set_icon(QPushButton(tr("Add folder")), "add")
+        self.automation_folders = TextArea("\n".join(chosen.folders), "%USERPROFILE%\\Downloads" if sys.platform == "win32" else "~/Downloads", height=80)
+        self.automation_folders.setAccessibleName(tr("Folders to watch, one on each line"))
+        add_watched = Button(tr("Add folder"), icon="add")
         add_watched.clicked.connect(self.add_watched_folder)
-        auto.add_row(tr("Watch"), self.automation_folders, tr("One folder per line; subfolders are included."))
-        auto.add_row("", row_of(add_watched))
-        self.automation_interval = QSpinBox()
-        self.automation_interval.setRange(1, 1440)
-        self.automation_interval.setSuffix(tr(" min"))
-        self.automation_interval.setValue(chosen.interval)
+        auto.add_row(tr("Watch"), self.automation_folders, note=tr("One folder per line; subfolders are included."))
+        auto.add_row("", add_watched)
+        self.automation_interval = Number(chosen.interval, 1, 1440, tr(" min"))
         auto.add_row(tr("Look every"), self.automation_interval)
-        self.automation_settle = QSpinBox()
-        self.automation_settle.setRange(0, 1440)
-        self.automation_settle.setSuffix(tr(" min"))
-        self.automation_settle.setValue(chosen.settle)
-        auto.add_row(tr("Wait"), self.automation_settle, tr("A file changed more recently than this is left for the next look, so copies and downloads can finish."))
+        self.automation_settle = Number(chosen.settle, 0, 1440, tr(" min"))
+        auto.add_row(tr("Wait"), self.automation_settle, note=tr("A file changed more recently than this is left for the next look, so copies and downloads can finish."))
         if tray.available():
             # Automation needs MediaFlo running, so turning it on keeps MediaFlo in the tray as well.
             self.automation_enabled.toggled.connect(lambda on: on and self.keep_in_tray.setChecked(True))
-            auto.add_wide(hint(tr("Turning automation on keeps MediaFlo running in the tray. The tray and log-in options are in Settings → General.")))
-        rules = Card(tr("What is applied on its own"))
-        self.automation_movies = QCheckBox(tr("Movies"))
-        self.automation_movies.setChecked(chosen.movies)
-        self.automation_tv = QCheckBox(tr("TV episodes"))
-        self.automation_tv.setChecked(chosen.tv)
-        rules.add_row(tr("Kinds"), row_of(self.automation_movies, self.automation_tv))
-        self.automation_similar = QCheckBox(tr("Also when the top match's title is only similar to the file's"))
-        self.automation_similar.setChecked(chosen.similar_titles)
-        rules.add_row(tr("Matches"), self.automation_similar, tr("Off, only a match with the same title is applied; others are left for you to check."))
-        collections = appsettings.folder_layout(settings).collections
-        self.automation_movie_collection = QComboBox()
-        self.automation_tv_collection = QComboBox()
+            auto.add_text(Static(tr("Turning automation on keeps MediaFlo running in the tray. The tray and log-in options are in Settings → General."), role="hint"))
+        rules = SettingsCard(tr("What is applied on its own"))
+        self.automation_movies = Switch(tr("Movies"), chosen.movies)
+        self.automation_tv = Switch(tr("TV episodes"), chosen.tv)
+        rules.add_row(tr("Kinds"), self.automation_movies, self.automation_tv)
+        self.automation_similar = Switch(tr("Also when the top match's title is only similar to the file's"), chosen.similar_titles)
+        rules.add_row(tr("Matches"), self.automation_similar, note=tr("Off, only a match with the same title is applied; others are left for you to check."))
+        collections = layout.collections
+        self.automation_movie_collection = Choice()
+        self.automation_tv_collection = Choice()
         for box, current in ((self.automation_movie_collection, chosen.movie_collection), (self.automation_tv_collection, chosen.tv_collection)):
             box.addItem(tr("The usual one"), "")
             for collection in collections:
@@ -1594,46 +1526,38 @@ class SettingsDialog(QDialog):
             box.setCurrentIndex(max(0, box.findData(current)))
         rules.add_row(tr("Movies go in"), self.automation_movie_collection)
         rules.add_row(tr("TV goes in"), self.automation_tv_collection,
-                      tr("A collection from Settings → Saving files. The usual one is the first, or the one a file's folder is already in."))
-        self.automation_movie_labels = QPlainTextEdit("\n".join(chosen.movie_labels))
-        self.automation_tv_labels = QPlainTextEdit("\n".join(chosen.tv_labels))
-        for box, name, sample, note in (
-                (self.automation_movie_labels, tr("Movie labels"), "{quality}\n{plex_id}", ""),
-                (self.automation_tv_labels, tr("TV labels"), "{quality}\n[{codec}]",
+                      note=tr("A collection from Settings → Saving files. The usual one is the first, or the one a file's folder is already in."))
+        self.automation_movie_labels = TextArea("\n".join(chosen.movie_labels), "{quality}\n{plex_id}", height=64)
+        self.automation_tv_labels = TextArea("\n".join(chosen.tv_labels), "{quality}\n[{codec}]", height=64)
+        for box, name, note in (
+                (self.automation_movie_labels, tr("Movie labels"), ""),
+                (self.automation_tv_labels, tr("TV labels"),
                  tr("Added to the name of each movie or episode applied on its own, as More ▾ → Labels does, one per line. "
                     "Use the labels from Settings → Filenames, such as {quality}, or write your own."))):
             box.setAccessibleName(tr("{v0}, one on each line").format(v0=name))
-            box.setPlaceholderText(sample)
-            box.setFixedHeight(64)
-            insert = QPushButton(tr("Insert label ▾"))
-            menu = QMenu(insert)
+            insert = Button(tr("Insert label ▾"))
+            menu = ActionList(self)
             menu.aboutToShow.connect(lambda menu=menu, box=box: self.fill_label_menu(menu, box))
             insert.setMenu(menu)
             rules.add_row(name, box)
-            rules.add_row("", row_of(insert), note)
-        self.automation_list_left = QCheckBox(tr("Add files it leaves alone to the file list"))
-        self.automation_list_left.setChecked(chosen.list_left)
-        rules.add_row("", self.automation_list_left, tr("Each one is added once. It is looked at again when it changes, or a day later."))
-        where = Card(tr("Where files go"))
-        where.add_wide(hint(tr("Files go to the save location, in the folders from Settings → Saving files. If those are empty, "
-                               "movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.").format(
-            v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS)))
-        self.automation_page, _ = page(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where)
+            rules.add_row("", insert, note=note)
+        self.automation_list_left = Switch(tr("Add files it leaves alone to the file list"), chosen.list_left)
+        rules.add_row("", self.automation_list_left, note=tr("Each one is added once. It is looked at again when it changes, or a day later."))
+        where = SettingsCard(tr("Where files go"), tr(
+            "Files go to the save location, in the folders from Settings → Saving files. If those are empty, "
+            "movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.").format(
+            v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS))
+        self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where)
 
         # Filenames
-        templates = Card(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
-        self.movie_template = QLineEdit(settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str))
-        self.tv_template = QLineEdit(settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str))
-        self.movie_template.setPlaceholderText(DEFAULT_TEMPLATES["movie"])
-        self.tv_template.setPlaceholderText(DEFAULT_TEMPLATES["tv"])
+        templates = SettingsCard(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
+        self.movie_template = LineEdit(settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str), DEFAULT_TEMPLATES["movie"])
+        self.tv_template = LineEdit(settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str), DEFAULT_TEMPLATES["tv"])
         templates.add_row(tr("Movies"), self.movie_template)
         templates.add_row(tr("TV episodes"), self.tv_template)
-        self.template_example = QLabel()
-        self.template_example.setObjectName("example")
-        self.template_example.setWordWrap(True)
-        self.template_example.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        templates.add_row(tr("Example"), self.template_example)
-        field_menu = QMenu(self)
+        self.template_example = Label(role="example")
+        templates.add_text(self.template_example, label=tr("Example"))
+        field_menu = ActionList(self)
         for name, field in TEMPLATE_FIELD_NAMES:
             field_menu.addAction(tr(name) + "\t" + field, lambda field=field: self.insert_field(field))
         field_menu.addSeparator()
@@ -1642,215 +1566,162 @@ class SettingsDialog(QDialog):
         field_menu.addSeparator()
         for field, name in ID_FIELD_NAMES.items():
             field_menu.addAction(tr(name) + "\t" + ID_SAMPLES[field].strip(), lambda field=field: self.insert_field("{" + field + "}"))
-        self.field_button = QPushButton(tr("Insert field ▾"))
-        self.field_button.setToolTip(tr("Add a field to the template you were editing"))
+        self.field_button = Button(tr("Insert field ▾"), tr("Add a field to the template you were editing"))
         self.field_button.setMenu(field_menu)
-        templates.add_row("", row_of(self.field_button), tr("{tags} and {labels} choose where release tags and labels go; without them, they follow the name."))
+        templates.add_row("", self.field_button, note=tr("{tags} and {labels} choose where release tags and labels go; without them, they follow the name."))
+        # Insert field adds to whichever template box was edited last.
         self.template_target = self.movie_template
         for box in (self.movie_template, self.tv_template):
-            box.installEventFilter(self)
             box.textChanged.connect(self.update_template_example)
 
-        labels = Card(tr("Labels"), tr("Extra text for filenames. Turn them on for selected files with More ▾ → Labels."))
-        self.labels = QPlainTextEdit(settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str))
+        labels = SettingsCard(tr("Labels"), tr("Extra text for filenames. Turn them on for selected files with More ▾ → Labels."))
+        self.labels = TextArea(settings.value("filenames/labels", "\n".join(DEFAULT_LABELS), type=str), height=104)
         self.labels.setAccessibleName(tr("Labels, one on each line"))
-        self.labels.setFixedHeight(104)
-        labels.add_row(tr("Labels"), self.labels, tr("One per line. Labels starting with a letter or digit are joined with a dot (Dune (2021).4K); others are added as written."))
-        detail_menu = QMenu(self)
+        labels.add_row(tr("Labels"), self.labels, note=tr("One per line. Labels starting with a letter or digit are joined with a dot (Dune (2021).4K); others are added as written."))
+        detail_menu = ActionList(self)
         for field, name in MEDIA_FIELD_NAMES.items():
             detail_menu.addAction(tr(name) + "\t" + MEDIA_SAMPLES[field], lambda field=field: self.insert_detail(field))
         detail_menu.addSeparator()
         for field, name in ID_FIELD_NAMES.items():
             detail_menu.addAction(tr(name) + "\t" + ID_SAMPLES[field].strip(), lambda field=field: self.insert_detail(field))
-        self.detail_button = QPushButton(tr("Insert detail ▾"))
-        self.detail_button.setToolTip(tr("Insert a video detail, like resolution or audio language, into the label"))
+        self.detail_button = Button(tr("Insert detail ▾"), tr("Insert a video detail, like resolution or audio language, into the label"))
         self.detail_button.setMenu(detail_menu)
-        labels.add_row("", row_of(self.detail_button))
-        self.detail_case = QComboBox()
+        labels.add_row("", self.detail_button)
+        self.detail_case = Choice(((tr("Details as usually written: H265, TrueHD, Opus"), False), (tr("Details in upper case: H265, TRUEHD, OPUS"), True)))
         self.detail_case.setAccessibleName(tr("Case of details read from each video"))
-        self.detail_case.addItem(tr("Details as usually written: H265, TrueHD, Opus"), False)
-        self.detail_case.addItem(tr("Details in upper case: H265, TRUEHD, OPUS"), True)
         self.detail_case.setCurrentIndex(int(settings.value("filenames/upper_case_details", False, type=bool)))
         self.detail_case.currentIndexChanged.connect(self.update_template_example)
         labels.add_row(tr("Detail case"), self.detail_case)
 
-        tags = Card(tr("Release tags"), tr("Tags such as 1080p, WEB-DL, or [H265] in the original name are always left out of searches."))
-        self.keep_release_tags = QCheckBox(tr("Keep release tags such as 1080p, 4K, or pt1 in new filenames"))
-        self.keep_release_tags.setChecked(settings.value("filenames/keep_tags", False, type=bool))
-        tags.add_row("", self.keep_release_tags, tr("When off, new names follow your templates exactly."))
-        self.tag_delimiters = QLineEdit(settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
-        self.tag_delimiters.setMaximumWidth(240)
-        tags.add_row(tr("Episode names end at"), self.tag_delimiters, tr("Separate with spaces. Hyphens need a space on each side and dots must sit between characters, so Spider-Man and Mr. Robot are safe. A resolution like 1080p always ends the name."))
-        self.filenames_page, _ = page(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags)
+        tags = SettingsCard(tr("Release tags"), tr("Tags such as 1080p, WEB-DL, or [H265] in the original name are always left out of searches."))
+        self.keep_release_tags = Switch(tr("Keep release tags such as 1080p, 4K, or pt1 in new filenames"), settings.value("filenames/keep_tags", False, type=bool))
+        tags.add_row("", self.keep_release_tags, note=tr("When off, new names follow your templates exactly."))
+        self.tag_delimiters = LineEdit(settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
+        tags.add_row(tr("Episode names end at"), self.tag_delimiters, note=tr("Separate with spaces. Hyphens need a space on each side and dots must sit between characters, so Spider-Man and Mr. Robot are safe. A resolution like 1080p always ends the name."))
+        self.filenames_page = SettingsPage(tr("Filenames"), tr("How new filenames are built after a file is matched."), templates, labels, tags)
         self.update_template_example()
 
         # Subtitles
-        renaming = Card(tr("Subtitle renaming"), tr("Subtitle files are renamed, not tagged. CC and SDH are normalized to .cc after the language code."))
-        self.default_language = QLineEdit(options.default_language)
-        self.default_language.setPlaceholderText(tr("None (require a language in each filename)"))
-        self.default_language.setToolTip(tr("A code such as en or fr, for subtitles with no language in their name or text."))
-        self.default_language.setMaximumWidth(320)
-        renaming.add_row(tr("Default language"), self.default_language, tr("Used when neither a subtitle's name nor its text shows its language. Without it, that video is not applied. Each subtitle's card can also set it."))
-        self.rename_standard = QCheckBox(tr("Rename regular subtitles"))
-        self.rename_standard.setChecked(options.rename_standard)
+        renaming = SettingsCard(tr("Subtitle renaming"), tr("Subtitle files are renamed, not tagged. CC and SDH are normalized to .cc after the language code."))
+        self.default_language = LineEdit(options.default_language, tr("None (require a language in each filename)"),
+                                         tr("A code such as en or fr, for subtitles with no language in their name or text."))
+        renaming.add_row(tr("Default language"), self.default_language, note=tr("Used when neither a subtitle's name nor its text shows its language. Without it, that video is not applied. Each subtitle's card can also set it."))
+        self.rename_standard = Switch(tr("Rename regular subtitles"), options.rename_standard)
         renaming.add_row("", self.rename_standard)
-        self.rename_captions = QCheckBox(tr("Rename CC / SDH captions"))
-        self.rename_captions.setChecked(options.rename_captions)
+        self.rename_captions = Switch(tr("Rename CC / SDH captions"), options.rename_captions)
         renaming.add_row("", self.rename_captions)
-        cleanup = Card(tr("Subtitle cleanup"), tr("More ▾ → Clean up subtitles fixes common problems in SRT files."))
-        self.clean_on_apply = QCheckBox(tr("Clean up linked subtitles when applying"))
-        self.clean_on_apply.setChecked(settings.value("subtitles/clean_on_apply", False, type=bool))
-        cleanup.add_row("", self.clean_on_apply, tr("Uses the fixes last chosen in Fix common errors. Undo puts the subtitles back."))
-        self.replacements = QPlainTextEdit(settings.value("subtitles/replacements", "", type=str))
+        cleanup = SettingsCard(tr("Subtitle cleanup"), tr("More ▾ → Clean up subtitles fixes common problems in SRT files."))
+        self.clean_on_apply = Switch(tr("Clean up linked subtitles when applying"), settings.value("subtitles/clean_on_apply", False, type=bool))
+        cleanup.add_row("", self.clean_on_apply, note=tr("Uses the fixes last chosen in Fix common errors. Undo puts the subtitles back."))
+        self.replacements = TextArea(settings.value("subtitles/replacements", "", type=str), "Kaylie -> Kaylee\nSerentiy -> Serenity", height=84)
         self.replacements.setAccessibleName(tr("Your replacements, one on each line"))
-        self.replacements.setPlaceholderText("Kaylie -> Kaylee\nSerentiy -> Serenity")
-        self.replacements.setFixedHeight(84)
-        cleanup.add_row(tr("Replacements"), self.replacements, tr("One per line, as find -> replace. Used by the Your replacements fix; a word is only replaced as a whole word."))
-        self.ignored_words = QPlainTextEdit(settings.value("subtitles/ignored_words", "", type=str))
+        cleanup.add_row(tr("Replacements"), self.replacements, note=tr("One per line, as find -> replace. Used by the Your replacements fix; a word is only replaced as a whole word."))
+        self.ignored_words = TextArea(settings.value("subtitles/ignored_words", "", type=str), "Kaylee\nShiny", height=84)
         self.ignored_words.setAccessibleName(tr("Words spelling leaves alone, one on each line"))
-        self.ignored_words.setPlaceholderText("Kaylee\nShiny")
-        self.ignored_words.setFixedHeight(84)
-        cleanup.add_row(tr("Leave alone"), self.ignored_words, tr("Words Fix spelling never changes, such as names. Right-click a spelling change in the preview to add one."))
-        self.subtitle_page, _ = page(tr("Subtitles"), tr("How subtitles linked to each video are renamed with it."), renaming, cleanup)
+        cleanup.add_row(tr("Leave alone"), self.ignored_words, note=tr("Words Fix spelling never changes, such as names. Right-click a spelling change in the preview to add one."))
+        self.subtitle_page = SettingsPage(tr("Subtitles"), tr("How subtitles linked to each video are renamed with it."), renaming, cleanup)
 
         # Artwork
-        find_artwork = Card(tr("Find artwork"))
-        self.artwork_language = QComboBox()
-        self.artwork_language.addItem(tr("Any language"), "")
-        self.artwork_language.addItem(tr("Textless (no words)"), TEXTLESS)
-        for code, name in LANGUAGES:
-            self.artwork_language.addItem(tr(name), code)
+        find_artwork = SettingsCard(tr("Find artwork"))
+        self.artwork_language = Choice(((tr("Any language"), ""), (tr("Textless (no words)"), TEXTLESS), *((tr(name), code) for code, name in LANGUAGES)))
         self.artwork_language.setCurrentIndex(max(0, self.artwork_language.findData(settings.value("artwork/language", "en", type=str))))
         find_artwork.add_row(tr("Artwork language"), self.artwork_language,
-                             tr("Prefers this language, then images without text, then the rest; the largest wins within each. "
-                                "Textless prefers images without words; Any language prefers ones with words, in any language. "
-                                "Square art is cut from a poster without words when there is one, whatever this says."))
-        sidecars = Card(tr("Sidecar artwork"), tr("An existing image with the same name is replaced."))
-        self.save_sidecar = QCheckBox(tr("Save artwork as an image file beside each video by default"))
-        self.save_sidecar.setChecked(settings.value("artwork/save_sidecar", False, type=bool))
-        sidecars.add_row("", self.save_sidecar, tr("Turns on Sidecar image on the Artwork tab when MediaFlo opens. You can still turn it off there."))
-        self.warn_overwrite = QCheckBox(tr("Warn before overwriting existing artwork sidecars"))
-        self.warn_overwrite.setChecked(settings.value("artwork/warn_overwrite", True, type=bool))
+                             note=tr("Prefers this language, then images without text, then the rest; the largest wins within each. "
+                                     "Textless prefers images without words; Any language prefers ones with words, in any language. "
+                                     "Square art is cut from a poster without words when there is one, whatever this says."))
+        sidecars = SettingsCard(tr("Sidecar artwork"), tr("An existing image with the same name is replaced."))
+        self.save_sidecar = Switch(tr("Save artwork as an image file beside each video by default"), settings.value("artwork/save_sidecar", False, type=bool))
+        sidecars.add_row("", self.save_sidecar, note=tr("Turns on Sidecar image on the Artwork tab when MediaFlo opens. You can still turn it off there."))
+        self.warn_overwrite = Switch(tr("Warn before overwriting existing artwork sidecars"), settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
         # Artwork for media servers
-        servers = Card(tr("For media servers"), tr("Choose which images to save for Plex, Jellyfin, and Kodi® when applying files. "
-                                                   "Existing images are kept unless you pick a replacement on the Artwork tab."))
-        self.art_naming = QComboBox()
-        for standard in (*NAMING, "custom"):
-            self.art_naming.addItem(naming_title(standard), standard)
+        servers = SettingsCard(tr("For media servers"), tr("Choose which images to save for Plex, Jellyfin, and Kodi® when applying files. "
+                                                           "Existing images are kept unless you pick a replacement on the Artwork tab."))
+        self.art_naming = Choice((naming_title(standard), standard) for standard in (*NAMING, "custom"))
         servers.add_row(tr("Name artwork for"), self.art_naming,
-                        tr("Choose a naming preset or edit a name below. Automation uses the same names."))
-        names_grid = QWidget()
-        names_rows = QGridLayout(names_grid)
-        names_rows.setContentsMargins(0, 0, 0, 0)
-        names_rows.setHorizontalSpacing(8)
-        names_rows.setVerticalSpacing(6)
+                        note=tr("Choose a naming preset or edit a name below. Automation uses the same names."))
         self.art_name_boxes = {}
         self.poster_boxes = {}
         self.art_boxes = {}
         chosen_posters = appsettings.poster_kinds(settings)
         chosen_art = appsettings.art_kinds(settings)
         current_names = appsettings.art_names(settings)
-        for row, key in enumerate(NAMING[DEFAULT_NAMING]):
+        names = []
+        for key in NAMING[DEFAULT_NAMING]:
             name = kind_name(key)
-            box = QLineEdit(current_names[key])
+            box = LineEdit(current_names[key])
             box.setAccessibleName(tr("File name for {v0}").format(v0=name))
-            names_rows.addWidget(QLabel(name), row, 0)
-            names_rows.addWidget(box, row, 1)
-            names_rows.addWidget(hint(".png" if key == "logo" else ".jpg"), row, 2)
             box.textEdited.connect(self.art_name_edited)
             self.art_name_boxes[key] = box
             if key in ART:
                 kind = ART[key]
-                save = QCheckBox(tr("Save {v0} for media servers").format(v0=name))
-                save.setChecked(key in chosen_art)
-                save.setToolTip(tr("Supported by {v0}.").format(v0=kind.servers) + "\n" + kind.purpose)
+                save = Switch(tr("Save {v0} for media servers").format(v0=name), key in chosen_art,
+                              tr("Supported by {v0}.").format(v0=kind.servers) + "\n" + kind.purpose)
                 self.art_boxes[key] = save
             else:
-                save = QCheckBox(tr("Save show posters") if key == "show" else tr("Save season posters"))
-                save.setChecked(key in chosen_posters)
-                save.setToolTip(tr("For TV in a show folder. The naming preset determines where the season poster goes."))
+                save = Switch(tr("Save show posters") if key == "show" else tr("Save season posters"), key in chosen_posters,
+                              tr("For TV in a show folder. The naming preset determines where the season poster goes."))
                 self.poster_boxes[key] = save
-            names_rows.addWidget(save, row, 3)
-        names_rows.setColumnStretch(1, 1)
-        servers.add_row(tr("File names"), names_grid,
-                        tr("Omit the extension. Use {season} or {season:02d} for the season number and {season_folder}/ to save in the season folder. "
-                           "Movies sharing a folder get their video filename as a prefix."))
+            names.append((name, box, ".png" if key == "logo" else ".jpg", save))
+        servers.add_grid(tr("File names"), names,
+                         note=tr("Omit the extension. Use {season} or {season:02d} for the season number and {season_folder}/ to save in the season folder. "
+                                 "Movies sharing a folder get their video filename as a prefix."))
         self.art_naming.setCurrentIndex(self.art_naming.findData(appsettings.art_naming(settings)))
         self.art_naming.currentIndexChanged.connect(self.art_naming_chosen)
-        thumbnails = Card(tr("Episode thumbnails"), tr("JPG or PNG episode thumbnails listed on their own."))
-        self.thumbnails = QComboBox()
+        thumbnails = SettingsCard(tr("Episode thumbnails"), tr("JPG or PNG episode thumbnails listed on their own."))
+        self.thumbnails = Choice(((tr("Keep -thumb when the image's name has it"), "keep"),
+                                  (tr("Always end with -thumb, as Kodi names them"), "add"),
+                                  (tr("Never add -thumb, as Plex names them"), "remove")))
         self.thumbnails.setAccessibleName(tr("How a thumbnail's new name ends"))
-        self.thumbnails.addItem(tr("Keep -thumb when the image's name has it"), "keep")
-        self.thumbnails.addItem(tr("Always end with -thumb, as Kodi names them"), "add")
-        self.thumbnails.addItem(tr("Never add -thumb, as Plex names them"), "remove")
         self.thumbnails.setCurrentIndex(max(self.thumbnails.findData(settings.value("filenames/thumbnails", "keep", type=str)), 0))
-        thumbnails.add_row(tr("-thumb"), self.thumbnails, tr("Applies to matched names and Batch rename."))
-        poster_sets = Card(tr("Poster sets"), tr("Posters you download yourself, such as a set or ZIP from ThePosterDB."))
-        self.poster_sets = QCheckBox(tr("Show Import poster set and Open ThePosterDB on the Artwork tab"))
-        self.poster_sets.setChecked(appsettings.poster_sets_shown(settings))
-        poster_sets.add_row("", self.poster_sets, tr("They sit at the top of Artwork for media servers. A poster set already waiting to be saved is still shown."))
-        self.artwork_page, _ = page(tr("Artwork"), tr("Which images MediaFlo picks, and how it names and saves them."),
-                                    find_artwork, sidecars, servers, thumbnails, poster_sets)
+        thumbnails.add_row(tr("-thumb"), self.thumbnails, note=tr("Applies to matched names and Batch rename."))
+        poster_sets = SettingsCard(tr("Poster sets"), tr("Posters you download yourself, such as a set or ZIP from ThePosterDB."))
+        self.poster_sets = Switch(tr("Show Import poster set and Open ThePosterDB on the Artwork tab"), appsettings.poster_sets_shown(settings))
+        poster_sets.add_row("", self.poster_sets, note=tr("They sit at the top of Artwork for media servers. A poster set already waiting to be saved is still shown."))
+        self.artwork_page = SettingsPage(tr("Artwork"), tr("Which images MediaFlo picks, and how it names and saves them."),
+                                         find_artwork, sidecars, servers, thumbnails, poster_sets)
 
         # Metadata
-        sources = Card(tr("Providers & API keys"),
-                       tr("All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties.")
-                       + " " + tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
-        sources.add_row(tr("Data from"), row_of(*(SourceLogo(source, height=16) for source in ("tmdb", "tvdb", "tvmaze"))),
-                        tr("Not affiliated with, endorsed, certified, or otherwise approved by these services. See About for each one's credit."))
-        self.metadata_source = QComboBox()
-        for label, value in (("TMDB (movies and TV)", "tmdb"), ("TVmaze (TV only, no key needed)", "tvmaze"),
-                             ("TheTVDB (movies and TV, needs a key)", "tvdb")):
-            self.metadata_source.addItem(tr(label), value)
+        sources = SettingsCard(tr("Providers & API keys"),
+                               tr("All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties.")
+                               + " " + tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
+        sources.add_flow(tr("Data from"), (Picture("logo", source, 16) for source in ("tmdb", "tvdb", "tvmaze")),
+                         note=tr("Not affiliated with, endorsed, certified, or otherwise approved by these services. See About for each one's credit."))
+        self.metadata_source = Choice((tr(label), value) for label, value in (
+            ("TMDB (movies and TV)", "tmdb"), ("TVmaze (TV only, no key needed)", "tvmaze"), ("TheTVDB (movies and TV, needs a key)", "tvdb")))
         self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
         sources.add_row(tr("Preferred source"), self.metadata_source)
-        self.tmdb_key = QLineEdit(keystore.load_key(settings))
-        self.tmdb_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.tmdb_key.setPlaceholderText(tr("Enter your TMDB API key"))
+        self.tmdb_key = LineEdit(keystore.load_key(settings), tr("Enter your TMDB API key"), password=True)
         self.tmdb_key.setAccessibleName(tr("TMDB API key"))
-        sources.add_row(tr("TMDB API key"), self.tmdb_key, tr("Use your API key, not the API Read Access Token."))
-        self.tvdb_key = QLineEdit(keystore.load_key(settings, "tvdb"))
-        self.tvdb_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.tvdb_key.setPlaceholderText(tr("Enter your TheTVDB API key"))
+        sources.add_row(tr("TMDB API key"), self.tmdb_key, note=tr("Use your API key, not the API Read Access Token."))
+        self.tvdb_key = LineEdit(keystore.load_key(settings, "tvdb"), tr("Enter your TheTVDB API key"), password=True)
         self.tvdb_key.setAccessibleName(tr("TheTVDB API key"))
-        sources.add_row(tr("TheTVDB API key"), self.tvdb_key, tr("Create a project key at thetvdb.com."))
-        tv_matching = Card(tr("TV matching"))
-        self.match_episodes = QComboBox()
-        self.match_episodes.addItem(tr("Season and episode number"), "number")
-        self.match_episodes.addItem(tr("Episode title (TMDB only)"), "title")
+        sources.add_row(tr("TheTVDB API key"), self.tvdb_key, note=tr("Create a project key at thetvdb.com."))
+        tv_matching = SettingsCard(tr("TV matching"))
+        self.match_episodes = Choice(((tr("Season and episode number"), "number"), (tr("Episode title (TMDB only)"), "title")))
         self.match_episodes.setCurrentIndex(self.match_episodes.findData(settings.value("metadata/match_episodes", "number", type=str)))
-        tv_matching.add_row(tr("Match episodes by"), self.match_episodes, tr("TMDB can also find an episode from its title; the others match by season and episode number."))
-        self.episode_order_kind = QComboBox()
-        for value, name in ORDER_KINDS.items():
-            self.episode_order_kind.addItem(tr(name), value)
+        tv_matching.add_row(tr("Match episodes by"), self.match_episodes, note=tr("TMDB can also find an episode from its title; the others match by season and episode number."))
+        self.episode_order_kind = Choice((tr(name), value) for value, name in ORDER_KINDS.items())
         self.episode_order_kind.setCurrentIndex(max(self.episode_order_kind.findData(appsettings.episode_order_kind(settings)), 0))
         tv_matching.add_row(tr("TV episode order"), self.episode_order_kind,
-                        tr("For files numbered in a DVD or absolute order. Each show uses its own order of that kind; a show without one uses its usual order, and its files are marked to check. A show's own choice in the Match window or More ▾ → Episode order is kept for it."))
-        languages = Card(tr("Language & region"))
-        self.metadata_language = QComboBox()
-        for code, name in LANGUAGES:
-            self.metadata_language.addItem(tr(name), code)
+                            note=tr("For files numbered in a DVD or absolute order. Each show uses its own order of that kind; a show without one uses its usual order, and its files are marked to check. A show's own choice in the Match window or More ▾ → Episode order is kept for it."))
+        languages = SettingsCard(tr("Language & region"))
+        self.metadata_language = Choice((tr(name), code) for code, name in LANGUAGES)
         self.metadata_language.setCurrentIndex(max(0, self.metadata_language.findData(settings.value("metadata/language", "en", type=str))))
         languages.add_row(tr("Titles and episode details"), self.metadata_language)
-        self.metadata_country = QComboBox()
-        for code, name in COUNTRIES:
-            self.metadata_country.addItem(tr(name), code)
+        self.metadata_country = Choice((tr(name), code) for code, name in COUNTRIES)
         self.metadata_country.setCurrentIndex(max(0, self.metadata_country.findData(settings.value("metadata/country", "US", type=str))))
         languages.add_row(tr("Country"), self.metadata_country,
-                          tr("Country affects TMDB search results and content ratings; TVmaze and TheTVDB do not offer languages or countries."))
-        metadata_page, _ = page(tr("Matching & metadata"), tr("Where titles and details come from, and how MediaFlo matches your files."),
-                                sources, tv_matching, languages)
-        undo = Card(tr("Retention"), tr("Applied changes and renames can be undone until they are removed from this history."))
-        self.undo_limit = QComboBox()
+                          note=tr("Country affects TMDB search results and content ratings; TVmaze and TheTVDB do not offer languages or countries."))
+        metadata_page = SettingsPage(tr("Matching & metadata"), tr("Where titles and details come from, and how MediaFlo matches your files."),
+                                     sources, tv_matching, languages)
+        undo = SettingsCard(tr("Retention"), tr("Applied changes and renames can be undone until they are removed from this history."))
+        self.undo_limit = Choice(((tr("For a number of days"), "days"), (tr("A number of changes"), "count"), (tr("Up to a storage size"), "size")))
         self.undo_limit.setAccessibleName(tr("How Undo history is limited"))
-        for label, kind in ((tr("For a number of days"), "days"), (tr("A number of changes"), "count"), (tr("Up to a storage size"), "size")):
-            self.undo_limit.addItem(label, kind)
         self.undo_values = {kind: settings.value(f"undo/{kind}", default, type=int) for kind, default in UNDO_LIMITS.items()}
-        self.undo_value = QSpinBox()
+        self.undo_value = Number()
         self.undo_value.setAccessibleName(tr("Undo history limit"))
-        kind = settings.value("undo/limit", "days", type=str)
-        self.undo_limit.setCurrentIndex(max(self.undo_limit.findData(kind), 0))
+        self.undo_limit.setCurrentIndex(max(self.undo_limit.findData(settings.value("undo/limit", "days", type=str)), 0))
         self.undo_limit.currentIndexChanged.connect(self.undo_limit_changed)
         self.undo_value.valueChanged.connect(lambda value: self.undo_values.__setitem__(self.undo_limit.currentData(), value))
         self.undo_limit_changed()
@@ -1863,165 +1734,77 @@ class SettingsDialog(QDialog):
                     v0=changes, v1=size_text(size, appsettings.size_units(settings)))
             except (OSError, ValueError):
                 used = ""
-        undo.add_row(tr("Keep changes"), row_of(self.undo_limit, self.undo_value),
-                     tr("The most recent change is always kept. Older ones are removed when the limit is reached.") + used)
-        self.undo_page, _ = page(tr("Undo history"), tr("How long the changes you can undo are kept."), undo)
+        undo.add_row(tr("Keep changes"), self.undo_limit, self.undo_value,
+                     note=tr("The most recent change is always kept. Older ones are removed when the limit is reached.") + used)
+        self.undo_page = SettingsPage(tr("Undo history"), tr("How long the changes you can undo are kept."), undo)
 
         # Keyboard shortcuts
         shortcut_cards = []
         for group, shortcuts in KEYBOARD_SHORTCUTS:
-            card = Card(tr(group), label_width=130)
+            card = SettingsCard(tr(group))
             for key, action in shortcuts:
-                keycap = QLabel(QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText))
-                keycap.setObjectName("keycap")
-                keycap.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                card.grid.addWidget(keycap, card.next_row, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                card.grid.addWidget(QLabel(tr(action)), card.next_row, 1)
-                card.next_row += 1
+                card.add_pair(QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText), tr(action))
             shortcut_cards.append(card)
-        self.shortcuts_page, _ = page(tr("Keyboard shortcuts"), tr("Shortcuts work anywhere in the main window; Ctrl+A and Delete work in the file list."), *shortcut_cards)
+        self.shortcuts_page = SettingsPage(tr("Keyboard shortcuts"), tr("Shortcuts work anywhere in the main window; Ctrl+A and Delete work in the file list."), *shortcut_cards)
 
         # About
         # MediaFlo's logo beside its name and the update options. It stays the most prominent logo on this page, as
         # TMDB's terms ask of its own.
-        about = Card(label_width=0)
-        self.check_updates_on_start = QCheckBox(tr("Check for updates when MediaFlo starts"))
-        self.check_updates_on_start.setChecked(settings.value("updates/check_on_start", True, type=bool))
-        check_now = QPushButton(tr("Check for updates now"))
-        check_now.setToolTip(tr("Look for a newer MediaFlo release on GitHub."))
+        about = SettingsCard()
+        self.check_updates_on_start = Switch(tr("Check for updates when MediaFlo starts"), settings.value("updates/check_on_start", True, type=bool))
+        check_now = Button(tr("Check for updates now"), tr("Look for a newer MediaFlo release on GitHub."))
         check_now.clicked.connect(lambda: self.parent().start_update_check(manual=True) if hasattr(self.parent(), "start_update_check") else None)
-        name = QLabel(tr("MediaFlo {v0}").format(v0=__version__))
-        name.setObjectName("cardTitle")
-        license_note = hint(tr("Free and open-source software under the {v0}.").format(
-            v0=f"<a href='https://github.com/mjtappert/MediaFlo/blob/main/LICENSE'>{html.escape(tr('MIT License'))}</a>"))
-        license_note.setTextFormat(Qt.TextFormat.RichText)
-        license_note.setOpenExternalLinks(True)
-        details = QVBoxLayout()
-        details.setSpacing(8)
-        details.addWidget(name)
-        details.addWidget(license_note)
-        details.addWidget(wrapping_switch(self.check_updates_on_start))
-        details.addWidget(row_of(check_now))
-        header = QWidget()
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(16)
-        header_layout.addWidget(app_logo(), 0, Qt.AlignmentFlag.AlignTop)
-        header_layout.addLayout(details, 1)
-        about.add_wide(header)
-        notes = QTextEdit()
-        notes.setReadOnly(True)
-        notes.setMinimumHeight(180)
+        license_note = tr("Free and open-source software under the {v0}.").format(
+            v0=f"<a href='https://github.com/mjtappert/MediaFlo/blob/main/LICENSE'>{html.escape(tr('MIT License'))}</a>")
+        about.add_header(Picture("file", Path(__file__).with_name("assets") / "mediaflo.svg", 56, 56),
+                         (Static(tr("MediaFlo {v0}").format(v0=__version__), role="cardTitle"), Static(license_note, rich=True, role="hint")),
+                         (self.check_updates_on_start, check_now))
+        notes = QTextDocument()
         notes.setMarkdown(release_notes())
-        tools = self.tools_card()
-        whats_new = Card(tr("What's new"), label_width=0)
-        whats_new.add_wide(notes)
-        credits = Card(tr("Credits and disclaimer"), label_width=0)
-        attribution = QLabel(attribution_html())
-        attribution.setObjectName("attribution")
-        attribution.setWordWrap(True)
-        attribution.setTextFormat(Qt.TextFormat.RichText)
-        attribution.setOpenExternalLinks(True)
-        attribution.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        credits.add_wide(attribution)
-        disclaimer = QLabel(disclaimer_text())
-        disclaimer.setObjectName("attribution")
-        disclaimer.setWordWrap(True)
-        disclaimer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        credits.add_wide(disclaimer)
-        about_page, _ = page(tr("About"), "", about, source_credits_card(), tools, whats_new, credits)
+        whats_new = SettingsCard(tr("What's new"))
+        whats_new.add_text(Static(notes.toHtml(), rich=True, role="richText"))
+        credits = SettingsCard(tr("Credits and disclaimer"))
+        credits.add_text(Static(attribution_html(), rich=True, role="attribution"))
+        credits.add_text(Static(disclaimer_text(), role="attribution"))
+        about_page = SettingsPage(tr("About"), "", about, source_credits_card(), tools_card(), whats_new, credits)
         # The keys `settings:<key>` links use; see SETTINGS_PAGES.
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
                       "artwork": self.artwork_page, "automation": self.automation_page, "undo": self.undo_page,
                       "shortcuts": self.shortcuts_page, "about": about_page}
-        self.page_groups = {}
         for group, members in (
-                (tr("App"), ((tr("General"), general_page), (tr("File list"), self.file_list_page))),
-                (tr("Media workflow"), ((tr("Matching & metadata"), metadata_page), (tr("Filenames"), self.filenames_page),
-                                        (tr("Saving files"), self.output_page), (tr("Subtitles"), self.subtitle_page),
-                                        (tr("Artwork"), self.artwork_page))),
-                (tr("Automation & history"), ((tr("Automation"), self.automation_page), (tr("Undo history"), self.undo_page))),
-                (tr("Help"), ((tr("Keyboard shortcuts"), self.shortcuts_page), (tr("About"), about_page)))):
-            for title, member in members:
-                self.tabs.addTab(member, title)
-                self.page_groups[member] = group
+                (tr("App"), (general_page, self.file_list_page)),
+                (tr("Media workflow"), (metadata_page, self.filenames_page, self.output_page, self.subtitle_page, self.artwork_page)),
+                (tr("Automation & history"), (self.automation_page, self.undo_page)),
+                (tr("Help"), (self.shortcuts_page, about_page))):
+            for member in members:
+                member.group = group
+                self.tabs.addWidget(member)
 
-        # Each entry is as tall as its text plus the padding the theme gives it, so entries never overlap.
-        row_height = self.nav.fontMetrics().height() + 22
-        for index in range(self.tabs.count()):
-            entry = QListWidgetItem(self.tabs.tabText(index))
-            entry.setSizeHint(QSize(0, row_height))
-            self.nav.addItem(entry)
-        self.nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
-        self.tabs.currentChanged.connect(self.nav.setCurrentRow)
-        self.nav.setCurrentRow(0)
+        # Each control is named for its attribute, so QML items and saved state say which setting they are.
+        for name, value in vars(self).items():
+            for key, control in (value.items() if isinstance(value, dict) else ((None, value),)):
+                if isinstance(control, Control):
+                    control.setParent(self)
+                    control.setObjectName(f"{name}_{key}" if key else name)
         self.settings_bridge = SettingsBridge(self, self)
         self.settings_view = QuickPanel("Settings", "settings", {"settings": self.settings_bridge}, self)
         self.settings_view.setObjectName("settingsQml")
         self.settings_bridge.panel = self.settings_view
         self.settings_bridge.sync()
-        self.nav.hide()
-        side.hide()
-        self.tabs.hide()
-        right.insertWidget(1, self.settings_view, 1)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.settings_view)
+        self.setFocusProxy(self.settings_view)
 
-        bar = QFrame()
-        bar.setObjectName("dialogBar")
-        bar_layout = QHBoxLayout(bar)
-        bar_layout.setContentsMargins(26, 10, 26, 12)
-        saving_note = hint(tr("Changes apply when you save."))
-        saving_note.setWordWrap(False)
-        bar_layout.addWidget(saving_note)
-        bar_layout.addStretch()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("primary")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        bar_layout.addWidget(buttons)
-        bar.hide()
-        right.addWidget(bar)
-
-    @staticmethod
-    def tools_card():
-        """The programs MediaFlo runs, whether it can find each one, and what is missing without it."""
-        card = Card(tr("Tools"), tr("Programs MediaFlo runs to read and write your videos."), label_width=110)
-        vendor = Path(__file__).parent / "vendor"
-        for name, location, flag, use, missing in (
-                ("FFprobe", ffprobe_executable(), "-version", tr("Reads each video's tracks, resolution, codecs, and languages."),
-                 tr("Media properties, track comparison, and video-detail labels won't work. Restore MediaFlo's files or install FFmpeg.")),
-                ("FFmpeg", ffmpeg_executable(), "-version", tr("Takes frames from videos for Grab frame."),
-                 tr("Grab frame is unavailable. Restore MediaFlo's files or install FFmpeg.")),
-                ("MKVToolNix", mkv_tool("mkvpropedit"), "--version", tr("Writes tags and cover art into MKV files in place, without remuxing them."),
-                 tr("MKV files are renamed and moved, but their tags and cover art are not written. Install MKVToolNix (the mkvtoolnix package on Linux, mkvtoolnix.download on Windows), then reopen MediaFlo."))):
-            if location and Path(location).is_relative_to(vendor):
-                level, state = "ready", tr("Included with MediaFlo")
-            elif location:
-                level, state = "ready", tr("Found at {v0}").format(v0=location)
-            else:
-                level, state = "red", tr("Not installed")
-            version, build = tool_version(location, flag)
-            details = ""
-            if version:
-                details = " · " + html.escape(tr("version {v0}").format(v0=version))
-                if build.lstrip("nv") != version:
-                    details += f" ({html.escape(build)})"
-            status = QLabel(f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>{details}")
-            status.setTextFormat(Qt.TextFormat.RichText)
-            status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            status.setWordWrap(True)
-            card.add_row(name, status, use if location else use + " " + missing)
-        return card
-
-    def eventFilter(self, watched, event):
-        # Insert field adds to whichever template box was used last.
-        if event.type() == QEvent.Type.FocusIn and watched in (self.movie_template, self.tv_template):
-            self.template_target = watched
-        return super().eventFilter(watched, event)
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # TheTVDB's logo has a version for light and for dark backgrounds.
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.DevicePixelRatioChange) and hasattr(self, "settings_bridge"):
+            self.settings_bridge.refresh_pictures()
 
     def insert_field(self, field):
         self.template_target.insert(field)
-        self.template_target.setFocus()
 
     def folder_layout(self):
         return FolderLayout(self.movie_folders.text().strip(), self.tv_folders.text().strip(),
@@ -2038,11 +1821,8 @@ class SettingsDialog(QDialog):
         try:
             text = "⚠ " + problem if problem else "\n".join(str(output_path(sample, root, layout)) for sample in (movie, episode))
         except ValueError as error:
-            problem, text = True, "⚠ " + str(error)
+            text = "⚠ " + str(error)
         self.folder_example.setText(text)
-        self.folder_example.setProperty("problem", bool(problem))
-        self.folder_example.style().unpolish(self.folder_example)
-        self.folder_example.style().polish(self.folder_example)
 
     def update_template_example(self, *_args):
         """Show what the templates make of a sample movie and episode, or why they cannot be used."""
@@ -2051,27 +1831,20 @@ class SettingsDialog(QDialog):
         problem = template_error(templates["movie"], "movie") or template_error(templates["tv"], "tv")
         if problem:
             self.template_example.setText("⚠ " + problem)
-            self.template_example.setProperty("problem", True)
-        else:
-            upper = bool(self.detail_case.currentData()) if hasattr(self, "detail_case") else False
-            movie = Item(path=Path("Dune.2021.mkv"), kind="movie", values={"title": "Dune", "date": "2021-10-22"}, media=dict(MEDIA_SAMPLES),
-                         matched=True, tmdb_id=438631, match_source="tmdb")
-            episode = Item(path=Path("Show.S01E02.mkv"), kind="tv", season=1, episode=2, media=dict(MEDIA_SAMPLES),
-                           matched=True, tmdb_id=108545, match_source="tmdb",
-                           values={"title": "Red Coast", "series": "3 Body Problem", "series_year": "2024"})
-            try:
-                names = [proposed_filename(sample, False, templates, upper) for sample in (movie, episode)]
-                self.template_example.setText("\n".join(names))
-                self.template_example.setProperty("problem", False)
-            except ValueError as error:
-                self.template_example.setText("⚠ " + str(error))
-                self.template_example.setProperty("problem", True)
-        self.template_example.style().unpolish(self.template_example)
-        self.template_example.style().polish(self.template_example)
+            return
+        upper = bool(self.detail_case.currentData()) if hasattr(self, "detail_case") else False
+        movie = Item(path=Path("Dune.2021.mkv"), kind="movie", values={"title": "Dune", "date": "2021-10-22"}, media=dict(MEDIA_SAMPLES),
+                     matched=True, tmdb_id=438631, match_source="tmdb")
+        episode = Item(path=Path("Show.S01E02.mkv"), kind="tv", season=1, episode=2, media=dict(MEDIA_SAMPLES),
+                       matched=True, tmdb_id=108545, match_source="tmdb",
+                       values={"title": "Red Coast", "series": "3 Body Problem", "series_year": "2024"})
+        try:
+            self.template_example.setText("\n".join(proposed_filename(sample, False, templates, upper) for sample in (movie, episode)))
+        except ValueError as error:
+            self.template_example.setText("⚠ " + str(error))
 
     def insert_detail(self, field):
         self.labels.insertPlainText("{" + field + "}")
-        self.labels.setFocus()
 
     def accept(self):
         directory = self.output_directory.text().strip()
@@ -2153,7 +1926,7 @@ class SettingsDialog(QDialog):
         self.library_worker = Worker(lambda control: library.refresh(root, control), reports_progress=True)
         self.library_worker.signals.detail.connect(self.library_progress)
         self.library_worker.signals.finished.connect(self.library_read)
-        self.library_worker.signals.failed.connect(lambda message: self.library_read(None, message))
+        self.library_worker.signals.failed.connect(self.library_read_failed)
         self.reread_button.setText(tr("Stop reading"))
         self.library_status.setText(tr("Reading the library…"))
         self.library_worker.start()
@@ -2176,6 +1949,10 @@ class SettingsDialog(QDialog):
             shows, movies = index.counts()
             self.library_status.setText(tr("Found {v0} and {v1} in the save location.").format(
                 v0=plural(shows, "{v0} show", "{v0} shows").format(v0=shows), v1=plural(movies, "{v0} movie", "{v0} movies").format(v0=movies)))
+
+    @Slot(str)
+    def library_read_failed(self, problem):
+        self.library_read(None, problem)
 
     def done(self, result):
         # Closing Settings stops a library read still running.

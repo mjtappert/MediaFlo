@@ -8,8 +8,10 @@ FocusScope {
     focus: true
 
     readonly property var columns: queue.columns
-    readonly property bool compact: list.width < 650
-    readonly property int headerHeight: compact ? 6 : 40
+    readonly property var minimumColumnWidths: columns.map(column => column.key === "name" ? 250 : 84)
+    readonly property int tableMinimumWidth: minimumColumnWidths.reduce((total, width) => total + width, 0)
+    readonly property bool compact: list.width < tableMinimumWidth
+    readonly property int headerHeight: 40
     readonly property int rowHeight: compact ? 78 : 58
     readonly property int inset: 6
     readonly property var columnWidths: effectiveColumnWidths()
@@ -22,7 +24,7 @@ FocusScope {
         if (compact || !columns.length)
             return []
         var widths = columns.map(column => column.width)
-        var minimums = columns.map(column => column.key === "name" ? 250 : 72)
+        var minimums = minimumColumnWidths
         var name = columns.findIndex(column => column.key === "name")
         var total = 0, flexible = 0
         for (var i = 0; i < widths.length; ++i) {
@@ -57,25 +59,58 @@ FocusScope {
     }
 
     component FileNames: Column {
+        id: names
         required property Item entry
         spacing: 3
-        Text {
-            objectName: "proposedName"
+        Item {
             width: parent.width
-            text: parent.entry.name
-            color: theme.text
-            font.pixelSize: 14
-            font.weight: parent.entry.nameBold ? Font.Bold : Font.DemiBold
-            elide: Text.ElideMiddle
+            height: Math.max(proposed.implicitHeight, bolt.visible ? bolt.height : 0)
+            Text {
+                id: proposed
+                objectName: "proposedName"
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                width: Math.max(0, parent.width - (bolt.visible ? bolt.width + 6 : 0))
+                text: names.entry.name
+                textFormat: Text.PlainText
+                color: theme.text
+                font.pixelSize: 14
+                font.weight: names.entry.nameBold ? Font.Bold : Font.DemiBold
+                elide: Text.ElideMiddle
+            }
+            Image {
+                id: bolt
+                objectName: "fastStartBolt"
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                width: 20
+                height: 20
+                visible: names.entry.fastStartLevel !== ""
+                source: fastStartIcons[names.entry.fastStartLevel] || ""
+            }
         }
-        Text {
-            objectName: "proposedDetail"
+        Row {
             width: parent.width
-            visible: text !== ""
-            text: parent.entry.detail
-            color: theme.muted
-            font.pixelSize: 12
-            elide: Text.ElideMiddle
+            spacing: 6
+            visible: detail.text !== "" || artwork.label !== ""
+            Text {
+                id: detail
+                objectName: "proposedDetail"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, artwork.visible ? parent.width - artwork.width - parent.spacing : parent.width)
+                text: names.entry.detail
+                textFormat: Text.PlainText
+                color: theme.muted
+                font.pixelSize: 12
+                elide: Text.ElideMiddle
+            }
+            StatusPill {
+                id: artwork
+                objectName: "plannedArtworkCount"
+                visible: label !== ""
+                width: Math.min(implicitWidth, parent.width)
+                height: 20
+                label: names.entry.artworkCount
+                level: "rename"
+            }
         }
     }
 
@@ -108,8 +143,17 @@ FocusScope {
             id: header
             width: parent.width
             height: root.headerHeight
-            visible: !root.compact
             z: 2
+            Text {
+                objectName: "compactQueueHeading"
+                visible: root.compact
+                anchors { left: parent.left; leftMargin: root.inset + 14; verticalCenter: parent.verticalCenter }
+                text: queue.filesTitle
+                color: theme.muted
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
             Row {
                 x: root.inset
                 Repeater {
@@ -245,6 +289,8 @@ FocusScope {
                 required property string detail
                 required property bool nameBold
                 required property string nameTip
+                required property string fastStartLevel
+                required property string artworkCount
                 required property string subtitles
                 required property string subtitlesLevel
                 required property string subtitlesTip

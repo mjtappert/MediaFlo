@@ -8,10 +8,10 @@ from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QToolTip
 
 from .i18n import tr
-from .queue_table import DETAIL_ROLE, PILL_ROLE, WELCOME_HTML
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, WELCOME_HTML, bolt_pixmap
 from .quick import QuickPanel
 
-ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip",
+ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip", "fastStartLevel", "artworkCount",
          "subtitles", "subtitlesLevel", "subtitlesTip", "hasSubtitleInfo", "concern", "size", "sizeTip", "tint",
          "shown", "selected", "current")
 KEYS = {"status": 4, "name": 2, "subtitles": 3, "size": 5}
@@ -70,6 +70,7 @@ class QueueRows(QAbstractListModel):
         selected = {index.row() for index in table.selectionModel().selectedRows()}
         status, name, subtitles, size = (table.item(number, column) for column in (4, 2, 3, 5))
         status_pill = status.data(PILL_ROLE) if status is not None else None
+        artwork_pill = name.data(PILL_ROLE) if name is not None else None
         subtitle_pill = subtitles.data(PILL_ROLE) if subtitles is not None else None
         concern = subtitles.data(Qt.ItemDataRole.UserRole) if subtitles is not None else None
         return {
@@ -80,6 +81,8 @@ class QueueRows(QAbstractListModel):
             "detail": str(name.data(DETAIL_ROLE) or "") if name is not None else "",
             "nameBold": bool(name is not None and name.font().bold()),
             "nameTip": "\n".join(filter(None, (name.text(), name.toolTip()))) if name is not None else "",
+            "fastStartLevel": str(name.data(BADGE_ROLE) or "") if name is not None else "",
+            "artworkCount": artwork_pill[1] if artwork_pill else "",
             "subtitles": subtitle_pill[1] if subtitle_pill else (subtitles.text() if subtitles is not None else ""),
             "subtitlesLevel": subtitle_pill[0] if subtitle_pill else "muted",
             "subtitlesTip": subtitles.toolTip() if subtitles is not None else "",
@@ -164,6 +167,10 @@ class QueueBridge(QObject):
     @Property(str, constant=True)
     def headerTip(self):
         return tr("Drag the heading to reorder columns; drag its edge to change the width.")
+
+    @Property(str, constant=True)
+    def filesTitle(self):
+        return tr("Files")
 
     def model_index(self, row, column=2):
         return self.table.model().index(row, column)
@@ -295,8 +302,17 @@ class QueueView(QuickPanel):
         self.rows.reload()
         self.bridge.currentRowChanged.connect(lambda row: self.root.showRow(row) if row >= 0 else None)
 
+    def prepare(self):
+        self.rootContext().setContextProperty("fastStartIcons", {
+            level: self.images.put(level, bolt_pixmap(level, ratio=self.devicePixelRatioF()).toImage())
+            for level in ("ready", "rename", "orange")
+        })
+
     def event(self, event):
         # The list draws its own tooltips, cell by cell.
         if event.type() == event.Type.ToolTip:
             return True
-        return super().event(event)
+        handled = super().event(event)
+        if event.type() == event.Type.DevicePixelRatioChange and hasattr(self, "images"):
+            self.prepare()
+        return handled

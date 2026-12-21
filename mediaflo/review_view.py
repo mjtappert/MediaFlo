@@ -128,6 +128,7 @@ class ReviewBridge(QObject):
                 "episodeOrder": w.episode_order_label.text(), "query": w.query.text(),
                 "kind": w.kind.currentData(), "season": w.season.value(), "episode": w.episode.value(),
                 "episodeVisible": w.kind.currentData() == "tv", "fileSummary": w.file_summary.text(),
+                "fileFacts": w.file_facts, "fileLayout": list(w.file_layout or ("", "", "")), "videoLabel": tr("Video"),
                 "source": source, "matchUrl": match_url(item) or "",
                 "propertiesEnabled": w.properties_button.isEnabled(), "audioLanguagesEnabled": w.audio_languages_button.isEnabled(),
                 "tracksEnabled": w.tracks_button.isEnabled(),

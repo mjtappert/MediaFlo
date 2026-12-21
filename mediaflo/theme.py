@@ -275,10 +275,14 @@ class ThemeController(QObject):
     def set_mode(self, mode):
         if mode not in {"system", "light", "dark"}:
             return
-        self.mode = mode
         self.settings.setValue("appearance", mode)
         self.settings.sync()
-        self.reload()
+        self.preview_mode(mode)
+
+    def preview_mode(self, mode):
+        if mode in {"system", "light", "dark"} and mode != self.mode:
+            self.mode = mode
+            self.reload()
 
     def reload(self):
         watched = self.watcher.files() + self.watcher.directories()
@@ -305,19 +309,23 @@ class ThemeController(QObject):
             palette = make_palette(QColor("#f1f3f6"), QColor("#202631"), QColor("#285db4"))
         else:
             palette = QPalette(self.system_palette)
-        style = self.app.style()
-        if isinstance(style, MenuStyle):
-            style.icon_color = QColor(palette.color(QPalette.ColorRole.ButtonText))
         omarchy = self.mode == "system" and bool(colors)
         scale = corner_scale(hyprland_rounding()) if omarchy else 1.0
         corners_changed = scale != CORNERS["scale"]
         CORNERS["scale"] = scale
-        # Setting either one restyles every widget in the app, so leave them alone when the theme has not changed,
-        # such as when another window opens or an unrelated file changes next to the Omarchy theme.
+        sheet = scale_radii(self.stylesheet(palette), scale)
+        previous_sheet = self.app.styleSheet()
+        sheet_changed = sheet != previous_sheet
+        if sheet_changed and previous_sheet:
+            # Replacing a live app-wide sheet repolishes Qt's entire stylesheet cache.
+            # Drop that cache first, then install the new palette and sheet in the same event loop turn.
+            self.app.setStyleSheet("")
+        style = self.app.style()
+        if isinstance(style, MenuStyle):
+            style.icon_color = QColor(palette.color(QPalette.ColorRole.ButtonText))
         if palette != self.app.palette():
             self.app.setPalette(palette)
-        sheet = scale_radii(self.stylesheet(palette), scale)
-        if sheet != self.app.styleSheet():
+        if sheet_changed:
             self.app.setStyleSheet(sheet)
         if corners_changed:
             # QML panels take the theme again on a palette change; tell them when only the corners changed.
@@ -373,11 +381,6 @@ class ThemeController(QObject):
             QTabBar#inspectorTabs::tab {{ padding: 9px 16px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: {muted}; }}
             QTabBar#inspectorTabs::tab:hover {{ color: {foreground.name()}; }}
             QTabBar#inspectorTabs::tab:selected {{ font-weight: 600; color: {accent}; border-bottom: 2px solid {accent}; }}
-            QFrame#settingsSide {{ background: {panel}; border-right: 1px solid {border}; }}
-            QListWidget#settingsNav {{ background: transparent; border: 0; outline: 0; }}
-            QListWidget#settingsNav::item {{ padding: 9px 12px; border-radius: 6px; margin: 1px 0; }}
-            QListWidget#settingsNav::item:hover {{ background: {mix(background, foreground, 0.12).name()}; }}
-            QListWidget#settingsNav::item:selected {{ background: {selected}; color: {foreground.name()}; font-weight: 600; }}
             QFrame#card {{ background: {panel}; border: 1px solid {mix(background, foreground, 0.1).name()}; border-radius: 14px; }}
             QFrame#card QLabel {{ background: transparent; }}
             QFrame#flyout {{ background: {field}; border: 1px solid {border}; border-radius: 10px; }}
@@ -391,8 +394,6 @@ class ThemeController(QObject):
             QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
-            QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}
-            QFrame#card QLabel#example[problem="true"] {{ color: #d64541; }}
             QFrame#dialogBar {{ border-top: 1px solid {border}; }}
             QMenu {{ background: {field}; border: 1px solid {border}; border-radius: 9px; padding: 6px; }}
             QToolTip {{ background: {raised}; color: {foreground.name()}; border: 1px solid {line}; border-radius: 8px;
@@ -404,8 +405,6 @@ class ThemeController(QObject):
             QMenu::indicator {{ width: 16px; height: 16px; left: 8px; }}
             QMenu::indicator:checked {{ image: url({tick}); }}
             QMenu::right-arrow {{ image: url({right}); width: 12px; height: 12px; right: 8px; }}
-            QFrame#card QLabel#keycap {{ font-family: monospace; font-weight: 600; background: {field}; border: 1px solid {border};
-                                         border-bottom-width: 2px; border-radius: 5px; padding: 2px 8px; }}
             QToolButton#icon {{ padding: 0; border: 0; border-radius: 5px; min-width: 26px; min-height: 26px; }}
             QToolButton#icon:hover {{ background: {mix(background, foreground, 0.14).name()}; }}
             QToolButton#keep {{ padding: 3px 10px; border-radius: 10px; }}
@@ -413,10 +412,8 @@ class ThemeController(QObject):
             QFrame#dialogBar QLabel {{ background: transparent; }}
             QListWidget#matchFiles::item, QListWidget#matchCandidates::item, QListWidget#artworkOptions::item {{ padding: 8px 10px; min-height: 24px; }}
             QListWidget#matchFiles, QListWidget#matchCandidates {{ padding: 4px; }}
-            QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
-            QLabel#subtitle, QLabel#hint, QLabel#attribution {{ color: {muted}; }}
+            QLabel#subtitle, QLabel#hint {{ color: {muted}; }}
             QLabel#fieldNote {{ color: {muted}; font-size: 12px; }}
-            QLabel#sectionTitle {{ font-size: 15px; font-weight: 600; }}
             QLabel#artworkPreview {{ background: {background.name()}; border: 1px solid {border};
                                      border-radius: 6px; color: {muted}; }}
             QListWidget#artworkOptions::item {{ padding: 7px; border-bottom: 1px solid {border}; }}

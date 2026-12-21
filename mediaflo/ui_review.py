@@ -5,7 +5,7 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import shiboken6
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QLocale, QTimer, Qt
 from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QMenu, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTabWidget,
@@ -246,6 +246,8 @@ class ReviewTabs:
         self.tracks_button.setMenu(tracks_menu)
         file_card.add_wide(row_of(self.properties_button, self.audio_languages_button, self.tracks_button))
         self.file_summary = hint("")
+        self.file_facts: list[dict[str, str]] = []
+        self.file_layout: tuple[str, str, str] | None = None
         file_card.add_wide(self.file_summary)
         return self.inspector_page(self.match_banner, self.match_card, search, file_card)
 
@@ -1127,8 +1129,10 @@ class ReviewTabs:
         self.read_details_for_names(changed, "" if rows else message)
 
     def update_file_summary(self):
-        """The File card's line about the video: 1080p · H264 · AC3 5.1 · ENG. Details not read yet are read in the
-        background the first time the file is shown, so its media properties need not be opened to see them."""
+        """Show the selected file's details, reading them in the background the first time they're needed."""
+        self.file_facts = []
+        self.file_layout = None
+        self.file_summary.setToolTip("")
         item = self.current
         if item is None:
             self.sync_review()
@@ -1145,19 +1149,51 @@ class ReviewTabs:
                                       else tr("An image listed on its own: applying it only renames it."))
             self.sync_review()
             return
+        self.file_layout = fast_start_state(item, appsettings.keep_fast_start(self.settings))
         if item.media is None:
             self.file_summary.setText(tr("Reading video details…"))
             self.read_file_details(item)
             self.sync_review()
             return
         details = item.media
-        layout_state = fast_start_state(item, appsettings.keep_fast_start(self.settings))
-        summary = " · ".join(part for part in (details.get("resolution"), details.get("codec"), details.get("hdr"),
-                                               " ".join(filter(None, (details.get("audio"), details.get("channels")))),
-                                               details.get("language"), file_size_text(item.path, appsettings.size_units(self.settings)),
-                                               layout_state[1] if layout_state else "") if part)
+        if details and "audio_track_count" not in details:
+            self.read_file_details(item)
+        audio_count = details.get("audio_track_count") or 0
+        audio = " ".join(filter(None, (details.get("audio"), details.get("channels"))))
+        language = details.get("language") or ""
+        languages = []
+        seen = set()
+        for code in filter(None, (language, *(details.get("languages") or "").split("+"))):
+            identity = QLocale.codeToLanguage(code.lower())
+            key = code if identity == QLocale.Language.AnyLanguage else identity
+            if key in seen:
+                continue
+            seen.add(key)
+            if code != language:
+                languages.append(code)
+        audio_tip = language_tip = ""
+        if "audio_track_count" in details and details["audio_track_count"] is None:
+            audio_tip = tr("The audio track count could not be read.")
+        if audio_count:
+            audio = audio or tr("Unknown audio format")
+            language = language or tr("Unknown language")
+        if audio_count > 1:
+            audio += f" +{audio_count - 1}"
+            audio_tip = tr("Other audio tracks: {v0}").format(v0=audio_count - 1)
+        if languages:
+            language = f"{language or tr('Unknown language')} +{len(languages)}"
+            language_tip = tr("Other audio languages: {v0}").format(v0=", ".join(languages))
+        facts = (
+            ("video", "Video", " · ".join(filter(None, (details.get("resolution"), details.get("codec"), details.get("hdr")))), ""),
+            ("audio", "Audio", audio, audio_tip),
+            ("language", "Language", language, language_tip),
+            ("size", "Size", file_size_text(item.path, appsettings.size_units(self.settings)), ""),
+        )
+        self.file_facts = [{"kind": key, "label": tr(label), "value": value, **({"tip": tip} if tip else {})}
+                           for key, label, value, tip in facts if value]
+        summary = " · ".join([fact["value"] for fact in self.file_facts] + ([self.file_layout[1]] if self.file_layout else []))
         self.file_summary.setText(summary or tr("The video details could not be read. Open Media properties for its tracks."))
-        self.file_summary.setToolTip(layout_state[2] if layout_state else "")
+        self.file_summary.setToolTip(self.file_layout[2] if self.file_layout else "")
         self.sync_review()
 
     def read_file_details(self, item):
@@ -1166,19 +1202,26 @@ class ReviewTabs:
             return
         self.details_reading.add(id(item))
         path = item.path
+        previous = item.media
         worker = Worker(lambda: read_media_details(path))
-        worker.signals.finished.connect(lambda details, item=item: self.file_details_read(item, details))
-        worker.signals.failed.connect(lambda _error, item=item: self.file_details_read(item, None))
+        worker.signals.finished.connect(lambda details: self.file_details_read(item, previous, details))
+        worker.signals.failed.connect(lambda _error: self.file_details_read(item, previous, None))
         worker.start(self.pool)
 
-    def file_details_read(self, item, details):
+    def file_details_read(self, item, previous, details):
         # A read can finish after its window has closed.
         if not shiboken6.isValid(self.file_summary):
             return
         self.details_reading.discard(id(item))
         # Details read for names in the meantime, or after the file was written, are newer.
-        if item.media is None and not self.jobs.locked(item):
-            item.media = details or {}
+        if item.media is previous and not self.jobs.locked(item):
+            # Keep old details if a restored file's track count can't be read, without retrying at every selection.
+            if details is not None:
+                item.media = details
+            elif previous:
+                item.media = {**previous, "audio_track_count": None}
+            else:
+                item.media = {}
         self.refresh_statuses()
         if item is self.current:
             self.update_file_summary()

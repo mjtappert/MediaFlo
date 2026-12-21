@@ -89,8 +89,8 @@ class QueueDelegate(QStyledItemDelegate):
                 painter.setFont(small)
                 painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText))
             else:
-                brush = index.data(Qt.ItemDataRole.ForegroundRole)
-                painter.setPen(brush.color() if brush else foreground)
+                unchanged = index.column() == 2 and text == index.siblingAtColumn(1).data()
+                painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText) if unchanged else foreground)
             painter.drawText(rect.left(), top, rect.width(), height, Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(line_text, Qt.TextElideMode.ElideRight if number else Qt.TextElideMode.ElideMiddle, rect.width()))
             top += height + 2

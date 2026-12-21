@@ -4,7 +4,8 @@ draws the panel and reports what was picked."""
 
 from pathlib import Path
 
-from PySide6.QtCore import Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import (Property, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl,
+                            QVariantAnimation, Signal, Slot)
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -38,6 +39,92 @@ def theme_colors(palette=None):
     colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
     colors["corner"] = CORNERS["scale"]
     return colors
+
+
+COLOR_KEYS = ("window", "text", "accent", "accentText", "panel", "raised", "border", "muted", "selected", "sunken",
+              *LEVEL_COLORS)
+
+
+def _color(key, notify):
+    return Property(QColor, lambda self: self.shown[key], notify=notify)
+
+
+class Theme(QObject):
+    """The app's one `theme` for every QML panel. When the theme changes, its colors fade from the old ones to the new
+    over DURATION ms, so every panel crossfades together; `dark` and `corner` change at once. `target` holds the
+    colors it is heading to."""
+
+    colorsChanged = Signal()
+    shapeChanged = Signal()
+    DURATION = 260
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.target = theme_colors()
+        self.shown = dict(self.target)
+        self.start = dict(self.target)
+        self.animation = QVariantAnimation(self)
+        self.animation.setStartValue(0.0)
+        self.animation.setEndValue(1.0)
+        self.animation.setDuration(self.DURATION)
+        self.animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.animation.valueChanged.connect(self._step)
+
+    @classmethod
+    def shared(cls):
+        app = QApplication.instance()
+        theme = app.findChild(cls, "mediaflo-qml-theme")
+        if theme is None:
+            theme = cls(app)
+            theme.setObjectName("mediaflo-qml-theme")
+        return theme
+
+    def follow_palette(self):
+        """Head for the app palette's colors: fading when a window is showing, at once when none is."""
+        colors = theme_colors()
+        if colors == self.target:
+            return
+        shape = (colors["dark"], colors["corner"]) != (self.target["dark"], self.target["corner"])
+        self.target = colors
+        self.animation.stop()
+        if shape:
+            self.shown.update(dark=colors["dark"], corner=colors["corner"])
+            self.shapeChanged.emit()
+        if any(window.isVisible() for window in QApplication.topLevelWidgets()):
+            self.start = {key: QColor(self.shown[key]) for key in COLOR_KEYS}
+            # Start once the rest of the theme change has run, so none of the fade is spent waiting on it.
+            QTimer.singleShot(0, self.animation.start)
+        else:
+            self._step(1.0)
+
+    def _step(self, progress):
+        self.shown.update({key: mix(self.start[key], self.target[key], progress) if progress < 1 else QColor(self.target[key])
+                           for key in COLOR_KEYS})
+        self.colorsChanged.emit()
+
+    @Property(bool, notify=shapeChanged)
+    def dark(self):
+        return self.shown["dark"]
+
+    @Property(float, notify=shapeChanged)
+    def corner(self):
+        return self.shown["corner"]
+
+    window = _color("window", colorsChanged)
+    text = _color("text", colorsChanged)
+    accent = _color("accent", colorsChanged)
+    accentText = _color("accentText", colorsChanged)
+    panel = _color("panel", colorsChanged)
+    raised = _color("raised", colorsChanged)
+    border = _color("border", colorsChanged)
+    muted = _color("muted", colorsChanged)
+    selected = _color("selected", colorsChanged)
+    sunken = _color("sunken", colorsChanged)
+    red = _color("red", colorsChanged)
+    orange = _color("orange", colorsChanged)
+    yellow = _color("yellow", colorsChanged)
+    rename = _color("rename", colorsChanged)
+    ready = _color("ready", colorsChanged)
 
 
 class ImageStore(QQuickImageProvider):
@@ -99,13 +186,14 @@ class QuickPanel(QQuickWidget):
             QQuickStyle.setStyle("MediaFlo")
         super().__init__(parent)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        colors = theme_colors()
-        self.setClearColor(colors["window"])
+        self.theme = Theme.shared()
+        self.setClearColor(self.theme.shown["window"])
+        self.theme.colorsChanged.connect(self._follow_window_color)
         self.images = ImageStore(scheme)
         self.engine().addImageProvider(scheme, self.images)
         self.engine().addImportPath(str(STYLE_DIR))
         context = self.rootContext()
-        context.setContextProperty("theme", colors)
+        context.setContextProperty("theme", self.theme)
         context.setContextProperty("icons", ICONS)
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
@@ -121,11 +209,12 @@ class QuickPanel(QQuickWidget):
     def event(self, event):
         # Light, Dark, and Omarchy theme changes reach QML as the palette changes.
         if event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
-            colors = theme_colors()
-            self.setClearColor(colors["window"])
-            self.rootContext().setContextProperty("theme", colors)
-            self.prepare()
+            self.theme.follow_palette()
         return super().event(event)
+
+    @Slot()
+    def _follow_window_color(self):
+        self.setClearColor(self.theme.shown["window"])
 
 
 def qml_errors(folder=QML_DIR):

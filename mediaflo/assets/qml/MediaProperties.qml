@@ -24,12 +24,40 @@ DialogPage {
         anchors.fill: parent
         spacing: 12
 
-        Selectable {
-            objectName: "propertiesPath"
+        Rectangle {
             Layout.fillWidth: true
-            text: words.path
-            color: theme.muted
-            wrapMode: TextEdit.WrapAnywhere
+            implicitHeight: header.implicitHeight + 24
+            radius: 10 * theme.corner
+            color: theme.sunken
+            border.color: theme.border
+            Column {
+                id: header
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                spacing: 5
+                Text {
+                    width: parent.width
+                    text: words.name
+                    textFormat: Text.PlainText
+                    color: theme.text
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideMiddle
+                }
+                Selectable {
+                    objectName: "propertiesPath"
+                    width: parent.width
+                    text: words.path
+                    color: theme.muted
+                    wrapMode: TextEdit.WrapAnywhere
+                    font.pixelSize: 12
+                }
+                StatusPill {
+                    objectName: "propertiesFastStart"
+                    visible: label !== ""
+                    label: words.layout
+                    level: words.layoutLevel
+                }
+            }
         }
         Flickable {
             id: scroller
@@ -55,26 +83,34 @@ DialogPage {
                         objectName: "propertiesSection"
                         width: cards.width
                         title: modelData.title
-                        Repeater {
-                            model: modelData.fields
-                            RowLayout {
-                                required property var modelData
-                                width: parent ? parent.width : 0
-                                spacing: 12
-                                Text {
-                                    Layout.preferredWidth: 130
-                                    Layout.alignment: Qt.AlignTop
-                                    text: modelData.name
-                                    textFormat: Text.PlainText
-                                    color: theme.muted
-                                    font.pixelSize: 13
-                                    horizontalAlignment: Text.AlignRight
-                                    wrapMode: Text.Wrap
-                                }
-                                Selectable {
-                                    objectName: "propertyValue"
-                                    Layout.fillWidth: true
-                                    text: modelData.value
+                        Column {
+                            width: parent.width
+                            spacing: 4
+                            Repeater {
+                                model: modelData.fields
+                                RowLayout {
+                                    id: field
+                                    required property var modelData
+                                    objectName: "propertyRow"
+                                    width: parent ? parent.width : 0
+                                    spacing: 12
+                                    Text {
+                                        Layout.preferredWidth: Math.min(136, field.width * 0.32)
+                                        Layout.alignment: Qt.AlignTop
+                                        text: field.modelData.name
+                                        textFormat: Text.PlainText
+                                        color: theme.muted
+                                        font.pixelSize: 13
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Selectable {
+                                        objectName: "propertyValue"
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.alignment: Qt.AlignTop
+                                        Accessible.name: field.modelData.name
+                                        text: field.modelData.value
+                                    }
                                 }
                             }
                         }
