@@ -22,6 +22,8 @@ Rectangle {
     Text {
         id: pillText
         x: 23; anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(0, parent.width - 33)
+        elide: Text.ElideRight
         text: parent.label
         color: theme.text
         font.pixelSize: 12

@@ -42,7 +42,7 @@ from .theme import ThemeController, search_icon
 from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
-                         display_status, fast_start_state, gather_candidates, linked_subtitle_labels, queue_state, sidecar_pill,
+                         display_status, fast_start_state, gather_candidates, linked_subtitle_labels, queue_state, review_issues, sidecar_pill,
                          subtitle_pill, subtitle_problem_lines)
 from .ui_matching import Matching
 from .ui_naming import Naming
@@ -101,6 +101,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             QApplication.instance().commitDataRequest.connect(self.session_ending)
         self.close_when_written = False
         self.details_reading = set()
+        self.next_issue_cursor = None
+        self.review_issue_count = 0
         # Each show's own episode orders, by core.order_key(), looked up once a session, and the Episode order menu
         # open while they are.
         self.show_orders = {}
@@ -121,6 +123,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             pass
         self.keeps_queue = restore_queue
         self.poster_choices = {}
+        # Poster sets saved to be written with their videos, by poster_sets.poster_set_key().
+        self.queued_poster_sets = {}
         self.queue_store = QueueStore(self.state_root() / "queue")
         self.build_ui()
         self.build_shortcuts()
@@ -374,6 +378,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         toolbar.addWidget(self.queue_filter_text)
         layout.addLayout(toolbar)
         filters = FlowLayout(spacing=6, last_right=True)
+        self.queue_filter_layout = filters
         self.filter_buttons = {}
         self.filter_group = QButtonGroup(self)
         self.filter_group.setExclusive(True)
@@ -756,8 +761,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         if step == "add":
             self.add_files()
         elif step == "review":
-            if counts["check"] or counts["attention"]:
-                self.show_filter("attention" if counts["attention"] and not counts["check"] else "check")
+            if counts["review"]:
+                self.show_filter("review")
         elif counts.get(step):
             self.show_filter(step)
 
@@ -765,7 +770,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         counts = {key: 0 for key, _ in QUEUE_FILTERS}
         for item in self.items:
             counts["all"] += 1
-            counts[getattr(self, "queue_groups", {}).get(id(item), "match")] += 1
+            group = getattr(self, "queue_groups", {}).get(id(item), "match")
+            if group in counts and group != "review":
+                counts[group] += 1
+            if review_issues(item, self.subtitle_cache.get(id(item), [])):
+                counts["review"] += 1
         return counts
 
     def update_steps(self, counts):
@@ -846,6 +855,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.settings.setValue("filenames/upper_case_details", dialog.detail_case.currentData())
             self.settings.setValue("filenames/labels", "\n".join(parse_labels(dialog.labels.toPlainText())))
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
+            self.settings.setValue("artwork/poster_sets", dialog.poster_sets.isChecked())
             if dialog.save_sidecar.isChecked() != self.settings.value("artwork/save_sidecar", False, type=bool):
                 # A changed default takes effect now; otherwise the choice made on the Artwork tab is kept.
                 self.settings.setValue("artwork/save_sidecar", dialog.save_sidecar.isChecked())
@@ -1102,10 +1112,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 elif column == 2:
                     tooltip = tr("Will be renamed from {v0}").format(v0=item.path.name) if text != item.path.name else tr("Name unchanged")
                 elif column == 4:
-                    tooltip = item.status
+                    reasons = [reason for _kind, _tab, reason in review_issues(item, entries)]
+                    tooltip = tr(item.status) + ("\n\n" + "\n".join(reasons) if reasons else "")
                 else:
                     tooltip = text
-                cell.setToolTip(tr(tooltip))
+                cell.setToolTip(tooltip if column == 4 else tr(tooltip))
                 if column == 2:
                     # A bolt beside the new name says whether the MP4 will be fast start once applied, or once
                     # applied, whether it is.
@@ -1187,7 +1198,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 check.setData(Qt.ItemDataRole.UserRole, group)
             if cell is not None:
                 cell.setText(display_status(item.status))
-                cell.setToolTip(tr(item.status))
+                reasons = [reason for _kind, _tab, reason in review_issues(item, self.subtitle_cache.get(id(item), []))]
+                cell.setToolTip(tr(item.status) + ("\n\n" + "\n".join(reasons) if reasons else ""))
                 cell.setData(PILL_ROLE, (level, state))
         self.table.blockSignals(False)
         self.fit_pill_columns()
@@ -1218,10 +1230,36 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             button.setVisible(key == "all" or counts[key] > 0 or button.isChecked())
         chosen = next((key for key, button in self.filter_buttons.items() if button.isChecked()), "all")
         words = self.queue_filter_text.text().strip().casefold()
+        if counts["review"] != getattr(self, "review_issue_count", 0):
+            # The review panel's Next issue button shows the count.
+            self.review_issue_count = counts["review"]
+            self.sync_review()
         for row, item in enumerate(self.items):
-            shown = chosen in ("all", self.queue_groups.get(id(item), "match"))
+            shown = (chosen in ("all", self.queue_groups.get(id(item), "match"))
+                     if chosen != "review" else bool(review_issues(item, self.subtitle_cache.get(id(item), []))))
             shown = shown and (not words or words in item.path.name.casefold() or words in item.filename.casefold())
             self.table.setRowHidden(row, not shown)
+
+    def next_review_issue(self):
+        issues = [(row, item, kind, tab, reason)
+                  for row, item in enumerate(self.items)
+                  for kind, tab, reason in review_issues(item, self.subtitle_cache.get(id(item), []))]
+        if not issues:
+            return
+        current = next((index for index, (_, item, kind, _, _) in enumerate(issues)
+                        if self.next_issue_cursor == (id(item), kind)), None)
+        if current is None:
+            row = self.table.currentRow()
+            next_index = next((index for index, issue in enumerate(issues) if issue[0] > row), 0)
+        else:
+            next_index = (current + 1) % len(issues)
+        row, item, kind, tab, reason = issues[next_index]
+        self.show_filter("review")
+        self.select_items([item])
+        self.details.setCurrentIndex(tab)
+        self.table.scrollToItem(self.table.item(row, 0))
+        self.next_issue_cursor = (id(item), kind)
+        self.statusBar().showMessage(reason, 7000)
 
     def dismiss_key_banner(self):
         self.key_banner_dismissed = True

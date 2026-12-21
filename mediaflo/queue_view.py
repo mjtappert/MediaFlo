@@ -8,11 +8,11 @@ from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QToolTip
 
 from .i18n import tr
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, WELCOME_HTML
+from .queue_table import DETAIL_ROLE, PILL_ROLE, WELCOME_HTML
 from .quick import QuickPanel
 
-ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameMuted", "nameBold", "nameTip", "bolt", "images",
-         "imagesLevel", "subtitles", "subtitlesLevel", "subtitlesTip", "concern", "concernTint", "size", "sizeTip", "tint",
+ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip",
+         "subtitles", "subtitlesLevel", "subtitlesTip", "hasSubtitleInfo", "concern", "size", "sizeTip", "tint",
          "shown", "selected", "current")
 KEYS = {"status": 4, "name": 2, "subtitles": 3, "size": 5}
 
@@ -71,8 +71,6 @@ class QueueRows(QAbstractListModel):
         status, name, subtitles, size = (table.item(number, column) for column in (4, 2, 3, 5))
         status_pill = status.data(PILL_ROLE) if status is not None else None
         subtitle_pill = subtitles.data(PILL_ROLE) if subtitles is not None else None
-        image_pill = name.data(PILL_ROLE) if name is not None else None
-        foreground = name.data(Qt.ItemDataRole.ForegroundRole) if name is not None else None
         concern = subtitles.data(Qt.ItemDataRole.UserRole) if subtitles is not None else None
         return {
             "status": status_pill[1] if status_pill else (status.text() if status is not None else ""),
@@ -80,17 +78,13 @@ class QueueRows(QAbstractListModel):
             "statusTip": status.toolTip() if status is not None else "",
             "name": name.text() if name is not None else "",
             "detail": str(name.data(DETAIL_ROLE) or "") if name is not None else "",
-            "nameMuted": isinstance(foreground, QBrush),
             "nameBold": bool(name is not None and name.font().bold()),
-            "nameTip": name.toolTip() if name is not None else "",
-            "bolt": (name.data(BADGE_ROLE) or "") if name is not None else "",
-            "images": image_pill[1] if image_pill else "",
-            "imagesLevel": image_pill[0] if image_pill else "muted",
+            "nameTip": "\n".join(filter(None, (name.text(), name.toolTip()))) if name is not None else "",
             "subtitles": subtitle_pill[1] if subtitle_pill else (subtitles.text() if subtitles is not None else ""),
             "subtitlesLevel": subtitle_pill[0] if subtitle_pill else "muted",
             "subtitlesTip": subtitles.toolTip() if subtitles is not None else "",
+            "hasSubtitleInfo": bool(subtitles is not None and subtitles.text() not in ("", "None")),
             "concern": bool(concern),
-            "concernTint": tint_color(subtitles.background()) if subtitles is not None else QColor(0, 0, 0, 0),
             "size": size.text() if size is not None else "",
             "sizeTip": size.toolTip() if size is not None else "",
             "tint": tint_color(name.background()) if name is not None else QColor(0, 0, 0, 0),
@@ -271,8 +265,9 @@ class QueueBridge(QObject):
             self.table.dropped.emit(paths)
 
     @Slot(int, int)
-    def resizeColumn(self, logical, width):
-        self.table.horizontalHeader().resizeSection(logical, max(width, 48))
+    def resizeColumnBy(self, logical, delta):
+        header = self.table.horizontalHeader()
+        header.resizeSection(logical, max(header.sectionSize(logical) + delta, 48))
 
     @Slot(int, int)
     def moveColumn(self, logical, position):
@@ -299,13 +294,6 @@ class QueueView(QuickPanel):
         self.setToolTip(table.toolTip())
         self.rows.reload()
         self.bridge.currentRowChanged.connect(lambda row: self.root.showRow(row) if row >= 0 else None)
-
-    def prepare(self):
-        from .queue_table import bolt_pixmap
-        from .subtitle_cards import LEVEL_COLORS
-        ratio = max(self.devicePixelRatioF(), 2.0)
-        self.rootContext().setContextProperty("bolts", {level: self.images.put(f"bolt-{level}", bolt_pixmap(level, 22, ratio).toImage())
-                                                        for level in LEVEL_COLORS})
 
     def event(self, event):
         # The list draws its own tooltips, cell by cell.

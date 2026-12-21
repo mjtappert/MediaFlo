@@ -34,24 +34,40 @@ class NamingTests(unittest.TestCase):
 
     def test_tmdb_movie_details_include_selected_country_certification(self):
         client = TMDB("test-key", country="GB")
-        data = {"title": "Movie", "release_dates": {"results": [
+        data = {"title": "Movie", "vote_average": 7.8, "production_companies": [{"name": "Studio"}],
+                "credits": {"cast": [{"name": "Lead Actor"}, {"name": "Second Actor"}, {"name": "Lead Actor"}],
+                            "crew": [{"job": "Director", "name": "Director"},
+                                     {"job": "Executive Producer", "name": "Producer"},
+                                     {"job": "Casting", "name": "Casting Director"}]},
+                "release_dates": {"results": [
             {"iso_3166_1": "US", "release_dates": [{"type": 3, "certification": "PG-13"}]},
             {"iso_3166_1": "GB", "release_dates": [{"type": 3, "certification": "12A"}]},
         ]}}
         with patch.object(client, "get", return_value=data) as get:
             values, _ = client.details(guess(Path("Movie.mp4")), {"id": 7})
-        get.assert_called_once_with("movie/7", append_to_response="release_dates")
+        get.assert_called_once_with("movie/7", append_to_response="release_dates,credits")
         self.assertEqual((values["content_rating"], values["content_rating_country"]), ("12A", "GB"))
+        self.assertEqual(values["viewer_score"], "7.8")
+        self.assertEqual([values[key] for key in ("directors", "producers", "cast", "studio")],
+                         ["Director", "Producer", "Lead Actor; Second Actor", "Studio"])
 
     def test_tmdb_tv_details_include_selected_country_content_rating(self):
         client = TMDB("test-key", country="CA")
-        series = {"name": "Show", "first_air_date": "2020-01-01", "content_ratings": {"results": [
+        series = {"name": "Show", "first_air_date": "2020-01-01", "production_companies": [{"name": "Studio"}],
+                  "credits": {"crew": [{"job": "Executive Producer", "name": "Series Producer"}]},
+                  "networks": [{"name": "Network"}], "content_ratings": {"results": [
             {"iso_3166_1": "US", "rating": "TV-14"}, {"iso_3166_1": "CA", "rating": "14+"}]}}
-        with patch.object(client, "get", side_effect=[series, {"name": "Pilot", "air_date": "2020-01-02"}]) as get:
+        episode = {"name": "Pilot", "air_date": "2020-01-02", "credits": {"cast": [{"name": "Regular"}]},
+                   "crew": [{"job": "Director", "name": "Episode Director"}], "guest_stars": [{"name": "Guest"}]}
+        with patch.object(client, "get", side_effect=[series, episode]) as get:
             values, _ = client.details(Item(Path("Show S01E01.mkv"), kind="tv", season=1, episode=1), {"id": 9})
         self.assertEqual(get.call_args_list[0].args, ("tv/9",))
-        self.assertEqual(get.call_args_list[0].kwargs, {"append_to_response": "content_ratings"})
+        self.assertEqual(get.call_args_list[0].kwargs, {"append_to_response": "content_ratings,credits"})
+        self.assertEqual(get.call_args_list[1].kwargs, {"append_to_response": "credits"})
         self.assertEqual((values["content_rating"], values["content_rating_country"]), ("14+", "CA"))
+        self.assertEqual([values[key] for key in ("directors", "cast", "studio", "network")],
+                         ["Episode Director", "Regular; Guest", "Studio", "Network"])
+        self.assertEqual(values["producers"], "Series Producer")
         self.assertEqual(tv_content_rating(series["content_ratings"], "GB"), "")
 
     def test_artwork_download_uses_original_url(self):

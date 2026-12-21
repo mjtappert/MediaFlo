@@ -89,6 +89,11 @@ def art_kinds(settings):
     return tuple(key for key in saved.split() if key in ART)
 
 
+def poster_sets_shown(settings):
+    """Whether the Artwork tab offers Import poster set and Open ThePosterDB."""
+    return settings.value("artwork/poster_sets", True, type=bool)
+
+
 def art_naming(settings):
     """The media server artwork is named for ("plex", "jellyfin", "kodi", "mediaflo"), or "custom"."""
     from .artwork import DEFAULT_NAMING, NAMING

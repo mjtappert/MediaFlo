@@ -9,7 +9,8 @@ from pathlib import Path
 
 from mutagen.mp4 import MP4Cover, MP4FreeForm
 
-from .core import FIELDS, RATING_ATOM, rating_tag
+from .core import FIELDS, RATING_ATOM, VIEWER_SCORE_ATOM, rating_tag
+from .credits import MOVIE_INFO_ATOM, MOVIE_INFO_FIELDS
 from .i18n import tr
 from .fileops import move_file
 from .inplace import write_tags_safely
@@ -266,20 +267,31 @@ def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
         from .mkv import restore_mkv
 
         artwork = Path(entry["artwork_file"]).read_bytes() if entry.get("artwork_file") and Path(entry["artwork_file"]).exists() else None
-        restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork)
+        locks = () if entry["tags"].get("credits_snapshot") else (*MOVIE_INFO_FIELDS, "viewer_score")
+        restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork, locks=locks)
         return
 
     def change(tags):
         for name, (_, atom) in FIELDS.items():
+            if atom == MOVIE_INFO_ATOM:
+                continue
             if name in entry["tags"]:
                 value = entry["tags"][name]
                 if atom == RATING_ATOM:
                     raw = entry["tags"].get("content_rating_tag")
                     tags.tags[atom] = [MP4FreeForm(raw.encode() if raw else rating_tag(value, "US", "movie"))]
+                elif atom == VIEWER_SCORE_ATOM:
+                    tags.tags[atom] = [MP4FreeForm(value.encode("utf-8"))]
                 else:
                     tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
-            else:
+            elif atom != VIEWER_SCORE_ATOM or "movie_info_tag" in entry["tags"]:
                 tags.tags.pop(atom, None)
+        if "movie_info_tag" in entry["tags"]:
+            previous = entry["tags"]["movie_info_tag"]
+            if previous:
+                tags.tags[MOVIE_INFO_ATOM] = [MP4FreeForm(bytes.fromhex(value), dataformat=kind) for value, kind in previous]
+            else:
+                tags.tags.pop(MOVIE_INFO_ATOM, None)
         if entry.get("had_artwork") and entry.get("artwork_file") and Path(entry["artwork_file"]).exists():
             data = Path(entry["artwork_file"]).read_bytes()
             image_type = MP4Cover.FORMAT_PNG if data.startswith(b"\x89PNG") else MP4Cover.FORMAT_JPEG

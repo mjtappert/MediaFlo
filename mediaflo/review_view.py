@@ -1,12 +1,15 @@
 """The data and actions for the QML review inspector."""
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
-from PySide6.QtGui import QCursor, QPixmap
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QCursor, QDesktopServices, QPixmap
 from PySide6.QtWidgets import QTextEdit
 
+from . import appsettings
 from .core import FIELDS, SOURCE_NAMES, sidecar_kind
+from .credits import MOVIE_INFO_FIELDS
 from .i18n import tr
-from .ui_helpers import match_url
+from .poster_sets import poster_set_key
+from .ui_helpers import match_url, posterdb_url
 
 
 class ReviewBridge(QObject):
@@ -53,19 +56,19 @@ class ReviewBridge(QObject):
         item = w.current
         if item is None:
             self._state = {"enabled": False, "hasItem": False, "tab": w.details.currentIndex(), "title": tr("Select a file to review"),
-                           "subtitle": "", "lock": self.banner(w.lock_banner)}
+                           "subtitle": "", "lock": self.banner(w.lock_banner), "issues": getattr(w, "review_issue_count", 0)}
             self.stateChanged.emit()
             return
 
         source = SOURCE_NAMES.get(item.match_source, "")
         groups = {"title": "details", "date": "details", "description": "details", "genre": "details",
-                  "content_rating": "details", "series": "episode", "season": "episode", "episode": "episode",
+                  "content_rating": "details", "viewer_score": "details", "series": "episode", "season": "episode", "episode": "episode",
                   "episode_id": "episode", "network": "episode"}
         fields = []
         for key, (label, _) in FIELDS.items():
             editor = w.editors[key]
             fields.append({
-                "key": key, "label": tr(label), "group": groups.get(key, "more"),
+                "key": key, "label": tr(label), "group": "credits" if key in MOVIE_INFO_FIELDS else groups.get(key, "more"),
                 "value": w.current_value(key),
                 "enabled": editor.isEnabled(), "multiline": isinstance(editor, QTextEdit),
                 "changed": bool(editor.property("changed")),
@@ -111,6 +114,7 @@ class ReviewBridge(QObject):
             meta = " · ".join(part for part in (values.get("date", ""), values.get("genre", "")) if part)
         self._state = {
             "enabled": w.details.isEnabled(), "hasItem": True, "tab": w.details.currentIndex(),
+            "issues": getattr(w, "review_issue_count", 0),
             "title": item.path.name, "subtitle": " · ".join(filter(None, [
                 ("→ " + item.filename) if item.filename and item.filename != item.path.name else "",
                 tr("matched to {v0} {v1}").format(v0=source, v1=item.tmdb_id) if item.matched
@@ -149,6 +153,9 @@ class ReviewBridge(QObject):
                 "allText": w.artwork_all.text(), "browseEnabled": w.artwork_tmdb.isEnabled(),
                 "localEnabled": w.artwork_local.isEnabled(), "frameEnabled": w.artwork_frame.isEnabled(),
                 "tilesVisible": not w.poster_group.isHidden(), "tiles": art_tiles,
+                "importEnabled": not w.busy,
+                "posterSetsShown": appsettings.poster_sets_shown(w.settings),
+                "queuedPosters": len(w.queued_poster_sets.get(poster_set_key(item), {}).get("images", [])),
             },
             "subtitles": {
                 "rename": w.subtitles.isChecked(), "renameVisible": not w.subtitles.isHidden(),
@@ -306,6 +313,23 @@ class ReviewBridge(QObject):
         tile = self.window.poster_rows.get(key)
         if tile is not None:
             tile.menu.exec(QCursor.pos())
+
+    @Slot()
+    def nextIssue(self):
+        self.window.next_review_issue()
+
+    @Slot()
+    def openPosterDb(self):
+        QDesktopServices.openUrl(QUrl(posterdb_url(self.window.current)))
+
+    @Slot()
+    def importPosterSet(self):
+        self.window.import_poster_set()
+
+    @Slot()
+    def discardQueuedPosters(self):
+        if self.window.current is not None:
+            self.window.discard_queued_posters(self.window.current)
 
     @Slot(bool)
     def setRenameSubtitles(self, checked):

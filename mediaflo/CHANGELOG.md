@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.11.2
+
+- **Cast, crew, and studios.** Matches from TMDB, TheTVDB, and TVmaze propose the credits each source supplies. Edit or keep directors, producers, cast, and production studios in **Metadata → Credits**. MediaFlo writes them to MP4/M4V and MKV tags and to new optional NFO files. TV network remains a separate field.
+- **More ratings.** TheTVDB now supplies age certifications for the country selected in **Settings → Metadata**. TMDB and TVmaze viewer scores appear in their own field and are never treated as age certifications.
+- **Import poster sets.** In the Artwork tab, open a title search on ThePosterDB, then import downloaded images or a ZIP. Review each image's resolution and assign it to the movie, show, or season. MediaFlo asks before overwriting existing posters and offers to remove copies with other file extensions.
+- **Save posters now or with the video.** Use **Apply now** without renaming or tagging the video, or **Save with video** to preview the imported artwork and save it alongside the applied file. Queued previews show ThePosterDB and the image resolution. With MediaFlo naming, a movie poster uses the video's filename stem, including any labels and tags in the planned name.
+- **Artwork refinements.** Poster-set actions are at the top of **Artwork for media servers** and can be hidden in **Settings → Artwork**. Applying a poster set preserves the other artwork previews, and the cover art card is more compact.
+- **Find files that need review.** Filter the queue with **Needs review**, then use **Next issue** in the review panel header to jump to the file and tab that need attention.
+- **Filename-first queue on narrow panes.** Compact cards put the proposed and original filenames above the status and subtitle badges. Wide panes keep adjustable columns, and long badges shorten without spilling out of their columns.
+
 ## 1.11.1
 
 This release adds content ratings, track reordering for MKV files, easier field-by-field review, and a set of interface refinements, including corners that follow Omarchy's window rounding.

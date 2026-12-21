@@ -1,6 +1,7 @@
 """Functions and constants the main window and its parts share."""
 
 from pathlib import Path
+from urllib.parse import urlencode
 from PySide6.QtGui import QColor, QPixmap
 from .i18n import plural, tr
 from .core import CAPTION_FLAGS, SUBTITLE_FLAGS, sidecar_kind, subtitle_concern, subtitle_link_concern
@@ -19,6 +20,18 @@ def match_url(item):
     if not item.matched:
         return ""
     return title_url(item.match_source or "tmdb", item.kind, item.tmdb_id)
+
+
+def posterdb_url(item):
+    """ThePosterDB's public title search for a file's show or movie, or its home page when there is no title.
+    Its search by TMDB or TVDB ID needs an account, so the title is used."""
+    if item is None or not item.matched:
+        return "https://theposterdb.com/"
+    name = item.values.get("series" if item.kind == "tv" else "title", "").strip()
+    if not name:
+        return "https://theposterdb.com/"
+    section = "shows" if item.kind == "tv" else "movies"
+    return f"https://theposterdb.com/search?{urlencode({'term': name, 'section': section})}"
 
 
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
@@ -57,6 +70,8 @@ def queue_state(item, entries):
         return "match", "muted", tr("No match found") if status == "No matches found" else tr("Needs a match")
     if any(entry.blocking for entry in entries):
         return "attention", "red", tr("Needs attention")
+    if not sidecar_kind(item.path) and item.media == {}:
+        return "check", "orange", tr("Video details unreadable")
     if status.startswith("Check match") or item.match_confidence in LOW_CONFIDENCE:
         return "check", "orange", tr("Check match")
     return "ready", "ready", tr("Ready")
@@ -87,8 +102,22 @@ def sidecar_pill(item, entries):
     return subtitle_concern(entries) or "ready", tr("This subtitle · {v0}").format(v0=code)
 
 
-QUEUE_FILTERS = (("all", "All"), ("match", "Needs a match"), ("check", "Check"), ("attention", "Needs attention"),
+QUEUE_FILTERS = (("all", "All"), ("review", "Needs review"), ("match", "Needs a match"), ("check", "Check"), ("attention", "Needs attention"),
                  ("ready", "Ready"), ("done", "Done"))
+
+
+def review_issues(item, entries):
+    """The review tabs and reason for each issue that needs a user's attention."""
+    issues = []
+    is_sidecar = sidecar_kind(item.path)
+    if item.matched and (item.status.startswith("Check match") or item.match_confidence in LOW_CONFIDENCE):
+        reason = "Review episode order" if "episode order" in item.status else "Check the matched title"
+        issues.append(("match", 0, tr(reason)))
+    if any(entry.blocking for entry in entries):
+        issues.append(("subtitles", 3, tr("Check subtitle links and languages")))
+    if not is_sidecar and item.media == {}:
+        issues.append(("details", 0, tr("Video details could not be read")))
+    return issues
 
 
 def read_image_file(filename):

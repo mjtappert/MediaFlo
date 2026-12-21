@@ -19,7 +19,9 @@ from .properties import probe_media
 MKV_SUFFIXES = {".mkv"}
 MKV_TAGS = {"title": "TITLE", "date": "DATE_RELEASED", "description": "DESCRIPTION", "genre": "GENRE", "series": "SHOW",
             "season": "SEASON_NUMBER", "episode": "EPISODE_SORT", "episode_id": "EPISODE_ID", "network": "NETWORK",
-            "album": "ALBUM", "artist": "ARTIST", "comment": "COMMENT", "content_rating": "LAW_RATING"}
+            "album": "ALBUM", "artist": "ARTIST", "comment": "COMMENT", "content_rating": "LAW_RATING",
+            "directors": "DIRECTOR", "producers": "PRODUCER", "cast": "ACTOR", "studio": "PRODUCTION_STUDIO",
+            "viewer_score": "VIEWER_SCORE"}
 READ_ALIASES = {"DATE": "date", "SUMMARY": "description", "SYNOPSIS": "description"}
 IMAGE_TYPES = {"jpeg": ("cover.jpg", "image/jpeg"), "png": ("cover.png", "image/png")}
 
@@ -152,9 +154,9 @@ def image_type(data):
     return "png" if data and data.startswith(b"\x89PNG") else "jpeg"
 
 
-def restore_mkv(path, values, had_artwork, artwork):
+def restore_mkv(path, values, had_artwork, artwork, locks=()):
     """Put back an MKV's earlier tags and cover. A cover that could not be read before is left as it is."""
-    write_mkv(path, values, artwork=artwork, artwork_type=image_type(artwork), remove_artwork=not had_artwork,
+    write_mkv(path, values, locks=locks, artwork=artwork, artwork_type=image_type(artwork), remove_artwork=not had_artwork,
               lock_artwork=had_artwork and not artwork, clear_missing=True)
 
 

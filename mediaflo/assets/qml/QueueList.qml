@@ -2,37 +2,45 @@ import QtQuick
 import QtQuick.Controls
 
 // The file list. `files` holds a row per file (see queue_view.py); `queue` carries clicks, keys, drops, and column
-// changes back to Python, and gives the columns in their order with their widths. `bolts` maps a level to the
-// lightning bolt picture for fast start.
+// changes back to Python, and gives the columns in their order with their widths.
 FocusScope {
     id: root
     focus: true
 
     readonly property var columns: queue.columns
-    readonly property int headerHeight: 40
-    readonly property int rowHeight: 58
+    readonly property bool compact: list.width < 650
+    readonly property int headerHeight: compact ? 6 : 40
+    readonly property int rowHeight: compact ? 78 : 58
     readonly property int inset: 6
+    readonly property var columnWidths: effectiveColumnWidths()
+    readonly property int subtitlesColumn: columns.find(column => column.key === "subtitles")?.logical ?? -1
     property bool dropping: false
     property int dragRow: -1
     property int dropRow: -1
 
-    // The name column gives up width when the list is too narrow for every column, down to a point, so the narrow
-    // columns after it stay in view; the last column takes up any width left over.
-    function columnWidth(i) {
-        var others = 0, name = -1
-        for (var j = 0; j < columns.length; ++j) {
-            if (columns[j].key === "name") name = j
-            else others += columns[j].width
+    function effectiveColumnWidths() {
+        if (compact || !columns.length)
+            return []
+        var widths = columns.map(column => column.width)
+        var minimums = columns.map(column => column.key === "name" ? 250 : 72)
+        var name = columns.findIndex(column => column.key === "name")
+        var total = 0, flexible = 0
+        for (var i = 0; i < widths.length; ++i) {
+            widths[i] = Math.max(widths[i], minimums[i])
+            total += widths[i]
+            flexible += widths[i] - minimums[i]
         }
-        var nameWidth = name < 0 ? 0 : Math.max(Math.min(columns[name].width, 150), Math.min(columns[name].width, list.width - others))
-        if (i === name && i < columns.length - 1)
-            return nameWidth
-        if (i < columns.length - 1)
-            return columns[i].width
-        var used = 0
-        for (var k = 0; k < columns.length - 1; ++k)
-            used += k === name ? nameWidth : columns[k].width
-        return Math.max(i === name ? nameWidth : columns[i].width, list.width - used)
+        var spare = list.width - total
+        if (spare < 0 && flexible > 0) {
+            for (var j = 0; j < widths.length; ++j)
+                widths[j] += spare * (widths[j] - minimums[j]) / flexible
+        } else if (spare > 0) {
+            var nameShare = name < 0 ? 0 : spare * 0.75
+            if (name >= 0)
+                widths[name] += nameShare
+            widths[widths.length - 1] += spare - nameShare
+        }
+        return widths
     }
 
     // The row last scrolled to stays in view while the layout settles, until the list is scrolled by hand.
@@ -48,7 +56,45 @@ FocusScope {
         return Qt.point(Math.round(point.x), Math.round(point.y))
     }
 
-    component Pill: StatusPill {}
+    component FileNames: Column {
+        required property Item entry
+        spacing: 3
+        Text {
+            objectName: "proposedName"
+            width: parent.width
+            text: parent.entry.name
+            color: theme.text
+            font.pixelSize: 14
+            font.weight: parent.entry.nameBold ? Font.Bold : Font.DemiBold
+            elide: Text.ElideMiddle
+        }
+        Text {
+            objectName: "proposedDetail"
+            width: parent.width
+            visible: text !== ""
+            text: parent.entry.detail
+            color: theme.muted
+            font.pixelSize: 12
+            elide: Text.ElideMiddle
+        }
+    }
+
+    component CellTip: HoverHandler {
+        id: handler
+        required property int rowIndex
+        property int columnIndex: -1
+        property string words
+        onHoveredChanged: if (!hovered) queue.tip(-1, -1, 0, 0, "")
+        property Timer tooltipTimer: Timer {
+            interval: 700
+            running: handler.hovered && handler.words !== "" && !root.dropping && root.dragRow < 0
+            onTriggered: {
+                var at = handler.point.position
+                var p = root.scene(handler.parent, at.x, at.y)
+                queue.tip(handler.rowIndex, handler.columnIndex, p.x, p.y + 16, handler.words)
+            }
+        }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -62,24 +108,27 @@ FocusScope {
             id: header
             width: parent.width
             height: root.headerHeight
+            visible: !root.compact
             z: 2
             Row {
                 x: root.inset
                 Repeater {
-                    model: root.columns
+                    model: root.compact ? [] : root.columns
                     delegate: Item {
                         id: heading
                         required property var modelData
                         required property int index
-                        width: root.columnWidth(index)
+                        width: root.columnWidths[index]
                         height: root.headerHeight
                         property real offset: 0
                         z: move.drag.active ? 3 : 1
 
                         Text {
                             x: 14 + heading.offset
+                            width: Math.max(0, heading.width - 24)
                             anchors.verticalCenter: parent.verticalCenter
                             text: heading.modelData.title.toUpperCase()
+                            elide: Text.ElideRight
                             color: move.containsMouse || move.pressed ? theme.text : theme.muted
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
@@ -101,7 +150,7 @@ FocusScope {
                                 var left = 0
                                 var position = root.columns.length - 1
                                 for (var k = 0; k < root.columns.length; ++k) {
-                                    var width = root.columnWidth(k)
+                                    var width = root.columnWidths[k]
                                     if (centre < left + width) { position = k; break }
                                     left += width
                                 }
@@ -122,6 +171,8 @@ FocusScope {
                         }
                         // The edge between two headings changes the width of the column on its left.
                         MouseArea {
+                            id: resizeHandle
+                            objectName: "resizeColumn_" + heading.modelData.logical
                             visible: heading.index < root.columns.length - 1
                             width: 10
                             height: parent.height
@@ -131,14 +182,22 @@ FocusScope {
                             hoverEnabled: true
                             cursorShape: Qt.SplitHCursor
                             property real startX: 0
-                            property int startWidth: 0
-                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x; startWidth = heading.modelData.width }
+                            property real offset: 0
+                            onPressed: mouse => { startX = mapToItem(header, mouse.x, 0).x }
                             onPositionChanged: mouse => {
                                 if (pressed)
-                                    queue.resizeColumn(heading.modelData.logical, startWidth + mapToItem(header, mouse.x, 0).x - startX)
+                                    offset = mapToItem(header, mouse.x, 0).x - startX
                             }
+                            onReleased: mouse => {
+                                var delta = mapToItem(header, mouse.x, 0).x - startX
+                                offset = 0
+                                if (delta !== 0)
+                                    queue.resizeColumnBy(heading.modelData.logical, Math.round(delta))
+                            }
+                            onCanceled: offset = 0
                             Rectangle {
                                 anchors.centerIn: parent
+                                anchors.horizontalCenterOffset: resizeHandle.offset
                                 width: 1
                                 height: parent.height - 20
                                 color: theme.border
@@ -184,17 +243,13 @@ FocusScope {
                 required property string statusTip
                 required property string name
                 required property string detail
-                required property bool nameMuted
                 required property bool nameBold
                 required property string nameTip
-                required property string bolt
-                required property string images
-                required property string imagesLevel
                 required property string subtitles
                 required property string subtitlesLevel
                 required property string subtitlesTip
+                required property bool hasSubtitleInfo
                 required property bool concern
-                required property color concernTint
                 required property string size
                 required property string sizeTip
                 required property color tint
@@ -238,116 +293,90 @@ FocusScope {
                     Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
                 }
 
+                Column {
+                    visible: root.compact
+                    anchors { left: parent.left; right: parent.right; leftMargin: 14; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                    spacing: 5
+
+                    FileNames {
+                        width: parent.width
+                        entry: row
+                        CellTip { rowIndex: row.index; words: row.nameTip }
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 8
+                        StatusPill {
+                            id: compactStatus
+                            width: Math.min(implicitWidth, compactSubtitle.visible ? parent.width * 0.44 : parent.width)
+                            label: row.status
+                            level: row.statusLevel
+                            CellTip { rowIndex: row.index; words: row.statusTip }
+                        }
+                        StatusPill {
+                            id: compactSubtitle
+                            objectName: "compactSubtitle"
+                            visible: row.hasSubtitleInfo
+                            width: Math.max(0, Math.min(implicitWidth, parent.width - compactStatus.width - parent.spacing))
+                            label: row.subtitles
+                            level: row.subtitlesLevel
+                            CellTip {
+                                rowIndex: row.index
+                                columnIndex: root.subtitlesColumn
+                                words: row.subtitlesTip
+                                cursorShape: row.concern ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            }
+                        }
+                    }
+                }
+
                 Row {
                     height: parent.height
+                    visible: !root.compact
                     Repeater {
-                        model: root.columns
+                        model: root.compact ? [] : root.columns
                         delegate: Item {
                             id: cell
                             required property var modelData
                             required property int index
                             readonly property string key: modelData.key
-                            width: root.columnWidth(index)
+                            width: root.columnWidths[index]
                             height: row.height
                             clip: true
 
-                            Rectangle {
-                                anchors { fill: parent; topMargin: 6; bottomMargin: 6; rightMargin: 6 }
-                                radius: 8 * theme.corner
-                                visible: cell.key === "subtitles" && row.concern
-                                // A faint wash and outline, so the pill drawn on it in the same colour stays readable.
-                                color: Qt.rgba(row.concernTint.r, row.concernTint.g, row.concernTint.b, subtitleHover.hovered ? 0.16 : 0.09)
-                                border.width: 1
-                                border.color: Qt.rgba(row.concernTint.r, row.concernTint.g, row.concernTint.b, 0.45)
-                            }
-
-                            Pill {
-                                visible: cell.key === "status"
+                            StatusPill {
+                                objectName: cell.key === "subtitles" ? "wideSubtitle" : ""
+                                visible: cell.key === "status" || (cell.key === "subtitles" && row.hasSubtitleInfo)
                                 x: 14
+                                width: Math.max(0, Math.min(implicitWidth, cell.width - 24))
                                 anchors.verticalCenter: parent.verticalCenter
-                                label: row.status
-                                level: row.statusLevel
-                            }
-                            Pill {
-                                visible: cell.key === "subtitles"
-                                x: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                label: row.subtitles
-                                level: row.subtitlesLevel
-                                scale: subtitleHover.hovered && row.concern ? 1.05 : 1
-                                Behavior on scale { NumberAnimation { duration: 120 } }
+                                label: cell.key === "status" ? row.status : row.subtitles
+                                level: cell.key === "status" ? row.statusLevel : row.subtitlesLevel
                             }
                             Text {
                                 visible: cell.key === "size"
-                                anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                                anchors { left: parent.left; right: parent.right; leftMargin: 14; rightMargin: 10; verticalCenter: parent.verticalCenter }
                                 text: row.size
+                                elide: Text.ElideRight
                                 color: theme.text
                                 opacity: 0.8
                                 font.pixelSize: 13
                                 font.features: { "tnum": 1 }
                             }
 
-                            Item {
+                            FileNames {
                                 visible: cell.key === "name"
-                                anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
-                                // Fast start always has its own slot at the right edge, so the bolts line up from row to row
-                                // whether or not a file has new images.
-                                Item {
-                                    id: boltSlot
-                                    width: 22; height: 22
-                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                                    Image {
-                                        anchors.fill: parent
-                                        visible: row.bolt !== ""
-                                        source: row.bolt !== "" ? bolts[row.bolt] : ""
-                                        sourceSize: Qt.size(44, 44)
-                                    }
-                                }
-                                Pill {
-                                    id: imagesPill
-                                    visible: row.images !== ""
-                                    anchors { right: boltSlot.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                                    label: row.images
-                                    level: row.imagesLevel
-                                }
-                                Column {
-                                    anchors { left: parent.left; right: imagesPill.visible ? imagesPill.left : boltSlot.left
-                                              rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                    spacing: 3
-                                    Text {
-                                        width: parent.width
-                                        text: row.name
-                                        color: row.nameMuted ? theme.muted : theme.text
-                                        font.pixelSize: 14
-                                        font.weight: row.nameBold ? Font.Bold : (row.nameMuted ? Font.Normal : Font.DemiBold)
-                                        elide: Text.ElideMiddle
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        visible: text !== ""
-                                        text: row.detail
-                                        color: theme.muted
-                                        font.pixelSize: 12
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
+                                anchors { left: parent.left; right: parent.right; leftMargin: 14; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                entry: row
                             }
 
-                            HoverHandler {
-                                id: subtitleHover
+                            CellTip {
+                                rowIndex: row.index
+                                columnIndex: cell.modelData.logical
+                                words: cell.key === "status" ? row.statusTip : cell.key === "name" ? row.nameTip
+                                     : cell.key === "subtitles" ? row.subtitlesTip : row.sizeTip
                                 cursorShape: cell.key === "subtitles" && row.concern ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                readonly property string tipText: cell.key === "status" ? row.statusTip : cell.key === "name" ? row.nameTip
-                                                                 : cell.key === "subtitles" ? row.subtitlesTip : row.sizeTip
-                                onHoveredChanged: if (!hovered) queue.tip(-1, -1, 0, 0, "")
-                            }
-                            Timer {
-                                interval: 700
-                                running: subtitleHover.hovered && !root.dropping && root.dragRow < 0
-                                onTriggered: {
-                                    var at = subtitleHover.point.position
-                                    var p = root.scene(cell, at.x, at.y)
-                                    queue.tip(row.index, cell.modelData.logical, p.x, p.y + 16, subtitleHover.tipText)
-                                }
                             }
                         }
                     }
@@ -394,11 +423,17 @@ FocusScope {
                             // drag can move it first.
                             if (row.selected && mouse.modifiers === Qt.NoModifier)
                                 queue.click(row.index, mouse.modifiers)
-                            var x = mapToItem(row, mouse.x, 0).x, left = 0
-                            for (var i = 0; i < root.columns.length; ++i) {
-                                var w = root.columnWidth(i)
-                                if (x < left + w) { queue.cellClicked(row.index, root.columns[i].logical); break }
-                                left += w
+                            if (root.compact) {
+                                var point = mapToItem(compactSubtitle, mouse.x, mouse.y)
+                                if (compactSubtitle.visible && root.subtitlesColumn >= 0 && compactSubtitle.contains(point))
+                                    queue.cellClicked(row.index, root.subtitlesColumn)
+                            } else {
+                                var x = mapToItem(row, mouse.x, 0).x, left = 0
+                                for (var i = 0; i < root.columns.length; ++i) {
+                                    var w = root.columnWidths[i]
+                                    if (x < left + w) { queue.cellClicked(row.index, root.columns[i].logical); break }
+                                    left += w
+                                }
                             }
                         }
                         root.dragRow = -1

@@ -51,6 +51,19 @@ class NfoTests(unittest.TestCase):
         item = Item(path=self.folder / "A & B.mp4", kind="movie", values={"title": "A & B <Cut>"})
         self.assertEqual(ET.fromstring(build_nfo(item)).findtext("title"), "A & B <Cut>")
 
+    def test_credits_use_reviewed_values_and_studios_take_precedence_over_network(self):
+        item = Item(path=self.folder / "Show.mkv", kind="tv", locks={"directors"},
+                    existing={"directors": "Original Director"},
+                    values={"directors": "Proposed Director", "producers": "Producer", "cast": "Lead; Guest",
+                            "studio": "First Studio; Second Studio", "network": "Network", "viewer_score": "8.4"})
+        root = ET.fromstring(build_nfo(item))
+        self.assertEqual(root.findtext("director"), "Original Director")
+        self.assertEqual(root.findtext("producer"), "Producer")
+        self.assertEqual([actor.text for actor in root.findall("actor/name")], ["Lead", "Guest"])
+        self.assertEqual([studio.text for studio in root.findall("studio")], ["First Studio", "Second Studio"])
+        self.assertEqual(root.findtext("ratings/rating/value"), "8.4")
+        self.assertIsNone(root.find("mpaa"))
+
     def test_an_existing_nfo_is_never_replaced(self):
         target = self.folder / "Dune (2021).mp4"
         target.touch()
