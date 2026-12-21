@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDial
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from mediaflo import __version__, appsettings
+from mediaflo import __version__, appsettings, ui_review
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -3863,14 +3864,19 @@ class WindowTests(unittest.TestCase):
                 window = MainWindow()
             self.addCleanup(window.deleteLater)
             window.items = [Item(video, filename=video.name)]
-            window.refresh()
-            window.table.selectRow(0)
-            self.app.processEvents()
-            self.assertEqual(window.file_summary.text(), "Reading video details…")
-            deadline = time.monotonic() + 10
-            while window.items[0].media is None and time.monotonic() < deadline:
+            # The read waits until the placeholder has been checked, or a fast machine finishes it first.
+            checked = threading.Event()
+            read_media_details = ui_review.read_media_details
+            with patch("mediaflo.ui_review.read_media_details", lambda path: checked.wait(10) and read_media_details(path)):
+                window.refresh()
+                window.table.selectRow(0)
                 self.app.processEvents()
-                time.sleep(0.01)
+                self.assertEqual(window.file_summary.text(), "Reading video details…")
+                checked.set()
+                deadline = time.monotonic() + 10
+                while window.items[0].media is None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
             self.app.processEvents()
             self.assertEqual(window.file_summary.text(),
                              f"1080p · H264 · AC3 5.1 · ENG · {video.stat().st_size / 1024:,.0f} KiB · Becomes fast start")
