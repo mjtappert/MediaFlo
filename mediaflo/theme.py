@@ -465,8 +465,9 @@ class ThemeController(QObject):
             QTableWidget {{ border: 1px solid {border}; border-radius: 4px; gridline-color: {border}; }}
             QTableWidget#queue {{ border-radius: 8px; background: {panel}; selection-background-color: {selected};
                                   selection-color: {foreground.name()}; }}
-            QPushButton#chip {{ border-radius: 14px; padding: 5px 13px; background: transparent; }}
-            QPushButton#chip:hover {{ background: {hover}; }}
+            QPushButton#chip, QPushButton#queueFilterButton {{ border-radius: 14px; padding: 5px 13px; background: transparent; }}
+            QPushButton#chip:hover, QPushButton#queueFilterButton:hover {{ background: {hover}; }}
+            QPushButton#queueFilterButton:checked {{ background: {selected}; border-color: {accent}; }}
             QTableWidget#reviewTable, QTableWidget#applyPreview, QTableWidget#resultsTable, QTreeWidget#undoTable, QTreeWidget#undoDetails, QTreeWidget#automationActivity, QTableWidget#trackTable,
             QListWidget#reviewList, QListWidget#matchFiles, QListWidget#matchCandidates, QListWidget#artworkOptions {{ border: 1px solid {border}; border-radius: 8px;
                 background: {panel}; outline: 0; selection-background-color: {selected}; selection-color: {foreground.name()}; }}

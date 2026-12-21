@@ -2082,6 +2082,7 @@ FRENCH.update({  # Searching the Undo changes window
 
 FRENCH.update({  # The filter magnifier and the sort button above the file list
     "Filter files by name (Ctrl+F)": "Filtrer les fichiers par nom (Ctrl+F)",
+    "Name filter: {v0} (Ctrl+F)": "Filtre par nom : {v0} (Ctrl+F)",
     "Name A–Z": "Nom A–Z",
     "Name Z–A": "Nom Z–A",
     "New name A–Z": "Nouveau nom A–Z",

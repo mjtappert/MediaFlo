@@ -8,11 +8,11 @@ import shutil
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
+from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QPoint, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+                               QSplitter, QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from .i18n import plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
@@ -27,7 +27,7 @@ from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
 from .history import History
-from .icons import set_icon
+from .icons import icon, set_icon
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
@@ -62,6 +62,12 @@ def file_size(item):
         return item.path.stat().st_size
     except OSError:
         return 0
+
+
+class FilterButton(QPushButton):
+    def nextCheckState(self):
+        # Opening the flyout does not change whether a filter is applied.
+        pass
 
 
 class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
@@ -386,14 +392,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.filter_group.addButton(button)
             self.filter_buttons[key] = button
             filters.addWidget(button)
-        # Filtering and sorting sit together at the end of the chips: a magnifier that opens into the filter box,
-        # and a sort button whose menu says what each order does.
         list_tools = QWidget()
         tools_layout = QHBoxLayout(list_tools)
         tools_layout.setContentsMargins(0, 0, 0, 0)
         tools_layout.setSpacing(6)
-        self.queue_filter_button = set_icon(QPushButton(), "search")
-        self.queue_filter_button.setObjectName("chip")
+        self.queue_filter_button = set_icon(FilterButton(), "search")
+        self.queue_filter_button.setObjectName("queueFilterButton")
+        self.queue_filter_button.setCheckable(True)
         self.queue_filter_button.setToolTip(tr("Filter files by name (Ctrl+F)"))
         self.queue_filter_button.setAccessibleName(tr("Filter files by name"))
         self.queue_filter_button.clicked.connect(self.open_queue_filter)
@@ -401,17 +406,22 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
         self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
         self.queue_filter_text.setObjectName("queueFilter")
-        self.queue_filter_text.setClearButtonEnabled(True)
         self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
                                          QLineEdit.ActionPosition.LeadingPosition)
-        self.queue_filter_text.setFixedWidth(180)
-        self.queue_filter_text.hide()
+        self.queue_filter_clear = self.queue_filter_text.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
+        self.queue_filter_clear.setText(tr("Clear search"))
+        self.queue_filter_clear.setVisible(False)
+        self.queue_filter_clear.triggered.connect(self.queue_filter_text.clear)
+        self.queue_filter_text.setMinimumWidth(220)
+        self.queue_filter_menu = QMenu(self)
+        filter_action = QWidgetAction(self.queue_filter_menu)
+        filter_action.setDefaultWidget(self.queue_filter_text)
+        self.queue_filter_menu.addAction(filter_action)
         self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
-        self.queue_filter_text.textChanged.connect(self.fit_queue_filter)
-        self.queue_filter_text.installEventFilter(self)
+        self.queue_filter_text.textChanged.connect(self.update_queue_filter_button)
+        self.queue_filter_text.returnPressed.connect(self.queue_filter_menu.hide)
         QShortcut(QKeySequence.StandardKey.Find, self, self.open_queue_filter)
         tools_layout.addWidget(self.queue_filter_button)
-        tools_layout.addWidget(self.queue_filter_text)
         sort_menu = QMenu(self)
         self.sort_group = QActionGroup(self)
         self.sort_actions = {}
@@ -1556,36 +1566,20 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.sort_queue(choice)
 
     def open_queue_filter(self):
-        self.queue_filter_button.hide()
-        self.queue_filter_text.show()
+        button = self.queue_filter_button
+        menu = self.queue_filter_menu
+        self.queue_filter_clear.setIcon(icon("remove", self.queue_filter_text.palette().color(QPalette.ColorRole.Text)))
+        position = button.mapToGlobal(QPoint(button.width() - menu.sizeHint().width(), button.height()))
+        menu.popup(position)
         self.queue_filter_text.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self.queue_filter_text.selectAll()
 
-    def fit_queue_filter(self, text):
-        """An active filter always shows its text; an empty one folds away once it is not being typed in."""
-        if text:
-            self.queue_filter_button.hide()
-            self.queue_filter_text.show()
-        else:
-            self.close_queue_filter()
-
-    def close_queue_filter(self, force=False):
-        """Fold the filter box back into its magnifier once it is empty and no longer being typed in."""
-        if not force and (self.queue_filter_text.text() or self.queue_filter_text.hasFocus()):
-            return
-        self.queue_filter_text.clear()
-        self.queue_filter_text.hide()
-        self.queue_filter_button.show()
-
-    def eventFilter(self, watched, event):
-        if watched is getattr(self, "queue_filter_text", None):
-            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
-                self.close_queue_filter(force=True)
-                self.queue_view.setFocus()
-                return True
-            if event.type() == QEvent.Type.FocusOut:
-                QTimer.singleShot(0, self.queue_filter_text, self.close_queue_filter)
-        return super().eventFilter(watched, event)
+    def update_queue_filter_button(self, text):
+        query = text.strip()
+        self.queue_filter_clear.setVisible(bool(text))
+        self.queue_filter_button.setChecked(bool(query))
+        self.queue_filter_button.setToolTip(tr("Name filter: {v0} (Ctrl+F)").format(v0=query)
+                                           if query else tr("Filter files by name (Ctrl+F)"))
 
     def sort_queue(self, choice):
         self.save_current()

@@ -14,11 +14,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QToolButton, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from mediaflo import __version__, appsettings, ui_review
+from mediaflo.theme import luminance, mix
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -249,33 +250,58 @@ class QueueLayoutTests(unittest.TestCase):
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
 
-    def test_the_filter_opens_from_its_magnifier_and_the_sort_button_names_the_order(self):
+    def test_the_filter_flyout_keeps_the_toolbar_in_place_and_marks_an_active_filter(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            settings.setValue("appearance", "dark")
             with patch("mediaflo.ui.QSettings", return_value=settings):
                 window = MainWindow()
             try:
                 window.items = [Item(path=Path(directory) / name) for name in ("Beta.mp4", "Alpha.mp4")]
                 window.refresh()
-                window.resize(1200, 700)
+                window.resize(770, 700)
                 window.show()
                 QTest.qWait(50)
-                chips = window.filter_buttons["all"].mapTo(window, QPoint(0, 0)).y()
-                self.assertEqual(window.sort_button.mapTo(window, QPoint(0, 0)).y(), chips)
-                self.assertFalse(window.queue_filter_text.isVisible())
+                controls = [*window.filter_buttons.values(), window.queue_filter_button, window.sort_button, window.queue_view]
 
+                def positions():
+                    return [(control.mapTo(window, QPoint()), control.size()) for control in controls]
+
+                before = positions()
                 QTest.mouseClick(window.queue_filter_button, Qt.MouseButton.LeftButton)
+                self.app.processEvents()
                 self.assertTrue(window.queue_filter_text.isVisible())
-                self.assertFalse(window.queue_filter_button.isVisible())
+                self.assertTrue(window.queue_filter_button.isVisible())
                 self.assertTrue(window.queue_filter_text.hasFocus())
+                self.assertFalse(window.queue_filter_button.isChecked())
+                self.assertEqual(positions(), before)
+
                 QTest.keyClicks(window.queue_filter_text, "alp")
                 self.assertEqual([row for row in range(window.table.rowCount()) if not window.table.isRowHidden(row)], [1])
-                window.queue_view.setFocus()
                 self.app.processEvents()
-                self.assertTrue(window.queue_filter_text.isVisible(), "a filter with text stays open")
-                window.queue_filter_text.setFocus()
+                self.assertEqual(positions(), before)
                 QTest.keyClick(window.queue_filter_text, Qt.Key.Key_Escape)
                 self.assertFalse(window.queue_filter_text.isVisible())
+                self.assertTrue(window.queue_filter_button.isChecked())
+                self.assertIn("alp", window.queue_filter_button.toolTip())
+                self.assertTrue(window.table.isRowHidden(0))
+
+                QTest.keyClick(window, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+                self.assertTrue(window.queue_filter_text.isVisible())
+                self.assertEqual(window.queue_filter_text.selectedText(), "alp")
+                clear = next(button for button in window.queue_filter_text.findChildren(QToolButton)
+                             if button.defaultAction() is window.queue_filter_clear)
+                self.assertTrue(clear.isVisible())
+                glyph = clear.icon().pixmap(16, 16).toImage()
+                ink = glyph.pixelColor(glyph.width() // 2, glyph.height() // 2)
+                background = window.palette().color(QPalette.ColorRole.Window)
+                visible_ink = mix(background, ink, ink.alphaF())
+                self.assertGreaterEqual((luminance(visible_ink) + 0.05) / (luminance(background) + 0.05), 4.5)
+                QTest.mouseClick(clear, Qt.MouseButton.LeftButton)
+                self.assertFalse(clear.isVisible())
+                QTest.keyClick(window.queue_filter_text, Qt.Key.Key_Return)
+                self.assertFalse(window.queue_filter_text.isVisible())
+                self.assertFalse(window.queue_filter_button.isChecked())
                 self.assertEqual(window.queue_filter_text.text(), "")
                 self.assertFalse(any(window.table.isRowHidden(row) for row in range(window.table.rowCount())))
 
