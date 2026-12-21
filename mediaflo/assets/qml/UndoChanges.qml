@@ -41,6 +41,65 @@ DialogPage {
                 anchors.fill: parent
                 anchors.margins: 1
                 spacing: 0
+                TextField {
+                    id: search
+                    objectName: "undoSearch"
+                    Layout.fillWidth: true
+                    Layout.margins: 8
+                    Layout.bottomMargin: 2
+                    implicitHeight: 34
+                    leftPadding: 10
+                    rightPadding: clearSearch.visible ? clearSearch.width + 6 : 10
+                    placeholderText: words.search
+                    placeholderTextColor: theme.muted
+                    color: theme.text
+                    selectionColor: theme.accent
+                    selectedTextColor: theme.accentText
+                    font.pixelSize: 13
+                    selectByMouse: true
+                    Accessible.name: words.search
+                    background: Rectangle {
+                        radius: 7 * theme.corner
+                        color: theme.panel
+                        border.color: search.activeFocus ? theme.accent : theme.border
+                    }
+                    onTextChanged: dialog.search(text)
+                    onAccepted: dialog.choose()
+                    Keys.onDownPressed: changeList.forceActiveFocus()
+                    Keys.onEscapePressed: event => {
+                        event.accepted = search.text !== ""
+                        if (event.accepted)
+                            search.clear()
+                    }
+                    ToolButton {
+                        id: clearSearch
+                        objectName: "undoClearSearch"
+                        visible: search.text !== ""
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 26
+                        height: 26
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: words.clearSearch
+                        ToolTip.visible: hovered
+                        ToolTip.text: words.clearSearch
+                        ToolTip.delay: 500
+                        contentItem: Text {
+                            text: "×"
+                            color: clearSearch.hovered ? theme.text : theme.muted
+                            font.pixelSize: 17
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Item {}
+                        onClicked: { search.clear(); search.forceActiveFocus() }
+                    }
+                }
+                Shortcut {
+                    sequences: [StandardKey.Find]
+                    onActivated: { search.forceActiveFocus(); search.selectAll() }
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
@@ -74,6 +133,19 @@ DialogPage {
                     Component.onCompleted: forceActiveFocus()
                     ScrollBar.vertical: MediaScrollBar { id: changeBar }
                     FastWheel { flickable: changeList }
+
+                    Text {
+                        objectName: "undoNoMatches"
+                        visible: changeList.count === 0 && search.text.trim() !== ""
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 28
+                        width: parent.width - 48
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        text: words.noMatches
+                        color: theme.muted
+                        font.pixelSize: 13
+                    }
 
                     delegate: Item {
                         id: row

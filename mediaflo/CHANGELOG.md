@@ -4,6 +4,7 @@
 
 - **Settings are easier to find.** The Settings sidebar is grouped into **App**, **Media workflow**, **Automation & history**, and **Help**. **Metadata** is now **Matching & metadata**, and **Save location** is now **Saving files**. Each page is split into short cards, and the sidebar headings are easier to read.
 - **Search Settings.** Type in the box above the sidebar, or press Ctrl+F, to search every page. Choosing a result opens its page and highlights the matching card.
+- **Search Undo.** Type in the box above the list in the **Undo** window, or press Ctrl+F, to find a change by what it did, its day or time, or the old or new name of a file it touched.
 - **Simpler artwork settings.** **Settings → Artwork → For media servers** lists each image with its filename and its own **Save** switch, including show and season posters. Hover over a switch for details.
 - **Links to Settings.** Wherever MediaFlo mentions a Settings page, such as the API key notice, the content rating note, or Automation activity, click it to open that page.
 - **Buttons with icons.** Buttons such as **Match selected**, **Undo**, **Search again**, and **Choose file** now show a small icon before their name, in place of the trailing "…". Menu items keep the "…" when they open a window.

@@ -2073,3 +2073,9 @@ FRENCH.update({  # Buttons named by an icon and a verb, without trailing dots
     "Use Match selected above, or change the search below.": "Utilisez Associer la sélection ci-dessus, ou modifiez la recherche ci-dessous.",
     "Imported {v0} posters. Use Undo to restore earlier files.": "{v0} affiches importées. Utilisez Annuler pour restaurer les fichiers précédents.",
 })
+
+FRENCH.update({  # Searching the Undo changes window
+    "Search changes and file names": "Rechercher des modifications et des noms de fichiers",
+    "No changes match your search.": "Aucune modification ne correspond à votre recherche.",
+    "Try other words, or clear the search.": "Essayez d'autres mots, ou effacez la recherche.",
+})

@@ -2839,28 +2839,58 @@ class UndoDialog(QuickDialog):
 
     def __init__(self, batches, parent=None, blocked=None):
         super().__init__(tr("Undo changes"), parent, size=(1180, 700), minimum=(820, 480))
+        self.history = list(batches)
         self.batches = {batch["id"]: batch for batch in batches}
         self.blocked = blocked or {}
         self.selected_id = None
         self.current = -1
+        self.query = ""
         self.banner = ("muted", "", "")
         self.can_undo = False
-        rows = []
-        for day, group in itertools.groupby(reversed(batches), key=lambda batch: batch["time"][:10]):
-            rows.append(dict(kind="day", time=day_label(day), description="", files="", id="", tip=""))
-            for batch in group:
-                count = len(batch["entries"])
-                rows.append(dict(kind="change", time=batch["time"][11:16], description=batch["description"],
-                                 files=plural(count, "{v0} file", "{v0} files").format(v0=count), id=batch["id"],
-                                 tip=", ".join(Path(entry["original"]).name for entry in batch["entries"])))
         self.changes = RowModel(("kind", "time", "description", "files", "id", "tip"), self)
-        self.changes.set_rows(rows)
+        self.changes.set_rows(self.change_rows())
         self.details = RowModel(("text", "tip", "header", "level"), self)
         words = {"title": tr("Undo changes"), "summary": tr("Choose a change to see each file it touched and what undoing it puts back."),
                  "time": tr("Time"), "change": tr("Change"), "files": tr("Files"), "details": tr("What undoing it does"),
-                 "undo": tr("Undo"), "cancel": tr("Cancel")}
-        self.select(next((row for row, values in enumerate(rows) if values["kind"] == "change"), -1))
+                 "search": tr("Search changes and file names"), "noMatches": tr("No changes match your search."),
+                 "clearSearch": tr("Clear search"), "undo": tr("Undo"), "cancel": tr("Cancel")}
+        self.select(self.first_change())
         self.show_qml("UndoChanges", words, changes=self.changes, details=self.details)
+
+    def change_rows(self):
+        """A heading per day and a row per change, newest first, keeping only the changes that match the search: every
+        word of it must appear in the change's description, time, day, or the old or new name of a file it touched."""
+        words = self.query.casefold().split()
+        rows = []
+        for day, group in itertools.groupby(reversed(self.history), key=lambda batch: batch["time"][:10]):
+            label = day_label(day)
+            matches = []
+            for batch in group:
+                names = [Path(entry[key]).name for entry in batch["entries"] for key in ("original", "current") if entry.get(key)]
+                text = " ".join([batch["description"], batch["time"][11:16], day, label, *names]).casefold()
+                if all(word in text for word in words):
+                    count = len(batch["entries"])
+                    matches.append(dict(kind="change", time=batch["time"][11:16], description=batch["description"],
+                                        files=plural(count, "{v0} file", "{v0} files").format(v0=count), id=batch["id"],
+                                        tip=", ".join(Path(entry["original"]).name for entry in batch["entries"])))
+            if matches:
+                rows.append(dict(kind="day", time=label, description="", files="", id="", tip=""))
+                rows.extend(matches)
+        return rows
+
+    def first_change(self):
+        return next((row for row, values in enumerate(self.changes.rows) if values["kind"] == "change"), -1)
+
+    @Slot(str)
+    def search(self, text):
+        """Show only the changes that match `text`, keeping the chosen change selected while it still matches."""
+        if text == self.query:
+            return
+        chosen = self.current_id()
+        self.query = text
+        self.changes.set_rows(self.change_rows())
+        row = next((row for row, values in enumerate(self.changes.rows) if chosen and values["id"] == chosen), None)
+        self.select(self.first_change() if row is None else row)
 
     def current_id(self):
         return self.changes.rows[self.current]["id"] if 0 <= self.current < len(self.changes.rows) else None
@@ -2888,7 +2918,10 @@ class UndoDialog(QuickDialog):
         batch = self.batches.get(self.current_id())
         if batch is None:
             self.details.set_rows([])
-            self.banner = ("muted", tr("Choose a change"), tr("The files it touched and what undoing it puts back are listed here."))
+            if self.query.strip() and not self.changes.rows:
+                self.banner = ("muted", tr("No changes match your search."), tr("Try other words, or clear the search."))
+            else:
+                self.banner = ("muted", tr("Choose a change"), tr("The files it touched and what undoing it puts back are listed here."))
             self.can_undo = False
         else:
             blocker = self.blocked.get(batch["id"])

@@ -90,6 +90,31 @@ class QmlApplyUndoTests(unittest.TestCase):
         self.press(dialog, Qt.Key.Key_Return)
         self.assertEqual((dialog.result(), dialog.selected_id), (QDialog.DialogCode.Accepted, "newer"))
 
+    def test_undo_search_finds_changes_by_description_and_file_name(self):
+        batches = [{"id": "dune", "time": "2026-11-28T09:00:00", "description": "Applied 1 file",
+                    "entries": [{"original": "/in/dune.mkv", "current": "/movies/Dune (2021).mkv"}]},
+                   {"id": "show", "time": "2026-11-29T10:00:00", "description": "Renamed 2 files",
+                    "entries": [{"original": "/in/e01.mkv"}, {"original": "/in/e02.mkv"}]},
+                   {"id": "art", "time": "2026-11-29T11:00:00", "description": "Imported 3 posters", "entries": [{"original": "/in/poster.jpg"}]}]
+        dialog = UndoDialog(batches)
+        self.addCleanup(dialog.deleteLater)
+        search = self.find(dialog, "undoSearch")
+        self.assertEqual(dialog.current_id(), "art")
+
+        search.setProperty("text", "dune 2021")
+        self.assertEqual([row["id"] for row in dialog.changes.rows], ["", "dune"])
+        self.assertEqual((dialog.current_id(), self.find(dialog, "undoConfirm").property("enabled")), ("dune", True))
+        search.setProperty("text", "RENAMED")
+        self.assertEqual([row["id"] for row in dialog.changes.rows if row["kind"] == "change"], ["show"])
+        search.setProperty("text", "e0")
+        self.assertEqual(dialog.current_id(), "show", "the chosen change stays chosen while it still matches")
+        search.setProperty("text", "nothing like this")
+        self.assertEqual((dialog.changes.rows, dialog.current_id()), ([], None))
+        self.assertTrue(self.find(dialog, "undoNoMatches").property("visible"))
+        self.assertFalse(self.find(dialog, "undoConfirm").property("enabled"))
+        search.setProperty("text", "")
+        self.assertEqual(len([row for row in dialog.changes.rows if row["kind"] == "change"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
