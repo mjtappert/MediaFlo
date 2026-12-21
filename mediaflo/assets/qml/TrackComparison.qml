@@ -10,8 +10,8 @@ DialogPage {
     bannerHeadline: dialog.state.headline || ""
     bannerDetails: dialog.state.common || ""
 
-    // An on/off option: the pill switch, with a focus ring so Tab and Space work.
-    component Option: Item {
+    // An on/off option: the pill switch, with a focus ring when reached with Tab, so Tab and Space work.
+    component Option: Control {
         id: option
         property alias label: box.label
         property alias checked: box.checked
@@ -28,13 +28,14 @@ DialogPage {
             anchors.fill: parent
             radius: 6 * theme.corner
             color: "transparent"
-            border.width: option.activeFocus ? 1 : 0
+            border.width: option.visualFocus ? 1 : 0
             border.color: theme.accent
         }
         SettingsToggle {
             id: box
+            activeFocusOnTab: false
             anchors { left: parent.left; leftMargin: 6; right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            onToggled: checked => { option.forceActiveFocus(); option.toggled(checked) }
+            onToggled: checked => { option.forceActiveFocus(Qt.MouseFocusReason); option.toggled(checked) }
         }
         HoverHandler { id: optionHover }
         ToolTip.visible: optionHover.hovered && tip !== ""
