@@ -11,6 +11,7 @@
 - **Look through files while they are written.** Files in the write queue can be selected and their tabs opened to see what is being written. Their controls stay greyed out until the job finishes.
 - **Back after the 1.11.0 redesign.** **Settings → About** shows the TMDB, TheTVDB, and TVmaze logos beside their credits again, and the Tools list marks each program green when it is available and red when it is missing.
 - **"None" in the Subtitles column.** Files with no subtitles show a grey **None** badge again, so an empty cell no longer looks like information that has not loaded yet.
+- **Compare tracks opens without a focus outline.** The first option no longer opens outlined; the outline shows when you move to an option with Tab, and Tab now moves straight from one option to the next.
 
 ## 1.11.2
 
