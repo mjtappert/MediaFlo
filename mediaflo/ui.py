@@ -72,7 +72,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.resize(1250, 850)
         self.settings = QSettings()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
-        self.theme = ThemeController(QApplication.instance(), self.settings, parent=self)
+        self.theme = ThemeController.shared(QApplication.instance(), self.settings)
         self.pool = QThreadPool.globalInstance()
         self.items = []
         self.queue_order = []

@@ -97,6 +97,10 @@ def _apply(button):
     colors = theme_colors()
     role = button.objectName()
     color = colors["accentText"] if role == "primary" else colors["accent"] if role == "emphasis" else colors["text"]
+    drawn = f'{button.property("mediafloIcon")} {color.name()} {colors["muted"].name()}'
+    if button.property("mediafloIconDrawn") == drawn:
+        return
+    button.setProperty("mediafloIconDrawn", drawn)
     button.setIcon(icon(button.property("mediafloIcon"), color, colors["muted"], GAP))
     button.setIconSize(QSize(16 + GAP, 16))
 

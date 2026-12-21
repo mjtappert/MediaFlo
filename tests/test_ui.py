@@ -4459,6 +4459,21 @@ class WindowTests(unittest.TestCase):
                 self.assertLess(bar.tabTextColor(1).alphaF(), 1)
             window.close()
 
+    def test_windows_share_one_theme_that_follows_the_saved_appearance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            windows = []
+            for mode in ("light", "dark"):
+                settings = QSettings(str(Path(directory) / f"{mode}.ini"), QSettings.Format.IniFormat)
+                settings.setValue("appearance", mode)
+                with patch("mediaflo.ui.QSettings", return_value=settings):
+                    windows.append(MainWindow())
+                self.addCleanup(windows[-1].deleteLater)
+            self.assertIs(windows[0].theme, windows[1].theme)
+            self.assertEqual(self.app.palette().color(QPalette.ColorRole.Window).name(), "#17191e")
+            with patch.object(self.app, "setStyleSheet") as restyle:
+                windows[1].theme.reload()
+            restyle.assert_not_called()
+
     def test_select_search_review_and_switch(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "A Movie.mp4"
