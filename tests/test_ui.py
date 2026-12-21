@@ -52,6 +52,21 @@ def delete_leftover_widgets():
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def settings_page(dialog, title):
+    return next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == title)
+
+
+def settings_text(dialog, title="About"):
+    """Every title, label, note, and piece of static text on a Settings page, as QML shows it."""
+    page = settings_page(dialog, title)
+    parts = [page["title"], page["description"]]
+    for card in page["cards"]:
+        parts += [card["title"], card["description"]]
+        for row in card["rows"]:
+            parts += [row["label"], row.get("note", "")] + [item["text"] for item in row["static"]]
+    return " ".join(parts)
+
+
 def accept_top_suggestions(dialog):
     dialog.use_top_suggestions()
     return QDialog.DialogCode.Accepted
@@ -749,7 +764,7 @@ class BatchWorkflowTests(unittest.TestCase):
 
         dialog = SettingsDialog(self.window.settings, "light", self.window.subtitle_options(), self.window)
         self.addCleanup(dialog.deleteLater)
-        browse = next(widget for widget in dialog.findChildren(QPushButton) if widget.text() == "Browse")
+        browse = next(control for control in dialog.settings_bridge.controls.values() if control.text() == "Browse")
         self.assertEqual(dialog.settings_bridge._control(browse)["icon"], "folder")
 
     def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
@@ -1349,11 +1364,10 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([point.x() for point in logo_positions], sorted(point.x() for point in logo_positions))
         # Logos are sized in logical pixels: on a 2× display they stay as small as they are at 1×.
         self.assertTrue(all(item.height() <= 16 for item in logos))
-        hidpi = QPixmap(74, 32)
-        hidpi.setDevicePixelRatio(2)
-        hidpi_label = QLabel()
-        hidpi_label.setPixmap(hidpi)
-        self.assertEqual((bridge._static(hidpi_label)["width"], bridge._static(hidpi_label)["height"]), (37, 16))
+        from mediaflo.settings_view import Picture, Static
+        with patch.object(dialog, "devicePixelRatioF", return_value=2.0):
+            hidpi = bridge._static(Static(picture=Picture("logo", "tmdb", 16)))
+        self.assertEqual(hidpi["height"], 16)
         visible_labels = {item.property("text") for item in find_items(root, "settingsRowLabel") if item.isVisible()}
         self.assertLessEqual({"TMDB API key", "TheTVDB API key"}, visible_labels)
 
@@ -2653,13 +2667,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
                          ["General", "File list", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
                           "Artwork", "Automation", "Undo history", "Keyboard shortcuts", "About"])
-        shortcuts = [label.text() for label in dialog.shortcuts_page.findChildren(QLabel, "keycap")]
+        shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
         toolbar = [self.window.add_button, self.window.search_button, self.window.match_all_button, self.window.remove_button]
         self.assertEqual(len({button.height() or button.minimumHeight() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")
-        self.assertEqual(dialog.tmdb_key.echoMode(), QLineEdit.EchoMode.Password)
+        self.assertTrue(dialog.tmdb_key.password)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Rejected) as execute:
             settings_button.click()
@@ -3226,7 +3240,6 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.detail_case.currentData(), False)
         dialog.detail_case.setCurrentIndex(1)
         dialog.labels.setPlainText("[{audio}]")
-        dialog.labels.moveCursor(QTextCursor.MoveOperation.End)
         dialog.labels.insertPlainText("\n[")
         dialog.detail_button.menu().actions()[6].trigger()
         dialog.labels.insertPlainText("]")
@@ -3797,22 +3810,21 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(self.window.windowIcon().isNull())
         self.assertTrue(Path(self.window.header_view.trail.logo.toLocalFile()).is_file())
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
-        self.assertTrue(any(__version__ in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertTrue(any(editor.toPlainText().strip() and "Release notes unavailable" not in editor.toPlainText() for editor in dialog.findChildren(QTextEdit)))
+        self.assertIn(f"MediaFlo {__version__}", settings_text(dialog))
+        cards = {card["title"]: card for card in settings_page(dialog, "About")["cards"]}
+        notes = cards["What's new"]["rows"][0]["static"][0]["text"]
+        self.assertTrue(notes.strip())
+        self.assertNotIn("Release notes unavailable", notes)
         self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
-        attribution = dialog.findChild(QLabel, "attribution")
-        self.assertIsNotNone(attribution)
-        self.assertIn("FFprobe", attribution.text())
-        self.assertIn("FFmpeg", attribution.text())
-        self.assertTrue(attribution.wordWrap())
-        self.assertIs(dialog.tabs.widget(dialog.tabs.count() - 1).findChild(QLabel, "attribution"), attribution)
+        attribution = next(item["text"] for row in cards["Credits and disclaimer"]["rows"] for item in row["static"] if "FFprobe" in item["text"])
+        self.assertIn("FFmpeg", attribution)
 
     def test_about_credits_each_metadata_source_with_its_logo_and_notice(self):
-        from mediaflo.source_logos import SourceLogo
+        from mediaflo.settings_view import Picture
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.addCleanup(dialog.deleteLater)
-        about = dialog.tabs.widget(dialog.tabs.count() - 1)
-        credits = [label.text() for label in about.findChildren(QLabel, "sourceCredit")]
+        credit_rows = [row for card in settings_page(dialog, "About")["cards"] for row in card["rows"] if row.get("sourceCredit")]
+        credits = [row["static"][0]["text"] for row in credit_rows]
         self.assertEqual(len(credits), 3)
         self.assertIn("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", credits[0])
         self.assertIn("Metadata provided by TheTVDB. Please consider", credits[1])
@@ -3821,15 +3833,12 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("https://www.tvmaze.com", credits[2])
         self.assertIn("CC BY-SA 4.0", credits[2])
         self.assertIn("not affiliated with or endorsed by TVmaze", credits[2])
-        logos = {logo.source: logo for logo in about.findChildren(SourceLogo)}
-        self.assertEqual(set(logos), {"tmdb", "tvdb", "tvmaze"})
-        self.assertFalse(logos["tmdb"].pixmap().isNull())
-        self.assertFalse(logos["tvdb"].pixmap().isNull())
-        self.assertFalse(logos["tvmaze"].pixmap().isNull())
+        self.assertTrue(all(row["labelImage"] for row in credit_rows))
         bridge = dialog.settings_bridge
         about_index = next(index for index, page in enumerate(bridge.state["pages"]) if page["title"] == "About")
         about_card = next(card for card in bridge.state["pages"][about_index]["cards"] if card["title"] == "Metadata sources")
-        self.assertTrue(all(row["sourceCredit"] for row in about_card["rows"]))
+        self.assertEqual([row.get("sourceCredit", False) for row in about_card["rows"]], [True, True, True, False])
+        self.assertIn("not mean that any of these services endorses", about_card["rows"][-1]["static"][0]["text"])
         bridge.selectPage(about_index)
         dialog.show()
         QTest.qWait(50)
@@ -3845,9 +3854,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(len(source_logos), 3)
         self.assertTrue(all(logo.isVisible() and logo.width() > 0 for logo in source_logos))
         # TMDB's terms ask that its logo be less prominent than MediaFlo's own.
-        app_logo = next(label for label in about.findChildren(QLabel) if label.accessibleName() == "MediaFlo logo")
-        tmdb = logos["tmdb"].pixmap()
-        self.assertLess(tmdb.height() / tmdb.devicePixelRatio(), app_logo.pixmap().height() / app_logo.pixmap().devicePixelRatio())
+        header = next(row for card in bridge.state["pages"][about_index]["cards"] for row in card["rows"] if row["staticHeader"])
+        self.assertLess(max(logo.height() for logo in source_logos), header["static"][0]["height"])
 
     def test_about_lists_the_tools_and_explains_a_missing_mkvtoolnix(self):
         from mediaflo.subtitle_cards import LEVEL_COLORS
@@ -3863,11 +3871,11 @@ class BatchWorkflowTests(unittest.TestCase):
                 dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
                 self.addCleanup(dialog.deleteLater)
                 state = f"Found at {found}" if found else "Not installed"
-                text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+                text = settings_text(dialog)
                 self.assertIn("MKVToolNix", text)
                 self.assertIn(state, text)
                 self.assertEqual("tags and cover art are not written" in text, found is None)
-                self.assertIn("mkvtoolnix.download", dialog.findChild(QLabel, "attribution").text())
+                self.assertIn("mkvtoolnix.download", text)
 
                 dialog.settings_bridge.selectPage(dialog.tabs.count() - 1)
                 dialog.show()
@@ -3897,8 +3905,8 @@ class BatchWorkflowTests(unittest.TestCase):
                                                            "created": [], "tags": None, "had_artwork": False, "artwork": None}])
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual((dialog.undo_limit.currentData(), dialog.undo_value.value(), dialog.undo_value.suffix()), ("days", 30, " days"))
-        self.assertTrue(dialog.undo_page.isAncestorOf(dialog.undo_limit))
-        self.assertTrue(any("It holds 5 changes now" in label.text() for label in dialog.undo_page.findChildren(QLabel)))
+        self.assertIn(dialog.undo_limit, [control for card in dialog.undo_page.cards for control in card.controls()])
+        self.assertIn("It holds 5 changes now", settings_text(dialog, "Undo history"))
         dialog.undo_limit.setCurrentIndex(dialog.undo_limit.findData("count"))
         self.assertEqual((dialog.undo_value.value(), dialog.undo_value.suffix()), (100, " changes"))
         dialog.undo_value.setValue(2)
@@ -3921,20 +3929,11 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.dialogs.mkv_tool", return_value="/usr/bin/mkvpropedit"), \
              patch("mediaflo.dialogs.tool_version", side_effect=lambda location, flag: versions[flag]):
             dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
-        text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+        text = settings_text(dialog)
         self.assertEqual(text.count("version 8.1.3 (n8.1.3-1004-g8524289d26-20261129)"), 2)
         self.assertIn("Found at /usr/bin/mkvpropedit</b> · version 103.0", text)
         self.assertNotIn("(v103.0)", text)
         dialog.deleteLater()
-
-    def test_about_attribution_is_readable_at_default_size(self):
-        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
-        dialog.tabs.setCurrentIndex(dialog.tabs.count() - 1)
-        dialog.show()
-        self.app.processEvents()
-        attribution = dialog.findChild(QLabel, "attribution")
-        self.assertGreaterEqual(attribution.height(), attribution.heightForWidth(attribution.width()))
-        dialog.close()
 
     def test_about_attribution_remains_readable_with_large_text(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)

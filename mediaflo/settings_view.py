@@ -1,23 +1,131 @@
-"""Expose the existing Settings dialog controls and behavior to its QML presentation."""
+"""Settings as data for its QML presentation: pages of cards, each row naming the state controls it shows.
+
+The dialog builds pages from SettingsCard rows that hold plain state controls (see state_controls); SettingsBridge turns
+them into the map Settings.qml draws and passes what QML changes back to those controls. No widgets are involved.
+"""
 
 import unicodedata
+from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, Signal, Slot, Qt, QSignalBlocker, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap, QTextCursor
-from PySide6.QtWidgets import (
-    QAbstractButton, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-    QSpinBox, QTextEdit, QWidget,
-)
+from PySide6.QtCore import Property, QObject, Signal, Slot, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 
-from .cards import Card
 from .core import normalized_name
 from .i18n import tr
+from .state_controls import Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .ui_helpers import settings_link_html, settings_page
 
 
 def search_key(text):
     return normalized_name("".join(char for char in unicodedata.normalize("NFD", text)
                                    if not unicodedata.combining(char)))
+
+
+class Static:
+    """Fixed content in a row: text, a picture, or both. `role` tells QML how to style the text."""
+
+    def __init__(self, text="", picture=None, rich=False, role=""):
+        self.text, self.picture, self.rich, self.role = text, picture, rich, role
+
+
+class Picture:
+    """An image drawn for the current theme and screen: a metadata source's logo, a fast-start bolt, or a file."""
+
+    def __init__(self, kind, *args):
+        self.kind, self.args = kind, args
+
+
+class SettingsCard:
+    """A titled group of rows. Each add_* method adds one row of a kind Settings.qml lays out."""
+
+    def __init__(self, title="", description=""):
+        self.title, self.description = title, description
+        self.rows = []
+
+    def _add(self, **row):
+        self.rows.append({"label": "", "note": "", "controls": (), "static": (), **row})
+
+    def add_row(self, label, *controls, note="", static=()):
+        """Controls, with the row's label shown beside a single control, and static text after them."""
+        self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note)
+
+    def add_text(self, *static, label="", note="", label_picture=None):
+        """Text or pictures with no control, such as a hint, an example, or a tool's status."""
+        self._add(kind="static", label=label, static=static, note=note, label_picture=label_picture)
+
+    def add_flow(self, label, pictures, note=""):
+        """Pictures side by side, such as the sources' logos."""
+        self._add(kind="flow", label=label, static=tuple(Static(picture=picture) for picture in pictures), note=note)
+
+    def add_legend(self, label, entries, note=""):
+        """(picture, caption) pairs, one under another."""
+        self._add(kind="legend", label=label, entries=tuple(entries), note=note)
+
+    def add_grid(self, label, entries, note=""):
+        """(name, field, suffix, switch or None) rows of named fields, lined up."""
+        self._add(kind="grid", label=label, entries=tuple(entries), note=note)
+
+    def add_pair(self, key, action):
+        """A keyboard shortcut and what it does."""
+        self._add(kind="pair", label=key, static=(Static(action),))
+
+    def add_credit(self, picture, text):
+        """A source's logo beside the credit it asks for."""
+        self._add(kind="credit", label_picture=picture, static=(Static(text, rich=True, role="sourceCredit"),))
+
+    def add_header(self, picture, static, controls):
+        """A large picture beside a title, text, and controls, as at the top of About."""
+        self._add(kind="header", static=(Static(picture=picture), *static), controls=tuple(controls))
+
+    def controls(self):
+        for row in self.rows:
+            yield from row["controls"]
+            yield from (item for item in row["static"] if isinstance(item, Control))
+            for entry in row.get("entries", ()) if row["kind"] == "grid" else ():
+                yield from (control for control in (entry[1], entry[3]) if control is not None)
+
+
+class SettingsPage:
+    def __init__(self, title, summary, *cards):
+        self.title, self.summary, self.cards = title, summary, cards
+        self.group = ""
+
+
+class PageStack(QObject):
+    """Which page Settings shows, with the part of QStackedWidget's interface the dialog and its callers use."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.pages = []
+        self.index = 0
+
+    def addWidget(self, page):
+        self.pages.append(page)
+
+    def count(self):
+        return len(self.pages)
+
+    def widget(self, index):
+        return self.pages[index] if 0 <= index < len(self.pages) else None
+
+    def indexOf(self, page):
+        return self.pages.index(page) if page in self.pages else -1
+
+    def currentIndex(self):
+        return self.index
+
+    def setCurrentIndex(self, index):
+        if 0 <= index < len(self.pages) and index != self.index:
+            self.index = index
+            self.currentChanged.emit(index)
+
+    def currentWidget(self):
+        return self.widget(self.index)
+
+    def setCurrentWidget(self, page):
+        self.setCurrentIndex(self.indexOf(page))
 
 
 class SettingsBridge(QObject):
@@ -28,26 +136,31 @@ class SettingsBridge(QObject):
         self.dialog = dialog
         self.panel = None
         self.controls = {}
+        self._keys = {}
         self._images = {}
         self._state = {}
-        self._worker_timer = QTimer(self)
-        self._worker_timer.setInterval(300)
-        self._worker_timer.timeout.connect(self._sync_worker)
-        self.sync()
+        # A burst of changes, such as a naming preset filling in every name, is drawn once.
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(0)
+        self._timer.timeout.connect(self.sync)
+        for page in dialog.tabs.pages:
+            for card in page.cards:
+                for control in card.controls():
+                    self._key(control)
+                    control.changed.connect(self._timer.start)
         dialog.tabs.currentChanged.connect(self.sync)
-        for control in self.controls.values():
-            if isinstance(control, QLineEdit):
-                control.textChanged.connect(self.sync)
-            elif isinstance(control, QPlainTextEdit):
-                control.textChanged.connect(self.sync)
-            elif isinstance(control, QComboBox):
-                control.currentIndexChanged.connect(self.sync)
-            elif isinstance(control, QCheckBox):
-                control.toggled.connect(self.sync)
-            elif isinstance(control, QSpinBox):
-                control.valueChanged.connect(self.sync)
+        self.sync()
 
     state = Property("QVariantMap", lambda self: self._state, notify=stateChanged)
+
+    def _key(self, control):
+        key = self._keys.get(control)
+        if key is None:
+            key = f"setting_{control.objectName() or len(self._keys)}"
+            self._keys[control] = key
+            self.controls[key] = control
+        return key
 
     @Slot(str, result="QVariantList")
     def searchSettings(self, query):
@@ -90,271 +203,131 @@ class SettingsBridge(QObject):
                     results.append((rank, {"label": label, "path": path, "page": page_index, "card": card_index}))
         return [result for _, result in sorted(results, key=lambda entry: entry[0])]
 
-    @staticmethod
-    def _supported(widget):
-        return isinstance(widget, (QCheckBox, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QAbstractButton))
-
-    def _control_widgets(self, root):
-        candidates = []
-        if self._supported(root):
-            candidates.append(root)
-        candidates.extend(root.findChildren(QWidget))
-        found = []
-        supported_types = (QCheckBox, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox, QAbstractButton)
-        for widget in candidates:
-            if not isinstance(widget, supported_types) or widget in found:
-                continue
-            ancestor = widget.parentWidget()
-            nested_editor = False
-            while ancestor is not None:
-                if isinstance(ancestor, (QComboBox, QSpinBox)):
-                    nested_editor = True
-                    break
-                if ancestor is root:
-                    break
-                ancestor = ancestor.parentWidget()
-            if not nested_editor:
-                found.append(widget)
-        return found
-
-    def _image(self, widget):
+    def _picture(self, picture):
+        """(address, logical width, logical height) of a picture, drawn for the theme and screen it is shown on."""
+        if picture is None:
+            return "", 0, 0
+        if picture.kind == "file":
+            path, width, height = picture.args
+            return Path(path).as_uri(), width, height
         if self.panel is None:
-            return ""
-        pixmap = widget.pixmap() if isinstance(widget, QLabel) else QPixmap()
-        if pixmap is None or pixmap.isNull():
-            return ""
-        key = str(id(widget))
-        image = pixmap.toImage()
-        previous = self._images.get(key)
-        if previous is not None and previous[1] == image:
-            return previous[0]
-        url = self.panel.images.put(f"settings-{key}", image)
-        self._images[key] = (url, image)
-        return url
+            return "", 0, 0
+        from .source_logos import dark_background, logo_pixmap
+        from .queue_table import bolt_pixmap
 
-    def _control(self, widget, fallback_label=""):
-        key = str(id(widget))
-        self.controls[key] = widget
-        common = {"key": key, "enabled": widget.isEnabled(), "tooltip": widget.toolTip()}
-        if isinstance(widget, QCheckBox):
-            return {
-                **common, "type": "switch", "label": widget.text() or widget.accessibleName() or fallback_label,
-                "value": widget.isChecked(),
-            }
-        if isinstance(widget, QComboBox):
-            return {
-                **common, "type": "select", "value": widget.currentIndex(),
-                "options": [widget.itemText(index) for index in range(widget.count())],
-            }
-        if isinstance(widget, QLineEdit):
-            return {
-                **common, "type": "password" if widget.echoMode() == QLineEdit.EchoMode.Password else "text",
-                "value": widget.text(), "placeholder": widget.placeholderText(),
-                "label": widget.accessibleName() or fallback_label,
-            }
-        if isinstance(widget, QPlainTextEdit):
-            height = widget.minimumHeight() if widget.minimumHeight() else max(80, widget.sizeHint().height())
-            if widget is self.dialog.collections:
-                height = 80
-            return {
-                **common, "type": "textarea", "value": widget.toPlainText(),
-                "placeholder": widget.placeholderText(), "height": height,
-                "label": widget.accessibleName() or fallback_label,
-            }
-        if isinstance(widget, QSpinBox):
-            return {
-                **common, "type": "number", "value": widget.value(), "minimum": widget.minimum(),
-                "maximum": widget.maximum(), "suffix": widget.suffix(), "label": widget.accessibleName() or fallback_label,
-            }
-        if isinstance(widget, QAbstractButton):
-            menu = widget.menu()
+        ratio = self.dialog.devicePixelRatioF() or 1.0
+        dark = dark_background(self.dialog.palette())
+        key = (picture.kind, picture.args, dark, ratio)
+        if key not in self._images:
+            if picture.kind == "logo":
+                source, height = picture.args
+                pixmap = logo_pixmap(source, height, dark, ratio)
+            else:
+                level, size = picture.args
+                pixmap = bolt_pixmap(level, size, ratio)
+            if pixmap is None or pixmap.isNull():
+                self._images[key] = ("", 0, 0)
+            else:
+                size = pixmap.deviceIndependentSize()
+                name = "-".join(map(str, (picture.kind, *picture.args, int(dark), ratio)))
+                self._images[key] = (self.panel.images.put(name, pixmap.toImage()), round(size.width()), round(size.height()))
+        return self._images[key]
+
+    def refresh_pictures(self):
+        """Draw the pictures again when the theme switches between light and dark or the screen's pixels change; the
+        rest of Settings follows the theme in QML."""
+        from .source_logos import dark_background
+
+        if (dark_background(self.dialog.palette()), self.dialog.devicePixelRatioF()) != self._look:
+            self.sync()
+
+    def _control(self, control, fallback_label=""):
+        common = {"key": self._key(control), "enabled": control.isEnabled(), "tooltip": control.toolTip()}
+        if isinstance(control, Switch):
+            return {**common, "type": "switch", "label": control.text() or control.accessibleName() or fallback_label,
+                    "value": control.isChecked()}
+        if isinstance(control, Choice):
+            return {**common, "type": "select", "value": control.currentIndex(),
+                    "options": [control.itemText(index) for index in range(control.count())]}
+        if isinstance(control, TextArea):
+            return {**common, "type": "textarea", "value": control.toPlainText(), "placeholder": control.placeholderText(),
+                    "height": control.height, "label": control.accessibleName() or fallback_label}
+        if isinstance(control, LineEdit):
+            return {**common, "type": "password" if control.password else "text", "value": control.text(),
+                    "placeholder": control.placeholderText(), "label": control.accessibleName() or fallback_label}
+        if isinstance(control, Number):
+            return {**common, "type": "number", "value": control.value(), "minimum": control.minimum(),
+                    "maximum": control.maximum(), "suffix": control.suffix(), "label": control.accessibleName() or fallback_label}
+        if isinstance(control, Button):
+            menu = control.menu()
             if menu is not None:
-                options = []
-                for index, action in enumerate(menu.actions()):
-                    if not action.isSeparator():
-                        options.append({"index": index, "label": action.text().replace("\t", "  ")})
-                return {**common, "type": "menu", "label": widget.text(), "options": options}
-            return {**common, "type": "button", "label": widget.text(), "icon": widget.property("mediafloIcon") or ""}
+                # A menu filled as it opens, such as the labels from Settings → Filenames, is filled now: QML shows
+                # these options when it opens.
+                menu.aboutToShow.emit()
+                options = [{"index": index, "label": action.text().replace("\t", "  ")}
+                           for index, action in enumerate(menu.actions()) if not action.isSeparator()]
+                return {**common, "type": "menu", "label": control.text(), "options": options}
+            return {**common, "type": "button", "label": control.text(), "icon": control.icon}
         return common
 
-    def _static(self, widget):
-        if isinstance(widget, QLabel):
-            pixmap = widget.pixmap()
-            # QML sizes in logical pixels; a HiDPI pixmap's width() is in device pixels and would draw it too large.
-            size = pixmap.deviceIndependentSize() if pixmap and not pixmap.isNull() else None
-            return {"text": widget.text(), "image": self._image(widget),
-                    "width": round(size.width()) if size else 0,
-                    "height": round(size.height()) if size else 0,
-                    "rich": widget.textFormat() == Qt.TextFormat.RichText,
-                    "role": widget.objectName()}
-        if isinstance(widget, QTextEdit):
-            return {"text": widget.toHtml(), "image": "", "width": 0, "height": 0,
-                    "rich": True, "role": "richText"}
-        return None
+    def _static(self, item):
+        if isinstance(item, Label):
+            return {"text": item.text(), "image": "", "width": 0, "height": 0, "rich": item.rich, "role": item.role}
+        image, width, height = self._picture(item.picture)
+        return {"text": item.text, "image": image, "width": width, "height": height, "rich": item.rich, "role": item.role}
 
-    def _static_items(self, content):
-        if isinstance(content, (QLabel, QTextEdit)):
-            candidates = [content]
-        else:
-            candidates = content.findChildren(QWidget)
-        static = []
-        for widget in candidates:
-            if not isinstance(widget, (QLabel, QTextEdit)):
-                continue
-            ancestor = widget.parentWidget()
-            inside_control = False
-            while ancestor is not None and ancestor is not content:
-                if isinstance(ancestor, (QAbstractButton, QComboBox, QLineEdit, QPlainTextEdit, QSpinBox)):
-                    inside_control = True
-                    break
-                ancestor = ancestor.parentWidget()
-            if inside_control or getattr(widget, "box", None) is not None:
-                continue
-            value = self._static(widget)
-            if value and (value["text"] or value["image"]):
-                static.append(value)
-        return static
+    def _row(self, row):
+        kind = row["kind"]
+        label_image = self._picture(row.get("label_picture"))[0]
+        static = [self._static(item) for item in row["static"]]
+        result = {"label": row["label"], "labelImage": label_image, "controls": [], "static": static, "gridRows": [],
+                  "staticFirst": False, "staticFlow": False, "staticHeader": False, "pair": False}
+        if row["note"]:
+            result["note"] = row["note"]
+            result["noteLink"] = settings_link_html(row["note"])
+        if kind == "controls":
+            controls = row["controls"]
+            entries = [self._control(control, row["label"] if len(controls) == 1 else "") for control in controls]
+            types = [entry["type"] for entry in entries]
+            # A lone switch says what it does itself; other single controls, and a choice with its number or a field
+            # with its button, sit under the row's label.
+            if not ((len(entries) == 1 and types[0] != "switch") or types in (["select", "number"], ["text", "button"])):
+                result["label"] = ""
+            result["controls"] = entries
+        elif kind == "static":
+            result["staticFirst"] = any(value["image"] for value in static)
+        elif kind == "flow":
+            result["staticFlow"] = True
+        elif kind == "legend":
+            result["legendRows"] = [{"image": self._picture(picture)[0], "text": text} for picture, text in row["entries"]]
+        elif kind == "grid":
+            result["gridRows"] = [{"label": name, "suffix": suffix, "field": self._control(field),
+                                   "toggle": self._control(toggle) if toggle is not None else None}
+                                  for name, field, suffix, toggle in row["entries"]]
+        elif kind == "pair":
+            result["pair"] = True
+        elif kind == "credit":
+            result["sourceCredit"] = True
+        elif kind == "header":
+            result["staticHeader"] = True
+            result["controls"] = [self._control(control) for control in row["controls"]]
+        return result
 
     def _card(self, card):
-        grid = card.grid
-        heading = ""
-        description = ""
-        for index in range(grid.count()):
-            widget = grid.itemAt(index).widget()
-            if isinstance(widget, QLabel) and widget.objectName() == "cardTitle":
-                heading = widget.text()
-            elif isinstance(widget, QLabel) and widget.objectName() == "hint" and not description:
-                row, _, _, _ = grid.getItemPosition(index)
-                if row == 1 or not heading:
-                    description = widget.text()
-
-        rows = []
-        for row_index in range(grid.rowCount()):
-            left_item = grid.itemAtPosition(row_index, 0)
-            right_item = grid.itemAtPosition(row_index, 1)
-            left = left_item.widget() if left_item else None
-            right = right_item.widget() if right_item else None
-            if left is None and right is None:
-                continue
-            if left is right:
-                content, label_widget = left, None
-            else:
-                content, label_widget = right, left
-            if isinstance(content, QLabel) and content.objectName() in ("cardTitle", "hint"):
-                if content.objectName() == "hint":
-                    for target in reversed(rows):
-                        if target.get("controls") or target.get("static") or target.get("gridRows"):
-                            target["note"] = content.text()
-                            target["noteLink"] = settings_link_html(content.text())
-                            break
-                continue
-            if content is None:
-                continue
-
-            label = label_widget.text() if isinstance(label_widget, QLabel) else ""
-            if isinstance(label_widget, QLabel) and label_widget.pixmap() and not label_widget.pixmap().isNull():
-                label_image = self._image(label_widget)
-            else:
-                label_image = ""
-            content_layout = content.layout() if isinstance(content, QWidget) else None
-            if isinstance(content_layout, QGridLayout):
-                grid_rows = []
-                legend_rows = []
-                for content_row in range(content_layout.rowCount()):
-                    cells = [
-                        content_layout.itemAtPosition(content_row, column).widget()
-                        for column in range(content_layout.columnCount())
-                        if content_layout.itemAtPosition(content_row, column) is not None
-                    ]
-                    field = next((widget for widget in cells if isinstance(widget, QLineEdit)), None)
-                    labels = [widget for widget in cells if isinstance(widget, QLabel)]
-                    if field is None:
-                        if len(cells) == len(labels) == 2:
-                            icon, caption = labels
-                            pixmap = icon.pixmap()
-                            if pixmap and not pixmap.isNull() and caption.text():
-                                legend_rows.append({"image": self._image(icon), "text": caption.text()})
-                        continue
-                    field_data = self._control(field)
-                    name = next((widget.text() for widget in labels if widget.objectName() != "hint"), "")
-                    suffix = next((widget.text() for widget in labels if widget.objectName() == "hint"), "")
-                    toggle = next((widget for widget in cells if isinstance(widget, QCheckBox)), None)
-                    grid_rows.append({"label": name, "suffix": suffix, "field": field_data,
-                                      "toggle": self._control(toggle) if toggle is not None else None})
-                if grid_rows:
-                    rows.append({"label": label, "labelImage": label_image, "controls": [],
-                                 "static": [], "gridRows": grid_rows,
-                                 "staticFirst": False, "staticFlow": False,
-                                 "staticHeader": False, "pair": False})
-                    continue
-                if legend_rows and len(legend_rows) == content_layout.rowCount():
-                    rows.append({"label": label, "labelImage": label_image, "controls": [],
-                                 "static": [], "gridRows": [], "legendRows": legend_rows,
-                                 "staticFirst": False, "staticFlow": False,
-                                 "staticHeader": False, "pair": False})
-                    continue
-            controls = self._control_widgets(content)
-            static = self._static_items(content)
-            entries = []
-            if controls:
-                for control in controls:
-                    fallback = label if len(controls) == 1 else ""
-                    entries.append(self._control(control, fallback))
-                static_flow = (bool(static) and all(value["image"] and not value["text"] for value in static)
-                               and isinstance(content.layout(), QHBoxLayout))
-                static_header = (bool(static) and bool(controls) and bool(static[0]["image"])
-                                 and isinstance(content.layout(), QHBoxLayout))
-                static_first = any(value["image"] for value in static) and not (static_flow or static_header)
-                show_row_label = ((len(entries) == 1 and entries[0]["type"] != "switch")
-                                  or [entry["type"] for entry in entries] in (["select", "number"], ["text", "button"]))
-                rows.append({"label": label if show_row_label else "",
-                             "labelImage": label_image, "controls": entries, "static": static,
-                             "gridRows": [],
-                             "staticFirst": static_first, "staticFlow": static_flow,
-                             "staticHeader": static_header, "pair": False})
-            else:
-                if static or label:
-                    static_flow = (bool(static) and all(value["image"] and not value["text"] for value in static)
-                                   and isinstance(content.layout(), QHBoxLayout))
-                    pair = isinstance(label_widget, QLabel) and label_widget.objectName() == "keycap" and len(static) == 1
-                    source_credit = bool(label_image and not label and len(static) == 1
-                                         and static[0]["role"] == "sourceCredit")
-                    rows.append({"label": label,
-                                 "labelImage": label_image, "controls": [],
-                                 "static": static,
-                                 "gridRows": [],
-                                 "staticFirst": any(value["image"] for value in static) and not static_flow,
-                                 "sourceCredit": source_credit,
-                                 "staticFlow": static_flow, "staticHeader": False, "pair": pair})
-        return {"title": heading, "description": description, "descriptionLink": settings_link_html(description), "rows": rows}
+        return {"title": card.title, "description": card.description, "descriptionLink": settings_link_html(card.description),
+                "rows": [self._row(row) for row in card.rows]}
 
     def sync(self, *_args):
-        pages = []
-        self.controls.clear()
-        for index in range(self.dialog.tabs.count()):
-            body = self.dialog.tabs.widget(index)
-            layout = body.layout()
-            title = self.dialog.page_titles[body]
-            description = ""
-            cards = []
-            for position in range(layout.count()):
-                widget = layout.itemAt(position).widget()
-                if isinstance(widget, QLabel) and widget.objectName() == "pageTitle":
-                    title = widget.text()
-                elif isinstance(widget, QLabel) and widget.objectName() == "hint" and not description:
-                    description = widget.text()
-                elif isinstance(widget, Card):
-                    cards.append(self._card(widget))
-            pages.append({"title": title, "description": description, "cards": cards, "group": self.dialog.page_groups[body]})
+        from .source_logos import dark_background
+
+        self._timer.stop()
+        self._look = (dark_background(self.dialog.palette()), self.dialog.devicePixelRatioF())
+        pages = [{"title": page.title, "description": page.summary, "cards": [self._card(card) for card in page.cards],
+                  "group": page.group} for page in self.dialog.tabs.pages]
         self._state = {"pages": pages, "page": self.dialog.tabs.currentIndex(),
                        "search": tr("Search settings"), "results": tr("Search results"),
                        "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}
         self.stateChanged.emit()
-
-    def _sync_worker(self):
-        if self.dialog.library_worker is None:
-            self._worker_timer.stop()
-        self.sync()
 
     @Slot(str)
     def openLink(self, link):
@@ -367,54 +340,44 @@ class SettingsBridge(QObject):
 
     @Slot(int)
     def selectPage(self, index):
-        if 0 <= index < self.dialog.tabs.count():
-            self.dialog.tabs.setCurrentIndex(index)
+        self.dialog.tabs.setCurrentIndex(index)
 
     @Slot(str, str)
     def setText(self, key, value):
         control = self.controls.get(key)
-        if isinstance(control, QLineEdit):
+        if isinstance(control, LineEdit):
             if control is self.dialog.movie_template or control is self.dialog.tv_template:
                 self.dialog.template_target = control
-            if control in self.dialog.art_name_boxes.values() and control.text() != value:
-                with QSignalBlocker(control):
-                    control.setText(value)
-                self.dialog.art_name_edited()
-                self.sync()
-            else:
-                control.setText(value)
-        elif isinstance(control, QPlainTextEdit):
-            if control.toPlainText() != value:
-                control.setPlainText(value)
-                control.moveCursor(QTextCursor.MoveOperation.End)
+            control.edit(value)
+        self.sync()
 
     @Slot(str, bool)
     def setChecked(self, key, value):
         control = self.controls.get(key)
-        if isinstance(control, QCheckBox):
+        if isinstance(control, Switch):
             control.setChecked(value)
+        self.sync()
 
     @Slot(str, int)
     def setIndex(self, key, index):
         control = self.controls.get(key)
-        if isinstance(control, QComboBox):
+        if isinstance(control, Choice):
             control.setCurrentIndex(index)
-        elif isinstance(control, QSpinBox):
+        elif isinstance(control, Number):
             control.setValue(index)
+        self.sync()
 
     @Slot(str)
     def click(self, key):
         control = self.controls.get(key)
-        if isinstance(control, QAbstractButton):
+        if isinstance(control, (Button, Switch)):
             control.click()
-        if control is self.dialog.reread_button and self.dialog.library_worker is not None:
-            self._worker_timer.start()
         self.sync()
 
     @Slot(str, int)
     def triggerMenu(self, key, index):
         control = self.controls.get(key)
-        if isinstance(control, QAbstractButton) and control.menu() is not None:
+        if isinstance(control, Button) and control.menu() is not None:
             actions = control.menu().actions()
             if 0 <= index < len(actions) and not actions[index].isSeparator():
                 actions[index].trigger()

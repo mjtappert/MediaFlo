@@ -172,22 +172,3 @@ def dialog_shell(dialog, title, summary=""):
     bar_layout.setSpacing(8)
     outer.addWidget(bar)
     return layout, bar_layout
-
-
-def page(title, summary, *cards):
-    """A Settings page's backing controls; QML supplies its scrolling and layout."""
-    body = QWidget()
-    body.setObjectName("page")
-    layout = QVBoxLayout(body)
-    layout.setContentsMargins(26, 20, 26, 22)
-    layout.setSpacing(14)
-    if title:
-        heading = QLabel(title)
-        heading.setObjectName("pageTitle")
-        layout.addWidget(heading)
-    if summary:
-        layout.addWidget(hint(summary))
-    for card in cards:
-        layout.addWidget(card)
-    layout.addStretch()
-    return body, layout
