@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTextEdit, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QStatusBar, QTableWidget, QTextEdit, QToolButton, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -1897,7 +1897,7 @@ class BatchWorkflowTests(unittest.TestCase):
         bridge.sync()
         self.assertEqual(bridge.state["message"], "Matched 2 files.")
         self.assertEqual((bridge.state["move"]["visible"], bridge.state["move"]["text"]), (True, "Move to Library"))
-        self.assertFalse(self.window.statusBar().isVisible())
+        self.assertEqual(self.window.findChildren(QStatusBar), [])
         bridge.setMoveFiles(False)
         self.assertFalse(self.window.move_files.isChecked())
         bridge.sync()
@@ -4790,7 +4790,11 @@ class WindowTests(unittest.TestCase):
                         other_refresh.assert_not_called()
                         self.assertEqual(dialog.appearance.currentData(), "dark")
                         for panel in (dialog.settings_view, window.queue_view, other_window.queue_view):
-                            self.assertEqual(panel.rootContext().contextProperty("theme")["window"].name(), "#17191e")
+                            self.assertIs(panel.rootContext().contextProperty("theme"), panel.theme)
+                            self.assertEqual(panel.theme.target["window"].name(), "#17191e")
+                        # Every panel shares one theme, which crossfades to the new colors.
+                        QTest.qWait(window.queue_view.theme.DURATION + 150)
+                        self.assertEqual(window.queue_view.theme.property("window").name(), "#17191e")
                         self.assertIn("background: #17191e", self.app.styleSheet())
                         self.assertEqual(settings.value("appearance"), "light")
                         if action == "cancel":
@@ -4812,7 +4816,8 @@ class WindowTests(unittest.TestCase):
                     mode, color = ("dark", "#17191e") if action == "save" else ("light", "#f1f3f6")
                     self.assertEqual(QSettings(path, QSettings.Format.IniFormat).value("appearance"), mode)
                     self.assertEqual(window.theme.mode, mode)
-                    self.assertEqual(other_window.queue_view.rootContext().contextProperty("theme")["window"].name(), color)
+                    QTest.qWait(other_window.queue_view.theme.DURATION + 150)
+                    self.assertEqual(other_window.queue_view.theme.property("window").name(), color)
                     self.assertIn(f"background: {color}", self.app.styleSheet())
 
     def test_select_search_review_and_switch(self):

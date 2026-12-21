@@ -394,8 +394,6 @@ class ThemeController(QObject):
             QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
-            QFrame#card QLabel#example, QLabel#example {{ font-family: monospace; background: {field}; border-radius: 6px; padding: 6px 9px; }}
-            QFrame#card QLabel#example[problem="true"] {{ color: #d64541; }}
             QFrame#dialogBar {{ border-top: 1px solid {border}; }}
             QMenu {{ background: {field}; border: 1px solid {border}; border-radius: 9px; padding: 6px; }}
             QToolTip {{ background: {raised}; color: {foreground.name()}; border: 1px solid {line}; border-radius: 8px;
@@ -407,8 +405,6 @@ class ThemeController(QObject):
             QMenu::indicator {{ width: 16px; height: 16px; left: 8px; }}
             QMenu::indicator:checked {{ image: url({tick}); }}
             QMenu::right-arrow {{ image: url({right}); width: 12px; height: 12px; right: 8px; }}
-            QFrame#card QLabel#keycap {{ font-family: monospace; font-weight: 600; background: {field}; border: 1px solid {border};
-                                         border-bottom-width: 2px; border-radius: 5px; padding: 2px 8px; }}
             QToolButton#icon {{ padding: 0; border: 0; border-radius: 5px; min-width: 26px; min-height: 26px; }}
             QToolButton#icon:hover {{ background: {mix(background, foreground, 0.14).name()}; }}
             QToolButton#keep {{ padding: 3px 10px; border-radius: 10px; }}
@@ -416,10 +412,8 @@ class ThemeController(QObject):
             QFrame#dialogBar QLabel {{ background: transparent; }}
             QListWidget#matchFiles::item, QListWidget#matchCandidates::item, QListWidget#artworkOptions::item {{ padding: 8px 10px; min-height: 24px; }}
             QListWidget#matchFiles, QListWidget#matchCandidates {{ padding: 4px; }}
-            QLabel#appTitle {{ font-size: 24px; font-weight: 700; }}
-            QLabel#subtitle, QLabel#hint, QLabel#attribution {{ color: {muted}; }}
+            QLabel#subtitle, QLabel#hint {{ color: {muted}; }}
             QLabel#fieldNote {{ color: {muted}; font-size: 12px; }}
-            QLabel#sectionTitle {{ font-size: 15px; font-weight: 600; }}
             QLabel#artworkPreview {{ background: {background.name()}; border: 1px solid {border};
                                      border-radius: 6px; color: {muted}; }}
             QListWidget#artworkOptions::item {{ padding: 7px; border-bottom: 1px solid {border}; }}

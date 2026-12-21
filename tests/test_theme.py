@@ -10,12 +10,13 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
 
 from mediaflo import theme as theme_module
-from mediaflo.quick import theme_colors
-from mediaflo.theme import CORNERS, ThemeController, read_omarchy_colors
+from mediaflo.quick import Theme, theme_colors
+from mediaflo.theme import CORNERS, ThemeController, make_palette, read_omarchy_colors
 
 
 class ThemeTests(unittest.TestCase):
@@ -89,3 +90,25 @@ class ThemeTests(unittest.TestCase):
                 CORNERS["scale"] = 1.0
                 controller.deleteLater()
                 self.app.processEvents()
+
+    def test_qml_colors_crossfade_to_a_new_theme_while_a_window_shows(self):
+        self.addCleanup(QApplication.setPalette, QApplication.palette())
+        theme = Theme.shared()
+        window = QWidget()
+        window.show()
+        self.addCleanup(window.close)
+        QApplication.setPalette(make_palette(QColor("#000000"), QColor("#ffffff"), QColor("#3366ff")))
+        theme.follow_palette()
+        QTest.qWait(theme.DURATION + 150)
+        self.assertEqual(theme.property("window").name(), "#000000")
+
+        QApplication.setPalette(make_palette(QColor("#ffffff"), QColor("#000000"), QColor("#3366ff")))
+        theme.follow_palette()
+        self.assertEqual(theme.target["window"].name(), "#ffffff")
+        self.assertEqual(theme.property("window").name(), "#000000")
+        self.assertFalse(theme.property("dark"))
+        QTest.qWait(theme.DURATION // 2)
+        self.assertLess(0, theme.property("window").lightness())
+        self.assertLess(theme.property("window").lightness(), 255)
+        QTest.qWait(theme.DURATION + 150)
+        self.assertEqual(theme.property("window").name(), "#ffffff")
