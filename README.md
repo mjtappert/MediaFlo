@@ -30,7 +30,7 @@ Use **Add plugins** in the top-right corner to choose a trusted local plugin fol
 
 [![MediaFlo header with the Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
-The same spot becomes the plugin launcher. During an encode, its menu can reopen the plugin window, pause or resume the encode, or stop it. The example below uses a generic encoder plugin.
+The same spot becomes the plugin launcher. During an action, its menu can reopen the plugin window, pause or resume the action, or stop it. The example below uses a generic encoder plugin.
 
 [![Example Encoder menu in the MediaFlo header, with Open, Pause, and Stop actions](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
