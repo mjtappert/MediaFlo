@@ -29,6 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
+from .plugins import load_plugins
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1425,6 +1426,16 @@ class SettingsDialog(QDialog):
         finished.add_row("", self.remove_finished, note=tr("Files with warnings or failures stay in the list. Undo adds files back."))
         self.file_list_page = SettingsPage(tr("File list"), tr("What the list holds when MediaFlo opens, and after files are applied."), opening, finished)
 
+        plugins = SettingsCard(tr("Local plugins"))
+        self.plugin_enabled = Switch(tr("Enable local plugins"), settings.value("plugins/enabled", False, type=bool))
+        self.plugin_folder = LineEdit(settings.value("plugins/folder", "", type=str), tr("Folder containing plugin.json"))
+        browse_plugin = Button(tr("Browse"), icon="folder")
+        browse_plugin.clicked.connect(self.browse_plugin_folder)
+        plugins.add_row("", self.plugin_enabled, note=tr("Only enable plugins you trust. Plugins run inside MediaFlo."))
+        plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
+                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders."))
+        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins)
+
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
         self.output_directory = LineEdit(settings.value("output/directory", "", type=str), tr("Original folder (default)"))
@@ -1769,9 +1780,9 @@ class SettingsDialog(QDialog):
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
                       "artwork": self.artwork_page, "automation": self.automation_page, "undo": self.undo_page,
-                      "shortcuts": self.shortcuts_page, "about": about_page}
+                      "plugins": self.plugins_page, "shortcuts": self.shortcuts_page, "about": about_page}
         for group, members in (
-                (tr("App"), (general_page, self.file_list_page)),
+                (tr("App"), (general_page, self.file_list_page, self.plugins_page)),
                 (tr("Media workflow"), (metadata_page, self.filenames_page, self.output_page, self.subtitle_page, self.artwork_page)),
                 (tr("Automation & history"), (self.automation_page, self.undo_page)),
                 (tr("Help"), (self.shortcuts_page, about_page))):
@@ -1851,6 +1862,14 @@ class SettingsDialog(QDialog):
             self.output_directory.setFocus()
             QMessageBox.warning(self, tr("Invalid save location"), tr("Choose an existing folder by its full path."))
             return
+        if self.plugin_enabled.isChecked():
+            folder = self.plugin_folder.text().strip()
+            try:
+                load_plugins(folder)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.tabs.setCurrentWidget(self.plugins_page)
+                QMessageBox.warning(self, tr("Could not load plugin"), str(error))
+                return
         for box in (self.movie_folders, self.tv_folders):
             problem = folder_template_error(box.text().strip())
             if problem:
@@ -2019,6 +2038,11 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
         if directory:
             self.scan_folder.setText(directory)
+
+    def browse_plugin_folder(self):
+        directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())
+        if directory:
+            self.plugin_folder.setText(directory)
 
     def undo_limit_changed(self, *_args):
         """Show the limit for the chosen kind, with its own range and unit; each kind keeps its own value."""

@@ -1,0 +1,203 @@
+# MediaFlo plugin authoring instructions
+
+Give your coding agent a link to this guide. If it reads an `AGENTS.md` file
+automatically, add the link to that file in your plugin repository. For example:
+
+> Build a MediaFlo plugin that [describe the task]. Follow the MediaFlo plugin
+> authoring guide at [link]. Start with its manifest and QML panel, and verify
+> the plugin in MediaFlo at its minimum dialog size.
+
+These instructions apply to MediaFlo builds that include **Settings → Plugins**.
+
+## What to build
+
+- Build a Qt Quick panel, not a standalone application. Use a root `Item` and
+  let MediaFlo provide the dialog, theme, and window sizing.
+- Keep the plugin in its own folder. Put `plugin.json` and the entry `.qml`
+  file directly in that folder. Keep any additional QML and assets local to
+  the plugin; do not reference absolute paths into a MediaFlo checkout.
+- API 1 loads QML and does not discover Python entry points or give plugins
+  arbitrary new backend capabilities. If a feature needs a host operation
+  that isn't exposed, propose a host API addition rather than depending on
+  private Python or QML internals.
+- Plugins are trusted local code and are not sandboxed. Document any local
+  files, services, or capabilities the plugin uses. Do not silently change
+  source media or settings.
+
+For example, save this as `plugin.json` next to `Example.qml`:
+
+```json
+{
+  "api": 1,
+  "id": "example-panel",
+  "name": "Example Panel",
+  "entry": "Example.qml"
+}
+```
+
+Save the manifest as UTF-8. Use an ID that starts with a lowercase ASCII
+letter and contains only lowercase ASCII letters, digits, or hyphens. IDs
+must be unique within the configured folder. Use a display name of 1–24
+characters after trimming whitespace. In
+**Settings → Plugins**, select either one plugin folder or a folder of
+immediate plugin subfolders, enable plugins, and save. A single plugin gets
+its own launcher; multiple plugins appear in the **Plugins** menu.
+An optional `version` string (up to 32 characters, e.g. `"0.1.0"`) identifies
+your plugin release independently of the MediaFlo version and manifest API.
+
+## Match the interface
+
+| Area | Follow MediaFlo's pattern |
+| --- | --- |
+| Theme | Bind to the host's live `theme` values. Use `theme.window` for the canvas, `theme.panel` for cards, `theme.raised` for hover surfaces, `theme.border` for outlines, `theme.text` for labels, and `theme.muted` for supporting text. Use `theme.accent` with `theme.accentText` for the primary action, and scale corner radii with `theme.corner`. Avoid hard-coded light or dark colors. |
+| Layout | Start with about 16 px outer margins, 12–16 px card padding, and 8 px between related controls. Use `ColumnLayout`, `RowLayout`, or `GridLayout` and allow labels and paths to wrap or elide. Prefer one column at narrow widths. |
+| Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
+| Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
+| Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
+| Workflow | Keep the main action, cancel button, and job status easy to find. Separate dense tasks with tabs or cards. Label settings as per-file or queue-wide. Show previews where useful and make destructive or irreversible actions explicit. |
+
+Use `qsTr()` for user-facing text. Provide readable empty, busy, and error
+states, and keep the layout stable while the user is typing or scrolling.
+Don't rely on color alone to convey status. Prefer built-in accessibility
+semantics over manually drawn controls.
+
+### Tabs, controls, and previews
+
+- Keep branding small: a themed icon, the plugin name, and at most a short
+  optional tagline. Leave a small gap and a theme-colored divider between
+  fixed tabs and the scrollable pane so content does not touch the tabs.
+- Group related settings by task. For example, put format and playback in
+  one column and encoder and quality in another, then stack them at narrow
+  widths. Cap dropdown widths rather than stretching them across the window;
+  start with roughly 13 px field labels and 14 px dropdown values and options.
+- For checkboxes, keep `CheckBox` semantics and style the indicator like
+  MediaFlo: an 18 px rounded square, accent fill with a contrasting checkmark
+  when selected, and a distinct keyboard focus outline. Align dependent fields
+  under the option label. Use switches for feature-level on/off settings.
+- For a short sequence of previews, center one full frame with a small peek
+  at adjacent frames. Use previous/next arrows instead of a horizontal
+  scrollbar, preserve the image aspect ratio, and show a count or timestamp.
+  Keep file navigation separate from preview navigation.
+- Keep actions that apply to every tab (such as saving defaults) outside the
+  scrollable content. Prefer a compact footer with a divider, status text,
+  and Start or active-job controls over a second large titled card. For progress, use
+  `MediaProgressBar` from `MediaFlo.PluginControls 1.0`, not a stock Qt
+  `ProgressBar`. Set its range and value for known progress, use `indeterminate`
+  only when the total is unknown, and provide an accessible name.
+- Label settings **Entire queue** or **Selected file** next to the controls.
+  Make inherited options explicit (for example **Use queue codec**) and say
+  what the save-defaults action does not save. Do not copy track selections
+  between sources by track number.
+- For queue rows, match MediaFlo: tint selected rows, mark the current row
+  with a short, centered 3 px accent, and leave a 14 px leading gutter before
+  the text. For bulk edits, show the selection count and offer **Select all**;
+  do not apply edits to unselected rows.
+
+## Minimal panel
+
+Save this as `Example.qml`. It uses the host theme and shared scrolling
+without importing private MediaFlo QML files.
+
+```qml
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import MediaFlo.PluginControls 1.0
+
+Item {
+    implicitWidth: 790
+    implicitHeight: 560
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 10
+
+        Label {
+            text: qsTr("Example Panel")
+            color: theme.text
+            font.pixelSize: 22
+            font.bold: true
+        }
+
+        Flickable {
+            id: view
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: card.height
+            ScrollBar.vertical: MediaScrollBar {}
+            FastWheel { flickable: view }
+
+            Frame {
+                id: card
+                width: view.width - 16
+                padding: 14
+                background: Rectangle {
+                    color: theme.panel
+                    border.color: theme.border
+                    radius: 12 * theme.corner
+                }
+                contentItem: Label {
+                    text: qsTr("Put the plugin's main task here.")
+                    color: theme.muted
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        Button {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("Close")
+            onClicked: dialog.close_dialog()
+        }
+    }
+}
+```
+
+The host provides `theme`, `icons`, and `dialog` as context objects. API 1
+panels also receive the `transcoder` context object. Use it only for supported
+media operations: for example, `pickFiles()`, `pickFolder()`, and
+`chooseOutput()` open native pickers, while `transcoder.state` reports queued
+inputs, output, busy status, and progress. See [transcode.py](../../mediaflo/transcode.py)
+for the exposed slots and state in the target host version. Media output
+intended for Automation goes in an eligible watched folder; publish completed
+files only and leave sources untouched. Ask before replacing an existing
+output, default to keeping it, and reject duplicate targets in the same queue.
+
+Plugin dialogs are modeless so users can keep working in MediaFlo. The main
+window automatically shows host-managed scan and encode progress in a
+compact pill at the left of the footer status line, opposite Automation,
+and marks the plugin launcher as
+active. Plugins do not need to register a separate progress reporter. Keep
+plugin work independent of other queues; show the current file and batch
+position when available. With no enabled plugin, the host shows an **Add
+plugins** shortcut in the launcher area.
+Closing a plugin window with queued inputs or active work hides it. Reopening
+from the launcher restores the same window and queue within the MediaFlo
+session. Keep scan cancellation and encode stopping separate from closing the
+window. The host launcher offers **Open**, **Pause encoding** / **Resume encoding**,
+and **Stop encoding** during an active encode. In the panel, use
+`pauseEncoding()`, `resumeEncoding()`, and `stopEncoding()`, with `encoding`,
+`canPause`, `paused`, and `stopping` from `transcoder.state` controlling availability.
+Use the shared `pause`, `play`, and `stop` icons on these controls.
+Stop discards the partial output but keeps completed outputs and the unfinished
+queue. Use
+`transcoder.clearQueue()` for an explicit **Clear encode queue** action:
+it asks for confirmation, leaves files untouched, and returns `true` only
+when the queue was cleared.
+
+## Verify before shipping
+
+- Open the plugin inside the MediaFlo build you intend to support. The
+  `MediaFlo.PluginControls` module and context objects are supplied by the
+  host; a standalone QML viewer is not an integration test.
+- Check the dialog at its minimum size (480 × 320), at a normal desktop
+  size, and in light and dark themes. Check live theme changes, long paths,
+  keyboard focus, and wheel and scrollbar behavior.
+- Exercise the real primary action, errors, cancel behavior, and reopening.
+  Keep file scanning or other slow work off the UI thread, and never present
+  failed work as successful.
+- Run Qt tests with `QT_QPA_PLATFORM=offscreen` when testing without a display.

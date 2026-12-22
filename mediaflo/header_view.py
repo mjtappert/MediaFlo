@@ -78,6 +78,10 @@ class StepTrail(QObject):
     def title(self):
         return tr("MediaFlo")
 
+    @Property(str, constant=True)
+    def tagline(self):
+        return tr("Less mess. More movies.")
+
     @Property(QUrl, constant=True)
     def logo(self):
         return QUrl.fromLocalFile(str(Path(__file__).with_name("assets") / "mediaflo.svg"))

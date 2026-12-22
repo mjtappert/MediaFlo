@@ -1,40 +1,54 @@
 import QtQuick
+import QtQuick.Layouts
 
 // The move switch, the collection, and Apply; beneath them the status line: the latest message, the progress of a
 // task, automation, the write queue, and a summary of the list. `footerBridge.state` mirrors the window's own widgets.
 Item {
     id: root
-    implicitHeight: 70
+    implicitHeight: 70 + activity.height
     readonly property var s: footerBridge.state
 
     // A small rounded button in the status line.
     component Chip: Rectangle {
         id: chip
         property var info: ({})
+        property var progress: ({})
         property string label: info.text || ""
+        readonly property real barWidth: progress.visible ? Math.min(64, Math.max(0, width - 95)) : 0
         signal clicked()
         signal hovered(bool inside)
         visible: !!info.visible
         enabled: info.enabled !== false
-        implicitWidth: Math.min(chipText.implicitWidth + 20, 360)
+        implicitWidth: Math.min(chipText.implicitWidth + (progress.visible ? 92 : 20), 360)
         implicitHeight: 22
         radius: theme.corner > 0 ? 11 : 2
         color: chipMouse.containsMouse && enabled ? theme.raised : theme.panel
         border.width: 1
-        border.color: theme.border
+        border.color: activeFocus ? theme.accent : theme.border
         opacity: enabled ? 1 : 0.55
         Accessible.role: Accessible.Button
         Accessible.name: label
         Accessible.description: info.tip || ""
+        Accessible.onPressAction: clicked()
+        Keys.onSpacePressed: clicked()
+        Keys.onReturnPressed: clicked()
         Behavior on color { ColorAnimation { duration: 120 } }
         Text {
             id: chipText
-            anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+            anchors { fill: parent; leftMargin: 10; rightMargin: chip.barWidth > 0 ? chip.barWidth + 18 : 10 }
             verticalAlignment: Text.AlignVCenter
             text: chip.label
             elide: Text.ElideRight
             color: theme.text
             font.pixelSize: 11
+        }
+        MediaProgressBar {
+            objectName: chip.progress.objectName || ""
+            anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            width: chip.barWidth
+            visible: width > 0
+            value: chip.progress.value || 0
+            indeterminate: !!chip.progress.busy
         }
         MouseArea {
             id: chipMouse
@@ -49,40 +63,38 @@ Item {
     }
 
     // A slim bar; one with no known length runs a highlight back and forth.
-    component Bar: Rectangle {
+    component Bar: MediaProgressBar {
         id: bar
         property var info: ({})
-        signal hovered(bool inside)
+        signal pointed(bool inside)
         signal clicked()
         visible: !!info.visible
-        implicitHeight: 6
-        radius: 3
-        color: Qt.rgba(theme.muted.r, theme.muted.g, theme.muted.b, 0.25)
-        Rectangle {
-            id: fill
-            height: parent.height
-            radius: 3 * theme.corner
-            color: theme.accent
-            width: bar.info.busy ? parent.width * 0.3 : parent.width * (bar.info.value || 0)
-            Behavior on width { enabled: !bar.info.busy; NumberAnimation { duration: 180 } }
-            SequentialAnimation on x {
-                running: !!bar.info.busy && bar.visible
-                loops: Animation.Infinite
-                onRunningChanged: if (!running) fill.x = 0
-                NumberAnimation { from: 0; to: bar.width * 0.7; duration: 900; easing.type: Easing.InOutQuad }
-                NumberAnimation { from: bar.width * 0.7; to: 0; duration: 900; easing.type: Easing.InOutQuad }
-            }
-        }
+        value: bar.info.value || 0
+        indeterminate: !!bar.info.busy
         MouseArea {
             id: barMouse
             // A taller target than the bar itself.
             anchors { fill: parent; topMargin: -8; bottomMargin: -8 }
             hoverEnabled: true
-            onContainsMouseChanged: bar.hovered(containsMouse)
+            onContainsMouseChanged: bar.pointed(containsMouse)
             onClicked: bar.clicked()
         }
         property bool tipped: true
-        onHovered: (inside) => { if (tipped) root.hoverTip(bar, inside, info.tip || "") }
+        onPointed: (inside) => { if (tipped) root.hoverTip(bar, inside, info.tip || "") }
+    }
+
+    component ActivityRow: Rectangle {
+        default property alias controls: row.data
+        width: activity.width
+        height: 28
+        radius: 6 * theme.corner
+        color: theme.panel
+        border.color: theme.border
+        RowLayout {
+            id: row
+            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+            spacing: 8
+        }
     }
 
     // Tooltips are the window's own, as a tooltip drawn in QML could not rise above this short panel.
@@ -178,66 +190,116 @@ Item {
         opacity: 0.6
     }
 
-    Item {
-        anchors { left: parent.left; right: parent.right; top: rule.bottom; bottom: parent.bottom }
+    RowLayout {
+        id: status
+        anchors { left: parent.left; right: parent.right; top: rule.bottom }
+        height: 25
+        spacing: 8
+
+        Repeater {
+            model: (root.s.plugins || []).length
+            Chip {
+                id: pluginPill
+                objectName: "pluginProgressPill"
+                activeFocusOnTab: true
+                required property int index
+                readonly property var job: (root.s.plugins || [])[index] || ({})
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: status.width * 0.45 / Math.max(1, (root.s.plugins || []).length)
+                info: ({visible: job.visible, text: job.title ? job.title + " · " + job.detail : "", tip: job.tip})
+                progress: job
+                onClicked: {
+                    var r = root.rect(pluginPill)
+                    footerBridge.openPlugins(r[0], r[1], r[2], r[3])
+                }
+            }
+        }
 
         Text {
             objectName: "statusMessage"
-            anchors { left: parent.left; right: status.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: root.s.message || ""
             elide: Text.ElideRight
             color: theme.muted
             font.pixelSize: 12
         }
 
-        Row {
-            id: status
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            spacing: 10
-            Bar {
-                objectName: "taskProgress"
-                width: 160
-                anchors.verticalCenter: parent.verticalCenter
-                info: root.s.progress || ({})
+        Chip {
+            objectName: "automationChip"
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: status.width * 0.36
+            info: root.s.automation || ({})
+            progress: Object.assign({objectName: "automationProgress"}, root.s.automationProgress)
+            onClicked: footerBridge.showAutomation()
+        }
+        Text {
+            objectName: "summary"
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: status.width * 0.30
+            visible: text !== ""
+            text: root.s.summary || ""
+            elide: Text.ElideRight
+            color: theme.muted
+            font.pixelSize: 12
+        }
+    }
+
+    Flickable {
+        id: activity
+        anchors { left: parent.left; right: parent.right; top: status.bottom }
+        height: Math.min(lanes.implicitHeight, 128)
+        contentWidth: width
+        contentHeight: lanes.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        FastWheel { flickable: activity; enabled: activity.contentHeight > activity.height }
+
+        Column {
+            id: lanes
+            spacing: 4
+
+            ActivityRow {
+                visible: !!root.s.progress?.visible || !!root.s.cancel?.visible
+                Text {
+                    Layout.fillWidth: true
+                    text: root.s.taskLabel || ""
+                    color: theme.text
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                }
+                Bar {
+                    objectName: "taskProgress"
+                    Layout.preferredWidth: 120
+                    info: root.s.progress || ({})
+                }
+                Chip {
+                    objectName: "cancelChip"
+                    info: root.s.cancel || ({})
+                    onClicked: footerBridge.cancel()
+                }
             }
-            Chip {
-                objectName: "cancelChip"
-                anchors.verticalCenter: parent.verticalCenter
-                info: root.s.cancel || ({})
-                onClicked: footerBridge.cancel()
-            }
-            Chip {
-                objectName: "automationChip"
-                anchors.verticalCenter: parent.verticalCenter
-                info: root.s.automation || ({})
-                onClicked: footerBridge.showAutomation()
-            }
-            Bar {
-                id: jobsBar
-                objectName: "jobsProgress"
-                width: 120
-                anchors.verticalCenter: parent.verticalCenter
-                info: root.s.jobsProgress || ({})
-                // The queue's card shows the details, so no tooltip here.
-                tipped: false
-                onHovered: (inside) => root.hoverJobs(inside, jobsChip)
-                onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
-            }
-            Chip {
-                id: jobsChip
-                objectName: "jobsChip"
-                anchors.verticalCenter: parent.verticalCenter
-                info: root.s.jobs || ({})
-                tipped: false
-                onHovered: (inside) => root.hoverJobs(inside, jobsChip)
-                onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
-            }
-            Text {
-                objectName: "summary"
-                text: root.s.summary || ""
-                color: theme.muted
-                font.pixelSize: 12
-                anchors.verticalCenter: parent.verticalCenter
+
+            ActivityRow {
+                visible: !!root.s.jobs && root.s.jobs.visible
+                Chip {
+                    id: jobsChip
+                    objectName: "jobsChip"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    info: root.s.jobs || ({})
+                    tipped: false
+                    onHovered: (inside) => root.hoverJobs(inside, jobsChip)
+                    onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
+                }
+                Bar {
+                    objectName: "jobsProgress"
+                    Layout.preferredWidth: 120
+                    info: root.s.jobsProgress || ({})
+                    tipped: false
+                    onPointed: (inside) => root.hoverJobs(inside, jobsChip)
+                    onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
+                }
             }
         }
     }

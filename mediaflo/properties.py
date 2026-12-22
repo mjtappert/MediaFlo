@@ -32,11 +32,14 @@ def tool_version(executable, flag="-version"):
     return (match.group(2), match.group(1)) if match else ("", "")
 
 
-def probe_media(path):
+def probe_media(path, *, chapters=False):
     executable = ffprobe_executable()
     if not executable:
         raise RuntimeError("FFprobe is unavailable for this system. Install FFmpeg or restore MediaFlo's bundled files.")
-    command = [executable, "-v", "error", "-show_format", "-show_streams", "-of", "json", "-i", str(Path(path).absolute())]
+    command = [executable, "-v", "error", "-show_format", "-show_streams"]
+    if chapters:
+        command.append("-show_chapters")
+    command += ["-of", "json", "-i", str(Path(path).absolute())]
     try:
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)

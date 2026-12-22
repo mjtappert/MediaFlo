@@ -26,29 +26,65 @@ ApplicationWindow {
         anchors.bottomMargin: 10
         spacing: 10
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
-            enabled: !window.busy
+            columns: width < header.compactWidth + headerActions.implicitWidth + columnSpacing ? 1 : 2
+            columnSpacing: 8
+            rowSpacing: 4
             AppHeader {
+                id: header
                 objectName: "appHeader"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
+                enabled: !window.busy
                 Accessible.name: (s.words || {}).title || ""
             }
-            DialogButton {
-                objectName: "undoButton"
-                text: (s.words || {}).undo || ""
-                iconName: "undo"
-                tip: (s.words || {}).undoTip || ""
-                onClicked: shell.undo()
-            }
-            DialogButton {
-                objectName: "settingsButton"
-                text: (s.words || {}).settings || ""
-                iconName: "settings"
-                tip: (s.words || {}).settingsTip || ""
-                onClicked: shell.settings()
+            RowLayout {
+                id: headerActions
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+
+                DialogButton {
+                    id: pluginButton
+                    objectName: "pluginButton"
+                    readonly property bool hasPlugins: !!window.s.pluginName
+                    chip: !hasPlugins
+                    enabled: hasPlugins || !window.busy
+                    text: hasPlugins ? window.s.pluginName : (window.s.pluginSetupLabel || "")
+                    iconName: hasPlugins ? "" : "add"
+                    emphasis: hasPlugins && !!window.s.pluginActive
+                    tip: hasPlugins ? (emphasis ? window.s.pluginActivityTip : "") : (window.s.pluginSetupTip || "")
+                    Accessible.description: tip
+                    Rectangle {
+                        objectName: "pluginActivityDot"
+                        anchors { top: parent.top; right: parent.right; margins: 4 }
+                        width: 6
+                        height: width
+                        radius: width / 2
+                        color: theme.accent
+                        visible: pluginButton.emphasis
+                    }
+                    onClicked: {
+                        const point = mapToItem(window.contentItem, 0, height + 2)
+                        shell.openPlugin(point.x, point.y)
+                    }
+                }
+                DialogButton {
+                    objectName: "undoButton"
+                    enabled: !window.busy
+                    text: (s.words || {}).undo || ""
+                    iconName: "undo"
+                    tip: (s.words || {}).undoTip || ""
+                    onClicked: shell.undo()
+                }
+                DialogButton {
+                    objectName: "settingsButton"
+                    enabled: !window.busy
+                    text: (s.words || {}).settings || ""
+                    iconName: "settings"
+                    tip: (s.words || {}).settingsTip || ""
+                    onClicked: shell.settings()
+                }
             }
         }
 
@@ -166,7 +202,6 @@ ApplicationWindow {
         AppFooter {
             objectName: "appFooter"
             Layout.fillWidth: true
-            Layout.preferredHeight: 70
         }
     }
 

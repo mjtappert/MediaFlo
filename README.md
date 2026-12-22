@@ -24,6 +24,20 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 [Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, and automation. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
 
+### Plugins in the main window
+
+Use **Add plugins** in the top-right corner to choose a trusted local plugin folder.
+
+[![MediaFlo header with the Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
+
+The same spot becomes the plugin launcher. During an encode, its menu can reopen the plugin window, pause or resume the encode, or stop it. The example below uses a generic encoder plugin.
+
+[![Example Encoder menu in the MediaFlo header, with Open, Pause, and Stop actions](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
+
+The progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it to open the plugin menu.
+
+[![Example Encoder progress at the bottom left of the MediaFlo window, opposite Automation](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
+
 ## Install and run
 
 Get the file for your operating system from the [latest release downloads](https://github.com/mjtappert/MediaFlo/releases/latest). The Windows installer, macOS disk image, and Linux AppImage, `.deb`, and `.rpm` include Python, FFmpeg, and FFprobe. Open the instructions for your system below.
@@ -107,6 +121,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 - [User guide](docs/user-guide.md) — settings, matching, naming, artwork, subtitles, and undo.
 - [Command line](docs/user-guide.md#command-line) and [automation](docs/user-guide.md#automation) — batch jobs, watch folders, and headless setup.
+- **Local plugins:** Click **Add plugins** in the top bar (or go to Settings → Plugins) to enable a trusted folder containing `plugin.json` or several plugin subfolders. Enabled plugins appear in that same spot. To create a plugin, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md).
 - [Development and packaging](docs/development.md) — local builds, releases, and tests.
 - [Full change history](mediaflo/CHANGELOG.md)
 

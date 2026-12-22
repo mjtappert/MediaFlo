@@ -29,7 +29,7 @@ jobs:
       - name: Install the build tools and MediaFlo's dependencies
         run: |
           pacman -Syu --noconfirm --needed git github-cli desktop-file-utils pacman-contrib \
-            ffmpeg hicolor-icon-theme pyside6 python python-keyring python-mutagen python-pyspellchecker python-requests qt6-svg qt6-wayland
+            ffmpeg hicolor-icon-theme pyside6 python python-keyring python-mutagen python-psutil python-pyspellchecker python-requests qt6-svg qt6-wayland
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
