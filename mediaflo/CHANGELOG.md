@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.12.1
+
+- **Updates install with the tray on.** Installing an update now closes MediaFlo fully, even when automation keeps it in the tray, so the installer actually runs.
+
 ## 1.12.0
 
 - **The move to QML is complete.** The whole window, toolbar and menus included, is now QML, and the underlying work is wrapped up.

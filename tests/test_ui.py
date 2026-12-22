@@ -343,10 +343,13 @@ class QueueLayoutTests(unittest.TestCase):
                 window.refresh()
                 window.show()
                 window.resize(1200, 650)
-                self.app.processEvents()
-
                 files = window.queue_view.root.findChild(QQuickItem, "files")
-                self.assertGreaterEqual(files.height(), 4 * window.queue_view.root.property("rowHeight"))
+                row_height = window.queue_view.root.property("rowHeight")
+                deadline = time.monotonic() + 2
+                while (files.height() < 4 * row_height or files.property("contentHeight") <= files.height()) and time.monotonic() < deadline:
+                    QTest.qWait(20)
+
+                self.assertGreaterEqual(files.height(), 4 * row_height)
                 self.assertGreater(files.property("contentHeight"), files.height())
                 scrollbar = window.queue_view.root.findChild(QQuickItem, "queueScrollbar")
                 self.assertIsNotNone(scrollbar)

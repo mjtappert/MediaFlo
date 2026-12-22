@@ -499,14 +499,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             return
         if path.suffix in (".deb", ".rpm"):
             if QMessageBox.question(None, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
-                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close_for_update():
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
                     command = "sudo apt install" if path.suffix == ".deb" else "sudo dnf install"
                     QMessageBox.warning(None, tr("Update downloaded"), tr("No program could open the package. Install it from a terminal with:\n\n{v0}").format(v0=f"{command} {shlex.quote(str(path))}"))
             return
         if sys.platform == "darwin":
             if QMessageBox.question(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
-                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close_for_update():
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
             return
         if QMessageBox.question(None, tr("Update downloaded"),
@@ -514,7 +514,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
             return
-        if not self.close():
+        if not self.close_for_update():
             return
         started, _process = QProcess.startDetached(str(path), [])
         if not started:
@@ -540,8 +540,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QMessageBox.warning(None, tr("Update downloaded"), tr("{v0} could not be replaced: {v1}\n\nThe new version is at:\n{v2}").format(
                 v0=current, v1=error.strerror or error, v2=staged if staged.exists() else path))
             return
-        if self.close():
+        if self.close_for_update():
             QProcess.startDetached(str(current), [])
+
+    def close_for_update(self):
+        """Close MediaFlo so an update can replace it: for real, even when the tray would keep it running."""
+        self.quitting = True
+        if not self.close():
+            self.quitting = False
+            return False
+        if self.tray is not None:
+            QApplication.instance().quit()
+        return True
 
     def update_downloaded(self, path):
         QMessageBox.information(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
