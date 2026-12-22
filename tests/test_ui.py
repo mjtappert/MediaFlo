@@ -1680,7 +1680,7 @@ class BatchWorkflowTests(unittest.TestCase):
                         name = dialog.findChild(QLineEdit, "fileNameEdit")
                         if name is not None:
                             name.setText(str(path))
-                            selected.extend(map(Path, dialog.selectedFiles()))
+                            selected.extend(Path(name).resolve() for name in dialog.selectedFiles())
                             dialog.accept()
                         if dialog.isVisible():
                             dialog.reject()
@@ -1688,11 +1688,11 @@ class BatchWorkflowTests(unittest.TestCase):
                 with patch("mediaflo.pickers.QFileDialog", WidgetPicker), patch("mediaflo.ui.read_existing"):
                     QTimer.singleShot(0, accept)
                     action()
-                    self.assertEqual(selected, [path])
                     wait_for_scan(self.window)
+                    self.assertEqual(selected, [path.resolve()])
                 self.assertTrue(self.window.quick_window.isVisible())
                 self.assertGreater(self.window.queue_view.root.width(), 0)
-        self.assertEqual({item.path for item in self.window.items}, {video, episode})
+        self.assertEqual({item.path.resolve() for item in self.window.items}, {video.resolve(), episode.resolve()})
 
     def wait_until_idle(self, window):
         end = time.time() + 20
