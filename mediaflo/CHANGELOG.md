@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.12.3
+
+- Multiline Settings fields keep keyboard focus while typing. Editing settings, including artwork naming toggles, no longer jumps the page back to the top.
+- Long subtitle filenames, rename previews, and controls wrap inside the right-hand subtitle cards.
+
 ## 1.12.2
 
 - **Hotfix: Add Files and Scan Folder work again.** Fixed a window ownership bug that could leave MediaFlo stuck on “Scanning…” after closing a picker.

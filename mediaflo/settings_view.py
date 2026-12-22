@@ -324,10 +324,11 @@ class SettingsBridge(QObject):
         self._look = (dark_background(self.dialog.palette()), self.dialog.devicePixelRatioF())
         pages = [{"title": page.title, "description": page.summary, "cards": [self._card(card) for card in page.cards],
                   "group": page.group} for page in self.dialog.tabs.pages]
-        self._state = {"pages": pages, "page": self.dialog.tabs.currentIndex(),
-                       "search": tr("Search settings"), "results": tr("Search results"),
-                       "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}
-        self.stateChanged.emit()
+        state = {"pages": pages, "page": self.dialog.tabs.currentIndex(), "search": tr("Search settings"), "results": tr("Search results"),
+                 "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}
+        if state != self._state:
+            self._state = state
+            self.stateChanged.emit()
 
     @Slot(str)
     def openLink(self, link):

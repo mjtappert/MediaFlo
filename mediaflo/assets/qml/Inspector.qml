@@ -893,9 +893,18 @@ Item {
                 model: root.ui.subtitles.rows
                 delegate: InspectorCard {
                     required property var modelData
+                    objectName: "linkedSubtitleCard"
                     width: parent.width
                     title: modelData.name
-                    Text { width: parent.width; text: modelData.badge + "  ·  " + modelData.outcome; color: theme[modelData.level] || theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                    titleWrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    Text {
+                        objectName: "subtitleRenameOutcome"
+                        width: parent.width
+                        text: modelData.badge + "  ·  " + modelData.outcome
+                        color: theme[modelData.level] || theme.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    }
                     Repeater {
                         model: modelData.notes
                         delegate: Text {
@@ -904,21 +913,33 @@ Item {
                             text: modelData.text
                             color: modelData.level ? theme[modelData.level] : theme.muted
                             font.pixelSize: 11
-                            wrapMode: Text.WordWrap
+                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         }
                     }
-                    RowLayout {
+                    Flow {
+                        objectName: "subtitleEditors"
                         width: parent.width
-                        Text { text: qsTr("Language"); color: theme.muted; font.pixelSize: 11 }
-                        InspectorTextField {
-                            Layout.preferredWidth: 90
-                            text: modelData.language
-                            placeholder: modelData.detected || "—"
-                            enabled: root.ui.enabled
-                            onAccepted: value => review.changeSubtitle(modelData.index, "language", value)
+                        spacing: 6
+                        Row {
+                            id: subtitleLanguage
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Language")
+                                color: theme.muted
+                                font.pixelSize: 11
+                            }
+                            InspectorTextField {
+                                width: 90
+                                text: modelData.language
+                                placeholder: modelData.detected || "—"
+                                enabled: root.ui.enabled
+                                onAccepted: value => review.changeSubtitle(modelData.index, "language", value)
+                            }
                         }
                         InspectorSwitch {
                             objectName: "subtitleCaptionsSwitch"
+                            height: subtitleLanguage.height
                             label: qsTr("CC/SDH")
                             checked: modelData.captions
                             enabled: root.ui.enabled
@@ -926,28 +947,36 @@ Item {
                         }
                         InspectorSwitch {
                             objectName: "subtitleForcedSwitch"
+                            height: subtitleLanguage.height
                             label: qsTr("Forced")
                             checked: modelData.forced
                             enabled: root.ui.enabled
                             onToggled: checked => review.changeSubtitle(modelData.index, "forced", String(checked))
                         }
                         InspectorButton {
+                            objectName: "subtitleResetName"
+                            width: Math.min(implicitWidth, parent.width)
+                            height: subtitleLanguage.height
                             visible: modelData.manual
                             label: qsTr("Use the name")
                             enabled: root.ui.enabled
                             onClicked: review.changeSubtitle(modelData.index, "reset", "")
                         }
                     }
-                    RowLayout {
+                    Flow {
+                        objectName: "subtitleProblemActions"
                         width: parent.width
+                        spacing: 6
                         visible: modelData.problem
                         InspectorButton {
+                            width: Math.min(implicitWidth, parent.width)
                             visible: modelData.canExclude
                             label: modelData.excludeLabel
                             enabled: root.ui.enabled
                             onClicked: review.excludeSubtitle(modelData.index)
                         }
                         InspectorButton {
+                            width: Math.min(implicitWidth, parent.width)
                             label: modelData.trashLabel
                             enabled: root.ui.enabled
                             onClicked: review.trashSubtitle(modelData.index)
