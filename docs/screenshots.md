@@ -10,6 +10,10 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Match review:** Compare posters, descriptions, and title matches from each provider. [Match review in light mode](screenshots/match-review-light.png) · [Match review in dark mode](screenshots/match-review-dark.png)
 - **Episode order:** Match DVD or absolute numbering using the orders available for each show. [Episode order in light mode](screenshots/episode-order-light.png) · [Episode order in dark mode](screenshots/episode-order-dark.png)
 
+## Local plugins
+
+- **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open the [active encoder menu](screenshots/plugins-controls.png), and follow [plugin progress in the footer](screenshots/plugins-progress.png).
+
 ## Subtitles and tracks
 
 - **Subtitles tab:** Review each linked subtitle and adjust its language, CC/SDH, or forced flag. [Subtitles tab in light mode](screenshots/subtitles-tab-light.png) · [Subtitles tab in dark mode](screenshots/subtitles-tab-dark.png)
