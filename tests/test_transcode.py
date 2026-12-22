@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QProcess, QSettings, Qt
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -19,10 +20,101 @@ from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
 from mediaflo.properties import ffprobe_executable, probe_media
-from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, parse_chapter_text, select_encoder, video_depth, watched_output
+from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output
+from mediaflo.workers import TaskControl, WorkerSignals
 
 
 class PluginTests(unittest.TestCase):
+    def test_plugin_full_screen_toggles_and_escape_restores_the_window(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                dialog.resize(640, 480)
+                dialog.show()
+                app.processEvents()
+                normal_size = dialog.size()
+                dialog.toggleFullScreen()
+                self.assertTrue(dialog.isFullScreen())
+                self.assertTrue(dialog.state["fullScreen"])
+                QTest.keyClick(dialog, Qt.Key.Key_Escape)
+                app.processEvents()
+                self.assertFalse(dialog.state["fullScreen"])
+                self.assertTrue(dialog.isVisible())
+                self.assertEqual(dialog.size(), normal_size)
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_plugin_qml_initial_size_is_used_and_fits_the_screen(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            for dimensions in ("implicitWidth: 620; implicitHeight: 420", "implicitWidth: 10000; implicitHeight: 10000"):
+                with self.subTest(dimensions=dimensions):
+                    entry.write_text(f"import QtQuick\nItem {{ {dimensions} }}", encoding="utf-8")
+                    dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+                    try:
+                        available = dialog.screen().availableGeometry()
+                        self.assertEqual(dialog.width(), min(int(dialog.view.root.implicitWidth()), available.width()))
+                        self.assertEqual(dialog.height(), min(int(dialog.view.root.implicitHeight()), available.height()))
+                    finally:
+                        dialog.close_for_shutdown()
+                        dialog.deleteLater()
+                        app.processEvents()
+
+    def test_preview_frames_are_reused_per_queued_file(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            frame = root / "frame.png"
+            image = QImage(4, 4, QImage.Format.Format_RGB32)
+            image.fill(0)
+            self.assertTrue(image.save(str(frame)))
+            frames = [("00:00:00.000", frame.read_bytes())]
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                dialog.set_state(inputs=[{"path": path} for path in ("first", "second", "third")])
+                with patch("mediaflo.transcode.Worker.start") as start:
+                    dialog.previewFile("first")
+                    dialog.preview_worker.signals.finished.emit(frames)
+                    first = dialog.previews
+                    dialog.previewFile("second")
+                    self.assertEqual(dialog.previews, [])
+                    dialog.preview_worker.signals.finished.emit(frames)
+                    second = dialog.previews
+                    self.assertNotEqual(first, second)
+                    dialog.previewFile("third")
+                    worker = dialog.preview_worker
+                    dialog.previewFile("first")
+                    self.assertEqual(dialog.previews, first)
+                    self.assertTrue(worker.control.cancelled)
+                    worker.signals.finished.emit(frames)
+                    dialog.previewFile("second")
+                    self.assertEqual(dialog.previews, second)
+                    self.assertEqual(dialog.state["previewStatus"], "")
+                    self.assertEqual(start.call_count, 3)
+
+                    dialog.remove(0)
+                    self.assertNotIn(first[0]["source"].rsplit("/", 1)[-1], dialog.view.images.images)
+                    self.assertEqual(dialog.previews, second)
+                    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                        self.assertTrue(dialog.clearQueue())
+                    self.assertEqual(dialog.previews, [])
+                    self.assertEqual(dialog.view.images.images, {})
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_clear_queue_requires_idle_confirmation_and_keeps_source_files(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:
@@ -93,6 +185,68 @@ class PluginTests(unittest.TestCase):
                 dialog.deleteLater()
                 app.processEvents()
 
+    def test_user_presets_rename_and_delete_without_changing_defaults(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            plugin = Plugin("Video Example", entry, "video-example")
+            path = str(root / "test.ini")
+            options = asdict(Encoding("mkv", "hevc", 29, 1080, "copy-best", False, "software", subtitle_mode="forced"))
+            dialog = TranscoderDialog(plugin, QSettings(path, QSettings.Format.IniFormat))
+            try:
+                dialog.set_state(inputs=[{"path": "source.mkv"}])
+                self.assertTrue(dialog.saveUserPreset(" Archive ", options))
+                self.assertFalse(dialog.saveUserPreset("archive", {**options, "quality": 12}))
+                self.assertIn("already exists", dialog.state["presetNotice"])
+                self.assertTrue(dialog.renameUserPreset("Archive", "Film archive"))
+                self.assertEqual(dialog.state["userPresets"], {"Film archive": options})
+                self.assertEqual(dialog.state["defaults"], {})
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+            reopened = TranscoderDialog(plugin, QSettings(path, QSettings.Format.IniFormat))
+            try:
+                self.assertEqual(reopened.state["userPresets"], {"Film archive": options})
+                self.assertEqual(reopened.state["inputs"], [])
+                self.assertTrue(reopened.deleteUserPreset("Film archive"))
+                self.assertEqual(QSettings(path, QSettings.Format.IniFormat).value(reopened.presets_key), {})
+                self.assertEqual(reopened.state["defaults"], {})
+            finally:
+                reopened.close_for_shutdown()
+                reopened.deleteLater()
+                app.processEvents()
+
+    def test_import_preset_validates_the_file_and_never_replaces_a_name(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            source = root / "preset.json"
+            options = asdict(Encoding("mp4", "h264", 22, 720, "aac", False, "software"))
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                with patch("mediaflo.transcode.pickers.file", return_value=str(source)):
+                    source.write_text("{", encoding="utf-8")
+                    self.assertFalse(dialog.importUserPreset())
+                    self.assertIn("not valid", dialog.state["presetNotice"])
+                    source.write_text(json.dumps({"version": 1, "name": "Small", "encoding": options}), encoding="utf-8")
+                    self.assertTrue(dialog.importUserPreset())
+                    source.write_text(json.dumps({"version": 1, "name": "small",
+                                                  "encoding": {**options, "quality": 30}}), encoding="utf-8")
+                    self.assertFalse(dialog.importUserPreset())
+                    self.assertIn("already exists", dialog.state["presetNotice"])
+                self.assertEqual(dialog.state["userPresets"], {"Small": options})
+                self.assertEqual(dialog.state["defaults"], {})
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_manifest_loads_only_an_entry_inside_the_plugin_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -105,13 +259,17 @@ class PluginTests(unittest.TestCase):
             config.write_text(json.dumps(manifest), encoding="utf-8")
             self.assertEqual(load_plugin(plugin).entry, entry.resolve())
             self.assertEqual(load_plugin(plugin).version, "0.1.0")
+            self.assertEqual(load_plugin(plugin).icon, "")
             other = root / "other"
             other.mkdir()
             (other / entry.name).touch()
             (other / "plugin.json").write_text(json.dumps({**manifest, "id": "second", "name": "Second"}), encoding="utf-8")
             self.assertEqual([item.identifier for item in load_plugins(root)], ["second", "video-example"])
             (root / "Outside.qml").touch()
-            for change in (dict(entry="../Outside.qml"), dict(api=2)):
+            config.write_text(json.dumps({**manifest, "updates": "someone/example-plugin"}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).updates, "someone/example-plugin")
+            for change in (dict(entry="../Outside.qml"), dict(api=2), dict(icon="unknown-icon"), dict(icon=[]),
+                           dict(updates="https://github.com/someone/example-plugin"), dict(updates=1)):
                 config.write_text(json.dumps({**manifest, **change}), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     load_plugin(plugin)
@@ -190,14 +348,18 @@ class PluginTests(unittest.TestCase):
             {"index": 2, "codec_name": "dts", "profile": "DTS-HD MA", "channels": 6},
             {"index": 3, "codec_name": "aac", "profile": "LC", "channels": 8},
         ])
-        encoding = Encoding("mkv", "hevc", 20, 0, "copy-best", False, "software", frame_rate="cfr", preset="slow")
-        args = encode_args(row, "output.part", encoding, "libx265", "yuv420p")
-        self.assertEqual([args[index + 1] for index, value in enumerate(args) if value == "-map"], ["0:0", "0:2"])
-        self.assertEqual(args[args.index("-c:a") + 1], "copy")
-        self.assertEqual(args[args.index("-r") + 1], "24000/1001")
-        self.assertNotIn("-bsf:a", args)
-        with self.assertRaisesRegex(ValueError, "Use MKV"):
-            encode_args(row, "output.part", Encoding("mp4", "hevc", 20, 0, "copy-best", False, "software"),
+        for container in ("mkv", "mp4"):
+            with self.subTest(container=container):
+                encoding = Encoding(container, "hevc", 20, 0, "copy-best", False, "software",
+                                    frame_rate="cfr", preset="slow")
+                args = encode_args(row, "output.part", encoding, "libx265", "yuv420p")
+                self.assertEqual([args[index + 1] for index, value in enumerate(args) if value == "-map"], ["0:0", "0:2"])
+                self.assertEqual(args[args.index("-c:a") + 1], "copy")
+                self.assertEqual(args[args.index("-r") + 1], "24000/1001")
+                self.assertNotIn("-bsf:a", args)
+        truehd = dict(row, audio=[{"index": 1, "codec_name": "truehd", "channels": 8}])
+        with self.assertRaisesRegex(ValueError, "Use MKV to pass through TrueHD"):
+            encode_args(truehd, "output.part", Encoding("mp4", "hevc", 20, 0, "copy-best", False, "software"),
                         "libx265", "yuv420p")
 
     def test_queue_audio_languages_filter_before_ranking_but_not_manual_tracks(self):
@@ -262,6 +424,62 @@ class PluginTests(unittest.TestCase):
             Encoding("mkv", "h264", 25, 0, "copy-best", False, "software", level="5.3")
 
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_forced_subtitle_selection_and_manual_flags_survive_encoding(self):
+        app = QApplication.instance() or QApplication([])
+        executable, encoder, pixel = select_encoder("h264", "software")
+        ffmpeg = ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, captions, entry = (root / name for name in ("source.mkv", "lines.srt", "Test.qml"))
+            captions.write_text("1\n00:00:00,000 --> 00:00:00,800\nA line\n", encoding="utf-8")
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=5:duration=1",
+                            "-i", str(captions), "-map", "0:v", "-map", "1:s", "-map", "1:s", "-c:v", "ffv1",
+                            "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=fra",
+                            "-disposition:s:0", "default", "-disposition:s:1", "forced", str(source)],
+                           check=True, capture_output=True, timeout=30)
+            rows, errors = scan_inputs([source], TaskControl(WorkerSignals()))
+            self.assertEqual(errors, [])
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                dialog.set_state(inputs=rows)
+                self.assertEqual(len(rows[0]["subtitleTracks"]), 2)
+
+                def encode(container, mode):
+                    encoding = Encoding(container, "h264", 25, 0, "copy-best", False, "software", subtitle_mode=mode)
+                    output = root / f"output.{container}"
+                    result = subprocess.run([executable, *encode_args(dialog.state["inputs"][0], output, encoding, encoder, pixel)],
+                                            capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+                    tracks = [stream for stream in probe_media(output)["streams"] if stream["codec_type"] == "subtitle"]
+                    self.assertEqual(dialog.outputSummary(0, asdict(encoding))["subtitles"], len(tracks))
+                    return tracks
+
+                (forced,) = encode("mkv", "forced")
+                self.assertEqual(forced["tags"]["language"], "fra")
+                self.assertEqual(forced["disposition"]["forced"], 1)
+
+                dialog.chooseSubtitleTracks(0, True, "none")
+                dialog.setSubtitleTrack(0, rows[0]["subtitleTracks"][0]["index"], True, True, True)
+                (manual,) = encode("mkv", "none")
+                self.assertEqual(manual["tags"]["language"], "eng")
+                self.assertEqual((manual["disposition"]["default"], manual["disposition"]["forced"]), (1, 1))
+                (mp4,) = encode("mp4", "none")
+                self.assertEqual((mp4["codec_name"], mp4["tags"]["language"]), ("mov_text", "eng"))
+
+                dialog.chooseSubtitleTracks(0, False, "none")
+                bitmap = {**rows[0]["subtitleTracks"][0], "codec_name": "hdmv_pgs_subtitle"}
+                dialog.set_state(inputs=[{**rows[0], "subtitleTracks": [bitmap]}])
+                encoding = Encoding("mp4", "h264", 25, 0, "copy-best", False, "software", subtitle_mode="copy")
+                self.assertIn("Choose MKV", dialog.outputSummary(0, asdict(encoding))["subtitleError"])
+                with self.assertRaisesRegex(ValueError, "Choose MKV"):
+                    encode_args(dialog.state["inputs"][0], root / "invalid.mp4", encoding, encoder, pixel)
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
     def test_mixed_audio_codecs_languages_and_chapters_survive_mp4_and_mkv_encoding(self):
         ffmpeg = ffmpeg_executable()
         with tempfile.TemporaryDirectory() as folder:
@@ -300,6 +518,139 @@ class PluginTests(unittest.TestCase):
                                             capture_output=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
                     self.assertEqual(probe_media(output, chapters=True)["chapters"], [])
+
+    @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_new_audio_codecs_mux_in_both_containers_with_queue_defaults_and_track_overrides(self):
+        codecs = {"flac": "flac", "alac": "alac", "pcm_s16le": "pcm_s16le",
+                  "pcm_s24le": "pcm_s24le", "opus": "opus", "mp3": "mp3", "eac3": "eac3"}
+        executable, encoder, pixel = select_encoder(
+            "h264", "software", audio_encoders=frozenset({"flac", "alac", "pcm_s16le", "pcm_s24le",
+                                                         "libopus", "libmp3lame", "eac3"}))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "source.mkv"
+            subprocess.run([executable, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=5",
+                            "-f", "lavfi", "-i", "anullsrc=cl=5.1(side)", "-map", "0:v", "-map", "1:a", "-map", "1:a",
+                            "-t", "0.4", "-c:v", "ffv1", "-c:a", "ac3", "-metadata:s:a:0", "language=jpn",
+                            str(source)], check=True, capture_output=True, timeout=30)
+            streams = probe_media(source)["streams"]
+            row = dict(path=str(source), video=streams[0], audio=streams[1:])
+            choices = list(codecs)
+            for container in ("mp4", "mkv"):
+                for index, codec in enumerate(choices):
+                    with self.subTest(container=container, codec=codec):
+                        override = choices[(index + 1) % len(choices)]
+                        output = root / f"output.{container}"
+                        encoding = Encoding(container, "h264", 25, 0, codec, False, "software", audio_languages=["fre"],
+                                            audio_channels=2 if codec == "eac3" else 0,
+                                            audio_bitrate=192 if codec == "eac3" else 0)
+                        args = encode_args(row, output, encoding, encoder, pixel)
+                        subprocess.run([executable, *args], check=True, capture_output=True, timeout=30)
+                        audio = [stream for stream in probe_media(output)["streams"] if stream["codec_type"] == "audio"]
+                        self.assertEqual([stream["codec_name"] for stream in audio], [codecs[codec]] * 2)
+
+                        manual = dict(row, selectedAudio={
+                            "1": {"language": "", "codec": "default"},
+                            "2": {"language": "eng", "codec": override, "title": "Alternate",
+                                  "channels": 6 if override == "eac3" else 8 if override == "opus" else 0,
+                                  "bitrate": 640 if override == "eac3" else 0},
+                        })
+                        args = encode_args(manual, output, encoding, encoder, pixel)
+                        subprocess.run([executable, *args], check=True, capture_output=True, timeout=30)
+                        audio = [stream for stream in probe_media(output)["streams"] if stream["codec_type"] == "audio"]
+                        for i, (track, chosen) in enumerate(zip(audio, (codec, override), strict=True)):
+                            self.assertEqual(track["codec_name"], codecs[chosen])
+                            expected_channels = 2 if chosen == "mp3" or (chosen == "eac3" and i == 0) else 6
+                            self.assertEqual(track["channels"], 8 if chosen == "opus" and i == 1 else expected_channels)
+                            if chosen == "eac3" and container == "mp4":
+                                self.assertAlmostEqual(int(track["bit_rate"]), 192_000 if i == 0 else 640_000, delta=1_000)
+                            if chosen.startswith("pcm_"):
+                                self.assertEqual(track["bits_per_sample"], int(chosen[5:7]))
+                        self.assertEqual([stream["tags"]["language"] for stream in audio], ["jpn", "eng"])
+                        self.assertEqual(audio[1]["tags"]["handler_name" if container == "mp4" else "title"], "Alternate")
+
+    def test_encode_stats_leave_out_paused_time(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Example.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            output = []
+
+            class Process:
+                def readAllStandardOutput(self):
+                    return output.pop(0)
+
+            def report(clock, frame, seconds):
+                output.append(f"frame={frame}\nfps=1.0\nout_time_us={seconds * 1_000_000}\nprogress=continue\n".encode())
+                with patch("mediaflo.transcode.time.monotonic", return_value=clock):
+                    dialog._progress()
+                return dialog.state["encodeStats"]
+
+            try:
+                self.assertEqual(dialog.state["encodeStats"]["elapsed"], -1)
+                dialog.row, dialog.stdout, dialog.done = {"name": "Film.mkv", "duration": 100}, b"", 0.0
+                dialog.active_time, dialog.resumed_at = 0.0, 1000.0
+                dialog.process = Process()
+                dialog.set_state(paused=False)
+                self.assertEqual(report(1001, 10, 1)["remaining"], -1)
+                stats = report(1010, 240, 25)
+                self.assertEqual((stats["file"], stats["elapsed"], stats["remaining"], stats["fps"]),
+                                 ("Film.mkv", 10, 30, 24))
+                self.assertEqual(dialog.state["progress"], 25)
+                # Thirty seconds paused, then ten more encoding: only twenty seconds of work count.
+                dialog.active_time, dialog.resumed_at = 10.0, 1040.0
+                stats = report(1050, 480, 50)
+                self.assertEqual((stats["elapsed"], stats["remaining"], stats["fps"]), (20, 20, 24))
+            finally:
+                dialog.process = QProcess(dialog)
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_selected_file_output_preview_uses_the_encode_plan(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Example.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            first = dict(name="A.mkv", path="A.mkv", outputStem="New A", video={"index": 0, "pix_fmt": "yuv420p10le"},
+                         chapters=[{}], subtitleCount=2, audio=[{"index": 1, "channels": 8, "tags": {"language": "jpn"}}])
+            second = dict(first, name="B.mkv", path="B.mkv", outputStem="", selectedAudio={
+                "1": {"codec": "opus", "channels": 8, "bitrate": 448, "language": "eng", "title": "Main"},
+            })
+            try:
+                dialog.set_state(inputs=[first, second])
+                queue = Encoding("mkv", "h264", 25, 480, "eac3", True, "software")
+                summary = dialog.outputSummary(0, asdict(queue))
+                self.assertEqual((summary["filename"], summary["bitDepth"], summary["chapters"], summary["subtitles"]),
+                                 ("New A.mkv", 10, 1, 2))
+                self.assertEqual([(track["codec"], track["channels"], track["bitrate"]) for track in summary["audio"]],
+                                 [("eac3", 6, 640)])
+                summary = dialog.outputSummary(1, {**asdict(queue), "container": "mp4", "subtitles": False})
+                self.assertEqual(summary["filename"], "B.mp4")
+                self.assertEqual([(track["codec"], track["channels"], track["bitrate"], track["title"])
+                                  for track in summary["audio"]], [("opus", 8, 448, "Main")])
+                self.assertEqual(summary["subtitles"], 0)
+                self.assertIn("supported channel layout", dialog.outputSummary(0, {**asdict(queue), "audio_channels": 8})["error"])
+            finally:
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_encoder_selection_requires_requested_audio_encoders(self):
+        with patch("mediaflo.transcode.ffmpeg_executable", return_value="bundled"), \
+                patch("mediaflo.transcode.find_installed", return_value="installed"), \
+                patch("mediaflo.transcode.available_encoders", side_effect=[{"libx264"}, {"libx264", "libopus"}]), \
+                patch("mediaflo.transcode.pixel_formats", return_value={"yuv420p"}):
+            self.assertEqual(select_encoder("h264", "software", audio_encoders=frozenset({"libopus"})),
+                             ("installed", "libx264", "yuv420p"))
+        with patch("mediaflo.transcode.ffmpeg_executable", return_value="bundled"), \
+                patch("mediaflo.transcode.find_installed", return_value=None), \
+                patch("mediaflo.transcode.available_encoders", return_value={"libx264"}), \
+                patch("mediaflo.transcode.pixel_formats", return_value={"yuv420p"}):
+            with self.assertRaisesRegex(ValueError, "required audio encoders: libmp3lame"):
+                select_encoder("h264", "software", audio_encoders=frozenset({"libmp3lame"}))
 
     def test_timestamped_chapter_text_creates_ordered_markers_and_rejects_bad_times(self):
         text = "CHAPTER01=00:00:00.000\nCHAPTER01NAME=Opening\nCHAPTER02=00:01:23.456\nCHAPTER02NAME=Main feature\n"
@@ -421,16 +772,21 @@ class PluginTests(unittest.TestCase):
                 self.assertEqual(len(dialog.previews), 10, dialog.state["previewStatus"])
                 self.assertEqual(dialog.previews[0]["time"], "00:00:00.000")
                 self.assertEqual(len({entry["source"] for entry in dialog.previews}), 10)
+                previews = dialog.previews
                 dialog.nameEpisodes("Example Show", 2, 4)
                 tv_row = dialog.state["inputs"][0]
                 dialog.start("mp4", "h264", 25, 480, "copy-best", False, "software", True, True, "24000/1001", "medium", 0)
+                self.assertEqual(dialog.previews, previews)
                 for _ in range(300):
                     if not dialog.state["busy"]:
                         break
                     QTest.qWait(20)
                 output = watched / "Example Show - S02E04.mp4"
+                self.assertEqual(dialog.previews, [])
+                self.assertEqual(dialog.view.images.images, {})
                 self.assertEqual(list(watched.iterdir()), [output], dialog.state["status"])
                 self.assertEqual(probe_media(output)["streams"][0]["avg_frame_rate"], "24000/1001")
+                self.assertEqual(dialog.state["statusLevel"], "ready")
                 memory = automation.Memory(root / "automation.json")
                 candidates, _ = automation.candidates(chosen, saved, (), memory, output.stat().st_mtime)
                 self.assertEqual(candidates, [output])
@@ -461,6 +817,7 @@ class PluginTests(unittest.TestCase):
                     QTest.qWait(20)
                 self.assertEqual(output.read_bytes(), b"changed after confirmation")
                 self.assertIn("changed during encoding", dialog.state["status"])
+                self.assertEqual(dialog.state["statusLevel"], "error")
                 self.assertEqual(list(watched.iterdir()), [output])
 
                 with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):

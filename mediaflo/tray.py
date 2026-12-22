@@ -2,10 +2,15 @@
 The icon is shown when Settings → General → Keep MediaFlo running in the system tray is on; closing the window then
 hides it, and Quit in the icon's menu ends MediaFlo."""
 
-from PySide6.QtCore import QObject
-from PySide6.QtGui import QIcon
+import sys
+
+import shiboken6
+
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPalette
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from . import icons
 from .i18n import tr
 
 
@@ -34,6 +39,22 @@ def icon(window):
     return QIcon.fromTheme(SYMBOLIC, window.windowIcon())
 
 
+def menu_icon_color(menu, platform=None):
+    """The color to draw the menu's icons in. On Linux the desktop draws a tray menu in the system's colors, which can
+    be dark while MediaFlo is set to light, or the other way round; elsewhere Qt draws it in MediaFlo's own."""
+    if (platform or sys.platform).startswith("linux"):
+        scheme = QGuiApplication.styleHints().colorScheme()
+        if scheme == Qt.ColorScheme.Dark:
+            return QColor("#f0f2f5")
+        if scheme == Qt.ColorScheme.Light:
+            return QColor("#202631")
+        from .theme import ThemeController
+        controller = QGuiApplication.instance().findChild(ThemeController, "mediaflo-theme")
+        if controller is not None:
+            return controller.system_palette.color(QPalette.ColorRole.WindowText)
+    return menu.palette().color(QPalette.ColorRole.WindowText)
+
+
 class Tray(QObject):
     def __init__(self, window):
         super().__init__(window)
@@ -41,14 +62,24 @@ class Tray(QObject):
         self.icon = QSystemTrayIcon(icon(window), self)
         self.icon.setToolTip(tr("MediaFlo"))
         self.menu = QMenu()
-        self.menu.addAction(tr("Open MediaFlo"), self.show_window)
+        open_action = self.menu.addAction(tr("Open MediaFlo"), self.show_window)
         self.run_action = self.menu.addAction(tr("Run automation now"), lambda: window.run_automation(manual=True))
-        self.menu.addAction(tr("Automation activity…"), window.show_automation_activity)
+        activity_action = self.menu.addAction(tr("Automation activity…"), window.show_automation_activity)
         self.pause_action = self.menu.addAction(tr("Pause automation"))
         self.pause_action.setCheckable(True)
         self.pause_action.toggled.connect(window.pause_automation)
-        self.menu.addSeparator()
-        self.menu.addAction(tr("Quit MediaFlo"), window.quit_from_tray)
+        self.plugins_separator = self.menu.addSeparator()
+        self.quit_separator = self.menu.addSeparator()
+        quit_action = self.menu.addAction(tr("Quit MediaFlo"), window.quit_from_tray)
+        # Each action with the shared icon drawn beside it.
+        self.icon_names = {open_action: "expand", self.run_action: "wand", activity_action: "history",
+                           self.pause_action: "pause", quit_action: "power"}
+        self.plugin_actions = []
+        self.plugins_changed(getattr(window, "plugins", []))
+        # Icons are redrawn when the system or MediaFlo switches between light and dark, and as the menu opens.
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.recolor)
+        QGuiApplication.instance().paletteChanged.connect(self.recolor)
+        self.menu.aboutToShow.connect(self.recolor)
         self.icon.setContextMenu(self.menu)
         self.icon.activated.connect(self.activated)
         # Said once per session, the first time closing the window leaves MediaFlo running.
@@ -57,6 +88,34 @@ class Tray(QObject):
     def automation_changed(self, enabled):
         self.run_action.setEnabled(enabled)
         self.pause_action.setEnabled(enabled)
+
+    def plugins_changed(self, plugins):
+        """List each configured plugin above Quit, so it opens straight from the tray, even with the window closed."""
+        for action in self.plugin_actions:
+            self.icon_names.pop(action, None)
+            self.menu.removeAction(action)
+            action.deleteLater()
+        self.plugin_actions = []
+        for plugin in plugins:
+            action = self.menu.addAction(tr("Open {v0}").format(v0=plugin.name))
+            action.triggered.connect(lambda _checked=False, plugin=plugin: self.window.open_plugin(plugin))
+            if plugin.icon:
+                self.icon_names[action] = plugin.icon
+            self.menu.insertAction(self.quit_separator, action)
+            self.plugin_actions.append(action)
+        self.plugins_separator.setVisible(bool(plugins))
+        self.recolor()
+
+    def recolor(self, *_):
+        # The theme signals are app-wide, so they can still arrive after the window and this menu are gone.
+        if not shiboken6.isValid(self.menu):
+            return
+        color = menu_icon_color(self.menu)
+        # Dimmed for actions that are off, such as Run automation now while automation is.
+        disabled = QColor(color)
+        disabled.setAlphaF(0.4)
+        for action, name in self.icon_names.items():
+            action.setIcon(icons.icon(name, color, disabled))
 
     def show(self):
         self.icon.show()

@@ -48,12 +48,12 @@ ApplicationWindow {
                     id: pluginButton
                     objectName: "pluginButton"
                     readonly property bool hasPlugins: !!window.s.pluginName
-                    chip: !hasPlugins
+                    readonly property bool pluginActive: hasPlugins && !!window.s.pluginActive
+                    primary: true
                     enabled: hasPlugins || !window.busy
                     text: hasPlugins ? window.s.pluginName : (window.s.pluginSetupLabel || "")
-                    iconName: hasPlugins ? "" : "add"
-                    emphasis: hasPlugins && !!window.s.pluginActive
-                    tip: hasPlugins ? (emphasis ? window.s.pluginActivityTip : "") : (window.s.pluginSetupTip || "")
+                    iconName: hasPlugins ? (window.s.pluginIcon || "") : "add"
+                    tip: hasPlugins ? (pluginActive ? window.s.pluginActivityTip : "") : (window.s.pluginSetupTip || "")
                     Accessible.description: tip
                     Rectangle {
                         objectName: "pluginActivityDot"
@@ -61,8 +61,8 @@ ApplicationWindow {
                         width: 6
                         height: width
                         radius: width / 2
-                        color: theme.accent
-                        visible: pluginButton.emphasis
+                        color: theme.accentText
+                        visible: pluginButton.pluginActive
                     }
                     onClicked: {
                         const point = mapToItem(window.contentItem, 0, height + 2)
@@ -229,6 +229,14 @@ ApplicationWindow {
     }
 
     Connections {
+        target: pluginFlyout
+        function onShownChanged() {
+            if (pluginFlyout.shown) pluginFlyoutPopup.open()
+            else pluginFlyoutPopup.close()
+        }
+    }
+
+    Connections {
         target: shell
         function onTipRequested(text, x, y) {
             tipAnchor.x = x
@@ -250,6 +258,20 @@ ApplicationWindow {
         onClosed: jobsFlyout.closed()
         contentItem: QueueFlyout {
             HoverHandler { onHoveredChanged: jobsFlyout.hover(hovered) }
+        }
+    }
+
+    Popup {
+        id: pluginFlyoutPopup
+        objectName: "pluginFlyout"
+        x: Math.max(8, Math.min(pluginFlyout.anchorLeft, window.width - width - 8))
+        y: Math.max(8, pluginFlyout.anchorTop - height - 8)
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        background: null
+        onClosed: pluginFlyout.closed()
+        contentItem: PluginFlyout {
+            HoverHandler { onHoveredChanged: pluginFlyout.hover(hovered) }
         }
     }
 

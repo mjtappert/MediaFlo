@@ -2200,6 +2200,10 @@ class BatchWorkflowTests(unittest.TestCase):
         button = window.quick_window.findChild(QQuickItem, "pluginButton")
         self.assertTrue(button.isVisible())
         self.assertEqual(button.property("text"), "Add plugins")
+        self.assertEqual(button.property("iconName"), "add")
+        add_files = scene_item(window, "toolbar_add")
+        self.assertEqual(button.property("background").property("color"),
+                         add_files.property("background").property("color"))
         window.quick_window.resize(480, 600)
         QTest.qWait(20)
         steps = window.quick_window.findChild(QQuickItem, "steps")
@@ -2219,13 +2223,15 @@ class BatchWorkflowTests(unittest.TestCase):
         entry = self.folder / "Example.qml"
         entry.touch()
         (self.folder / "plugin.json").write_text(
-            '{"api": 1, "id": "example", "name": "Example", "entry": "Example.qml"}', encoding="utf-8")
+            '{"api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "icon": "video"}', encoding="utf-8")
         window.settings.setValue("plugins/enabled", True)
         window.settings.setValue("plugins/folder", str(self.folder))
         window.load_configured_plugin()
         window.shell.bridge.sync()
         QTest.qWait(20)
         self.assertEqual(button.property("text"), "Example")
+        self.assertEqual(button.property("iconName"), "video")
+        self.assertTrue(button.property("primary"))
         with patch.object(window, "open_plugin") as launch:
             click_item(window, button)
         launch.assert_called_once_with(window.plugins[0])
@@ -2234,7 +2240,7 @@ class BatchWorkflowTests(unittest.TestCase):
         entry = self.folder / "Example.qml"
         entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
         (self.folder / "plugin.json").write_text(
-            '{"api": 1, "id": "video-example", "name": "Video Example", "entry": "Example.qml"}', encoding="utf-8")
+            '{"api": 1, "id": "video-example", "name": "Video Example", "icon": "video", "entry": "Example.qml"}', encoding="utf-8")
         window = self.window
         window.settings.setValue("plugins/enabled", True)
         window.settings.setValue("plugins/folder", str(self.folder))
@@ -2257,6 +2263,21 @@ class BatchWorkflowTests(unittest.TestCase):
         QTest.qWait(30)
         self.assertTrue(window.footer_view.bridge.state["plugins"][0]["busy"])
         dialog.set_state(busy=True, progress=50, batchIndex=2, batchTotal=3, status="Encoding Film")
+        dialog.set_state(encoding=True, encodeStats={"file": "Film.mkv", "elapsed": 150, "remaining": 300, "fps": 23.98})
+        QTest.qWait(30)
+        window.footer_view.bridge.hoverPlugins(True, 0, 500, 120, 22)
+        QTest.qWait(30)
+        card = window.quick_window.findChild(QQuickItem, "pluginFlyoutCard")
+        self.assertTrue(window.plugin_flyout.isVisible() and card.isVisible())
+        flyout = window.plugin_flyout.bridge.state["plugins"][0]
+        self.assertEqual((flyout["file"], flyout["fileCount"], flyout["filePercent"], flyout["elapsed"], flyout["left"],
+                          flyout["fps"]), ("Film.mkv", "File 2 of 3", "50%", "Encoding for 2 min", "About 5 min left", "24.0 fps"))
+        dialog.set_state(paused=True)
+        QTest.qWait(30)
+        self.assertEqual(window.plugin_flyout.bridge.state["plugins"][0]["left"], "Paused")
+        self.assertEqual(window.plugin_flyout.bridge.state["plugins"][0]["icon"], "video")
+        dialog.set_state(paused=False, encoding=False)
+        window.plugin_flyout.hide()
         window.progress.setVisible(True)
         window.jobs_button.setText("Writing files")
         window.jobs_button.setVisible(True)

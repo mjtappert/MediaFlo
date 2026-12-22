@@ -44,13 +44,35 @@ immediate plugin subfolders, enable plugins, and save. A single plugin gets
 its own launcher; multiple plugins appear in the **Plugins** menu.
 An optional `version` string (up to 32 characters, e.g. `"0.1.0"`) identifies
 your plugin release independently of the MediaFlo version and manifest API.
+An optional `icon` string, such as `"video"`, selects a shared [MediaFlo
+icon](../../mediaflo/icons.py) for the single-plugin launcher.
+An optional `updates` string names a public GitHub repository as
+`"owner/name"`. When MediaFlo checks for its own updates, it also reads that
+repository's latest release and offers it when the release tag, such as
+`v0.2.0`, is newer than `version`. Private repositories cannot be read without
+signing in to GitHub, so MediaFlo skips them quietly. Users can also set or
+change the repository for each plugin in **Settings → Plugins**.
+
+### Publish a release users can install
+
+**Settings → Plugins → Install a plugin** installs a plugin from its public
+repository's latest GitHub release, or from a plugin `.zip` file the user
+downloaded, such as a release asset from a private repository. MediaFlo downloads the release's first
+`.zip` file, or GitHub's source archive when there is none. The archive must
+hold exactly one `plugin.json`, either at its top or inside one folder, such
+as `Example/plugin.json`. MediaFlo validates the manifest and unpacks the
+plugin into its own plugins folder, named by the plugin `id`. Installing again
+replaces that copy. Name the release tag after `version`, such as `v0.2.0`, so
+update checks can compare them. Archives must not contain links or paths
+outside the plugin folder, and may be at most 100 MB. Installing a `.zip`
+file follows the same rules, so attach the same file to each release.
 
 ## Match the interface
 
 | Area | Follow MediaFlo's pattern |
 | --- | --- |
 | Theme | Bind to the host's live `theme` values. Use `theme.window` for the canvas, `theme.panel` for cards, `theme.raised` for hover surfaces, `theme.border` for outlines, `theme.text` for labels, and `theme.muted` for supporting text. Use `theme.accent` with `theme.accentText` for the primary action, and scale corner radii with `theme.corner`. Avoid hard-coded light or dark colors. |
-| Layout | Start with about 16 px outer margins, 12–16 px card padding, and 8 px between related controls. Use `ColumnLayout`, `RowLayout`, or `GridLayout` and allow labels and paths to wrap or elide. Prefer one column at narrow widths. |
+| Layout | Start with about 16 px outer margins, 12–16 px card padding, and 8 px between related controls. Use `ColumnLayout`, `RowLayout`, or `GridLayout` and allow labels and paths to wrap or elide. Prefer one column at narrow widths. Set the entry item's `implicitWidth` and `implicitHeight` to request an initial window size; the host caps it to available screen space. |
 | Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
 | Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
 | Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
@@ -70,6 +92,12 @@ semantics over manually drawn controls.
   one column and encoder and quality in another, then stack them at narrow
   widths. Cap dropdown widths rather than stretching them across the window;
   start with roughly 13 px field labels and 14 px dropdown values and options.
+- Match MediaFlo's rounded text inputs and visible focus outline. Give
+  formatted inputs a persistent label and place format guidance below the
+  field instead of relying on a placeholder.
+- Keep a shared queue destination above the scrollable area. At wider
+  widths, place the queue beside the selected file's details; stack the
+  queue first at narrow widths.
 - For checkboxes, keep `CheckBox` semantics and style the indicator like
   MediaFlo: an 18 px rounded square, accent fill with a contrasting checkmark
   when selected, and a distinct keyboard focus outline. Align dependent fields
@@ -77,7 +105,8 @@ semantics over manually drawn controls.
 - For a short sequence of previews, center one full frame with a small peek
   at adjacent frames. Use previous/next arrows instead of a horizontal
   scrollbar, preserve the image aspect ratio, and show a count or timestamp.
-  Keep file navigation separate from preview navigation.
+  Keep file navigation separate from preview navigation, and reserve the same
+  space for the previews and their loading placeholder so content does not jump.
 - Keep actions that apply to every tab (such as saving defaults) outside the
   scrollable content. Prefer a compact footer with a divider, status text,
   and Start or active-job controls over a second large titled card. For progress, use
@@ -161,17 +190,32 @@ The host provides `theme`, `icons`, and `dialog` as context objects. API 1
 panels also receive the `transcoder` context object. Use it only for supported
 media operations: for example, `pickFiles()`, `pickFolder()`, and
 `chooseOutput()` open native pickers, while `transcoder.state` reports queued
-inputs, output, busy status, and progress. See [transcode.py](../../mediaflo/transcode.py)
+inputs, output, busy status, and progress. While encoding, `transcoder.state.encodeStats`
+holds the current `file`, `elapsed` and `remaining` seconds, and `fps`; `elapsed`,
+`remaining`, and `fps` are measured from time spent encoding, excluding pauses,
+and are `-1` when unknown. Older hosts omit it, so hide stats when it is
+undefined. See [transcode.py](../../mediaflo/transcode.py)
 for the exposed slots and state in the target host version. Media output
 intended for Automation goes in an eligible watched folder; publish completed
 files only and leave sources untouched. Ask before replacing an existing
 output, default to keeping it, and reject duplicate targets in the same queue.
 
+Audio encoders in `start()` and `setAudioTrack()` use the IDs `aac`, `eac3`, `flac`,
+`alac`, `pcm_s16le`, `pcm_s24le`, `opus`, and `mp3`. Use `copy` for
+passthrough, `copy-best` for automatic best-track passthrough, and `default`
+to inherit the queue codec on individual tracks. Label PCM bit depth and
+make it clear that MP3 downmixes surround audio to stereo and that FFmpeg's
+E-AC-3 encoder supports at most 5.1. Use `state.audioOptions` for the
+available channel and bitrate values. `outputSummary(index, options)` uses the
+same plan as encoding; use it for the selected file's pre-encode summary.
+
 Plugin dialogs are modeless so users can keep working in MediaFlo. The main
 window automatically shows host-managed scan and encode progress in a
 compact pill at the left of the footer status line, opposite Automation,
 and marks the plugin launcher as
-active. Plugins do not need to register a separate progress reporter. Keep
+active. Hovering the pill shows a card with each busy plugin's current file,
+progress, time spent, estimated time left, and frame rate.
+Plugins do not need to register a separate progress reporter. Keep
 plugin work independent of other queues; show the current file and batch
 position when available. With no enabled plugin, the host shows an **Add
 plugins** shortcut in the launcher area.
@@ -185,7 +229,7 @@ and **Stop encoding** during an active encode. In the panel, use
 Use the shared `pause`, `play`, and `stop` icons on these controls.
 Stop discards the partial output but keeps completed outputs and the unfinished
 queue. Use
-`transcoder.clearQueue()` for an explicit **Clear encode queue** action:
+`transcoder.clearQueue()` for an explicit **Clear queue** action:
 it asks for confirmation, leaves files untouched, and returns `true` only
 when the queue was cleared.
 

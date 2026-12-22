@@ -113,7 +113,12 @@ class FooterBridge(QObject):
 
     @Slot(float, float, float, float)
     def openPlugins(self, x, y, width, height):
+        self.window.plugin_flyout.hide()
         self.window.show_plugins(self.global_rect(x, y, width, height).topLeft())
+
+    @Slot(bool, float, float, float, float)
+    def hoverPlugins(self, inside, x, y, width, height):
+        self.window.plugin_flyout.hover(inside, QRect(round(x), round(y), round(width), round(height)))
 
     @Slot(float, float, float, float)
     def openJobs(self, x, y, width, height):

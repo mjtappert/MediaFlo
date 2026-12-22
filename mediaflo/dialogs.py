@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import load_plugins
+from .plugins import load_plugins, repository
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1433,8 +1433,46 @@ class SettingsDialog(QDialog):
         browse_plugin.clicked.connect(self.browse_plugin_folder)
         plugins.add_row("", self.plugin_enabled, note=tr("Only enable plugins you trust. Plugins run inside MediaFlo."))
         plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
-                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders."))
-        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins)
+                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
+                                "Plugins installed from GitHub or a .zip file load as well."))
+        install = SettingsCard(tr("Install a plugin"),
+                               tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
+                                  "newer version of a plugin replaces the old one."))
+        self.plugin_repository = LineEdit("", tr("owner/name or github.com link"))
+        self.install_plugin_button = Button(tr("Install"), icon="import")
+        self.install_plugin_button.clicked.connect(self.install_plugin)
+        self.plugin_install_status = Label(tr("Only install plugins you trust."), role="hint")
+        install.add_row(tr("From GitHub"), self.plugin_repository, self.install_plugin_button,
+                        note=tr("Downloads the repository's latest release. Private repositories cannot be installed this way."))
+        self.install_plugin_file_button = Button(tr("Choose .zip file…"), tr("Install or update a plugin from a .zip file you downloaded."),
+                                                 icon="folder")
+        self.install_plugin_file_button.clicked.connect(self.install_plugin_file)
+        install.add_row(tr("From a .zip file"), self.install_plugin_file_button, static=(self.plugin_install_status,))
+        updates = SettingsCard(tr("Installed plugins"),
+                               tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates."))
+        self.plugins_card = updates
+        # (plugin, field) for each plugin loaded now; a plugin added in this window appears here the next time it opens.
+        self.plugin_repositories = []
+        installed_root = getattr(parent, "installed_plugins_root", None)
+        installed_root = installed_root().resolve() if installed_root else None
+        for plugin in getattr(parent, "plugins", []) or []:
+            field = LineEdit(plugin.updates, tr("owner/name or github.com link"))
+            remove = Button(tr("Remove"), tr("Delete {v0} and its files.").format(v0=plugin.name), icon="trash")
+            remove.clicked.connect(lambda plugin=plugin: self.remove_plugin(plugin))
+            folder = plugin.entry.parent
+            where = tr("Installed by MediaFlo.") if folder.parent == installed_root else str(folder)
+            updates.add_row(f"{plugin.name} {plugin.version}".strip(), field, remove, note=where, heading=True)
+            updates.rows[-1]["plugin"] = plugin.identifier
+            self.plugin_repositories.append((plugin, field))
+        self.no_plugins_hint = Static(tr("Plugins you add appear here, each with the repository its updates come from."), role="hint")
+        if not self.plugin_repositories:
+            updates.add_text(self.no_plugins_hint)
+        self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub."), icon="search")
+        self.check_plugins_button.clicked.connect(self.check_plugins)
+        self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
+        self.plugin_check_status = Label(tr("Uses the saved repositories. Save first after changing them."), role="hint")
+        updates.add_row("", self.check_plugins_button, static=(self.plugin_check_status,))
+        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins, install, updates)
 
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
@@ -1761,7 +1799,7 @@ class SettingsDialog(QDialog):
         # TMDB's terms ask of its own.
         about = SettingsCard()
         self.check_updates_on_start = Switch(tr("Check for updates when MediaFlo starts"), settings.value("updates/check_on_start", True, type=bool))
-        check_now = Button(tr("Check for updates now"), tr("Look for a newer MediaFlo release on GitHub."))
+        check_now = Button(tr("Check for updates now"), tr("Look for newer MediaFlo and plugin releases on GitHub."))
         check_now.clicked.connect(lambda: self.owner.start_update_check(manual=True) if hasattr(self.owner, "start_update_check") else None)
         license_note = tr("Free and open-source software under the {v0}.").format(
             v0=f"<a href='https://github.com/mjtappert/MediaFlo/blob/main/LICENSE'>{html.escape(tr('MIT License'))}</a>")
@@ -1864,11 +1902,22 @@ class SettingsDialog(QDialog):
             return
         if self.plugin_enabled.isChecked():
             folder = self.plugin_folder.text().strip()
+            installed = getattr(self.owner, "installed_plugins_root", None)
+            has_installed = installed is not None and installed().is_dir() and any(
+                (child / "plugin.json").is_file() for child in installed().iterdir())
             try:
-                load_plugins(folder)
+                if folder or not has_installed:
+                    load_plugins(folder)
             except (OSError, ValueError, RuntimeError) as error:
                 self.tabs.setCurrentWidget(self.plugins_page)
                 QMessageBox.warning(self, tr("Could not load plugin"), str(error))
+                return
+        for plugin, field in self.plugin_repositories:
+            try:
+                field.setText(repository(field.text()))
+            except ValueError as error:
+                self.tabs.setCurrentWidget(self.plugins_page)
+                QMessageBox.warning(self, tr("Invalid plugin repository"), f"{plugin.name}: {error}")
                 return
         for box in (self.movie_folders, self.tv_folders):
             problem = folder_template_error(box.text().strip())
@@ -2038,6 +2087,115 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
         if directory:
             self.scan_folder.setText(directory)
+
+    def plugin_repository_choices(self):
+        """{plugin ID: owner/name} as typed for each plugin, checked when Settings is saved."""
+        return {plugin.identifier: field.text().strip() for plugin, field in self.plugin_repositories}
+
+    def install_plugin(self):
+        try:
+            name = repository(self.plugin_repository.text())
+        except ValueError as error:
+            self.plugin_install_status.setText(str(error))
+            return
+        if not name:
+            self.plugin_install_status.setText(tr("Enter the plugin's GitHub repository first."))
+            return
+        if not hasattr(self.owner, "install_plugin_release"):
+            return
+        self.set_plugin_installing(True)
+        self.plugin_install_status.setText(tr("Downloading and installing {v0}…").format(v0=name))
+        self.owner.install_plugin_release(name, lambda plugin, problem: self.plugin_installed(name, plugin, problem))
+
+    def install_plugin_file(self):
+        archive, _ = QFileDialog.getOpenFileName(self, tr("Choose plugin .zip file"), str(Path.home() / "Downloads"),
+                                                 tr("Plugin .zip files (*.zip)"))
+        if not archive or not hasattr(self.owner, "install_plugin_file"):
+            return
+        self.set_plugin_installing(True)
+        name = Path(archive).name
+        self.plugin_install_status.setText(tr("Installing {v0}…").format(v0=name))
+        self.owner.install_plugin_file(archive, lambda plugin, problem: self.plugin_installed(name, plugin, problem))
+
+    def set_plugin_installing(self, busy):
+        self.install_plugin_button.setEnabled(not busy)
+        self.install_plugin_file_button.setEnabled(not busy)
+
+    def plugin_installed(self, name, plugin, problem):
+        self.set_plugin_installing(False)
+        if problem:
+            self.plugin_install_status.setText(tr("Could not install {v0}: {v1}").format(v0=name, v1=problem))
+            return
+        self.plugin_enabled.setChecked(True)
+        if "/" in name:
+            self.plugin_repository.clear()
+        message = tr("Installed {v0} {v1}. Open it from the top bar.").format(v0=plugin.name, v1=plugin.version)
+        loaded = next((item for item in getattr(self.owner, "plugins", []) if item.identifier == plugin.identifier), None)
+        if loaded is not None and loaded.entry.parent != plugin.entry.parent:
+            # A plugin with the same ID in the chosen plugin folder comes first.
+            message = tr("Installed {v0} {v1}, but the copy in your plugin folder ({v2}) is used instead. Clear the plugin "
+                         "folder above to use the installed one.").format(v0=plugin.name, v1=plugin.version, v2=loaded.entry.parent)
+        elif plugin.entry.parent in getattr(self.owner, "plugin_dialogs", {}):
+            message += " " + tr("Close and reopen {v0} to use it.").format(v0=plugin.name)
+        self.plugin_install_status.setText(message)
+
+    def remove_plugin(self, plugin):
+        """Ask, then delete the plugin's folder and forget it. Its saved settings and presets go too only when asked."""
+        if not hasattr(self.owner, "remove_plugin"):
+            return
+        folder = plugin.entry.parent
+        box = QMessageBox(QMessageBox.Icon.Warning, tr("Remove {v0}?").format(v0=plugin.name),
+                          tr("Delete {v0} and everything in its folder? This cannot be undone.").format(v0=plugin.name),
+                          QMessageBox.StandardButton.NoButton, self)
+        details = str(folder)
+        if (folder / ".git").exists():
+            details += "\n\n" + tr("This folder is a Git repository. Work that is not pushed elsewhere will be lost.")
+        box.setInformativeText(details)
+        forget = QCheckBox(tr("Also delete its saved settings and presets"))
+        box.setCheckBox(forget)
+        delete = box.addButton(tr("Delete plugin"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not delete:
+            return
+        try:
+            self.owner.remove_plugin(plugin, forget_settings=forget.isChecked())
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, tr("Could not remove plugin"), str(error))
+            return
+        self.plugin_repositories = [(item, field) for item, field in self.plugin_repositories if item.identifier != plugin.identifier]
+        self.plugins_card.rows = [row for row in self.plugins_card.rows if row.get("plugin") != plugin.identifier]
+        if not self.plugin_repositories:
+            self.plugins_card.rows.insert(0, {"label": "", "note": "", "controls": (), "static": (self.no_plugins_hint,),
+                                              "kind": "static", "label_picture": None})
+            self.check_plugins_button.setEnabled(False)
+        self.plugin_folder.setText(self.owner.settings.value("plugins/folder", "", type=str))
+        if not self.plugin_repositories and not self.plugin_folder.text().strip():
+            self.plugin_enabled.setChecked(False)
+        self.plugin_check_status.setText(tr("Removed {v0}.").format(v0=plugin.name))
+        self.settings_bridge.sync()
+
+    def check_plugins(self):
+        if not hasattr(self.owner, "check_plugin_updates_now"):
+            return
+        self.check_plugins_button.setEnabled(False)
+        self.plugin_check_status.setText(tr("Checking…"))
+        self.owner.check_plugin_updates_now(self.plugins_checked)
+
+    def plugins_checked(self, found, unreadable, problem=""):
+        self.check_plugins_button.setEnabled(True)
+        if problem:
+            text = tr("Could not check plugins: {v0}").format(v0=problem)
+        elif found:
+            text = "\n".join(tr("{v0} {v1} is available. You have {v2}.").format(v0=item["name"], v1=item["version"], v2=item["current"])
+                             for item in found)
+        else:
+            text = tr("Your plugins are up to date.")
+        if unreadable:
+            text += "\n" + tr("Could not read the repository for: {v0}").format(v0=", ".join(unreadable))
+        self.plugin_check_status.setText(text)
+        if found:
+            self.owner.offer_plugin_updates(found)
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())

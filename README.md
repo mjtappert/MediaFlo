@@ -1,5 +1,7 @@
 # MediaFlo
 
+*Less mess. More movies.*
+
 **Organize your movie and TV files without guessing what will change.** MediaFlo is a free, open-source desktop app that finds titles and artwork, renames files, writes metadata, and keeps subtitles with their videos. It handles MP4, M4V, and MKV on Windows, macOS (Apple Silicon), and Linux.
 
 [Download the latest release](https://github.com/mjtappert/MediaFlo/releases/latest) · [Install and run](#install-and-run) · [Screenshots](#screenshots) · [User guide](docs/user-guide.md) · [Release notes](mediaflo/CHANGELOG.md)
@@ -121,7 +123,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 - [User guide](docs/user-guide.md) — settings, matching, naming, artwork, subtitles, and undo.
 - [Command line](docs/user-guide.md#command-line) and [automation](docs/user-guide.md#automation) — batch jobs, watch folders, and headless setup.
-- **Local plugins:** Click **Add plugins** in the top bar (or go to Settings → Plugins) to enable a trusted folder containing `plugin.json` or several plugin subfolders. Enabled plugins appear in that same spot. To create a plugin, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md).
+- **Local plugins:** Click **Add plugins** in the top bar (or go to Settings → Plugins) to enable a trusted folder containing `plugin.json` or several plugin subfolders, or install a plugin from its public GitHub repository or a downloaded .zip file. Settings → Plugins lists each plugin with a button to remove it. Enabled plugins appear in that same spot and in the tray menu, and MediaFlo checks their repositories for updates. To create a plugin, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md).
 - [Development and packaging](docs/development.md) — local builds, releases, and tests.
 - [Full change history](mediaflo/CHANGELOG.md)
 

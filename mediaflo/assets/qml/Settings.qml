@@ -367,7 +367,7 @@ Item {
 
                                         RowLayout {
                                             width: parent.width
-                                            height: visible ? implicitHeight + 6 : 0
+                                            height: visible ? implicitHeight + (modelData.labelHeading ? 8 : 6) : 0
                                             spacing: 8
                                             visible: modelData.label !== "" && !modelData.pair && !nameGrid.hasToggles
                                             Image {
@@ -384,8 +384,9 @@ Item {
                                                 Layout.fillWidth: true
                                                 visible: modelData.label !== ""
                                                 text: modelData.label
-                                                color: theme.muted
-                                                font.pixelSize: 12
+                                                color: modelData.labelHeading ? theme.text : theme.muted
+                                                font.pixelSize: modelData.labelHeading ? 15 : 12
+                                                font.weight: modelData.labelHeading ? Font.DemiBold : Font.Normal
                                                 wrapMode: Text.WordWrap
                                             }
                                         }
@@ -598,7 +599,7 @@ Item {
                                                             objectName: modelData.key
                                                             width: modelData.type === "switch" ? parent.width
                                                                 : modelData.type === "button" || modelData.type === "menu"
-                                                                    ? Math.min(parent.width, Math.max(108, (modelData.label || "").length * 7 + 34))
+                                                                    ? Math.min(parent.width, Math.max(108, implicitWidth))
                                                                     : Math.min(parent.width, 420)
                                                             field: modelData
                                                             bridge: settings
@@ -675,7 +676,7 @@ Item {
                                                     width: modelData.type === "textarea" || modelData.type === "switch"
                                                         ? parent.width
                                                         : modelData.type === "button" || modelData.type === "menu"
-                                                            ? Math.min(parent.width, Math.max(108, (modelData.label || "").length * 7 + 34))
+                                                            ? Math.min(parent.width, Math.max(108, implicitWidth))
                                                             : modelData.type === "select" ? Math.min(parent.width, fields.fitPair ? Math.min(240, fields.width - 144 - fields.spacing) : 360)
                                                             : modelData.type === "number" ? Math.min(parent.width, fields.selectAndNumber ? 144 : 200)
                                                             : Math.min(parent.width, 420)
