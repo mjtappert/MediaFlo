@@ -45,10 +45,11 @@ class SettingsCard:
     def _add(self, **row):
         self.rows.append({"label": "", "note": "", "controls": (), "static": (), **row})
 
-    def add_row(self, label, *controls, note="", static=(), heading=False):
+    def add_row(self, label, *controls, note="", static=(), heading=False, label_picture=None):
         """Controls, with the row's label shown beside a single control, and static text after them. A `heading`
         label names the thing the row is about, such as a plugin, so it stands out like a title."""
-        self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note, heading=heading)
+        self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note, heading=heading,
+                  label_picture=label_picture)
 
     def add_text(self, *static, label="", note="", label_picture=None):
         """Text or pictures with no control, such as a hint, an example, or a tool's status."""

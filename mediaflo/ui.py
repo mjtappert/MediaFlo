@@ -11,7 +11,7 @@ from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelecti
                             QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
                            QShortcut, QStandardItem)
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
 from .i18n import plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, pickers, system_package, tray
@@ -115,6 +115,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.taskbar_progress = TaskbarProgress(self)
         self.automation_paused = False
         self.tray = None
+        self.plugin_notification_icon = None
+        self.plugin_notification_timer = QTimer(self)
+        self.plugin_notification_timer.setSingleShot(True)
+        self.plugin_notification_timer.timeout.connect(self.hide_plugin_notification_icon)
         self.automation_owner = automation.Owner()
         self.automation_owned = False
         # What the running look and the recent ones did, for the status bar and the Automation activity window.
@@ -282,6 +286,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             "pluginSetupLabel": tr("Add plugins"),
             "pluginSetupTip": tr("Open plugin settings. Enabled plugins will appear here."),
             "pluginActive": any(dialog.state["busy"] for dialog in self.plugin_dialogs.values()),
+            "pluginIndicator": self.settings.value("plugins/activity_indicator", "dot", type=str),
             "pluginActivityTip": tr("Open plugin and encoding controls") if encodes else tr("Plugin work is in progress"),
             "words": self.shell_words,
             "toolbar": toolbar,
@@ -914,6 +919,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if getattr(self, "tray", None) is not None:
             self.tray.plugins_changed(self.plugins)
 
+    def selected_destination_plugin(self):
+        identifier = self.settings.value("plugins/destination", "", type=str)
+        return next((plugin for plugin in self.plugins
+                     if plugin.identifier == identifier and plugin.destination is not None), None)
+
     @classmethod
     def installed_plugins_root(cls):
         """Where plugins installed from GitHub in Settings → Plugins are kept, each in a folder named by its ID."""
@@ -940,10 +950,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         folder = plugin.entry.parent
         if folder in self.plugin_dialogs:
             raise ValueError(tr("Close {v0} before removing it.").format(v0=plugin.name))
+        if any(dialog.state["busy"] and dialog.destination_plugin is not None
+               and dialog.destination_plugin.identifier == plugin.identifier
+               for dialog in self.plugin_dialogs.values()):
+            raise ValueError(tr("Cannot remove {v0} while it is handling an active transcode.").format(v0=plugin.name))
         shutil.rmtree(folder)
         chosen = self.settings.value("plugins/folder", "", type=str).strip()
         if chosen and Path(chosen).expanduser().resolve() == folder:
             self.settings.setValue("plugins/folder", "")
+        if self.settings.value("plugins/destination", "", type=str) == plugin.identifier:
+            self.settings.remove("plugins/destination")
         self.settings.remove(update_key(plugin.identifier))
         self.settings.remove(f"plugins/last_offered/{plugin.identifier}")
         # Plugin settings share the plugins/ group with MediaFlo's own plugin settings, which are never removed here.
@@ -1092,6 +1108,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.plugin_flyout.refresh()
         self.shell.bridge.schedule()
 
+    def notify_plugin(self, title, message, sound=False):
+        if sound:
+            QApplication.beep()
+        if self.tray is not None and self.tray.icon.isVisible() and QSystemTrayIcon.supportsMessages():
+            self.tray.notify(message, title=title)
+        elif tray.available() and QSystemTrayIcon.supportsMessages():
+            if self.plugin_notification_icon is None:
+                self.plugin_notification_icon = QSystemTrayIcon(self._icon, self)
+                self.plugin_notification_icon.setToolTip(tr("MediaFlo"))
+            self.plugin_notification_icon.show()
+            self.plugin_notification_icon.showMessage(title, message, self.windowIcon(), 10_000)
+            self.plugin_notification_timer.start(11_000)
+        else:
+            self.statusBar().showMessage(f"{title}: {message}", 10_000)
+        return True
+
+    def hide_plugin_notification_icon(self):
+        if self.plugin_notification_icon is not None:
+            self.plugin_notification_icon.hide()
+
     def plugin_closed(self, folder):
         self.plugin_dialogs.pop(folder).deleteLater()
         self.sync_plugin_activity()
@@ -1155,6 +1191,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.settings.setValue("artwork/save_sidecar", dialog.save_sidecar.isChecked())
                 self.sidecar.setChecked(dialog.save_sidecar.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
+            self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
             layout = dialog.folder_layout()
             self.settings.setValue("output/movie_folders", layout.movie)
             self.settings.setValue("output/tv_folders", layout.tv)
@@ -1193,8 +1230,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
             self.settings.setValue("plugins/enabled", dialog.plugin_enabled.isChecked())
             self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
+            self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()
+            destination = self.selected_destination_plugin()
+            destination_name = destination.name if destination is not None else ""
+            for plugin_dialog in self.plugin_dialogs.values():
+                plugin_dialog.set_destination_name(destination_name)
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
             self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())

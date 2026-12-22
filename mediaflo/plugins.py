@@ -18,6 +18,8 @@ class Plugin:
     icon: str = ""
     # The public GitHub repository, as owner/name, whose latest release MediaFlo offers as an update.
     updates: str = ""
+    logo: Path | None = None
+    destination: Path | None = None
 
 
 def load_plugin(folder):
@@ -48,7 +50,32 @@ def load_plugin(folder):
     updates = manifest.get("updates", "")
     if not isinstance(updates, str) or (updates and not REPOSITORY.fullmatch(updates.strip())):
         raise ValueError(tr("The plugin updates field must be a GitHub repository written as owner/name."))
-    return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip())
+    logo = manifest.get("logo", "")
+    if not isinstance(logo, str):
+        raise ValueError(tr("The plugin logo must name an image file inside the plugin folder."))
+    logo_path = None
+    if logo:
+        try:
+            logo_path = (root / logo).resolve(strict=True)
+        except OSError as error:
+            raise ValueError(tr("The plugin logo must name an image file inside the plugin folder.")) from error
+        if (root not in logo_path.parents or not logo_path.is_file()
+                or logo_path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".svg")):
+            raise ValueError(tr("The plugin logo must name an image file inside the plugin folder."))
+    destination = manifest.get("destination", "")
+    if not isinstance(destination, str):
+        raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder."))
+    destination_path = None
+    if destination:
+        try:
+            destination_path = (root / destination).resolve(strict=True)
+        except OSError as error:
+            raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder.")) from error
+        if (root not in destination_path.parents or not destination_path.is_file()
+                or destination_path.suffix.lower() != ".py"):
+            raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder."))
+    return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
+                  destination_path)
 
 
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")

@@ -55,6 +55,7 @@ ApplicationWindow {
                     iconName: hasPlugins ? (window.s.pluginIcon || "") : "add"
                     tip: hasPlugins ? (pluginActive ? window.s.pluginActivityTip : "") : (window.s.pluginSetupTip || "")
                     Accessible.description: tip
+                    readonly property string activityStyle: window.s.pluginIndicator || "dot"
                     Rectangle {
                         objectName: "pluginActivityDot"
                         anchors { top: parent.top; right: parent.right; margins: 4 }
@@ -62,7 +63,38 @@ ApplicationWindow {
                         height: width
                         radius: width / 2
                         color: theme.accentText
-                        visible: pluginButton.pluginActive
+                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "dot"
+                    }
+                    Rectangle {
+                        id: activityRing
+                        objectName: "pluginActivityRing"
+                        anchors { fill: parent; margins: -3 }
+                        radius: 8 * theme.corner + 3
+                        color: "transparent"
+                        border.width: 2
+                        border.color: theme.accent
+                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "ring"
+                        SequentialAnimation on opacity {
+                            running: activityRing.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.15; to: 0.75; duration: 1400; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.75; to: 0.15; duration: 1400; easing.type: Easing.InOutSine }
+                        }
+                    }
+                    Rectangle {
+                        id: activityBar
+                        objectName: "pluginActivityBar"
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                        height: 2
+                        radius: 1
+                        color: theme.accentText
+                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "bar"
+                        SequentialAnimation on opacity {
+                            running: activityBar.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.25; to: 0.9; duration: 1400; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.9; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
+                        }
                     }
                     onClicked: {
                         const point = mapToItem(window.contentItem, 0, height + 2)
