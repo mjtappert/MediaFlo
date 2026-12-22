@@ -162,6 +162,29 @@ class PromptRuleTests(unittest.TestCase):
             self.window.installer_downloaded(Path("setup.exe"))
         start.assert_not_called()
 
+    def test_an_update_quits_mediaflo_even_when_the_tray_keeps_it_running(self):
+        from mediaflo import tray
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+        settings.setValue(tray.SETTING, True)
+        settings.setValue("automation/enabled", True)
+        with patch("mediaflo.ui.QSettings", return_value=settings), patch("mediaflo.tray.available", return_value=True):
+            window = MainWindow(automate=True)
+            window.automation_timer.stop()
+            self.addCleanup(lambda: (setattr(window, "quitting", True), window.close(), window.deleteLater(),
+                                     QApplication.instance().setQuitOnLastWindowClosed(True)))
+            self.assertIsNotNone(window.tray)
+            window.show()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+                 patch.object(QApplication, "quit") as quit_app, \
+                 patch("mediaflo.ui.QProcess.startDetached", return_value=(True, 1)) as start:
+                window.installer_downloaded(Path("C:/Downloads/MediaFlo-99.0.0-Setup.exe"))
+        self.assertFalse(window.isVisible())
+        quit_app.assert_called_once()
+        start.assert_called_once()
+
     def test_an_installed_copy_opens_the_release_page_when_there_is_no_installer(self):
         latest = {"version": "99.0.0", "notes": "", "page": "https://example/release", "zip_url": "https://example/zip", "installer_url": ""}
         with patch.object(type(self.window), "installed", return_value=True), patch("mediaflo.ui.QDesktopServices.openUrl") as open_url:
