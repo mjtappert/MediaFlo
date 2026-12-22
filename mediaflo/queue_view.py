@@ -213,7 +213,7 @@ class QueueBridge(QObject):
             self.table.selectRow(row)
             self.anchor = row
         position = self.panel().mapToGlobal(QPoint(x, y))
-        self.table.customContextMenuRequested.emit(self.table.viewport().mapFromGlobal(position))
+        self.table.customContextMenuRequested.emit(position)
 
     @Slot(int, int, int, int, str)
     def tip(self, row, column, x, y, text):

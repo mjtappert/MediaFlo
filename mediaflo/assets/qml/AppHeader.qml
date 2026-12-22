@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The logo, the name, and the step trail. `header.steps` gives each step's key, label, count, and state
 // ("done", "current", or ""); clicking one calls header.activate(key).
@@ -95,17 +96,23 @@ Item {
                                                        ? "&nbsp;<font color='" + theme.muted + "'>· " + step.modelData.count + "</font>" : "")
                         font.pixelSize: 13
                         font.weight: step.current ? Font.DemiBold : Font.Normal
-                        font.underline: click.containsMouse && click.enabled
-                        color: step.current || (click.containsMouse && click.enabled) ? theme.text : theme.muted
+                        font.underline: click.hovered && click.enabled
+                        color: step.current || (click.hovered && click.enabled) ? theme.text : theme.muted
                         Behavior on color { ColorAnimation { duration: 140 } }
                     }
-                    MouseArea {
+                    Button {
                         id: click
                         anchors.fill: parent
-                        // A step with no files has nothing to show.
                         enabled: step.modelData.enabled
+                        text: ""
+                        padding: 0
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        focusPolicy: Qt.TabFocus
+                        objectName: "headerStep_" + step.modelData.key
+                        Accessible.name: (step.index + 1) + ". " + step.modelData.label
+                                      + (step.modelData.count > 0 && step.index > 0 ? ", " + step.modelData.count : "")
+                        Accessible.description: step.modelData.accessibleDescription
+                        background: Item {}
                         onClicked: header.activate(step.modelData.key)
                     }
                 }

@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
+from PySide6.QtGui import QAccessible, QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QStandardItemModel, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolButton, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -190,6 +190,7 @@ class QueueLayoutTests(unittest.TestCase):
             self.app.processEvents()
             self.assertIsNotNone(settings.value("layout/split_state"))
             self.assertIsNotNone(settings.value("queue/header_state_v2"))
+
             window.close()
             window.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -223,6 +224,62 @@ class QueueLayoutTests(unittest.TestCase):
                 reopened.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
+
+    def test_queue_header_restores_legacy_widget_state_including_hidden_widths(self):
+        legacy = QHeaderView(Qt.Orientation.Horizontal)
+        legacy.setModel(QStandardItemModel(0, 6, legacy))
+        legacy.setMinimumSectionSize(24)
+        legacy.resizeSection(0, 31)
+        legacy.resizeSection(2, 205)
+        legacy.moveSection(legacy.visualIndex(2), 3)
+        legacy.setSectionHidden(0, True)
+        legacy.setSectionHidden(1, True)
+        old_order = [legacy.logicalIndex(index) for index in range(legacy.count())]
+
+        header = QueueHeader()
+        self.assertTrue(header.restoreState(legacy.saveState()))
+        self.assertEqual([header.logicalIndex(index) for index in range(header.count())], old_order)
+        self.assertTrue(header.isSectionHidden(0))
+        self.assertTrue(header.isSectionHidden(1))
+        self.assertEqual(header.sectionSize(2), 205)
+        self.assertEqual(header.sectionSize(0), 0)
+        header.setSectionHidden(0, False)
+        self.assertEqual(header.sectionSize(0), 31)
+
+    def test_queue_uses_a_plain_model_instead_of_a_hidden_table_widget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            self.assertNotIsInstance(window.table, QWidget)
+            self.assertNotIsInstance(window.table.model(), QWidget)
+
+    def test_header_steps_are_accessible_buttons_with_keyboard_focus(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.show()
+            self.app.processEvents()
+
+            interface = QAccessible.queryAccessibleInterface(window.header_view)
+            self.assertIsNotNone(interface)
+            buttons = [interface.child(index) for index in range(interface.childCount())]
+            self.assertEqual([button.text(QAccessible.Text.Name) for button in buttons],
+                             ["1. Add files", "2. Match", "3. Review names, artwork, and subtitles", "4. Apply"])
+            self.assertTrue(all(button.role() == QAccessible.Role.Button for button in buttons))
+            self.assertEqual(buttons[0].text(QAccessible.Text.Description), "Current step")
+            activated = []
+            window.header_view.trail.activated.connect(activated.append)
+            action = buttons[0].actionInterface()
+            self.assertIn(action.setFocusAction(), action.actionNames())
+            self.assertIn(action.pressAction(), action.actionNames())
+            action.doAction(action.setFocusAction())
+            self.assertTrue(buttons[0].state().focused)
+            QTest.keyClick(window.header_view, Qt.Key.Key_Space)
+            self.assertEqual(activated, ["add"])
 
     def test_file_list_shows_multiple_rows_and_scrolls(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1623,11 +1680,11 @@ class BatchWorkflowTests(unittest.TestCase):
         item.filename = "Ted 2 (2015).mp4"
         self.window.refresh()
         status = self.window.table.item(0, 4)
-        status.setData(PILL_ROLE, ("orange", "Review the match for the proposed movie title"))
+        status.setData(("orange", "Review the match for the proposed movie title"), PILL_ROLE)
         subtitle = self.window.table.item(0, 3)
         subtitle.setText("Subtitles need attention")
-        subtitle.setData(PILL_ROLE, ("red", "This subtitle has a long language and forced-caption warning"))
-        subtitle.setData(Qt.ItemDataRole.UserRole, "red")
+        subtitle.setData(("red", "This subtitle has a long language and forced-caption warning"), PILL_ROLE)
+        subtitle.setData("red", Qt.ItemDataRole.UserRole)
 
         header = self.window.table.horizontalHeader()
         for column, width in ((4, 237), (2, 185), (5, 120), (3, 263)):
@@ -2854,32 +2911,21 @@ class BatchWorkflowTests(unittest.TestCase):
         rename.assert_not_called()
         self.assertIn("Select the files", information.call_args.args[2])
 
-    def test_queue_drop_reorders_rows_and_still_accepts_external_files(self):
+    def test_queue_bridge_reorders_rows_and_accepts_external_files(self):
         paths = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4")]
         for path in paths:
             path.touch()
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         self.window.table.selectRow(0)
-        self.app.processEvents()
-        event = Mock()
-        event.source.return_value = self.window.table
-        event.position.return_value = QPointF(self.window.table.visualItemRect(self.window.table.item(2, 2)).bottomLeft())
-        self.window.table.dropEvent(event)
+        self.window.queue_view.bridge.moveRow(0, 3)
         self.assertEqual([item.path.name for item in self.window.items], ["Second.mp4", "Third.mp4", "First.mp4"])
         self.assertEqual(self.window.table.currentRow(), 2)
         self.assertEqual(self.window.table.rowCount(), 3)
-        event.accept.assert_called_once()
-        external = Mock()
-        external.source.return_value = None
-        mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(self.folder / "new.mp4"))])
-        external.mimeData.return_value = mime
         received = []
         self.window.table.dropped.connect(received.extend)
-        self.window.table.dropEvent(external)
+        self.window.queue_view.bridge.dropUrls([QUrl.fromLocalFile(str(self.folder / "new.mp4"))])
         self.assertEqual(received, [str(self.folder / "new.mp4")])
-        external.acceptProposedAction.assert_called_once()
 
     def test_batch_rename_checked_unmatched_files_preserves_pending_edits(self):
         paths = [self.folder / f"FLINTSTONES{number}.mp4" for number in (812, 813)]

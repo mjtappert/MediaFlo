@@ -65,7 +65,8 @@ class StepTrail(QObject):
 
     def set_steps(self, steps):
         family = QApplication.font().family()
-        steps = [dict(step, nudge=ink_nudge(str(number), family, 11), labelWidth=label_width(step, number, family))
+        steps = [dict(step, nudge=ink_nudge(str(number), family, 11), labelWidth=label_width(step, number, family),
+                      accessibleDescription=tr("Current step") if step.get("state") == "current" else tr("Show files for this step"))
                  for number, step in enumerate(steps, 1)]
         if steps != self._steps:
             self._steps = steps

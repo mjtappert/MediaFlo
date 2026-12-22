@@ -1,12 +1,125 @@
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+import json
+
+from PySide6.QtCore import QByteArray, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
+from PySide6.QtGui import QFontMetrics, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QApplication, QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
 
 from .i18n import register, tr
 
 
-class QueueHeader(QHeaderView):
-    """Plain header; drag a heading to reorder columns and drag its edge to resize."""
+class QueueHeader(QObject):
+    """Column order and widths for QueueList.qml, without a hidden QHeaderView."""
+
+    sectionMoved = Signal(int, int, int)
+    sectionResized = Signal(int, int, int)
+
+    LABELS = ("", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status"), tr("Size"))
+    DEFAULT_WIDTHS = (24, 170, 340, 130, 150, 90)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._order = [0, 4, 1, 2, 5, 3]
+        self._widths = list(self.DEFAULT_WIDTHS)
+        self._hidden = {0, 1}
+        self._minimum = 24
+
+    def count(self):
+        return len(self.LABELS)
+
+    def logicalIndex(self, visual):
+        return self._order[visual] if 0 <= visual < self.count() else -1
+
+    def visualIndex(self, logical):
+        return self._order.index(logical) if logical in self._order else -1
+
+    def moveSection(self, old_visual, new_visual):
+        if not (0 <= old_visual < self.count() and 0 <= new_visual < self.count()) or old_visual == new_visual:
+            return
+        logical = self._order.pop(old_visual)
+        self._order.insert(new_visual, logical)
+        self.sectionMoved.emit(logical, old_visual, new_visual)
+
+    def resizeSection(self, logical, width):
+        if not 0 <= logical < self.count():
+            return
+        width = max(int(width), self._minimum)
+        old_width = self._widths[logical]
+        if width != old_width:
+            self._widths[logical] = width
+            self.sectionResized.emit(logical, old_width, width)
+
+    def sectionSize(self, logical):
+        return self._widths[logical] if 0 <= logical < self.count() and logical not in self._hidden else 0
+
+    def isSectionHidden(self, logical):
+        return logical in self._hidden
+
+    def setSectionHidden(self, logical, hidden):
+        if 0 <= logical < self.count():
+            if hidden:
+                self._hidden.add(logical)
+            else:
+                self._hidden.discard(logical)
+
+    def setMinimumSectionSize(self, width):
+        self._minimum = max(1, int(width))
+
+    def sectionResizeMode(self, _logical):
+        return QHeaderView.ResizeMode.Interactive
+
+    def sectionsMovable(self):
+        return True
+
+    def fontMetrics(self):
+        return QFontMetrics(QApplication.font())
+
+    def horizontalHeaderItem(self, logical):
+        if not 0 <= logical < self.count():
+            return None
+        item = QStandardItem(self.LABELS[logical])
+        item.setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
+        item.setTextAlignment((Qt.AlignmentFlag.AlignRight if logical == 5 else Qt.AlignmentFlag.AlignLeft)
+                              | Qt.AlignmentFlag.AlignVCenter)
+        return item
+
+    def saveState(self):
+        return QByteArray(json.dumps({"order": self._order, "widths": self._widths,
+                                      "hidden": sorted(self._hidden)}).encode())
+
+    def restoreState(self, state):
+        try:
+            saved = json.loads(bytes(state))
+            order, widths, hidden = saved["order"], saved["widths"], saved["hidden"]
+            if sorted(order) != list(range(self.count())) or len(widths) != self.count():
+                return False
+            self._order = list(order)
+            self._widths = [max(int(width), self._minimum) for width in widths]
+            self._hidden = set(hidden)
+            return True
+        except (TypeError, ValueError, KeyError):
+            return self._restore_legacy_state(state)
+
+    def _restore_legacy_state(self, state):
+        header = QHeaderView(Qt.Orientation.Horizontal)
+        header.setMinimumSectionSize(self._minimum)
+        model = QStandardItemModel(0, self.count(), header)
+        header.setModel(model)
+        if not header.restoreState(state):
+            header.deleteLater()
+            return False
+        self._order = [header.logicalIndex(index) for index in range(self.count())]
+        self._hidden = {logical for logical in range(self.count()) if header.isSectionHidden(logical)}
+        self._widths = []
+        for logical in range(self.count()):
+            hidden = logical in self._hidden
+            if hidden:
+                header.setSectionHidden(logical, False)
+            self._widths.append(max(header.sectionSize(logical), self._minimum))
+            if hidden:
+                header.setSectionHidden(logical, True)
+        header.deleteLater()
+        return True
 
 
 # A cell's pill, as (level, text), and the muted second line under its text.
@@ -184,35 +297,6 @@ FRENCH_WELCOME_HTML = (
 )
 register(WELCOME_HTML, FRENCH_WELCOME_HTML)
 
-class DropZone(QLabel):
-    """The empty list: a dashed outline around how to start, which lights up while files are dragged over it."""
-
-    def __init__(self, text, parent=None):
-        super().__init__(text, parent)
-        self.active = False
-
-    def set_active(self, active):
-        if active != self.active:
-            self.active = active
-            self.update()
-
-    def paintEvent(self, event):
-        from .subtitle_cards import LEVEL_COLORS
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor(*LEVEL_COLORS["rename"]) if self.active else self.palette().color(QPalette.ColorRole.PlaceholderText)
-        if self.active:
-            fill = QColor(color)
-            fill.setAlphaF(0.12)
-            painter.setBrush(fill)
-        pen = QPen(color, 2, Qt.PenStyle.DashLine)
-        pen.setDashPattern([5, 4])
-        painter.setPen(pen)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(18, 18, -18, -18), 14, 14)
-        painter.end()
-        super().paintEvent(event)
-
-
 class ReorderableTable(QTableWidget):
     dropped = Signal(list)
     rowMoveRequested = Signal(int, int)
@@ -276,78 +360,112 @@ class ReorderableTable(QTableWidget):
         event.accept()
 
 
-class DropTable(ReorderableTable):
+class DropTable(QObject):
+    """Queue rows, selection, and column preferences for QueueList.qml."""
+
+    customContextMenuRequested = Signal(QPoint)
+    dropped = Signal(list)
+    rowMoveRequested = Signal(int, int)
+    currentCellChanged = Signal(int, int, int, int)
+    itemSelectionChanged = Signal()
+    cellClicked = Signal(int, int)
     removeRequested = Signal()
-    # Rows were hidden or shown again, as the filter does; QueueView follows.
     rowsShown = Signal()
 
-    def __init__(self):
-        super().__init__(6, accept_files=True)
-        header = QueueHeader(Qt.Orientation.Horizontal, self)
-        header.setObjectName("queueHeader")
-        self.setHorizontalHeader(header)
-        self.setObjectName("queue")
-        self.setItemDelegate(QueueDelegate(self))
-        self.setShowGrid(False)
-        self.setHorizontalHeaderLabels(["", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status"), tr("Size")])
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._model = QStandardItemModel(0, 6, self)
+        self._selection = QItemSelectionModel(self._model, self)
+        self._header = QueueHeader(self)
+        self._hidden_rows = set()
+        self._tooltip = tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder.")
         for column in range(self.columnCount()):
-            self.horizontalHeaderItem(column).setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
-            # Headings line up with their cells: pills and names start at the left, sizes end at the right.
-            self.horizontalHeaderItem(column).setTextAlignment(
-                (Qt.AlignmentFlag.AlignRight if column == 5 else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter)
-        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        header.setSectionsMovable(True)
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setStretchLastSection(True)
-        header.setMinimumSectionSize(24)
-        header.setResizeContentsPrecision(-1)
-        for column, width in enumerate((24, 170, 340, 130, 150, 90)):
-            header.resizeSection(column, width)
-        # Status comes first, and the original name shows under the new one. The first column held check boxes
-        # before files were chosen by selecting them; it stays hidden so saved layouts keep their meaning.
-        header.moveSection(header.visualIndex(4), 1)
-        # Size sits before Subtitles, which stretches to fill the row.
-        header.moveSection(header.visualIndex(5), header.visualIndex(3))
-        self.setColumnHidden(0, True)
-        self.setColumnHidden(1, True)
-        self.verticalHeader().setDefaultSectionSize(54)
-        self.verticalHeader().hide()
-        self.empty_label = DropZone(tr(WELCOME_HTML), self.viewport())
-        self.empty_label.setObjectName("welcome")
-        self.empty_label.setTextFormat(Qt.TextFormat.RichText)
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.set_empty(True)
+            item = self._header.horizontalHeaderItem(column)
+            self._model.setHorizontalHeaderItem(column, item)
+        self._selection.currentChanged.connect(self._current_changed)
+        self._selection.selectionChanged.connect(lambda *_: self.itemSelectionChanged.emit())
 
-    def setRowHidden(self, row, hide):
-        if self.isRowHidden(row) != hide:
-            super().setRowHidden(row, hide)
+    def model(self):
+        return self._model
+
+    def selectionModel(self):
+        return self._selection
+
+    def horizontalHeader(self):
+        return self._header
+
+    def horizontalHeaderItem(self, column):
+        return self._model.horizontalHeaderItem(column)
+
+    def rowCount(self):
+        return self._model.rowCount()
+
+    def columnCount(self):
+        return self._model.columnCount()
+
+    def setRowCount(self, count):
+        self._model.setRowCount(count)
+        self._hidden_rows = {row for row in self._hidden_rows if row < count}
+
+    def setItem(self, row, column, item):
+        self._model.setItem(row, column, item)
+
+    def item(self, row, column):
+        return self._model.item(row, column)
+
+    def setColumnHidden(self, column, hidden):
+        self._header.setSectionHidden(column, hidden)
+
+    def isColumnHidden(self, column):
+        return self._header.isSectionHidden(column)
+
+    def setRowHidden(self, row, hidden):
+        was_hidden = self.isRowHidden(row)
+        if hidden:
+            self._hidden_rows.add(row)
+        else:
+            self._hidden_rows.discard(row)
+        if was_hidden != hidden:
             self.rowsShown.emit()
 
-    def set_empty(self, empty):
-        self.empty_label.setVisible(empty)
-        self.empty_label.setGeometry(self.viewport().rect())
+    def isRowHidden(self, row):
+        return row in self._hidden_rows
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.empty_label.setGeometry(self.viewport().rect())
+    def setCurrentCell(self, row, column):
+        index = self._model.index(row, column) if 0 <= row < self.rowCount() and 0 <= column < self.columnCount() else QModelIndex()
+        self._selection.setCurrentIndex(index, QItemSelectionModel.SelectionFlag.NoUpdate)
 
-    def dragEnterEvent(self, event):
-        super().dragEnterEvent(event)
-        self.empty_label.set_active(event.isAccepted() and event.source() is not self)
+    def currentRow(self):
+        return self._selection.currentIndex().row()
 
-    def dragLeaveEvent(self, event):
-        super().dragLeaveEvent(event)
-        self.empty_label.set_active(False)
+    def selectRow(self, row):
+        if not 0 <= row < self.rowCount():
+            return
+        selection = QItemSelection(self._model.index(row, 0), self._model.index(row, self.columnCount() - 1))
+        flags = QItemSelectionModel.SelectionFlag
+        self._selection.select(selection, flags.ClearAndSelect | flags.Rows)
+        self._selection.setCurrentIndex(self._model.index(row, 2), flags.NoUpdate)
 
-    def dropEvent(self, event):
-        self.empty_label.set_active(False)
-        super().dropEvent(event)
+    def selectAll(self):
+        if self.rowCount():
+            selection = QItemSelection(self._model.index(0, 0), self._model.index(self.rowCount() - 1, self.columnCount() - 1))
+            self._selection.select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
 
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Delete:
-            self.removeRequested.emit()
-        else:
-            super().keyPressEvent(event)
+    def clearSelection(self):
+        self._selection.clearSelection()
+
+    def selectedIndexes(self):
+        return self._selection.selectedIndexes()
+
+    def toolTip(self):
+        return self._tooltip
+
+    def setToolTip(self, tooltip):
+        self._tooltip = tooltip
+
+    @staticmethod
+    def font():
+        return QApplication.font()
+
+    def _current_changed(self, current, previous):
+        self.currentCellChanged.emit(current.row(), current.column(), previous.row(), previous.column())

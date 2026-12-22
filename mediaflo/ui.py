@@ -1,7 +1,6 @@
 """The main window: the file list, its toolbar and filters, settings, and background tasks. The review tabs,
 naming, matching, and applying live in the ui_* modules it is built from."""
 
-import html
 import os
 import shlex
 import shutil
@@ -9,10 +8,10 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QPoint, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut, QStandardItem
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QMenu,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-                               QSplitter, QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
+                               QSplitter, QVBoxLayout, QWidget, QWidgetAction)
 
 from .i18n import plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
@@ -166,11 +165,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.header_view.setAccessibleName(tr("MediaFlo"))
         self.header_view.trail.activated.connect(self.go_to_step)
         header.addWidget(self.header_view, 1)
-        self.steps = QLabel(root)
-        self.steps.setObjectName("subtitle")
-        self.steps.setTextFormat(Qt.TextFormat.RichText)
-        self.steps.linkActivated.connect(self.go_to_step)
-        self.steps.hide()
         self.update_steps(self.group_counts())
         undo_button = set_icon(QPushButton(tr("Undo")), "undo")
         undo_button.setToolTip(tr("Undo changes MediaFlo made to files"))
@@ -263,7 +257,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
         self.jobs_button.setVisible(False)
         # Hovering over the queue's progress shows the details of the running job and what waits.
-        self.jobs_flyout = QueueFlyout(self, self.open_jobs_menu)
+        self.jobs_flyout = QueueFlyout(self)
         self.status_line.messageChanged.connect(self.sync_footer)
         for control in (self.move_files, self.collection_button, self.apply_warning, self.apply_count, self.apply_button,
                         self.summary_label, self.progress, self.cancel_button, self.automation_button, self.jobs_progress,
@@ -428,18 +422,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         filters_row.addLayout(filters, 1)
         filters_row.addWidget(list_tools, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(filters_row)
-        self.table = DropTable()
-        self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
-        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table = DropTable(self)
         self.table.customContextMenuRequested.connect(self.show_queue_menu)
         self.table.dropped.connect(self.add_paths)
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self.table.cellClicked.connect(self.open_subtitle_details)
-        self.table.setMouseTracking(True)
-        self.table.cellEntered.connect(self.update_cell_cursor)
         self.table.removeRequested.connect(self.remove_selected)
         table_header = self.table.horizontalHeader()
         header_state = self.settings.value("queue/header_state_v2")
@@ -454,9 +443,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.table.setColumnHidden(0, True)
         table_header.sectionMoved.connect(self.save_queue_header)
         table_header.sectionResized.connect(self.save_queue_header)
-        # The table holds the list's rows, selection, and columns; QueueView draws them with Qt Quick.
-        self.table.setParent(pane)
-        self.table.hide()
         self.queue_view = QueueView(self.table, pane)
         layout.addWidget(self.queue_view, 1)
         return pane
@@ -804,13 +790,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                  ("ready", tr("Apply"), counts["ready"])]
         # The step to work on next: the first after adding that has files, or adding when the list is empty.
         current = next((key for key, _, count in steps[1:] if count), "add" if not counts["all"] else "")
-        parts = []
-        for number, (key, words, count) in enumerate(steps, 1):
-            text = f"{number} {html.escape(words)}" + (f" · {count}" if count and key != "add" else "")
-            color = self.palette().color(QPalette.ColorRole.Text if key == current else QPalette.ColorRole.PlaceholderText).name()
-            style = f"color: {color}; text-decoration: none;" + (" font-weight: 700;" if key == current else "")
-            parts.append(f"<a href='{key}' style='{style}'>{text}</a>")
-        self.steps.setText("&nbsp;&nbsp;›&nbsp;&nbsp;".join(parts))
         position = [key for key, _, _ in steps].index(current) if current else len(steps)
         self.header_view.trail.set_steps([
             {"key": key, "label": words, "count": count, "enabled": key == "add" or count > 0,
@@ -1121,7 +1100,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         art_names = appsettings.art_names(self.settings)
         for row, item in enumerate(self.items):
-            check = QTableWidgetItem()
+            check = QStandardItem()
             self.table.setItem(row, 0, check)
             concern = ""
             try:
@@ -1148,12 +1127,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 pill = ("red", tr("Could not inspect"))
             group, level, state = self.status_state(item, entries)
             self.queue_groups[id(item)] = group
-            check.setData(Qt.ItemDataRole.UserRole, group)
+            check.setData(group, Qt.ItemDataRole.UserRole)
             low_confidence = item.matched and item.match_confidence in LOW_CONFIDENCE
             if low_confidence:
                 check.setBackground(LOW_CONFIDENCE_BACKGROUND)
             for column, text in enumerate((item.path.name, item.filename, subtitles, display_status(item.status)), 1):
-                cell = QTableWidgetItem(text)
+                cell = QStandardItem(text)
                 if low_confidence:
                     cell.setBackground(LOW_CONFIDENCE_BACKGROUND)
                 if column == 1:
@@ -1173,7 +1152,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     # applied, whether it is.
                     fast = fast_start_state(item, keep_fast_start)
                     if fast is not None:
-                        cell.setData(BADGE_ROLE, fast[0])
+                        cell.setData(fast[0], BADGE_ROLE)
                         cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
                 if column == 2 and text != item.path.name:
                     font = cell.font()
@@ -1181,7 +1160,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     cell.setFont(font)
                 if column == 3 and concern:
                     cell.setBackground(SUBTITLE_CONCERN_COLORS[concern])
-                    cell.setData(Qt.ItemDataRole.UserRole, concern)
+                    cell.setData(concern, Qt.ItemDataRole.UserRole)
                     cell.setToolTip("\n".join([tr("Click to open the Subtitles tab for details."), *subtitle_problem_lines(entries)]))
                 if column == 2:
                     if not item.matched and text == item.path.name:
@@ -1190,27 +1169,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                         detail = tr("was {v0}").format(v0=item.path.name) if text != item.path.name else tr("Name unchanged")
                     if collections:
                         detail = item_collection(item, collections) + " · " + detail
-                    cell.setData(DETAIL_ROLE, detail)
+                    cell.setData(detail, DETAIL_ROLE)
                     if (posters_on or art_kinds) and item.matched and not item.status.startswith("Done"):
                         # The artwork for media servers applying it will save, so it shows before anything is written.
                         target, art_layout = self.planned_target(item)
                         planned = planned_artwork(target, art_layout, posters_on, art_kinds, self.poster_choices, self.art_unavailable, art_names)
                         if planned:
-                            cell.setData(PILL_ROLE, ("rename", plural(len(planned), "+{v0} image", "+{v0} images").format(v0=len(planned))))
+                            cell.setData(("rename", plural(len(planned), "+{v0} image", "+{v0} images").format(v0=len(planned))), PILL_ROLE)
                             cell.setToolTip(cell.toolTip() + "\n\n" + tr("Also saves for media servers: {v0}").format(
                                 v0=", ".join(filename + (" " + tr("(replaces the one there)") if replacing else "") for _, filename, replacing in planned)))
                 if column == 3:
-                    cell.setData(PILL_ROLE, pill)
+                    cell.setData(pill, PILL_ROLE)
                 if column == 4:
-                    cell.setData(PILL_ROLE, (level, state))
+                    cell.setData((level, state), PILL_ROLE)
                 self.table.setItem(row, column, cell)
             size = file_size(item)
-            size_cell = QTableWidgetItem(size_text(size, appsettings.size_units(self.settings)) if size else "")
+            size_cell = QStandardItem(size_text(size, appsettings.size_units(self.settings)) if size else "")
             size_cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             size_cell.setToolTip(tr("{v0} bytes").format(v0=f"{size:,}") if size else "")
             self.table.setItem(row, 5, size_cell)
         self.table.blockSignals(False)
-        self.table.set_empty(not self.items)
         self.fit_review_pane()
         self.clear_queue_action.setEnabled(bool(self.items))
         self.batch_rename_action.setEnabled(bool(self.items))
@@ -1244,12 +1222,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.queue_groups[id(item)] = group
             check, cell = self.table.item(row, 0), self.table.item(row, 4)
             if check is not None:
-                check.setData(Qt.ItemDataRole.UserRole, group)
+                check.setData(group, Qt.ItemDataRole.UserRole)
             if cell is not None:
                 cell.setText(display_status(item.status))
                 reasons = [reason for _kind, _tab, reason in review_issues(item, self.subtitle_cache.get(id(item), []))]
                 cell.setToolTip(tr(item.status) + ("\n\n" + "\n".join(reasons) if reasons else ""))
-                cell.setData(PILL_ROLE, (level, state))
+                cell.setData((level, state), PILL_ROLE)
         self.table.blockSignals(False)
         self.fit_pill_columns()
         self.apply_queue_filter()
@@ -1306,21 +1284,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.show_filter("review")
         self.select_items([item])
         self.details.setCurrentIndex(tab)
-        self.table.scrollToItem(self.table.item(row, 0))
+        self.queue_view.root.showRow(row)
         self.next_issue_cursor = (id(item), kind)
         self.statusBar().showMessage(reason, 7000)
 
     def dismiss_key_banner(self):
         self.key_banner_dismissed = True
         self.key_banner.setVisible(False)
-
-    def update_cell_cursor(self, row, column):
-        """Show a pointing hand over Subtitles cells that open the Subtitles tab."""
-        cell = self.table.item(row, column)
-        if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
-            self.table.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-        else:
-            self.table.viewport().unsetCursor()
 
     def open_subtitle_details(self, row, column):
         cell = self.table.item(row, 3)
@@ -1385,7 +1355,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         rows = self.selected_rows()
         if not rows:
             return
-        self.queue_context_menu(rows).exec(self.table.viewport().mapToGlobal(position))
+        self.queue_context_menu(rows).exec(position)
 
     def queue_context_menu(self, rows):
         menu = QMenu(self)

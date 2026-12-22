@@ -383,15 +383,6 @@ class ThemeController(QObject):
             QTabBar#inspectorTabs::tab:selected {{ font-weight: 600; color: {accent}; border-bottom: 2px solid {accent}; }}
             QFrame#card {{ background: {panel}; border: 1px solid {mix(background, foreground, 0.1).name()}; border-radius: 14px; }}
             QFrame#card QLabel {{ background: transparent; }}
-            QFrame#flyout {{ background: {field}; border: 1px solid {border}; border-radius: 10px; }}
-            QFrame#flyout QLabel {{ background: transparent; }}
-            QLabel#flyoutTitle {{ font-size: {base * 1.05:.1f}pt; font-weight: 600; }}
-            QLabel#flyoutFile {{ font-weight: 600; }}
-            QLabel#flyoutHeading {{ color: {muted}; font-size: {base * 0.85:.1f}pt; font-weight: 600; letter-spacing: 1px; }}
-            QLabel#flyoutWarning {{ color: {mix(foreground, QColor("#e27d1e"), 0.7).name()}; }}
-            QFrame#flyoutRule {{ background: {mix(QColor(field), foreground, 0.14).name()}; border: 0; }}
-            QProgressBar#flyoutBar {{ background: {mix(QColor(field), foreground, 0.16).name()}; border: 0; border-radius: 3px; }}
-            QProgressBar#flyoutBar::chunk {{ background: {accent}; border-radius: 3px; }}
             QLabel#cardTitle {{ font-size: {base * 1.1:.1f}pt; font-weight: 600; }}
             QLabel#pageTitle {{ font-size: {base * 1.55:.1f}pt; font-weight: 700; }}
             QFrame#dialogBar {{ border-top: 1px solid {border}; }}
