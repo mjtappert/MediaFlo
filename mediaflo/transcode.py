@@ -233,7 +233,15 @@ def grab_previews(row, control):
         if control.cancelled:
             break
         seconds = last * index / 9
-        data, _ = grab_frame(row["path"], seconds, video, preview_width=240)
+        # Audio can outlast the video, so the container duration may place the last samples after the final frame.
+        for back_off in (0, 0.5, 2, 5):
+            try:
+                data, _ = grab_frame(row["path"], max(0, seconds - back_off), video, preview_width=240)
+                break
+            except RuntimeError:
+                if back_off == 5 or seconds - back_off <= 0:
+                    raise
+        seconds = max(0, seconds - back_off)
         frames.append((chapter_time_label(round(seconds * 1_000_000)), data))
     return frames
 

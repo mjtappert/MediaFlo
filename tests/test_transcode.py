@@ -20,7 +20,7 @@ from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
 from mediaflo.properties import ffprobe_executable, probe_media
-from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, output_filename, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output
+from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, grab_previews, output_filename, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output
 from mediaflo.workers import TaskControl, WorkerSignals
 
 
@@ -422,6 +422,19 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(select_encoder("h264", "software", level="4.1"), ("system", "libx264", "yuv420p"))
         with self.assertRaisesRegex(ValueError, "not valid for this codec"):
             Encoding("mkv", "h264", 25, 0, "copy-best", False, "software", level="5.3")
+
+    @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_previews_back_off_when_audio_outlasts_the_video(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.mkv"
+            subprocess.run([ffmpeg_executable(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x128:rate=24:duration=2",
+                            "-f", "lavfi", "-i", "sine=duration=2.5", "-c:v", "mpeg4", "-c:a", "aac", str(source)],
+                           check=True, capture_output=True, timeout=30)
+            rows, errors = scan_inputs([source], TaskControl(WorkerSignals()))
+            self.assertEqual(errors, [])
+            frames = grab_previews(rows[0], TaskControl(WorkerSignals()))
+            self.assertEqual(len(frames), 10)
+            self.assertTrue(all(data.startswith(b"\xff\xd8") for _, data in frames))
 
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
     def test_blu_ray_folders_give_main_clips_named_from_the_disc_and_pcm_becomes_flac(self):
