@@ -194,7 +194,9 @@ inputs, output, busy status, and progress. While encoding, `transcoder.state.enc
 holds the current `file`, `elapsed` and `remaining` seconds, and `fps`; `elapsed`,
 `remaining`, and `fps` are measured from time spent encoding, excluding pauses,
 and are `-1` when unknown. Older hosts omit it, so hide stats when it is
-undefined. See [transcode.py](../../mediaflo/transcode.py)
+undefined. Scans accept MKV, MP4, M4V, and MPEG transport streams (`.m2ts`,
+`.mts`, `.ts`). A Blu-ray folder (`BDMV/STREAM`) adds only its largest clip,
+with `name` and `stem` set to the disc folder's name. See [transcode.py](../../mediaflo/transcode.py)
 for the exposed slots and state in the target host version. Media output
 intended for Automation goes in an eligible watched folder; publish completed
 files only and leave sources untouched. Ask before replacing an existing

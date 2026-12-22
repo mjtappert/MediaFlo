@@ -1,5 +1,9 @@
 # Change notes
 
+## Unreleased
+
+- **Blu-ray folders in plugin encodes.** Choosing a folder with Blu-ray backups (`BDMV`) now finds each disc's main feature and names the output after the disc folder. Loose `.m2ts`, `.mts`, and `.ts` videos are found too, and Blu-ray PCM audio is kept losslessly as FLAC.
+
 ## 1.12.5
 
 - **Install plugins from GitHub or a .zip file.** In Settings → Plugins, enter a plugin's public GitHub repository, as `owner/name` or a link, or choose a plugin .zip file you downloaded. MediaFlo unpacks it into its own plugins folder and turns plugins on. Installing a newer version the same way updates it.
