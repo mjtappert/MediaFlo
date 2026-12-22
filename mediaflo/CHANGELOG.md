@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.12.7
+
+- Even more bug fixes.
+
 ## 1.12.6
 
 - Bug fixes and performance improvements.
