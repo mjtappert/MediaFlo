@@ -73,7 +73,10 @@ Item {
             placeholder: root.field.placeholder
             enabled: root.field.enabled
             echoMode: root.field.type === "password"
-            onAccepted: value => root.bridge.setText(root.field.key, value)
+            onAccepted: value => {
+                if (value !== root.field.value)
+                    root.bridge.setText(root.field.key, value)
+            }
         }
     }
     Component {

@@ -1307,6 +1307,55 @@ class BatchWorkflowTests(unittest.TestCase):
         QTest.mouseClick(dialog.settings_view, Qt.MouseButton.LeftButton, pos=center)
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
+    def test_settings_multiline_edits_keep_focus_between_keystrokes(self):
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        view = dialog.settings_view
+        bridge = dialog.settings_bridge
+        QTest.qWait(25)
+
+        for control in (dialog.collections, dialog.replacements, dialog.ignored_words, dialog.labels,
+                        dialog.automation_folders, dialog.automation_movie_labels, dialog.automation_tv_labels):
+            key = next(key for key, item in bridge.controls.items() if item is control)
+            with self.subTest(field=key):
+                page = next(index for index, page in enumerate(dialog.tabs.pages)
+                            if any(control in card.controls() for card in page.cards))
+                bridge.selectPage(page)
+                control.setPlainText("old")
+                self.app.processEvents()
+                field = find_quick_item(view.root, key)
+                editor = find_quick_item(field, "settingsTextAreaInput")
+                scroll = find_quick_item(view.root, "settingsScroll")
+                scroll.setProperty("contentY", min(scroll.property("contentY") + field.mapToItem(scroll, QPointF()).y(),
+                                                   scroll.property("contentHeight") - scroll.height()))
+                position = scroll.property("contentY")
+                self.assertGreater(position, 0)
+                self.assertEqual(editor.property("text"), "old")
+                editor.forceActiveFocus()
+                QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.SelectAll))
+                for keypress in (Qt.Key.Key_A, Qt.Key.Key_B, Qt.Key.Key_Return, Qt.Key.Key_C):
+                    QTest.keyClick(view, keypress)
+                    self.app.processEvents()
+                    self.assertIs(find_quick_item(find_quick_item(view.root, key), "settingsTextAreaInput"), editor)
+                    self.assertTrue(editor.hasActiveFocus())
+                    self.assertAlmostEqual(scroll.property("contentY"), position, delta=1)
+                self.assertEqual(editor.property("text"), "ab\nc")
+                self.assertEqual(control.toPlainText(), "ab\nc")
+
+        self.assertTrue(any(
+            option["label"] == "ab"
+            for card in bridge.state["pages"][page]["cards"]
+            for row in card["rows"]
+            for field in row["controls"] if field["type"] == "menu"
+            for option in field["options"]
+        ))
+        save = find_quick_item(view.root, "settingsSave")
+        center = save.mapToScene(QPointF(save.width() / 2, save.height() / 2)).toPoint()
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=center)
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(dialog.automation_tv_labels.toPlainText(), "ab\nc")
+
     def test_settings_search_opens_a_matching_card_and_clears_with_escape(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.addCleanup(dialog.deleteLater)
@@ -1844,6 +1893,61 @@ class BatchWorkflowTests(unittest.TestCase):
         row = self.window.queue_view.rows.row(0)
         self.assertEqual((row["subtitles"], row["subtitlesLevel"]), ("None", "muted"))
         self.assertTrue(row["hasSubtitleInfo"])
+
+    def test_long_subtitle_names_wrap_inside_the_inspector_card(self):
+        stem = "LongMovieNameWithoutSpaces" * 6
+        video = self.folder / f"{stem}.mp4"
+        subtitle = self.folder / f"{stem}.EN.forced.srt"
+        video.touch()
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.review_bridge.setTab(3)
+        self.window.resize(1400, 850)
+        root = self.window.inspector_view.root
+
+        for width in (540, 315):
+            with self.subTest(width=width):
+                size_inspector(self.window, width=width)
+                card = find_quick_item(root, "linkedSubtitleCard")
+                title = find_quick_item(card, "inspectorCardTitle")
+                outcome = find_quick_item(card, "subtitleRenameOutcome")
+                self.assertEqual(title.property("text"), subtitle.name)
+                self.assertIn(f"{stem}.en.forced.srt", outcome.property("text"))
+                for text in (title, outcome):
+                    self.assertGreater(text.property("lineCount"), 1)
+                    right_edge = text.mapToItem(card, QPointF(text.property("contentWidth"), 0)).x()
+                    self.assertLessEqual(right_edge, card.width() - 15)
+
+    def test_subtitle_card_controls_pack_on_wide_inspectors_and_wrap_on_narrow_ones(self):
+        video = self.folder / "Movie.mp4"
+        video.touch()
+        (self.folder / "Movie.en.srt").write_text("   ", encoding="utf-8")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [video])
+        self.window.review_bridge.changeSubtitle(0, "forced", "true")
+        self.window.review_bridge.setTab(3)
+        self.window.resize(1400, 850)
+
+        for width in (540, 260):
+            with self.subTest(width=width):
+                size_inspector(self.window, width=width)
+                card = find_quick_item(self.window.inspector_view.root, "linkedSubtitleCard")
+                editors = find_quick_item(card, "subtitleEditors")
+                reset = find_quick_item(editors, "subtitleResetName")
+                actions = find_quick_item(card, "subtitleProblemActions")
+                self.assertTrue(reset.isVisible())
+                self.assertEqual(len([item for item in actions.childItems() if item.isVisible()]), 2)
+                for row in (editors, actions):
+                    for item in row.childItems():
+                        if item.isVisible():
+                            self.assertLessEqual(item.x() + item.width(), row.width() + 1)
+                if width == 540:
+                    forced = find_quick_item(editors, "subtitleForcedSwitch")
+                    self.assertAlmostEqual(reset.y(), forced.y(), delta=2)
+                    self.assertLessEqual(reset.x() - forced.x() - forced.width(), 8)
+                else:
+                    self.assertGreater(reset.y(), editors.childItems()[0].height())
 
     def test_subtitles_tab_reports_content_problems_and_colours_the_queue(self):
         video = self.folder / "Movie.mp4"
@@ -3207,13 +3311,18 @@ class BatchWorkflowTests(unittest.TestCase):
             item = find_item(root, key)
             self.assertIsNotNone(item)
             center = QPointF(item.width() / 2, item.height() / 2)
-            scroll.setProperty("contentY", scroll.property("contentY") + item.mapToItem(scroll, center).y() - scroll.height() / 2)
+            position = min(scroll.property("contentHeight") - scroll.height(),
+                           scroll.property("contentY") + item.mapToItem(scroll, center).y() - scroll.height() / 2)
+            self.assertGreater(position, 0)
+            scroll.setProperty("contentY", position)
             QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=item.mapToScene(center).toPoint())
-            self.app.processEvents()
+            QTest.qWait(25)
+            self.assertAlmostEqual(scroll.property("contentY"), position, delta=1)
 
         click(dialog.poster_boxes["season"])
         self.assertEqual(dialog.poster_kinds(), ("season",))
         click(dialog.art_name_boxes["logo"])
+        position = scroll.property("contentY")
         QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.SelectAll))
         QTest.keyClicks(view, "my-logo")
         QTest.keyClick(view, Qt.Key.Key_Return)
@@ -3221,10 +3330,14 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.art_naming.currentData(), "custom")
         self.assertEqual(dialog.art_names()["logo"], "my-logo")
         self.assertEqual(dialog.art_kinds(), ())
+        self.assertAlmostEqual(scroll.property("contentY"), position, delta=1)
         click(dialog.art_boxes["logo"])
         self.assertEqual(dialog.art_kinds(), ("logo",))
         self.assertEqual(dialog.poster_kinds(), ("season",))
         self.assertEqual(dialog.art_names()["logo"], "my-logo")
+        dialog.tabs.setCurrentWidget(dialog.subtitle_page)
+        QTest.qWait(25)
+        self.assertEqual(scroll.property("contentY"), 0)
 
     def test_artwork_warning_can_cancel_before_writing(self):
         item = Item(path=self.folder / "Movie.mp4", filename="Movie.mp4", tmdb_artwork=b"new", tmdb_artwork_type="jpeg")

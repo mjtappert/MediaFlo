@@ -23,6 +23,7 @@ Rectangle {
         ScrollBar.vertical: MediaScrollBar { id: areaBar }
         TextArea {
             id: input
+            objectName: "settingsTextAreaInput"
             width: areaScroll.availableWidth
             text: root.text
             placeholderText: root.placeholder
@@ -32,7 +33,7 @@ Rectangle {
             selectByMouse: true
             enabled: root.enabled
             background: null
-            onTextChanged: root.edited(text)
+            onTextChanged: if (text !== root.text) root.edited(text)
         }
     }
 }

@@ -3,6 +3,7 @@ import QtQuick
 Rectangle {
     id: root
     property string title: ""
+    property int titleWrapMode: Text.NoWrap
     property string description: ""
     default property alias contentData: body.data
     implicitHeight: content.implicitHeight + 28
@@ -15,8 +16,11 @@ Rectangle {
         anchors { fill: parent; margins: 16 }
         spacing: 10
         Text {
+            objectName: "inspectorCardTitle"
             visible: root.title !== ""
+            width: parent.width
             text: root.title
+            wrapMode: root.titleWrapMode
             color: theme.text
             font.pixelSize: 16
             font.weight: Font.DemiBold

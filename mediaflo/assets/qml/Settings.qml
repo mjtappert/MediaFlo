@@ -122,15 +122,15 @@ Item {
                     objectName: "settingsNavigation"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    model: root.ui.pages
+                    model: root.ui.pages.length
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: MediaScrollBar { id: navigationBar }
                     FastWheel { flickable: navigation }
                     delegate: Column {
                         id: entry
-                        required property var modelData
                         required property int index
+                        readonly property var modelData: root.ui.pages[index]
                         width: navigation.width - navigationBar.implicitWidth
                         spacing: 2
                         Text {
@@ -317,10 +317,12 @@ Item {
                     }
                     Repeater {
                         id: cards
-                        model: root.current.cards || []
+                        // Settings publishes snapshots. Index the fixed layout so value changes do not replace editors.
+                        model: root.current.cards ? root.current.cards.length : 0
                         delegate: Rectangle {
-                            required property var modelData
+                            id: card
                             required property int index
+                            readonly property var modelData: root.current.cards[index]
                             Layout.fillWidth: true
                             Layout.leftMargin: 18
                             Layout.rightMargin: 18
@@ -355,9 +357,11 @@ Item {
                                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 }
                                 Repeater {
-                                    model: modelData.rows
+                                    model: card.modelData.rows.length
                                     delegate: Column {
-                                        required property var modelData
+                                        id: row
+                                        required property int index
+                                        readonly property var modelData: card.modelData.rows[index]
                                         Layout.fillWidth: true
                                         spacing: 0
 
@@ -450,9 +454,10 @@ Item {
                                                 }
                                             }
                                             Repeater {
-                                                model: nameGrid.rows
+                                                model: nameGrid.rows.length
                                                 delegate: RowLayout {
-                                                    required property var modelData
+                                                    required property int index
+                                                    readonly property var modelData: nameGrid.rows[index]
                                                     width: parent.width
                                                     spacing: 8
                                                     Text {
@@ -586,9 +591,10 @@ Item {
                                                     width: parent.width
                                                     spacing: 8
                                                     Repeater {
-                                                        model: modelData.controls
+                                                        model: row.modelData.controls.length
                                                         delegate: SettingsField {
-                                                            required property var modelData
+                                                            required property int index
+                                                            readonly property var modelData: row.modelData.controls[index]
                                                             objectName: modelData.key
                                                             width: modelData.type === "switch" ? parent.width
                                                                 : modelData.type === "button" || modelData.type === "menu"
@@ -661,9 +667,10 @@ Item {
                                             readonly property bool showControlLabels: modelData.controls.length > 1 && !selectAndNumber
                                             visible: !modelData.staticHeader && modelData.controls.length > 0 && modelData.gridRows.length === 0
                                             Repeater {
-                                                model: modelData.controls
+                                                model: row.modelData.controls.length
                                                 delegate: SettingsField {
-                                                    required property var modelData
+                                                    required property int index
+                                                    readonly property var modelData: row.modelData.controls[index]
                                                     objectName: modelData.key
                                                     width: modelData.type === "textarea" || modelData.type === "switch"
                                                         ? parent.width
