@@ -1,11 +1,11 @@
 import QtQuick
 
 // The move switch, the collection, and Apply; beneath them the status line: the latest message, the progress of a
-// task, automation, the write queue, and a summary of the list. `footer.state` mirrors the window's own widgets.
+// task, automation, the write queue, and a summary of the list. `footerBridge.state` mirrors the window's own widgets.
 Item {
     id: root
     implicitHeight: 70
-    readonly property var s: footer.state
+    readonly property var s: footerBridge.state
 
     // A small rounded button in the status line.
     component Chip: Rectangle {
@@ -92,13 +92,13 @@ Item {
         if (inside && text !== "") {
             tipItem = item; tipText = text; tipTimer.restart()
         } else if (tipItem === item || !inside) {
-            tipTimer.stop(); tipItem = null; footer.hideTip()
+            tipTimer.stop(); tipItem = null; footerBridge.hideTip()
         }
     }
     Timer {
         id: tipTimer
         interval: 500
-        onTriggered: if (root.tipItem) { var r = root.rect(root.tipItem); footer.showTip(root.tipText, r[0], r[1], r[2], r[3]) }
+        onTriggered: if (root.tipItem) { var r = root.rect(root.tipItem); footerBridge.showTip(root.tipText, r[0], r[1], r[2], r[3]) }
     }
 
     function rect(item) {
@@ -107,7 +107,7 @@ Item {
     }
     function hoverJobs(inside, item) {
         var r = rect(item)
-        footer.hoverJobs(inside, r[0], r[1], r[2], r[3])
+        footerBridge.hoverJobs(inside, r[0], r[1], r[2], r[3])
     }
 
     Row {
@@ -123,7 +123,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             label: root.s.move ? root.s.move.text : ""
             checked: !!root.s.move && root.s.move.checked
-            onToggled: (checked) => footer.setMoveFiles(checked)
+            onToggled: (checked) => footerBridge.setMoveFiles(checked)
             HoverHandler { onHoveredChanged: root.hoverTip(parent, hovered, root.s.move ? root.s.move.tip : "") }
         }
         InspectorButton {
@@ -134,7 +134,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             implicitHeight: 30
             label: root.s.collection ? root.s.collection.text : ""
-            onClicked: { var r = root.rect(collection); footer.openCollections(r[0], r[1], r[2], r[3]) }
+            onClicked: { var r = root.rect(collection); footerBridge.openCollections(r[0], r[1], r[2], r[3]) }
             HoverHandler { onHoveredChanged: root.hoverTip(parent, hovered, root.s.collection ? root.s.collection.tip : "") }
         }
     }
@@ -164,7 +164,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             label: root.s.apply ? root.s.apply.text : ""
             enabled: !!root.s.apply && root.s.apply.enabled
-            onClicked: footer.apply()
+            onClicked: footerBridge.apply()
             HoverHandler { onHoveredChanged: root.hoverTip(parent, hovered, root.s.apply ? root.s.apply.tip : "") }
         }
     }
@@ -203,13 +203,13 @@ Item {
                 objectName: "cancelChip"
                 anchors.verticalCenter: parent.verticalCenter
                 info: root.s.cancel || ({})
-                onClicked: footer.cancel()
+                onClicked: footerBridge.cancel()
             }
             Chip {
                 objectName: "automationChip"
                 anchors.verticalCenter: parent.verticalCenter
                 info: root.s.automation || ({})
-                onClicked: footer.showAutomation()
+                onClicked: footerBridge.showAutomation()
             }
             Bar {
                 id: jobsBar
@@ -220,7 +220,7 @@ Item {
                 // The queue's card shows the details, so no tooltip here.
                 tipped: false
                 onHovered: (inside) => root.hoverJobs(inside, jobsChip)
-                onClicked: { var r = root.rect(jobsChip); footer.openJobs(r[0], r[1], r[2], r[3]) }
+                onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
             }
             Chip {
                 id: jobsChip
@@ -229,7 +229,7 @@ Item {
                 info: root.s.jobs || ({})
                 tipped: false
                 onHovered: (inside) => root.hoverJobs(inside, jobsChip)
-                onClicked: { var r = root.rect(jobsChip); footer.openJobs(r[0], r[1], r[2], r[3]) }
+                onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
             }
             Text {
                 objectName: "summary"

@@ -13,16 +13,16 @@ from . import appsettings, library
 from .batch_rename import rename_entry
 from .subtitle_cleanup import clean_applied
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
-from .dialogs import BatchRenameDialog, HealthCheckDialog, ResultsDialog, UndoDialog, ApplyPreviewDialog
+from .dialogs import BatchRenameDialog, HealthCheckDialog, UndoDialog, ApplyPreviewDialog
 from .health import default_fix, duplicates, file_issues
 from .audio_tracks import audio_tracks
 from .properties import probe_media
 from .history import blocked_by
-from .providers import make_client
 from .artwork import planned_artwork, write_server_artwork
 from .poster_sets import poster_set_key, write_queued_poster_sets
 from .inplace import DoesNotFit, NoRoom, fast_start, make_fast_start
 from .queue_flyout import size_words
+from .quick import dialog_parent
 
 
 def transfer_reporter(control, **where):
@@ -124,7 +124,7 @@ class Applying:
         queue. Nothing else about them changes, so there is nothing for Undo to put back."""
         selected = [item for item in self.target_items() if not self.jobs.locked(item) and fast_start(item.path) is False]
         if not selected:
-            QMessageBox.information(self, tr("Make fast start"), tr("The selected files are fast start already, or are not MP4s."))
+            QMessageBox.information(None, tr("Make fast start"), tr("The selected files are fast start already, or are not MP4s."))
             return
         # Each file is written to a copy beside it, so its folder needs room for the largest one.
         largest = {}
@@ -133,7 +133,7 @@ class Applying:
         for folder, size in largest.items():
             free = shutil.disk_usage(folder).free
             if free < size * 1.01:
-                QMessageBox.warning(self, tr("Make fast start"), tr("There is not enough free space in {v0}: each file is written to a copy beside it "
+                QMessageBox.warning(None, tr("Make fast start"), tr("There is not enough free space in {v0}: each file is written to a copy beside it "
                                                                     "first, which needs {v1}, and {v2} is free.").format(v0=folder, v1=size_words(size), v2=size_words(free)))
                 return
 
@@ -163,7 +163,7 @@ class Applying:
             failed = [f"{item.path.name}: {error}" for item, error in outcomes if error is not None]
             self.statusBar().showMessage(plural(done, "Made {v0} file fast start.", "Made {v0} files fast start.").format(v0=done), 8000)
             if failed:
-                QMessageBox.warning(self, tr("Make fast start"), "\n".join([tr("These files were left as they were:"), *failed[:20]]))
+                QMessageBox.warning(None, tr("Make fast start"), "\n".join([tr("These files were left as they were:"), *failed[:20]]))
 
         self.run_job(plural(len(selected), "Make {v0} file fast start", "Make {v0} files fast start").format(v0=len(selected)), selected, run, finished)
 
@@ -174,7 +174,7 @@ class Applying:
         self.save_current()
         videos = [item for item in self.items if not sidecar_kind(item.path) and not self.jobs.locked(item)]
         if not videos:
-            QMessageBox.information(self, tr("Health check"), tr("Add videos to the list to check them."))
+            QMessageBox.information(None, tr("Health check"), tr("Add videos to the list to check them."))
             return
 
         def read_all(control):
@@ -235,7 +235,7 @@ class Applying:
         self.save_current()
         selected = self.target_items()
         if not selected:
-            QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to rename."))
+            QMessageBox.information(None, tr("Nothing selected"), tr("Select the files you want to rename."))
             return
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -320,7 +320,7 @@ class Applying:
         self.save_current()
         selected = self.target_items()
         if not selected:
-            QMessageBox.information(self, tr("Nothing selected"), tr("Select the files you want to apply."))
+            QMessageBox.information(None, tr("Nothing selected"), tr("Select the files you want to apply."))
             return
         destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
@@ -343,7 +343,7 @@ class Applying:
                         overwritten.append(str(path))
                 seen.add(key)
             if overwritten and QMessageBox.question(
-                    self, tr("Overwrite artwork?"), "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
+                    None, tr("Overwrite artwork?"), "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         subtitles = self.subtitles.isChecked()
@@ -444,7 +444,7 @@ class Applying:
         shown = paths[:12] + ([tr("…and {v0} more").format(v0=len(paths) - 12)] if len(paths) > 12 else [])
         box = QMessageBox(QMessageBox.Icon.Warning, tr("Permanently replace existing files?"), plural(
             len(paths), "{v0} file already at the destination will be permanently deleted and replaced.",
-            "{v0} files already at the destination will be permanently deleted and replaced.").format(v0=len(paths)), parent=self)
+            "{v0} files already at the destination will be permanently deleted and replaced.").format(v0=len(paths)), parent=dialog_parent(self))
         box.setInformativeText(tr("This cannot be undone. The deleted files do not go to the trash, and Undo cannot bring them back."))
         if len(paths) > 12:
             box.setDetailedText("\n".join(paths))
@@ -460,11 +460,11 @@ class Applying:
         if self.busy:
             return
         if self.jobs.active:
-            QMessageBox.information(self, tr("Undo"), tr("Undo is available once the write queue is empty."))
+            QMessageBox.information(None, tr("Undo"), tr("Undo is available once the write queue is empty."))
             return
         batches = self.history.batches()
         if not batches:
-            QMessageBox.information(self, tr("Undo"), tr("There is nothing to undo."))
+            QMessageBox.information(None, tr("Undo"), tr("There is nothing to undo."))
             return
         dialog = UndoDialog(batches, self, blocked_by(batches))
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -472,10 +472,10 @@ class Applying:
         batch = next(batch for batch in batches if batch["id"] == dialog.selected_id)
         blockers = self.history.blockers(batch["id"])
         if blockers:
-            QMessageBox.warning(self, tr("Undo changes"), tr("“{v0}” from {v1} changed some of the same files. Undo the newer changes first.").format(
+            QMessageBox.warning(None, tr("Undo changes"), tr("“{v0}” from {v1} changed some of the same files. Undo the newer changes first.").format(
                 v0=blockers[-1]["description"], v1=blockers[-1]["time"].replace("T", " ")))
             return
-        if QMessageBox.question(self, tr("Undo changes"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
+        if QMessageBox.question(None, tr("Undo changes"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
                 v0=batch["description"], v1=batch["time"].replace("T", " ")),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -483,7 +483,7 @@ class Applying:
         description, problems = self.history.undo(batch["id"])
         self.add_paths(originals)
         if problems:
-            QMessageBox.warning(self, tr("Undo finished with problems"), "\n".join(problems))
+            QMessageBox.warning(None, tr("Undo finished with problems"), "\n".join(problems))
         else:
             self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
 

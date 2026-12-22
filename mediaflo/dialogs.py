@@ -7,18 +7,15 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPalette, QPixmap, QTextDocument
+from PySide6.QtGui import QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QInputDialog,
-    QHeaderView, QListWidget, QListWidgetItem, QMessageBox, QRadioButton, QScrollArea, QSlider, QSplitter, QTableWidget,
-    QTabWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
 
 from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
-from .cards import banner_label, dialog_shell, set_banner
 from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
@@ -30,9 +27,8 @@ from .providers import make_client
 from .mkv import tool as mkv_tool
 from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, size_text, tool_version, track_labels
 from .source_logos import title_url
-from .subtitle_cards import LEVEL_COLORS, tint
-from .queue_table import DETAIL_ROLE, PILL_ROLE, QueueDelegate, ReorderableTable
-from .quick import QuickDialog, QuickPanel, RowModel
+from .subtitle_cards import tint
+from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1382,7 +1378,9 @@ class SettingsDialog(QDialog):
     callers read when Settings is saved; the pages and cards say how QML lays them out."""
 
     def __init__(self, settings, appearance, options, parent=None):
-        super().__init__(parent)
+        super().__init__(dialog_parent(parent))
+        self.owner = parent
+        keep_open(self, parent)
         self.setWindowTitle(tr("MediaFlo settings"))
         self.resize(920, 700)
         self.setMinimumSize(720, 520)
@@ -1753,7 +1751,7 @@ class SettingsDialog(QDialog):
         about = SettingsCard()
         self.check_updates_on_start = Switch(tr("Check for updates when MediaFlo starts"), settings.value("updates/check_on_start", True, type=bool))
         check_now = Button(tr("Check for updates now"), tr("Look for a newer MediaFlo release on GitHub."))
-        check_now.clicked.connect(lambda: self.parent().start_update_check(manual=True) if hasattr(self.parent(), "start_update_check") else None)
+        check_now.clicked.connect(lambda: self.owner.start_update_check(manual=True) if hasattr(self.owner, "start_update_check") else None)
         license_note = tr("Free and open-source software under the {v0}.").format(
             v0=f"<a href='https://github.com/mjtappert/MediaFlo/blob/main/LICENSE'>{html.escape(tr('MIT License'))}</a>")
         about.add_header(Picture("file", Path(__file__).with_name("assets") / "mediaflo.svg", 56, 56),

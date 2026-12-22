@@ -75,13 +75,13 @@ class Naming:
 
     def new_label(self):
         """Ask for a label, keep it in the list for next time, and add it to the selected files."""
-        text, accepted = QInputDialog.getText(self, tr("New label"), tr("Label to add to filenames, such as 4K, [Remux], or [{codec}]:"))
+        text, accepted = QInputDialog.getText(None, tr("New label"), tr("Label to add to filenames, such as 4K, [Remux], or [{codec}]:"))
         labels = parse_labels(text) if accepted else []
         if not labels:
             return
         problem = label_error(labels[0])
         if problem:
-            QMessageBox.warning(self, tr("Invalid label"), problem)
+            QMessageBox.warning(None, tr("Invalid label"), problem)
             return
         presets = self.label_presets()
         if labels[0] not in presets:

@@ -1,9 +1,9 @@
 import json
 
-from PySide6.QtCore import QByteArray, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QPoint, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
+from PySide6.QtCore import QByteArray, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtGui import QFontMetrics, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QApplication, QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
+from PySide6.QtWidgets import QApplication, QHeaderView
 
 from .i18n import register, tr
 
@@ -131,135 +131,30 @@ BADGE_ROLE = Qt.ItemDataRole.UserRole + 3
 BOLT = ((9.5, 1), (3, 9.2), (7.6, 9.2), (6, 15), (13, 6.6), (8.4, 6.6), (10.6, 1))
 
 
-class QueueDelegate(QStyledItemDelegate):
-    """Draws status and subtitle cells as coloured pills, and names with a muted second line. The cell text stays
-    as it is, for sorting, tooltips, and screen readers."""
-
-    def paint(self, painter, option, index):
-        pill, detail = index.data(PILL_ROLE), index.data(DETAIL_ROLE)
-        # A faint line between rows, in place of the grid.
-        painter.save()
-        line = option.palette.color(QPalette.ColorRole.Text)
-        line.setAlphaF(0.1)
-        painter.setPen(line)
-        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
-        painter.restore()
-        if pill is None and detail is None:
-            alignment = index.data(Qt.ItemDataRole.TextAlignmentRole)
-            if alignment is None or not Qt.AlignmentFlag(int(alignment)) & Qt.AlignmentFlag.AlignRight:
-                super().paint(painter, option, index)
-                return
-            # A right-aligned value, such as a size, ends where its heading does, clear of the next column's pill.
-            view = QStyleOptionViewItem(option)
-            self.initStyleOption(view, index)
-            text = view.text
-            view.text = ""
-            option.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, option.widget)
-            painter.save()
-            painter.setFont(view.font)
-            painter.setPen(option.palette.color(QPalette.ColorRole.HighlightedText if option.state & QStyle.StateFlag.State_Selected
-                                                else QPalette.ColorRole.Text))
-            painter.drawText(option.rect.adjusted(10, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, text)
-            painter.restore()
-            return
-        view = QStyleOptionViewItem(option)
-        self.initStyleOption(view, index)
-        # Copies: clearing the option below would otherwise clear these too.
-        text, font, icon = view.text, QFont(view.font), QIcon(view.icon)
-        view.text = ""
-        view.icon = type(view.icon)()
-        view.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
-        widget = option.widget
-        widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, widget)
-        painter.save()
-        painter.setRenderHint(painter.RenderHint.Antialiasing)
-        rect = option.rect.adjusted(10, 0, -8, 0)
-        foreground = option.palette.color(QPalette.ColorRole.Text)
-        if detail is None:
-            self.draw_pill(painter, rect, pill, font, foreground)
-            painter.restore()
-            return
-        if not icon.isNull():
-            size = view.decorationSize
-            top = rect.top() + (rect.height() - size.height()) // 2
-            icon.paint(painter, QRect(rect.left(), top, size.width(), size.height()))
-            rect.setLeft(rect.left() + size.width() + 12)
-        if pill is not None:
-            width = self.draw_pill(painter, rect, pill, font, foreground, right=True)
-            rect.setRight(rect.right() - width - 10)
-        badge = index.data(BADGE_ROLE)
-        if badge:
-            self.draw_bolt(painter, QRectF(rect.right() - 22, rect.center().y() - 11, 22, 22), badge)
-            rect.setRight(rect.right() - 30)
-        lines = [text, *(str(detail).split("\n") if detail else [])]
-        painter.setFont(font)
-        height = painter.fontMetrics().height()
-        top = rect.center().y() - (height * len(lines) + 2 * (len(lines) - 1)) // 2
-        for number, line_text in enumerate(lines):
-            if number:
-                small = QFont(font)
-                small.setBold(False)
-                painter.setFont(small)
-                painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText))
-            else:
-                unchanged = index.column() == 2 and text == index.siblingAtColumn(1).data()
-                painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText) if unchanged else foreground)
-            painter.drawText(rect.left(), top, rect.width(), height, Qt.AlignmentFlag.AlignVCenter,
-                             painter.fontMetrics().elidedText(line_text, Qt.TextElideMode.ElideRight if number else Qt.TextElideMode.ElideMiddle, rect.width()))
-            top += height + 2
-        painter.restore()
-
-    @staticmethod
-    def draw_bolt(painter, box, level):
-        """A lightning bolt in `box` in the colour for `level`; crossed out for "orange", a file that is not fast start."""
-        from .subtitle_cards import LEVEL_COLORS
-        painter.save()
-        painter.setRenderHint(painter.RenderHint.Antialiasing)
-        color = QColor(*LEVEL_COLORS[level])
-        # A tinted circle, like the dots in the pills, with the bolt in it.
-        fill = QColor(color)
-        fill.setAlphaF(0.24)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawEllipse(box)
-        inner = box.adjusted(box.width() * 0.2, box.height() * 0.2, -box.width() * 0.2, -box.height() * 0.2)
-        scale = inner.width() / 16
-        bolt = QPolygonF([QPointF(inner.left() + x * scale, inner.top() + y * scale) for x, y in BOLT])
-        painter.setBrush(color)
-        painter.drawPolygon(bolt)
-        if level == "orange":
-            pen = QPen(color, 1.6)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.drawLine(QPointF(box.left() + box.width() * 0.2, box.bottom() - box.height() * 0.2),
-                             QPointF(box.right() - box.width() * 0.2, box.top() + box.height() * 0.2))
-        painter.restore()
-
-    @staticmethod
-    def draw_pill(painter, rect, pill, font, foreground, right=False):
-        """Draw a pill for (level, text) at the left of `rect`, or its right; returns its width."""
-        from .subtitle_cards import LEVEL_COLORS
-        level, label = pill
-        bold = QFont(font)
-        bold.setBold(True)
-        painter.setFont(bold)
-        metrics = painter.fontMetrics()
-        label = metrics.elidedText(label, Qt.TextElideMode.ElideRight, max(rect.width() - 30, 20))
-        height = metrics.height() + 6
-        width = metrics.horizontalAdvance(label) + 30
-        box = QRectF(rect.right() - width if right else rect.left(), rect.center().y() - height / 2 + 1, width, height)
-        color = QColor(*LEVEL_COLORS[level])
-        fill = QColor(color)
-        fill.setAlphaF(0.24)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawRoundedRect(box, height / 2, height / 2)
-        painter.setBrush(color)
-        painter.drawEllipse(QRectF(box.left() + 9, box.center().y() - 3.5, 7, 7))
-        painter.setPen(foreground)
-        painter.drawText(box.adjusted(21, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
-        return width
-
+def draw_bolt(painter, box, level):
+    """A lightning bolt in `box` in the colour for `level`; crossed out for "orange", a file that is not fast start."""
+    from .subtitle_cards import LEVEL_COLORS
+    painter.save()
+    painter.setRenderHint(painter.RenderHint.Antialiasing)
+    color = QColor(*LEVEL_COLORS[level])
+    # A tinted circle, like the dots in the pills, with the bolt in it.
+    fill = QColor(color)
+    fill.setAlphaF(0.24)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(fill)
+    painter.drawEllipse(box)
+    inner = box.adjusted(box.width() * 0.2, box.height() * 0.2, -box.width() * 0.2, -box.height() * 0.2)
+    scale = inner.width() / 16
+    bolt = QPolygonF([QPointF(inner.left() + x * scale, inner.top() + y * scale) for x, y in BOLT])
+    painter.setBrush(color)
+    painter.drawPolygon(bolt)
+    if level == "orange":
+        pen = QPen(color, 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawLine(QPointF(box.left() + box.width() * 0.2, box.bottom() - box.height() * 0.2),
+                         QPointF(box.right() - box.width() * 0.2, box.top() + box.height() * 0.2))
+    painter.restore()
 
 
 def bolt_pixmap(level, size=20, ratio=1.0):
@@ -268,7 +163,7 @@ def bolt_pixmap(level, size=20, ratio=1.0):
     pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    QueueDelegate.draw_bolt(painter, QRectF(0, 0, size, size), level)
+    draw_bolt(painter, QRectF(0, 0, size, size), level)
     painter.end()
     return pixmap
 
@@ -296,69 +191,6 @@ FRENCH_WELCOME_HTML = (
     "<div style='margin-top:10px'>Ctrl+M associer &nbsp;·&nbsp; Ctrl+Entrée appliquer &nbsp;·&nbsp; Ctrl+K toutes les commandes</div>"
 )
 register(WELCOME_HTML, FRENCH_WELCOME_HTML)
-
-class ReorderableTable(QTableWidget):
-    dropped = Signal(list)
-    rowMoveRequested = Signal(int, int)
-
-    def __init__(self, columns, accept_files=False):
-        super().__init__(0, columns)
-        self.accept_files = accept_files
-        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setDragEnabled(True)
-        self.setAcceptDrops(True)
-        self.setDropIndicatorShown(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
-        self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setDragDropOverwriteMode(False)
-
-    def startDrag(self, supported_actions):
-        indexes = self.selectedIndexes()
-        if not indexes:
-            return
-        drag = QDrag(self)
-        drag.setMimeData(self.model().mimeData(indexes))
-        drag.exec(Qt.DropAction.MoveAction)
-
-    def dragEnterEvent(self, event):
-        if event.source() is self:
-            super().dragEnterEvent(event)
-        elif self.accept_files and event.mimeData().hasUrls():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event):
-        if event.source() is self:
-            super().dragMoveEvent(event)
-        elif self.accept_files and event.mimeData().hasUrls():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dropEvent(self, event):
-        if event.source() is not self:
-            if self.accept_files and event.mimeData().hasUrls():
-                self.dropped.emit([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()])
-                event.acceptProposedAction()
-            else:
-                event.ignore()
-            return
-        source = self.currentRow()
-        if source < 0:
-            event.ignore()
-            return
-        position = event.position().toPoint()
-        target = self.rowAt(position.y())
-        if target < 0:
-            target = 0 if position.y() < 0 else self.rowCount()
-        elif position.y() > self.visualRect(self.model().index(target, 0)).center().y():
-            target += 1
-        self.rowMoveRequested.emit(source, target)
-        event.setDropAction(Qt.DropAction.MoveAction)
-        event.accept()
-
 
 class DropTable(QObject):
     """Queue rows, selection, and column preferences for QueueList.qml."""

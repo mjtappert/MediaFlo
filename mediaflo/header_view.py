@@ -6,10 +6,10 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QPointF, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter
-from PySide6.QtWidgets import QApplication, QSizePolicy
+from PySide6.QtWidgets import QApplication
 
 from .i18n import tr
-from .quick import QuickPanel
+from .shell import ScenePart
 
 
 @lru_cache(maxsize=64)
@@ -87,12 +87,10 @@ class StepTrail(QObject):
         self.activated.emit(key)
 
 
-class AppHeader(QuickPanel):
-    def __init__(self, parent=None):
+class AppHeader(ScenePart):
+    """The header in Main.qml; `trail` is its steps."""
+
+    def __init__(self, shell):
         self.trail = StepTrail()
-        super().__init__("AppHeader", "header", {"header": self.trail}, parent)
+        super().__init__(shell, "appHeader", "header", {"stepTrail": self.trail})
         self.trail.setParent(self)
-        self.setObjectName("appHeader")
-        self.setFixedHeight(44)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setToolTip(tr("Click a step to show the files at that step"))

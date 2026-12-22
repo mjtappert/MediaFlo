@@ -159,6 +159,10 @@ FRENCH.update({
     "no language": "aucune langue",
     "Add files…": "Ajouter des fichiers…",
     "Scan folder…": "Analyser un dossier…",
+    "Scan folder": "Analyser un dossier",
+    "Current step": "Étape en cours",
+    "Show files for this step": "Afficher les fichiers de cette étape",
+    "Match every unmatched file using only {v0}.": "Associer chaque fichier non associé en utilisant uniquement {v0}.",
     "Up to date": "À jour",
     "MediaFlo {v0} is available. You have {v1}.": "MediaFlo {v0} est disponible. Vous avez la version {v1}.",
     "The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.":

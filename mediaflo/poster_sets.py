@@ -2,7 +2,6 @@
 
 import os
 import re
-import tempfile
 import uuid
 import zipfile
 from pathlib import Path

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
 from .core import path_key
 from .i18n import plural, tr
-from .quick import QuickPanel, RowModel
+from .quick import QuickPanel, RowModel, dialog_parent, keep_open
 from .ui_helpers import settings_link_html
 
 # The colour and words for each state automation.run_pass reports, and "stopped" for a file a failed look left.
@@ -146,7 +146,8 @@ class ActivityDialog(QDialog):
     changed = Signal()
 
     def __init__(self, window):
-        super().__init__(window)
+        super().__init__(dialog_parent(window))
+        keep_open(self, window)
         self.window = window
         self.setWindowTitle(tr("Automation activity"))
         self.resize(940, 540)

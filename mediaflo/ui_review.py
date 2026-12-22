@@ -5,12 +5,12 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import shiboken6
-from PySide6.QtCore import QObject, QLocale, QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QLocale, QSize, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, keystore
+from . import appsettings, keystore, pickers
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind,
                    output_path, sidecar_kind, subtitle_entries, tvmaze_still_option)
 from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_streams, move_to_trash, reorder_mkv_tracks,
@@ -21,21 +21,22 @@ from .properties import file_size_text, probe_media, read_media_details, read_tr
 from .providers import make_client
 from .frames import grab_frame, timestamp, video_info
 from .art_tiles import ReplaceArtworkDialog
-from .icons import set_icon
 from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
 from .crop_dialog import SquareCropDialog
 from .posters import existing_posters, poster_options, show_folder
 from .poster_sets import poster_set_key, poster_set_place, read_poster_set, write_poster_set
 from .cards import set_banner
+from .source_logos import FOLDER as LOGO_FOLDER, LOGOS
 from .cleanup_dialog import SubtitleCleanupDialog
 from .subtitle_cleanup import FIXES, clean, encoded
 from .subtitle_convert import CONVERTIBLE, convert_to_srt
 from .subtitle_cards import card_state, own_summary_state, summary_state
+from .menus import Menu
 from .state_controls import Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
 from .ui_helpers import (CONFIDENCE_TEXT, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
                          match_url, read_image_file, subtitle_kind)
-from .quick import QuickPanel
+from .shell import ScenePart
 from .review_view import ReviewBridge
 
 
@@ -263,8 +264,7 @@ class ReviewTabs:
 
         self.review_bridge = ReviewBridge(self, self)
         self.details.currentChanged.connect(self.review_bridge.sync)
-        self.inspector_view = QuickPanel("Inspector", "review", {"review": self.review_bridge})
-        self.inspector_view.setAccessibleName(tr("File review"))
+        self.inspector_view = ScenePart(self.shell, "inspector", "review", {"review": self.review_bridge})
         self.review_bridge.panel = self.inspector_view
         self.review_bridge.sync()
         return self.inspector_view
@@ -426,7 +426,7 @@ class ReviewTabs:
         languages, media, identifier = self.language_settings(), item.kind, item.tmdb_id
         self.run_worker(lambda: square_source(make_client(source, key, *languages), media, identifier),
                         lambda data: self.edit_square(item, data) if data else QMessageBox.information(
-                            self, tr("Square art"), tr("{v0} has no poster to cut it from.").format(v0=SOURCE_NAMES.get(source, source))),
+                            None, tr("Square art"), tr("{v0} has no poster to cut it from.").format(v0=SOURCE_NAMES.get(source, source))),
                         key, "Loading the poster…")
 
     def edit_square(self, item, poster):
@@ -478,13 +478,13 @@ class ReviewTabs:
         item = self.current
         if item is None:
             return
-        filename, _ = QFileDialog.getOpenFileName(self, tr("Choose a poster"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
+        filename = pickers.file(tr("Choose a poster"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
         if not filename:
             return
         try:
             data, image_type = read_image_file(filename)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, tr("Invalid artwork"), str(error))
+            QMessageBox.warning(None, tr("Invalid artwork"), str(error))
             return
         self.record_art_choice(item, which, data, image_type, Path(filename).name)
 
@@ -492,15 +492,15 @@ class ReviewTabs:
         item = self.current
         if self.busy or item is None or not item.matched or item.kind not in ("tv", "movie") or item.tmdb_id is None:
             return
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, tr("Choose poster images or a ZIP"), str(item.path.parent),
+        paths = pickers.files(
+            tr("Choose poster images or a ZIP"), str(item.path.parent),
             tr("Poster images and ZIP files (*.jpg *.jpeg *.png *.zip *.JPG *.JPEG *.PNG *.ZIP)"))
         if not paths:
             return
         try:
             images = read_poster_set(paths)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, tr("Could not read poster set"), str(error))
+            QMessageBox.warning(None, tr("Could not read poster set"), str(error))
             return
 
         target, layout = self.planned_target(item)
@@ -508,7 +508,7 @@ class ReviewTabs:
         file_named = appsettings.art_naming(self.settings) == "mediaflo"
         root = show_folder(target.path, layout) if item.kind == "tv" else target.path.parent
         if root is None:
-            QMessageBox.warning(self, tr("Poster folder not found"),
+            QMessageBox.warning(None, tr("Poster folder not found"),
                                 tr("MediaFlo could not tell which folder this show's posters go in."))
             return
 
@@ -618,7 +618,7 @@ class ReviewTabs:
     def show_poster_options(self, item, which, source, key, options):
         if not options:
             what = tr("posters") if which in ("show", "season") else ART[which].name.lower()
-            QMessageBox.information(self, tr("Artwork"), tr("{v0} has no {v1} for this.").format(v0=SOURCE_NAMES[source], v1=what))
+            QMessageBox.information(None, tr("Artwork"), tr("{v0} has no {v1} for this.").format(v0=SOURCE_NAMES[source], v1=what))
             return
         dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
@@ -712,7 +712,7 @@ class ReviewTabs:
             return
         pairs = self.convertible_subtitles()
         if not pairs:
-            QMessageBox.information(self, tr("Convert to SRT"), tr("No ASS, SSA, or WebVTT subtitles were found beside the selected videos."))
+            QMessageBox.information(None, tr("Convert to SRT"), tr("No ASS, SSA, or WebVTT subtitles were found beside the selected videos."))
             return
         ready = [(source, target) for source, target in pairs if not (target.exists() or target.is_symlink())]
         taken = [target.name for source, target in pairs if (source, target) not in ready]
@@ -720,10 +720,10 @@ class ReviewTabs:
         if taken:
             text += "\n\n" + tr("These already have an SRT, which is kept:") + "\n" + "\n".join(taken)
         if not ready:
-            QMessageBox.information(self, tr("Convert to SRT"), text)
+            QMessageBox.information(None, tr("Convert to SRT"), text)
             return
         question = plural(len(ready), "Convert {v0} subtitle file to SRT? The original is kept.", "Convert {v0} subtitle files to SRT? The originals are kept.")
-        if QMessageBox.question(self, tr("Convert to SRT"), question.format(v0=len(ready)) + "\n\n" + text) != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(None, tr("Convert to SRT"), question.format(v0=len(ready)) + "\n\n" + text) != QMessageBox.StandardButton.Yes:
             return
 
         def convert(control):
@@ -777,7 +777,7 @@ class ReviewTabs:
         self.save_current()
         files = self.cleanup_targets()
         if not files:
-            QMessageBox.information(self, tr("Clean up subtitles"), tr("Select videos with subtitles, or subtitle files, first."))
+            QMessageBox.information(None, tr("Clean up subtitles"), tr("Select videos with subtitles, or subtitle files, first."))
             return
         dialog = SubtitleCleanupDialog(files, fixes, self, appsettings.cleanup_options(self.settings),
                                        lambda word: appsettings.ignore_word(self.settings, word))
@@ -917,7 +917,7 @@ class ReviewTabs:
         items = [item for item in self.target_items() if item.matched and item.kind == "tv" and item.tmdb_id is not None
                  and not sidecar_kind(item.path)]
         if not items:
-            QMessageBox.information(self, tr("Episode order"), tr("Select matched TV episodes first."))
+            QMessageBox.information(None, tr("Episode order"), tr("Select matched TV episodes first."))
             return
         shows = {}
         for item in items:
@@ -1257,13 +1257,13 @@ class ReviewTabs:
         item = self.current
         if item is None or self.artwork_lock.isChecked():
             return
-        filename, _ = QFileDialog.getOpenFileName(self, tr("Choose artwork"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
+        filename = pickers.file(tr("Choose artwork"), str(item.path.parent), tr("Images (*.jpg *.jpeg *.png)"))
         if not filename:
             return
         try:
             data, image_type = read_image_file(filename)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, tr("Invalid artwork"), str(error))
+            QMessageBox.warning(None, tr("Invalid artwork"), str(error))
             return
         targets = [target for target in self.artwork_targets() if target is item or not target.lock_artwork]
         for target in targets:
@@ -1352,25 +1352,26 @@ class ReviewTabs:
         self.episode_fields = InspectorCard()
         self.episode_label = Label(tr("Episode"))
 
-        self.search_button = QPushButton(tr("Match selected"))
-        self.search_button.setObjectName("emphasis")
-        set_icon(self.search_button, "search")
-        self.search_button.setToolTip(tr("Search every source for the selected files and review the results (Ctrl+M)."))
+        self.search_button = Button(tr("Match selected"), tr("Search every source for the selected files and review the results (Ctrl+M)."),
+                                    "search", parent=self)
+        self.search_button.role = "emphasis"
         self.search_button.clicked.connect(self.find_matches)
-        match_all_menu = QMenu(self)
-        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None))
+        match_all_menu = Menu(self)
+        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None)).setProperty("menuIcon", "search")
         for source in ("tmdb", "tvdb", "tvmaze"):
-            match_all_menu.addAction(tr("{v0} only").format(v0=SOURCE_NAMES[source]),
-                                     lambda _checked=False, name=source: self.match_all(name))
+            action = match_all_menu.addAction(SOURCE_NAMES[source], lambda _checked=False, name=source: self.match_all(name))
+            action.setProperty("menuLogo", [QUrl.fromLocalFile(str(LOGO_FOLDER / logo)).toString() for logo in LOGOS[source]])
+            action.setToolTip(tr("Match every unmatched file using only {v0}.").format(v0=SOURCE_NAMES[source]))
+        match_all_menu.setToolTipsVisible(True)
         match_all_menu.addSeparator()
         order_menu = match_all_menu.addMenu(tr("TV episode order"))
+        order_menu.menuAction().setProperty("menuIcon", "tv")
         order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
-        self.match_all_button = QPushButton(tr("Match all ▾"))
-        self.match_all_button.setToolTip(tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."))
+        self.match_all_button = Button(tr("Match all ▾"), tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."),
+                                       "wand", parent=self)
         self.match_all_button.setMenu(match_all_menu)
-        set_icon(self.match_all_button, "wand")
 
-        self.tracks_menu = QMenu(self)
+        self.tracks_menu = Menu(self)
         self.audio_tracks_action = self.tracks_menu.addAction(tr("Remove audio tracks…"), self.change_audio_tracks)
         self.audio_tracks_action.setToolTip(tr("Remove audio tracks or change the default track, without re-encoding."))
         self.subtitle_tracks_action = self.tracks_menu.addAction(tr("Subtitle tracks…"), self.change_subtitle_tracks)
@@ -1449,7 +1450,7 @@ class ReviewTabs:
         self.art_previews, self.art_loading, self.art_unavailable = {}, set(), set()
         self.poster_rows = {}
         for which in ("show", "season", *(kind.key for kind in ART_KINDS)):
-            menu = QMenu(self)
+            menu = Menu(self)
             tile = PosterTile(which, menu, self)
             tile.browse.connect(self.browse_poster)
             tile.adjust.connect(self.adjust_square)
@@ -1506,7 +1507,7 @@ class ReviewTabs:
         if not any(candidate is item for candidate in self.items) or not item.matched or signature != (item.kind, item.tmdb_id, item.season, item.episode):
             return
         if not any(option.get("file_path") for option in options):
-            QMessageBox.information(self, tr("Artwork"), tr("No alternative artwork is available for this title."))
+            QMessageBox.information(None, tr("Artwork"), tr("No alternative artwork is available for this title."))
             return
         dialog = ArtworkPicker(options, make_client(source, key, *self.language_settings()), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selection:
@@ -1634,7 +1635,7 @@ class ReviewTabs:
             return
         entry = self.subtitle_list.cards[index].entry
         if not move_to_trash(entry.path):
-            QMessageBox.warning(self, tr("Could not move subtitle to trash"), tr("The subtitle could not be moved to the trash."))
+            QMessageBox.warning(None, tr("Could not move subtitle to trash"), tr("The subtitle could not be moved to the trash."))
             return
         self.save_current()
         for target in self.items:
@@ -1747,10 +1748,10 @@ class ReviewTabs:
             return
         targets = [target for target in self.target_items() if not sidecar_kind(target.path)]
         if len(targets) != 1:
-            QMessageBox.information(self, tr("Track order"), tr("Select one MKV file at a time to change its track order."))
+            QMessageBox.information(None, tr("Track order"), tr("Select one MKV file at a time to change its track order."))
             return
         if targets[0].path.suffix.lower() != ".mkv":
-            QMessageBox.information(self, tr("Track order"), tr("Track order can only be changed in MKV files."))
+            QMessageBox.information(None, tr("Track order"), tr("Track order can only be changed in MKV files."))
             return
         self.read_tracks(self.show_track_order, "Reading track order…")
 
@@ -1759,11 +1760,11 @@ class ReviewTabs:
             return
         target, data, error = results[0]
         if data is None:
-            QMessageBox.warning(self, tr("Track order"), error)
+            QMessageBox.warning(None, tr("Track order"), error)
             return
         streams = mkv_track_streams(data)
         if len(streams) < 2:
-            QMessageBox.information(self, tr("Track order"), tr("This file has fewer than two tracks."))
+            QMessageBox.information(None, tr("Track order"), tr("This file has fewer than two tracks."))
             return
         kinds = {"video": tr("Video"), "audio": tr("Audio"), "subtitle": tr("Subtitle")}
         rows = []
@@ -1825,7 +1826,7 @@ class ReviewTabs:
         skipped = [(target.path.name, tr("Not changed"), error or tr("It has no audio tracks."))
                    for target, data, error in results if data is None or not audio_tracks(data)]
         if not readable:
-            QMessageBox.warning(self, tr("Audio languages"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            QMessageBox.warning(None, tr("Audio languages"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
             return
         # Each kind of track with no language is offered the language the subtitles of every file that has it share.
         languages = {}
@@ -1856,7 +1857,7 @@ class ReviewTabs:
         skipped = [(target.path.name, tr("Not changed"), error or tr("It has no embedded subtitle tracks."))
                    for target, data, error in results if data is None or not subtitle_tracks(data)]
         if not readable:
-            QMessageBox.information(self, tr("Subtitle tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            QMessageBox.information(None, tr("Subtitle tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
             return
         dialog = SubtitleTracksDialog([(target.path.name, tracks, target.path.suffix.lower() in MKV_SUFFIXES) for target, tracks in readable], self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1878,7 +1879,7 @@ class ReviewTabs:
         readable = [(target, [dict(state, index=index) for index, state in track_state(data).items()]) for target, data, _ in results if data is not None]
         skipped = [(target.path.name, tr("Not changed"), error) for target, data, error in results if data is None]
         if not readable:
-            QMessageBox.warning(self, tr("Track names"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            QMessageBox.warning(None, tr("Track names"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
             return
         dialog = TrackNamesDialog([(target.path.name, tracks, target.path.suffix.lower() in MKV_SUFFIXES) for target, tracks in readable], self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1933,7 +1934,7 @@ class ReviewTabs:
         skipped = [(target.path.name, tr("Not changed"), error or tr("It has no audio tracks."))
                    for target, tracks, error in results if not tracks]
         if not readable:
-            QMessageBox.warning(self, tr("Remove audio tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
+            QMessageBox.warning(None, tr("Remove audio tracks"), "\n".join(f"{name}: {details}" for name, _, details in skipped))
             return
         dialog = AudioTracksDialog([(target.path.name, tracks) for target, tracks in readable], self)
         if dialog.exec() != QDialog.DialogCode.Accepted:

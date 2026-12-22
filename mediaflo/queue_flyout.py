@@ -1,11 +1,10 @@
 """The QML card over the write queue's status-bar progress: the active job, its file and progress, and jobs waiting
 their turn."""
 
-from PySide6.QtCore import Property, QObject, QPoint, QRect, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import Property, QObject, QRect, QTimer, Signal, Slot
 
 from .i18n import plural, tr
-from .quick import QuickPanel
+from .shell import ScenePart
 
 WIDTH = 360
 SHOWN_WAITING = 5
@@ -41,11 +40,14 @@ def transfer_words(detail):
 
 class QueueFlyoutBridge(QObject):
     changed = Signal()
+    shownChanged = Signal()
 
     def __init__(self, window, parent=None):
         super().__init__(parent)
         self.window = window
         self._state = {}
+        self._shown = False
+        self._anchor = QRect()
 
     @Property("QVariantMap", notify=changed)
     def state(self):
@@ -56,26 +58,52 @@ class QueueFlyoutBridge(QObject):
             self._state = state
             self.changed.emit()
 
+    def get_shown(self):
+        return self._shown
+
+    shown = Property(bool, get_shown, notify=shownChanged)
+
+    @Property(float, notify=shownChanged)
+    def anchorRight(self):
+        return float(self._anchor.x() + self._anchor.width())
+
+    @Property(float, notify=shownChanged)
+    def anchorTop(self):
+        return float(self._anchor.y())
+
+    def set_shown(self, shown, anchor=None):
+        anchor = QRect(anchor) if anchor is not None else self._anchor
+        if shown != self._shown or anchor != self._anchor:
+            self._shown, self._anchor = shown, anchor
+            self.shownChanged.emit()
+
     @Slot()
     def openMenu(self):
         self.window.jobs_flyout.hide()
         self.window.open_jobs_menu()
 
+    @Slot(bool)
+    def hover(self, inside):
+        """The pointer moved onto or off the card."""
+        self.window.jobs_flyout.card_hovered(inside)
 
-class QueueFlyout(QuickPanel):
-    """Shown while the pointer is over the write queue in the status line (reported with `hover`), or over the card
-    itself; updated with `show_queue`. Clicking the card opens the job options."""
+    @Slot()
+    def closed(self):
+        """The card closed itself, such as when Escape was pressed."""
+        self.set_shown(False)
 
-    def __init__(self, parent):
-        self.bridge = QueueFlyoutBridge(parent)
-        super().__init__("QueueFlyout", "jobs-flyout", {"jobsFlyout": self.bridge}, parent)
+
+class QueueFlyout(ScenePart):
+    """Shown above the write queue in the status line while the pointer is over it (reported with `hover`), or over
+    the card itself; updated with `show_queue`. Clicking the card opens the job options. Main.qml draws it as a
+    popup; `anchor` is the queue chip's place in the window."""
+
+    def __init__(self, shell, window):
+        self.bridge = QueueFlyoutBridge(window)
+        super().__init__(shell, "queueFlyout", "jobs-flyout", {"jobsFlyout": self.bridge})
         self.bridge.setParent(self)
-        self.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.owner = window
         self.anchor = QRect()
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedWidth(WIDTH)
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
         # Long enough to move the pointer from the status bar up onto the card.
@@ -83,7 +111,7 @@ class QueueFlyout(QuickPanel):
         self.hide_timer.timeout.connect(self.hide)
 
     def hover(self, inside, anchor):
-        """The pointer moved onto (`inside`) or off the queue, whose global QRect is `anchor`."""
+        """The pointer moved onto (`inside`) or off the queue, whose QRect in the window is `anchor`."""
         if inside:
             self.anchor = QRect(anchor)
             self.hide_timer.stop()
@@ -91,34 +119,24 @@ class QueueFlyout(QuickPanel):
         else:
             self.hide_timer.start()
 
-    def enterEvent(self, event):
-        self.hide_timer.stop()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.hide_timer.start()
-        super().leaveEvent(event)
+    def card_hovered(self, inside):
+        if inside:
+            self.hide_timer.stop()
+        else:
+            self.hide_timer.start()
 
     def popup(self):
-        if not self.parent().jobs.active:
+        if not self.owner.jobs.active:
             return
-        self.show_queue(self.parent().jobs)
-        self.adjustSize()
-        self.resize(WIDTH, max(1, round(self.root.property("implicitHeight"))))
-        self.place()
-        self.show()
+        self.show_queue(self.owner.jobs)
+        self.bridge.set_shown(True, self.anchor)
 
-    def place(self):
-        """Open above the status line, with its right edge at the queue's, and keep it on the screen."""
-        anchor = self.anchor
-        if anchor.isNull():
-            return
-        corner = QPoint(anchor.x() + anchor.width(), anchor.y())
-        position = QPoint(corner.x() - self.width(), corner.y() - self.height() - 8)
-        screen = (QGuiApplication.screenAt(corner) or self.parent().screen() or QGuiApplication.primaryScreen()).availableGeometry()
-        position.setX(max(screen.left() + 8, min(position.x(), screen.right() - self.width() - 8)))
-        position.setY(max(screen.top() + 8, position.y()))
-        self.move(position)
+    def hide(self):
+        self.hide_timer.stop()
+        self.bridge.set_shown(False)
+
+    def isVisible(self):
+        return self.bridge.get_shown()
 
     def show_queue(self, queue):
         """Fill the card from the queue; called again whenever the queue reports progress."""
@@ -181,7 +199,3 @@ class QueueFlyout(QuickPanel):
         state["waiting"] = "\n".join(lines)
         state["waitingVisible"] = bool(waiting)
         self.bridge.set_state(**state)
-        if self.isVisible():
-            self.adjustSize()
-            self.resize(WIDTH, max(1, round(self.root.property("implicitHeight"))))
-            self.place()
