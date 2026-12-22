@@ -1368,7 +1368,7 @@ class ReviewTabs:
         order_menu.menuAction().setProperty("menuIcon", "tv")
         order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
         self.match_all_button = Button(tr("Match all ▾"), tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."),
-                                       "wand", parent=self)
+                                       "search", parent=self)
         self.match_all_button.setMenu(match_all_menu)
 
         self.tracks_menu = Menu(self)

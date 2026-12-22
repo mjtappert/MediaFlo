@@ -9,7 +9,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygon
-from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyleFactory, QWidget
+from PySide6.QtWidgets import QApplication, QGridLayout, QMenu, QMessageBox, QProxyStyle, QStyleFactory, QWidget
+
+from .icons import pixmap as draw_icon
+from .subtitle_cards import LEVEL_COLORS
 
 
 # How much to scale MediaFlo's corners. With the Omarchy theme it follows Hyprland's window rounding, so square
@@ -193,12 +196,53 @@ class MenuStyle(QProxyStyle):
     """Fusion, with menus, dropdown lists, and tooltips in see-through windows so their rounded corners show no square edges,
     and dialog button icons in the button text colour."""
 
+    MESSAGE_ICON_SIZE = 30
+
     def polish(self, target):
+        if isinstance(target, QMessageBox):
+            target.installEventFilter(self)
         if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")
                                             or target.inherits("QTipLabel")):
             target.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             target.setWindowFlags(target.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         return super().polish(target)
+
+    def unpolish(self, target):
+        if isinstance(target, QMessageBox):
+            target.removeEventFilter(self)
+        return super().unpolish(target)
+
+    def eventFilter(self, target, event):
+        if (isinstance(target, QMessageBox) and event.type() in (QEvent.Type.Show, QEvent.Type.Resize, QEvent.Type.LayoutRequest)
+                and target.iconPixmap().isNull()):
+            layout = target.layout()
+            if isinstance(layout, QGridLayout):
+                gutter = layout.itemAtPosition(0, 0)
+                if gutter is not None and gutter.spacerItem() is not None:
+                    # Qt rebuilds the grid as the dialog changes and inserts a gutter even without an icon.
+                    for index in range(layout.count()):
+                        if layout.itemAt(index) == gutter:
+                            layout.takeAt(index)
+                            break
+                    for row in (0, 1):
+                        item = layout.itemAtPosition(row, 1)
+                        label = item.widget() if item is not None else None
+                        if label is not None:
+                            layout.removeWidget(label)
+                            layout.addWidget(label, row, 0, 1, 2)
+                    layout.activate()
+        return super().eventFilter(target, event)
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if isinstance(widget, QMessageBox):
+            if metric == self.PixelMetric.PM_MessageBoxIconSize:
+                return self.MESSAGE_ICON_SIZE
+            if metric in (self.PixelMetric.PM_LayoutTopMargin, self.PixelMetric.PM_LayoutBottomMargin,
+                          self.PixelMetric.PM_LayoutLeftMargin, self.PixelMetric.PM_LayoutRightMargin):
+                return 14
+            if metric == self.PixelMetric.PM_LayoutVerticalSpacing:
+                return 3
+        return super().pixelMetric(metric, option, widget)
 
     # The text colour standard dialog icons are drawn in; the theme sets it.
     icon_color = None
@@ -206,6 +250,20 @@ class MenuStyle(QProxyStyle):
     def standardIcon(self, icon, option=None, widget=None):
         # The icon theme's Close, Cancel, OK, and other dialog icons are drawn in one colour, often near black, which
         # hardly shows on a dark button; they take the colour of the button text instead.
+        if icon == self.StandardPixmap.SP_MessageBoxInformation:
+            return QIcon()
+        if icon in (self.StandardPixmap.SP_MessageBoxWarning, self.StandardPixmap.SP_MessageBoxCritical):
+            color = QColor(*LEVEL_COLORS["orange" if icon == self.StandardPixmap.SP_MessageBoxWarning else "red"])
+            result = QIcon()
+            for scale in (1, 2, 3):
+                result.addPixmap(draw_icon("warning", color, size=self.MESSAGE_ICON_SIZE, scale=scale))
+            return result
+        if icon == self.StandardPixmap.SP_MessageBoxQuestion:
+            color = QApplication.palette().color(QPalette.ColorRole.Highlight)
+            result = QIcon()
+            for scale in (1, 2, 3):
+                result.addPixmap(draw_icon("question", color, size=self.MESSAGE_ICON_SIZE, scale=scale))
+            return result
         result = super().standardIcon(icon, option, widget)
         if self.icon_color is None or not icon.name.startswith("SP_Dialog") or result.isNull():
             return result

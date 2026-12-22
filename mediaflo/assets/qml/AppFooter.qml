@@ -161,6 +161,7 @@ Item {
         InspectorButton {
             objectName: "applyButton"
             primary: true
+            iconName: "export"
             anchors.verticalCenter: parent.verticalCenter
             label: root.s.apply ? root.s.apply.text : ""
             enabled: !!root.s.apply && root.s.apply.enabled

@@ -13,6 +13,7 @@ from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget
 
 from .icons import ICONS
+from .menus import MenuHost
 from .subtitle_cards import LEVEL_COLORS
 from .theme import CORNERS, contrast_text, mix
 
@@ -277,7 +278,10 @@ class QuickDialog(QDialog):
 
     def show_qml(self, name, words=None, scheme="dialog", **properties):
         """Load assets/qml/<name>.qml as the dialog's whole contents."""
-        self.view = QuickPanel(name, scheme, {"dialog": self, "words": words or {}, **properties}, self)
+        # The dialog's own menus (menus.Menu made with the dialog as parent) open over it, in DialogPage.qml.
+        self.menu_host = MenuHost(None, self)
+        self.view = QuickPanel(name, scheme, {"dialog": self, "words": words or {}, "menus": self.menu_host, **properties}, self)
+        self.menu_host.window = self.view
         self.view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

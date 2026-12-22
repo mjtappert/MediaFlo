@@ -1322,6 +1322,30 @@ class SidecarTests(unittest.TestCase):
                 self.assertEqual([entry.path.name for entry in entries], [name[:-4] + ".en.srt"])
                 self.assertEqual(looked_at, [name[:-4] + ".en.srt"])
 
+    def test_subtitle_linking_checks_only_potentially_competing_videos(self):
+        video = self.folder / "Movie.mkv"
+        video.touch()
+        rival = self.folder / "Movie.mp4"
+        rival.mkdir()
+        (self.folder / "Unrelated.mkv").touch()
+        (self.folder / "Movie.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello.\n")
+        looked_at = []
+        real_is_file = Path.is_file
+
+        def is_file(path):
+            if path.suffix in {".mkv", ".mp4"}:
+                looked_at.append(path)
+            return real_is_file(path)
+
+        with patch.object(Path, "is_file", is_file):
+            entry, = subtitle_entries(guess(video))
+        self.assertFalse(entry.ambiguous)
+        self.assertEqual(looked_at, [rival])
+        rival.rmdir()
+        rival.touch()
+        entry, = subtitle_entries(guess(video))
+        self.assertTrue(entry.ambiguous)
+
     def test_the_thumbnail_setting_adds_or_removes_thumb(self):
         marked, plain = guess(Path("firefly.s01e02-thumb.jpg")), guess(Path("firefly.s01e02.png"))
         for item in (marked, plain):

@@ -8,9 +8,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QPoint, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import QDialog, QMenu
+from PySide6.QtWidgets import QDialog
 
 from .i18n import plural, tr
+from .menus import Menu
 from .quick import QuickDialog, RowModel
 from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name
 from .workers import Worker
@@ -313,10 +314,13 @@ class SubtitleCleanupDialog(QuickDialog):
         actions = self.menu_actions(index)
         if not actions:
             return
-        menu = QMenu(self)
+        # One menu, refilled each time: what is chosen runs after the menu closes, so it must outlive closing.
+        if getattr(self, "change_menu", None) is None:
+            self.change_menu = Menu(self)
+        self.change_menu.clear()
         for text, function in actions:
-            menu.addAction(text, function)
-        menu.exec(QPoint(round(x), round(y)))
+            self.change_menu.addAction(text, function)
+        self.change_menu.popup(QPoint(round(x), round(y)))
 
     @Slot(str)
     def ignore_word(self, word):

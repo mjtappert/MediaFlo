@@ -1355,7 +1355,7 @@ def folder_videos(folder, candidates, listings=None):
         return listings[key]
     videos = {}
     for path in candidates:
-        if path.suffix.lower() in SUPPORTED and not is_work_file(path) and is_file_safely(path):
+        if path.suffix.lower() in SUPPORTED and not is_work_file(path):
             videos[path_key(path)] = guess_cached(path)
     if listings is not None:
         listings[key] = videos
@@ -1367,8 +1367,9 @@ class FolderIndex:
     subtitles, and each subtitle only with the videos, that could share a name or an episode. Without it every
     subtitle would be compared with every video in its folder, which grows with the square of a season's size."""
 
-    def __init__(self, folder, candidates, videos, listed):
-        self.videos = videos
+    def __init__(self, folder, candidates, videos, listed, *, known_videos=None):
+        self.known_videos = known_videos
+        self.checked_videos = {}
         self.listed = listed
         self.subtitles = []
         # Subtitles by series and episode number, by name without language, and in name order for names starting alike.
@@ -1432,7 +1433,16 @@ class FolderIndex:
                     found[id(video)] = video
         if item is None:
             return list(found.values())
-        return [video for video in found.values() if video is not item and path_key(video.path) != path_key(item.path)]
+        item_key = path_key(item.path)
+        return [video for video in found.values() if path_key(video.path) != item_key and self.is_video(video)]
+
+    def is_video(self, video):
+        # Check that a name really belongs to a file only if it could compete for a subtitle.
+        if self.known_videos is None or path_key(video.path) in self.known_videos:
+            return True
+        if video.path not in self.checked_videos:
+            self.checked_videos[video.path] = is_file_safely(video.path)
+        return self.checked_videos[video.path]
 
 
 
@@ -1442,10 +1452,11 @@ def folder_index(folder, candidates, peers, listings):
     if listings is not None and key in listings:
         return listings[key]
     videos = dict(folder_videos(folder, candidates, listings))
-    videos.update((path_key(video.path), video) for video in (peers or [])
-                  if video.path.parent == folder and not sidecar_kind(video.path))
+    known_videos = {path_key(video.path): video for video in (peers or [])
+                    if video.path.parent == folder and not sidecar_kind(video.path)}
+    videos.update(known_videos)
     listed = {path_key(peer.path) for peer in peers or [] if sidecar_kind(peer.path)}
-    index = FolderIndex(folder, candidates, videos, listed)
+    index = FolderIndex(folder, candidates, videos, listed, known_videos=known_videos.keys())
     index.order = {id(candidate): position for position, candidate in enumerate(candidates)}
     if listings is not None:
         listings[key] = index

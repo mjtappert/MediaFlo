@@ -56,7 +56,8 @@ class _DialogOwner(QObject):
         if event.type() == QEvent.Type.Show and isinstance(watched, (QDialog, QMessageBox)) and watched.parentWidget() is None:
             handle = watched.windowHandle()
             owner = owner_window()
-            if handle is not None and owner is not None and owner is not handle and handle.transientParent() is None:
+            # PySide's transientParent() getter can make the dialog own the main window's Python wrapper.
+            if handle is not None and owner is not None and owner is not handle and handle.property("transientParent") is None:
                 handle.setTransientParent(owner)
         return False
 
