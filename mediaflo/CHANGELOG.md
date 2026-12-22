@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.12.5
+
+- **Install plugins from GitHub or a .zip file.** In Settings → Plugins, enter a plugin's public GitHub repository, as `owner/name` or a link, or choose a plugin .zip file you downloaded. MediaFlo unpacks it into its own plugins folder and turns plugins on. Installing a newer version the same way updates it.
+- **Plugin updates.** Each plugin can name the repository its updates come from, in its manifest or in Settings → Plugins. MediaFlo checks it along with its own updates, and **Check plugins now** checks on demand. Plugins installed from GitHub update in one click.
+- **Manage plugins.** Settings → Plugins lists every plugin, each with its repository and a **Remove** button that deletes its files after you confirm.
+- **Plugins in the tray.** The tray menu lists your plugins to open, and every item has an icon. Icons follow the system's light or dark colors, even when MediaFlo uses a different theme.
+- **Encode progress for plugins.** Hovering a plugin's progress pill shows a card with its icon, the current file, time spent, time left, and frames per second.
+- Plugins can use shared presets, subtitle track choices, output summaries, and full screen.
+- Buttons in Settings fit their text with larger fonts and in French.
+
 ## 1.12.4
 
 - Added support for trusted local plugins. See [AGENTS.md](../docs/plugins/AGENTS.md) for plugin authoring instructions.

@@ -1,8 +1,12 @@
 """Check GitHub for a newer MediaFlo release and download its app package."""
 
 import os
+import shutil
+import stat
 import sys
 import re
+import tempfile
+import zipfile
 from pathlib import Path
 
 import requests
@@ -41,6 +45,119 @@ def fetch_latest(session=None, timeout=10):
             # The Windows installer, Mac disk image, or Linux AppImage, .deb, or .rpm, which installed copies update with;
             # older releases have none.
             "installer_url": assets.get(installer_name(version), "")}
+
+
+def fetch_plugin_updates(plugins, session=None, timeout=10, unreadable=None):
+    """Plugins whose `updates` repository has a newer latest release than their manifest version. A repository that
+    cannot be read, such as a private one, which GitHub answers with 404 without signing in, is skipped, and its
+    plugin's name added to `unreadable` when given."""
+    session = session or requests.Session()
+    found = []
+    for plugin in plugins:
+        if not plugin.updates or not plugin.version:
+            continue
+        try:
+            response = session.get(f"https://api.github.com/repos/{plugin.updates}/releases/latest", headers=HEADERS, timeout=timeout)
+            response.raise_for_status()
+            data = response.json()
+        except (requests.RequestException, ValueError):
+            if unreadable is not None:
+                unreadable.append(plugin.name)
+            continue
+        version = (data.get("tag_name") or "").lstrip("vV")
+        if version and is_newer(version, plugin.version):
+            found.append({"id": plugin.identifier, "name": plugin.name, "current": plugin.version, "version": version,
+                          "page": data.get("html_url") or f"https://github.com/{plugin.updates}/releases/latest",
+                          "repository": plugin.updates, "folder": str(plugin.entry.parent)})
+    return found
+
+
+# A plugin release larger than this is refused rather than downloaded and unpacked.
+PLUGIN_LIMIT = 100 * 1024 * 1024
+
+
+def install_plugin(repository, installed, session=None, timeout=60):
+    """Download the latest release of the plugin in GitHub `repository` (owner/name) and unpack it into its own
+    folder in `installed`, named by its plugin ID, replacing an earlier copy. The release's .zip file is used, or
+    else GitHub's source archive. The archive must hold one plugin.json, at its top or in one folder, which must load
+    as a plugin before anything is replaced. Returns the installed plugin."""
+    from .i18n import tr
+    from .plugins import load_plugin
+
+    session = session or requests.Session()
+    response = session.get(f"https://api.github.com/repos/{repository}/releases/latest", headers=HEADERS, timeout=timeout)
+    if response.status_code == 404:
+        raise ValueError(tr("{v0} has no public release. MediaFlo can only install plugins from public GitHub "
+                            "repositories with a release.").format(v0=repository))
+    response.raise_for_status()
+    data = response.json()
+    archives = [asset.get("browser_download_url") for asset in data.get("assets") or []
+                if (asset.get("name") or "").lower().endswith(".zip") and asset.get("browser_download_url")]
+    url = archives[0] if archives else data.get("zipball_url")
+    if not url:
+        raise ValueError(tr("The latest release of {v0} has no files to install.").format(v0=repository))
+    installed = Path(installed)
+    installed.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=installed, prefix=".download-") as work:
+        archive = Path(work) / "plugin.zip"
+        size = 0
+        with session.get(url, headers=HEADERS, timeout=timeout, stream=True) as download_response:
+            download_response.raise_for_status()
+            with open(archive, "wb") as output:
+                for chunk in download_response.iter_content(65536):
+                    size += len(chunk)
+                    if size > PLUGIN_LIMIT:
+                        raise ValueError(tr("The plugin is too large."))
+                    output.write(chunk)
+        return install_plugin_archive(archive, installed)
+
+
+def install_plugin_archive(archive, installed):
+    """Unpack the plugin .zip file `archive`, downloaded from a release or chosen in Settings, into its own folder in
+    `installed`, named by its plugin ID, replacing an earlier copy. The archive must hold one plugin.json, at its top
+    or in one folder, which must load as a plugin before anything is replaced. Returns the installed plugin."""
+    from .i18n import tr
+    from .plugins import load_plugin
+
+    archive, installed = Path(archive), Path(installed)
+    if archive.stat().st_size > PLUGIN_LIMIT:
+        raise ValueError(tr("The plugin is too large."))
+    installed.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=installed, prefix=".unpack-") as work:
+        work = Path(work)
+        unpacked = work / "plugin"
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                members = [member for member in bundle.infolist() if not member.is_dir()]
+                manifests = [member.filename for member in members
+                             if member.filename.rstrip("/").split("/")[-1] == "plugin.json" and member.filename.count("/") <= 1]
+                if len(manifests) != 1:
+                    raise ValueError(tr("The plugin .zip file must contain exactly one plugin.json, at its top or in one folder."))
+                prefix = manifests[0][:-len("plugin.json")]
+                total = 0
+                for member in members:
+                    if not member.filename.startswith(prefix):
+                        continue
+                    relative = Path(member.filename[len(prefix):])
+                    # Nothing may land outside the plugin's folder, and links are not unpacked.
+                    if relative.is_absolute() or ".." in relative.parts or stat.S_ISLNK(member.external_attr >> 16):
+                        raise ValueError(tr("The plugin archive contains unsafe paths."))
+                    total += member.file_size
+                    if total > PLUGIN_LIMIT:
+                        raise ValueError(tr("The plugin is too large."))
+                    target = unpacked / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with bundle.open(member) as source, open(target, "wb") as output:
+                        shutil.copyfileobj(source, output)
+        except zipfile.BadZipFile as error:
+            raise ValueError(tr("The plugin is not a valid .zip file.")) from error
+        plugin = load_plugin(unpacked)
+        destination = installed / plugin.identifier
+        if destination.exists():
+            old = work / "previous"
+            destination.rename(old)
+        unpacked.rename(destination)
+    return load_plugin(destination)
 
 
 def linux_package():

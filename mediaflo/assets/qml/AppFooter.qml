@@ -208,6 +208,8 @@ Item {
                 Layout.maximumWidth: status.width * 0.45 / Math.max(1, (root.s.plugins || []).length)
                 info: ({visible: job.visible, text: job.title ? job.title + " · " + job.detail : "", tip: job.tip})
                 progress: job
+                tipped: false
+                onHovered: (inside) => { var r = root.rect(pluginPill); footerBridge.hoverPlugins(inside, r[0], r[1], r[2], r[3]) }
                 onClicked: {
                     var r = root.rect(pluginPill)
                     footerBridge.openPlugins(r[0], r[1], r[2], r[3])

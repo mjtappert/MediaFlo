@@ -1,17 +1,19 @@
 """Local media capabilities exposed to API v1 transcoder plugins."""
 
+import json
 import os
 import re
 import stat
 import subprocess
 import tempfile
+import time
 from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 
-from PySide6.QtCore import Property, QProcess, QSettings, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, Property, QProcess, QSettings, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QMessageBox
@@ -123,7 +125,10 @@ def scan_inputs(paths, control):
             ]
             chapters.sort(key=lambda chapter: chapter["start"])
             audio_tracks = [track for track in data["streams"] if track.get("codec_type") == "audio"]
+            subtitle_tracks = [track for track in data["streams"] if track.get("codec_type") == "subtitle"]
             for track in audio_tracks:
+                track["languageLabel"] = language_label(language_code(track).lower())
+            for track in subtitle_tracks:
                 track["languageLabel"] = language_label(language_code(track).lower())
             best = best_audio(audio_tracks)
             summary = (f'{stream.get("width", "?")} × {stream.get("height", "?")} · '
@@ -133,7 +138,8 @@ def scan_inputs(paths, control):
                 if audio_name:
                     summary += f" · {audio_name}"
             rows.append(dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
-                             duration=duration, summary=summary, chapters=chapters))
+                             duration=duration, summary=summary, chapters=chapters,
+                             subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks)))
         except (RuntimeError, ValueError, KeyError) as error:
             failures.append(f"{path.name}: {error}")
     return rows, failures
@@ -185,7 +191,7 @@ def available_encoders(executable):
     if result.returncode:
         raise ValueError(tr("Could not read FFmpeg encoders: {v0}").format(v0=result.stderr.strip()))
     return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2
-            and len(parts[0]) == 6 and parts[0].startswith("V") and parts[1] != "="}
+            and len(parts[0]) == 6 and parts[0][0] in "AV" and parts[1] != "="}
 
 
 @lru_cache(maxsize=32)
@@ -211,6 +217,21 @@ PIXEL_FORMATS = {8: ("yuv420p", "nv12"), 10: ("yuv420p10le", "p010le"), 12: ("yu
 ENCODING_PRESETS = ("veryfast", "fast", "medium", "slow", "veryslow")
 VIDEO_FIELDS = frozenset(("container", "codec", "quality", "max_height", "subtitles", "backend",
                           "fast_start", "align", "frame_rate", "preset", "bit_depth", "tune", "level"))
+AUDIO_ENCODERS = {"aac": "aac", "flac": "flac", "alac": "alac", "pcm_s16le": "pcm_s16le",
+                  "pcm_s24le": "pcm_s24le", "opus": "libopus", "mp3": "libmp3lame", "eac3": "eac3"}
+AUDIO_CHANNELS = {codec: (0, 2, 6, 8) for codec in AUDIO_ENCODERS} | {"mp3": (0, 2), "eac3": (0, 2, 6)}
+AUDIO_BITRATES = {
+    "aac": (0, 96, 128, 160, 192, 256, 320, 384, 512),
+    "opus": (0, 64, 96, 128, 160, 192, 256, 320, 384, 448, 510),
+    "mp3": (0, 96, 128, 160, 192, 224, 256, 320),
+    "eac3": (0, 128, 192, 224, 256, 384, 448, 512, 640, 768, 1024),
+}
+
+
+def validate_audio_options(codec, channels, bitrate):
+    if (type(channels) is not int or channels not in AUDIO_CHANNELS.get(codec, (0,))
+            or type(bitrate) is not int or bitrate not in AUDIO_BITRATES.get(codec, (0,))):
+        raise ValueError(tr("Choose a supported channel layout and bitrate for the selected audio codec."))
 
 
 def output_stamp(path):
@@ -223,7 +244,8 @@ def output_stamp(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level="auto"):
+def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level="auto", *,
+                   audio_encoders: frozenset[str] = frozenset()):
     if codec not in SOFTWARE or backend not in ("software", "intel", "nvidia"):
         raise ValueError(tr("Invalid encoding options."))
     names = SOFTWARE[codec] if backend == "software" else (f"{codec}_{'qsv' if backend == 'intel' else 'nvenc'}",)
@@ -235,6 +257,7 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
         names = tuple(name for name in names if name != "libopenh264")
     if level != "auto" and backend == "software":
         names = tuple(name for name in names if name in LEVEL_SOFTWARE)
+    missing_audio = None
     for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
         if executable:
             encoders = available_encoders(executable)
@@ -243,7 +266,14 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
                     formats = pixel_formats(executable, name)
                     for pixel in PIXEL_FORMATS.get(depth, ()):
                         if pixel in formats:
-                            return executable, name, pixel
+                            missing = audio_encoders - encoders
+                            if not missing:
+                                return executable, name, pixel
+                            if missing_audio is None or len(missing) < len(missing_audio):
+                                missing_audio = missing
+    if missing_audio:
+        raise ValueError(tr("No compatible FFmpeg build has the required audio encoders: {v0}.").format(
+            v0=", ".join(sorted(missing_audio))))
     if level != "auto":
         raise ValueError(tr("No FFmpeg encoder supports the selected level {v0} at {v1}-bit. Expected: {v2}.").format(
             v0=level, v1=depth, v2=" / ".join(names)))
@@ -272,11 +302,15 @@ class Encoding:
     level: str = "auto"
     keep_chapters: bool = True
     audio_languages: list[str] = field(default_factory=list)
+    audio_channels: int = 0
+    audio_bitrate: int = 0
+    subtitle_mode: str = "legacy"
 
     def __post_init__(self):
         if (self.container not in ("mp4", "mkv") or self.codec not in SOFTWARE or not 0 <= self.quality <= 51
-                or self.max_height not in (0, 480, 720, 1080, 2160) or self.audio not in ("aac", "copy", "copy-best")
+                or self.max_height not in (0, 480, 720, 1080, 2160) or self.audio not in ("copy", "copy-best", *AUDIO_ENCODERS)
                 or (self.subtitles and self.container != "mkv") or self.backend not in ("software", "intel", "nvidia")
+                or self.subtitle_mode not in ("legacy", "none", "copy", "forced")
                 or self.frame_rate not in ("vfr", "cfr", *FIXED_FRAME_RATES) or self.preset not in ENCODING_PRESETS
                 or self.bit_depth not in (0, 8, 10, 12) or self.tune not in ("none", "animation", "grain")):
             raise ValueError(tr("Invalid encoding options."))
@@ -285,6 +319,7 @@ class Encoding:
         if not isinstance(self.audio_languages, list) or not all(
                 isinstance(code, str) and code and valid_language(code) for code in self.audio_languages):
             raise ValueError(tr("Choose valid audio languages."))
+        validate_audio_options(self.audio, self.audio_channels, self.audio_bitrate)
 
 
 def video_level_id(codec, level):
@@ -292,12 +327,6 @@ def video_level_id(codec, level):
     if codec == "av1":
         return (major - 2) * 4 + minor
     return (major * 10 + minor) * (3 if codec == "hevc" else 1)
-
-
-def hd_audio(track):
-    profile = (track.get("profile") or "").upper()
-    return track.get("codec_name") == "truehd" or (
-        track.get("codec_name") == "dts" and profile.startswith("DTS-HD"))
 
 
 def best_audio(tracks):
@@ -318,10 +347,7 @@ def matching_audio(tracks, mode, languages):
     return [track for track in tracks if (bibliographic(language_code(track)) or "und") in wanted]
 
 
-def encode_args(row, target, encoding, encoder, pixel):
-    container, quality, backend, preset = encoding.container, encoding.quality, encoding.backend, encoding.preset
-    level = encoding.level
-    video = row["video"]
+def audio_plan(row, encoding):
     audio = row["audio"]
     selected = row.get("selectedAudio")
     if selected is not None:
@@ -335,15 +361,74 @@ def encode_args(row, target, encoding, encoder, pixel):
         if encoding.audio == "copy-best":
             best = best_audio(audio)
             audio = [best] if best is not None else []
-    default_audio_encoder = "aac" if encoding.audio == "aac" else "copy"
-    audio_encoders = [default_audio_encoder] * len(audio)
-    if selected is not None:
-        for index, track in enumerate(audio):
-            codec = selected[str(track["index"])]["codec"]
-            if codec != "default":
-                audio_encoders[index] = codec
-    if container == "mp4" and any(codec == "copy" and hd_audio(track) for track, codec in zip(audio, audio_encoders)):
-        raise ValueError(tr("Use MKV to pass through DTS-HD or TrueHD without stripping the lossless audio."))
+    default_codec = "copy" if encoding.audio == "copy-best" else encoding.audio
+    plan = []
+    for track in audio:
+        settings = selected[str(track["index"])] if selected is not None else {}
+        codec = settings.get("codec", "default")
+        if codec == "default":
+            plan.append((track, default_codec, encoding.audio_channels, encoding.audio_bitrate))
+        else:
+            plan.append((track, codec, settings.get("channels", 0), settings.get("bitrate", 0)))
+    if encoding.container == "mp4" and any(codec == "copy" and track.get("codec_name") == "truehd"
+                                           for track, codec, _, _ in plan):
+        raise ValueError(tr("Use MKV to pass through TrueHD audio."))
+    return plan
+
+
+def audio_layout(track, codec, channels, bitrate):
+    source_channels = track.get("channels") or 0
+    if not channels and codec in ("mp3", "eac3") and source_channels > AUDIO_CHANNELS[codec][-1]:
+        channels = AUDIO_CHANNELS[codec][-1]
+    count = channels or source_channels
+    if not bitrate:
+        if codec == "opus":
+            bitrate = 96 if count == 1 else 160 if count <= 2 else min(510, count * 64)
+        elif codec == "eac3":
+            bitrate = 192 if count <= 2 else 640
+    return channels, count, bitrate
+
+
+def output_filename(row, encoding):
+    return f'{row.get("outputStem") or Path(row["name"]).stem}.{encoding.container}'
+
+
+TEXT_SUBTITLE_CODECS = frozenset(("ass", "ssa", "subrip", "srt", "text", "webvtt", "mov_text"))
+
+
+def matching_subtitles(row, mode):
+    return [track for track in row.get("subtitleTracks", ()) if mode == "copy"
+            or (mode == "forced" and track.get("disposition", {}).get("forced"))]
+
+
+def subtitle_plan(row, encoding):
+    """Return explicit subtitle mappings, or None for the API 1 legacy all-MKV mapping."""
+    selection = row.get("selectedSubtitles")
+    if selection is None and encoding.subtitle_mode == "legacy":
+        return None if encoding.subtitles else []
+    plan = []
+    tracks = matching_subtitles(row, encoding.subtitle_mode) if selection is None else row.get("subtitleTracks", ())
+    for track in tracks:
+        index = str(track["index"])
+        if selection is not None and index not in selection:
+            continue
+        codec = track.get("codec_name", "")
+        if encoding.container == "mp4" and codec not in TEXT_SUBTITLE_CODECS:
+            raise ValueError(tr("MP4 cannot keep this subtitle track ({v0}). Choose MKV or exclude the track.").format(
+                v0=codec or tr("Unknown subtitle format")))
+        output_codec = ("copy" if codec == "mov_text" else "mov_text") if encoding.container == "mp4" else (
+            "srt" if codec == "mov_text" else "copy")
+        flags = selection[index] if selection is not None else None
+        plan.append((track, output_codec, flags))
+    return plan
+
+
+def encode_args(row, target, encoding, encoder, pixel):
+    container, quality, backend, preset = encoding.container, encoding.quality, encoding.backend, encoding.preset
+    level = encoding.level
+    video = row["video"]
+    audio = audio_plan(row, encoding)
+    selected = row.get("selectedAudio")
     height = f"min(ih\\,{encoding.max_height})" if encoding.max_height else "ih"
     args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
             "-protocol_whitelist", "file"]
@@ -357,11 +442,14 @@ def encode_args(row, target, encoding, encoder, pixel):
             args += ["-protocol_whitelist", "pipe", "-f", "ffmetadata", "-i", "pipe:0"]
     args += ["-map", f'0:{video["index"]}', "-vf", f"scale=-2:trunc({height}/2)*2",
              "-c:v", encoder, "-pix_fmt", pixel]
-    for track in audio:
+    for track, _, _, _ in audio:
         args += ["-map", f'0:{track["index"]}']
-    if selected is not None:
-        for index, track in enumerate(audio):
-            args += [f"-c:a:{index}", audio_encoders[index]]
+    if selected is None and audio:
+        codec = audio[0][1]
+        args += ["-c:a", AUDIO_ENCODERS.get(codec, codec)]
+    for index, (track, codec, channels, bitrate) in enumerate(audio):
+        if selected is not None:
+            args += [f"-c:a:{index}", AUDIO_ENCODERS.get(codec, codec)]
             language = selected[str(track["index"])]["language"]
             if language:
                 args += [f"-metadata:s:a:{index}", f"language={language}"]
@@ -369,8 +457,15 @@ def encode_args(row, target, encoding, encoder, pixel):
             if title:
                 key = "handler_name" if container == "mp4" else "title"
                 args += [f"-metadata:s:a:{index}", f"{key}={title}"]
-    else:
-        args += ["-c:a", default_audio_encoder]
+        channels, count, bitrate = audio_layout(track, codec, channels, bitrate)
+        if channels:
+            args += [f"-ac:a:{index}", str(channels)]
+        if codec == "opus" and count == 6 and track.get("channel_layout") == "5.1(side)":
+            args += [f"-filter:a:{index}", "channelmap=FL-FL|FR-FR|FC-FC|LFE-LFE|SL-BL|SR-BR:5.1"]
+        if bitrate:
+            args += [f"-b:a:{index}", f"{bitrate}k"]
+        elif codec == "mp3":
+            args += [f"-q:a:{index}", "2"]
     args += ["-map_chapters", chapter_input]
     if encoding.frame_rate == "vfr":
         args += ["-fps_mode", "passthrough"]
@@ -426,8 +521,17 @@ def encode_args(row, target, encoding, encoder, pixel):
             args += ["-level:v", level]
         elif encoder != "libkvazaar":
             raise ValueError(tr("The selected encoder does not support a manual video level."))
-    if encoding.subtitles:
+    subtitles = subtitle_plan(row, encoding)
+    if subtitles is None:
         args += ["-map", "0:s?", "-c:s", "copy"]
+    else:
+        for index, (track, codec, flags) in enumerate(subtitles):
+            args += ["-map", f'0:{track["index"]}', f"-c:s:{index}", codec]
+            if flags is not None:
+                disposition = "+default" if flags["default"] else "-default"
+                if container == "mkv":
+                    disposition += "+forced" if flags["forced"] else "-forced"
+                args += [f"-disposition:s:{index}", disposition]
     if container == "mp4":
         if encoding.fast_start:
             args += ["-movflags", "+faststart"]
@@ -449,6 +553,9 @@ def watched_output(path, chosen, save_directory):
     return False
 
 
+IDLE_STATS = {"file": "", "elapsed": -1.0, "remaining": -1.0, "fps": -1.0}
+
+
 @lru_cache(maxsize=1)
 def register_plugin_controls():
     for name in ("FastWheel", "MediaScrollBar", "MediaProgressBar"):
@@ -462,11 +569,13 @@ class TranscoderDialog(QuickDialog):
         super().__init__(plugin.name, parent, size=(988, 700))
         self.settings = settings
         self.defaults_key = f"plugins/{plugin.identifier}/transcode_defaults"
+        self.presets_key = f"plugins/{plugin.identifier}/transcode_presets"
         self.scan = None
         self.verify = None
         self.preview_worker = None
         self.preview_path = ""
         self._previews = []
+        self._preview_cache: dict[str, list[dict[str, str]]] = {}
         self.process = QProcess(self)
         self.chapter_input = b""
         self.process.started.connect(self._write_chapters)
@@ -475,9 +584,13 @@ class TranscoderDialog(QuickDialog):
         self.process.readyReadStandardError.connect(self._errors)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._process_error)
+        self.plugin_icon = plugin.icon
         self.pending = []
         self.partial = None
         self.cancelled = False
+        self.active_time = 0.0
+        self.resumed_at = None
+        self.frames = 0
         saved = settings.value(self.defaults_key, {})
         defaults, notice = {}, ""
         if not isinstance(saved, dict):
@@ -488,6 +601,17 @@ class TranscoderDialog(QuickDialog):
                 defaults = asdict(Encoding(**saved["encoding"]))
             except (TypeError, ValueError):
                 notice = tr("Saved encoding defaults could not be loaded.")
+        stored_presets = settings.value(self.presets_key, {})
+        presets, preset_notice = {}, ""
+        try:
+            if not isinstance(stored_presets, dict):
+                raise ValueError
+            for name, options in stored_presets.items():
+                name = self._preset_name(name, presets)
+                presets[name] = asdict(Encoding(**options))
+        except (TypeError, ValueError):
+            presets = {}
+            preset_notice = tr("Saved encoding presets could not be loaded.")
         output = saved.get("output", "")
         if not isinstance(output, str) or (output and not self._watched(Path(output))):
             output = ""
@@ -495,12 +619,35 @@ class TranscoderDialog(QuickDialog):
         if not output:
             output = next((folder for folder in automation.options(settings).folders if self._watched(Path(folder))), "")
         languages = [{**option, "code": option["code"] or "und"} for option in language_options()]
+        audio_options = {codec: {"channels": list(channels), "bitrates": list(AUDIO_BITRATES.get(codec, ()))}
+                         for codec, channels in AUDIO_CHANNELS.items()}
         self.set_state(inputs=[], output=output, busy=False, encoding=False, canPause=False, paused=False, stopping=False,
-                       status="", progress=-1, defaults=defaults,
+                       status="", statusLevel="ready", progress=-1, defaults=defaults,
                        languages=languages, videoLevels={codec: list(levels) for codec, levels in VIDEO_LEVELS.items()},
-                       defaultsNotice=notice, previewStatus="", pluginVersion=plugin.version)
+                       audioOptions=audio_options, defaultsNotice=notice, previewStatus="", pluginVersion=plugin.version,
+                       fullScreen=False, userPresets=presets, presetNotice=preset_notice, encodeStats=IDLE_STATS)
         register_plugin_controls()
-        self.show_qml(plugin.entry, transcoder=self)
+        view = self.show_qml(plugin.entry, transcoder=self)
+        width, height = view.root.implicitWidth(), view.root.implicitHeight()
+        if width > 0 or height > 0:
+            available = self.screen().availableGeometry()
+            self.resize(round(min(width if width > 0 else self.width(), available.width())),
+                        round(min(height if height > 0 else self.height(), available.height())))
+
+    @Slot()
+    def toggleFullScreen(self):
+        self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and getattr(self, "view", None) is not None:
+            self.set_state(fullScreen=self.isFullScreen())
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+            self.toggleFullScreen()
+            return
+        super().keyPressEvent(event)
 
     @Slot("QVariantMap")
     def saveDefaults(self, options):
@@ -521,6 +668,96 @@ class TranscoderDialog(QuickDialog):
             self.set_state(defaultsNotice=tr("Could not save encoding defaults."))
             return
         self.set_state(defaults=defaults, defaultsNotice=tr("Defaults saved."))
+
+    @staticmethod
+    def _preset_name(name, presets, *, previous=""):
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64 or not name.isprintable():
+            raise ValueError(tr("Enter a preset name of 1–64 characters."))
+        name = name.strip()
+        if any(other != previous and other.casefold() == name.casefold() for other in presets):
+            raise ValueError(tr("A preset with that name already exists."))
+        return name
+
+    def _write_presets(self, presets):
+        self.settings.setValue(self.presets_key, presets)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            self.set_state(presetNotice=tr("Could not save encoding presets."))
+            return False
+        self.set_state(userPresets=presets, presetNotice="")
+        return True
+
+    @Slot(str, "QVariantMap", result=bool)
+    def saveUserPreset(self, name, options):
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        presets = self.state["userPresets"]
+        try:
+            name = self._preset_name(name, presets)
+            encoding = Encoding(**options)
+        except (TypeError, ValueError) as error:
+            self.set_state(presetNotice=str(error))
+            return False
+        return self._write_presets({**presets, name: asdict(encoding)})
+
+    @Slot(str, str, result=bool)
+    def renameUserPreset(self, previous, name):
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        presets = self.state["userPresets"]
+        if previous not in presets:
+            self.set_state(presetNotice=tr("That preset no longer exists."))
+            return False
+        try:
+            name = self._preset_name(name, presets, previous=previous)
+        except ValueError as error:
+            self.set_state(presetNotice=str(error))
+            return False
+        return self._write_presets({name if key == previous else key: options for key, options in presets.items()})
+
+    @Slot(str, result=bool)
+    def deleteUserPreset(self, name):
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        presets = self.state["userPresets"]
+        if name not in presets:
+            self.set_state(presetNotice=tr("That preset no longer exists."))
+            return False
+        return self._write_presets({key: options for key, options in presets.items() if key != name})
+
+    @Slot(result=bool)
+    def importUserPreset(self):
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        path = pickers.file(tr("Import encoding preset"), filters=tr("JSON files (*.json)"))
+        if not path:
+            return False
+        try:
+            with Path(path).open("rb") as file:
+                data = file.read(65537)
+        except OSError as error:
+            self.set_state(presetNotice=tr("Could not read the preset file: {v0}").format(v0=error))
+            return False
+        if len(data) > 65536:
+            self.set_state(presetNotice=tr("Preset files must be no larger than 64 KiB."))
+            return False
+        try:
+            preset = json.loads(data.decode("utf-8-sig"))
+        except (ValueError, RecursionError):
+            self.set_state(presetNotice=tr("The preset file is not valid UTF-8 JSON."))
+            return False
+        if (not isinstance(preset, dict) or type(preset.get("version")) is not int or preset["version"] != 1
+                or not isinstance(preset.get("name"), str) or not isinstance(preset.get("encoding"), dict)):
+            self.set_state(presetNotice=tr("Choose a version 1 encoding preset with a name and encoding settings."))
+            return False
+        if not self.saveUserPreset(preset["name"], preset["encoding"]):
+            return False
+        self.set_state(presetNotice=tr("Preset imported."))
+        return True
 
     def _watched(self, path):
         return watched_output(path, automation.options(self.settings),
@@ -543,12 +780,12 @@ class TranscoderDialog(QuickDialog):
             return
         folder = pickers.folder(tr("Choose an Automation watched folder"), self.state["output"])
         if folder:
-            self.set_state(output=folder, status="")
+            self.set_state(output=folder, status="", statusLevel="ready")
 
     def _scan(self, paths):
         if not paths or self.state["busy"]:
             return
-        self.set_state(busy=True, status=tr("Scanning videos…"), progress=-1)
+        self.set_state(busy=True, status=tr("Scanning videos…"), statusLevel="active", progress=-1)
         self.scan = Worker(lambda control: scan_inputs(paths, control), reports_progress=True)
         self.scan.signals.finished.connect(self._scanned)
         self.scan.signals.failed.connect(self._stop)
@@ -565,12 +802,16 @@ class TranscoderDialog(QuickDialog):
                 added.append(row)
                 seen.add(key)
         status = tr("Videos are ready to encode.") if added else tr("No new videos were found.")
+        level = "ready" if added else "warning"
         if self.scan.control.cancelled:
             status = tr("Scan cancelled.")
+            level = "warning"
+        elif failures:
+            level = "warning" if added else "error"
         if failures:
             status += "\n" + "\n".join(failures)
         self.set_state(inputs=self.state["inputs"] + added)
-        self._stop(status)
+        self._stop(status, level)
 
     @Property("QVariantList", notify=previewsChanged)
     def previews(self):
@@ -585,12 +826,24 @@ class TranscoderDialog(QuickDialog):
         if path == self.preview_path:
             return
         self.preview_path = path
-        self._set_previews([])
-        self.set_state(previewStatus=tr("Loading preview frames…") if path else "")
+        cached = self._preview_cache.get(path)
+        self._set_previews(cached if cached is not None else [])
+        self.set_state(previewStatus=tr("Loading preview frames…") if path and cached is None else "")
         if self.preview_worker is not None:
             self.preview_worker.cancel()
-        elif path:
+        elif path and cached is None:
             self._start_preview()
+
+    def _discard_previews(self, path):
+        if path == self.preview_path:
+            self.previewFile("")
+        for preview in self._preview_cache.pop(path, ()):
+            self.view.images.images.pop(preview["source"].rsplit("/", 1)[-1])
+
+    def _clear_previews(self):
+        self.previewFile("")
+        for path in tuple(self._preview_cache):
+            self._discard_previews(path)
 
     def _start_preview(self):
         row = next((row for row in self.state["inputs"] if row["path"] == self.preview_path), None)
@@ -606,7 +859,7 @@ class TranscoderDialog(QuickDialog):
         assert self.preview_worker is not None
         cancelled = self.preview_worker.control.cancelled
         self.preview_worker = None
-        if cancelled and self.preview_path:
+        if cancelled and self.preview_path and self.preview_path not in self._preview_cache:
             self._start_preview()
         return not cancelled
 
@@ -614,13 +867,16 @@ class TranscoderDialog(QuickDialog):
     def _previews_loaded(self, frames):
         if not self._current_preview():
             return
-        previews = []
-        for index, (time, data) in enumerate(frames):
+        decoded = []
+        for time, data in frames:
             image = QImage.fromData(data)
             if image.isNull():
                 self.set_state(previewStatus=tr("A preview frame could not be decoded."))
                 return
-            previews.append({"time": time, "source": self.view.images.put(f"preview-{index}", image)})
+            decoded.append((time, image))
+        store = self.view.images
+        previews = [{"time": time, "source": store.put(f"preview-{store.version}", image)} for time, image in decoded]
+        self._preview_cache[self.preview_path] = previews
         self._set_previews(previews)
         self.set_state(previewStatus="")
 
@@ -633,6 +889,7 @@ class TranscoderDialog(QuickDialog):
     def remove(self, index):
         rows = self.state["inputs"]
         if not self.state["busy"] and 0 <= index < len(rows):
+            self._discard_previews(rows[index]["path"])
             self.set_state(inputs=rows[:index] + rows[index + 1:])
 
     @Slot(result=bool)
@@ -640,13 +897,13 @@ class TranscoderDialog(QuickDialog):
         if self.state["busy"] or not self.state["inputs"]:
             return False
         if QMessageBox.question(
-            self, tr("Clear encode queue"),
+            self, tr("Clear queue"),
             tr("Remove all videos from the encode queue and discard their per-file edits? No files will be deleted."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
             return False
-        self.previewFile("")
-        self.set_state(inputs=[], status=tr("Encode queue cleared."))
+        self._clear_previews()
+        self.set_state(inputs=[], status=tr("Encode queue cleared."), statusLevel="ready")
         return True
 
     def _set_input_tracks(self, index, selected):
@@ -672,23 +929,70 @@ class TranscoderDialog(QuickDialog):
 
     @Slot(int, int, bool, str, str)
     @Slot(int, int, bool, str, str, str)
-    def setAudioTrack(self, index, stream, include, language, codec, title=""):
+    @Slot(int, int, bool, str, str, str, int, int)
+    def setAudioTrack(self, index, stream, include, language, codec, title="", channels=0, bitrate=0):
         rows = self.state["inputs"]
         if self.state["busy"] or not 0 <= index < len(rows):
             return
         row = rows[index]
-        if (not valid_language(language) or codec not in ("default", "copy", "aac") or "\0" in title
+        if (not valid_language(language) or codec not in ("default", "copy", *AUDIO_ENCODERS) or "\0" in title
                 or not any(track["index"] == stream for track in row["audio"])):
-            self.set_state(status=tr("Choose a valid audio track, language, and codec."))
+            self.set_state(status=tr("Choose a valid audio track, language, and codec."), statusLevel="error")
             return
         if "selectedAudio" not in row:
             return
+        try:
+            validate_audio_options(codec, channels, bitrate)
+        except ValueError as error:
+            self.set_state(status=str(error), statusLevel="error")
+            return
         selected = dict(row["selectedAudio"])
         if include:
-            selected[str(stream)] = {"language": language, "codec": codec, "title": title.strip()}
+            selected[str(stream)] = {"language": language, "codec": codec, "title": title.strip(),
+                                     "channels": channels, "bitrate": bitrate}
         else:
             selected.pop(str(stream), None)
         self._set_input_tracks(index, selected)
+
+    def _set_subtitle_tracks(self, index, selection):
+        rows = self.state["inputs"]
+        row = dict(rows[index])
+        if selection is None:
+            row.pop("selectedSubtitles", None)
+        else:
+            row["selectedSubtitles"] = selection
+        self.set_state(inputs=rows[:index] + [row] + rows[index + 1:])
+
+    @Slot(int, bool, str)
+    def chooseSubtitleTracks(self, index, manual, mode):
+        rows = self.state["inputs"]
+        if self.state["busy"] or not 0 <= index < len(rows):
+            return
+        if mode not in ("none", "copy", "forced"):
+            self.set_state(status=tr("Choose a valid subtitle mode."), statusLevel="error")
+            return
+        selected = {str(track["index"]): {flag: bool(track.get("disposition", {}).get(flag))
+                                        for flag in ("default", "forced")}
+                    for track in matching_subtitles(rows[index], mode)}
+        self._set_subtitle_tracks(index, selected if manual else None)
+
+    @Slot(int, int, bool, bool, bool)
+    def setSubtitleTrack(self, index, stream, include, default, forced):
+        rows = self.state["inputs"]
+        if self.state["busy"] or not 0 <= index < len(rows):
+            return
+        row = rows[index]
+        if "selectedSubtitles" not in row or not any(track["index"] == stream for track in row.get("subtitleTracks", ())):
+            self.set_state(status=tr("Choose an embedded subtitle track to edit."), statusLevel="error")
+            return
+        selected = dict(row["selectedSubtitles"])
+        if include:
+            if default:
+                selected = {key: {**flags, "default": False} for key, flags in selected.items()}
+            selected[str(stream)] = {"default": default, "forced": forced}
+        else:
+            selected.pop(str(stream), None)
+        self._set_subtitle_tracks(index, selected)
 
     def _set_chapters(self, index, chapters):
         rows = self.state["inputs"]
@@ -720,7 +1024,7 @@ class TranscoderDialog(QuickDialog):
         if self.state["busy"] or not 0 <= index < len(rows) or rows[index] != row:
             return tr("This file changed while the chapter picker was open.")
         self._set_chapters(index, chapters)
-        self.set_state(status=tr("Imported chapters for {v0}.").format(v0=row["name"]))
+        self.set_state(status=tr("Imported chapters for {v0}.").format(v0=row["name"]), statusLevel="ready")
         return ""
 
     @Slot(int, str, str, result=str)
@@ -815,18 +1119,60 @@ class TranscoderDialog(QuickDialog):
             if season < 0 or first_episode < 1:
                 raise ValueError(tr("Enter a season of zero or more and a starting episode of at least one."))
         except ValueError as error:
-            self.set_state(status=str(error))
+            self.set_state(status=str(error), statusLevel="error")
             return
         self.set_state(inputs=[
             {**row, "outputStem": f"{title} - S{season:02d}E{episode:02d}"}
             for episode, row in enumerate(self.state["inputs"], first_episode)
-        ], status=tr("Episode names assigned to outputs only. The source files will not be renamed."))
+        ], status=tr("Episode names assigned to outputs only. The source files will not be renamed."), statusLevel="ready")
 
     @Slot()
     def resetNames(self):
         if not self.state["busy"]:
             self.set_state(inputs=[{key: value for key, value in row.items() if key != "outputStem"}
-                                   for row in self.state["inputs"]], status=tr("Outputs will use the source names."))
+                                   for row in self.state["inputs"]], status=tr("Outputs will use the source names."),
+                           statusLevel="ready")
+
+    @Slot(int, "QVariantMap", result="QVariantMap")
+    def outputSummary(self, index, options):
+        rows = self.state["inputs"]
+        if not 0 <= index < len(rows):
+            return {}
+        row = rows[index]
+        try:
+            encoding = Encoding(**options)
+        except (TypeError, ValueError) as error:
+            return {"error": str(error)}
+        summary = {
+            "filename": output_filename(row, encoding),
+            "bitDepth": encoding.bit_depth or video_depth(row["video"]),
+            "audio": [],
+            "chapters": len(row["chapters"]) if encoding.keep_chapters else 0,
+            "subtitles": 0,
+        }
+        try:
+            subtitles = subtitle_plan(row, encoding)
+            summary["subtitles"] = row["subtitleCount"] if subtitles is None else len(subtitles)
+        except ValueError as error:
+            summary["subtitleError"] = str(error)
+        try:
+            plan = audio_plan(row, encoding)
+        except ValueError as error:
+            return {**summary, "error": str(error)}
+        selected = row.get("selectedAudio", {})
+        for track, codec, channels, bitrate in plan:
+            _, count, rate = audio_layout(track, codec, channels, bitrate)
+            settings = selected.get(str(track["index"]), {})
+            language = settings.get("language") or language_code(track)
+            summary["audio"].append({
+                "codec": codec,
+                "sourceCodec": track.get("profile") or track.get("codec_name") or "",
+                "channels": count,
+                "bitrate": rate,
+                "language": language_label(language.lower()) if language else "",
+                "title": settings.get("title") or track.get("tags", {}).get("title", ""),
+            })
+        return summary
 
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int)
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str)
@@ -834,8 +1180,11 @@ class TranscoderDialog(QuickDialog):
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str, str, bool)
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str, str, bool, "QVariantList")
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str, str, bool, "QVariantList", "QVariantMap")
+    @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str, str, bool, "QVariantList", "QVariantMap", int, int)
+    @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int, str, str, bool, "QVariantList", "QVariantMap", int, int, str)
     def start(self, container, codec, quality, max_height, audio, subtitles, backend, fast_start, align, frame_rate,
-              preset, bit_depth, tune="none", level="auto", keep_chapters=True, audio_languages=None, video_overrides=None):
+              preset, bit_depth, tune="none", level="auto", keep_chapters=True, audio_languages=None, video_overrides=None,
+              audio_channels=0, audio_bitrate=0, subtitle_mode="legacy"):
         if self.state["busy"] or not self.state["inputs"]:
             return
         try:
@@ -844,7 +1193,8 @@ class TranscoderDialog(QuickDialog):
                 raise ValueError(tr("Enable Automation, set a save location, and choose a watched folder for output."))
             encoding = Encoding(container, codec, quality, max_height, audio, subtitles, backend, fast_start, align,
                                 frame_rate, preset, bit_depth, tune, level, keep_chapters,
-                                audio_languages=[] if audio_languages is None else audio_languages)
+                                audio_languages=[] if audio_languages is None else audio_languages,
+                                audio_channels=audio_channels, audio_bitrate=audio_bitrate, subtitle_mode=subtitle_mode)
             pending = []
             seen = set()
             sources = {Path(row["path"]).resolve() for row in self.state["inputs"]}
@@ -859,8 +1209,7 @@ class TranscoderDialog(QuickDialog):
                     if fields.get("container", encoding.container) != "mkv":
                         fields["subtitles"] = False
                     video_options = replace(encoding, **fields)
-                stem = row.get("outputStem") or Path(row["name"]).stem
-                target = Path(output).resolve() / f"{stem}.{video_options.container}"
+                target = Path(output).resolve() / output_filename(row, video_options)
                 key = os.path.normcase(str(target))
                 if key in seen:
                     raise ValueError(tr("Two files in the queue would write to the same output: {v0}").format(v0=target))
@@ -873,8 +1222,12 @@ class TranscoderDialog(QuickDialog):
                         raise ValueError(tr("Cannot overwrite a source file: {v0}").format(v0=target))
                     replacements.append(str(target))
                 depth = video_options.bit_depth or video_depth(row["video"])
+                audio_encoders = frozenset(AUDIO_ENCODERS[audio_codec]
+                                           for _, audio_codec, _, _ in audio_plan(row, video_options)
+                                           if audio_codec in AUDIO_ENCODERS)
                 executable, encoder, pixel = select_encoder(video_options.codec, video_options.backend,
-                                                          video_options.preset, depth, video_options.tune, video_options.level)
+                                                          video_options.preset, depth, video_options.tune, video_options.level,
+                                                          audio_encoders=audio_encoders)
                 encode_args(row, target, video_options, encoder, pixel)
                 pending.append((row, target, executable, encoder, pixel, depth, stamp, video_options))
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
@@ -892,7 +1245,7 @@ class TranscoderDialog(QuickDialog):
             answer = prompt.exec()
             prompt.deleteLater()
             if answer != QMessageBox.StandardButton.Yes:
-                self.set_state(status=tr("Encoding not started. Existing files were kept."))
+                self.set_state(status=tr("Encoding not started. Existing files were kept."), statusLevel="warning")
                 return
         self.pending = pending
         self.batch_total = len(pending)
@@ -901,7 +1254,7 @@ class TranscoderDialog(QuickDialog):
 
     def _next(self):
         if not self.pending:
-            self._stop(tr("Encoding complete. MediaFlo Automation will pick up the outputs on its next eligible pass."))
+            self._stop(tr("Encoding complete. MediaFlo Automation will pick up the outputs on its next eligible pass."), "ready")
             return
         if self.state["paused"]:
             return
@@ -916,11 +1269,14 @@ class TranscoderDialog(QuickDialog):
             return
         self.stdout = b""
         self.stderr = b""
+        self.done = 0.0
         self.chapter_input = b""
         if self.encoding.keep_chapters and self.row.get("chaptersEdited") and self.row["chapters"]:
             self.chapter_input = chapter_metadata(self.row["chapters"])
+        self.active_time, self.resumed_at, self.frames = 0.0, time.monotonic(), 0
         self.set_state(busy=True, encoding=True, progress=0 if self.row["duration"] > 0 else -1, batchTotal=self.batch_total,
-                       batchIndex=self.batch_total - len(self.pending), status=self._encoding_status())
+                       batchIndex=self.batch_total - len(self.pending), status=self._encoding_status(), statusLevel="active",
+                       encodeStats={**IDLE_STATS, "file": self.row["name"], "elapsed": 0.0})
         self.process.start(executable, arguments)
 
     def _encoding_status(self):
@@ -943,14 +1299,19 @@ class TranscoderDialog(QuickDialog):
         except ModuleNotFoundError as error:
             if error.name != "psutil":
                 raise
-            self.set_state(status=tr("Pause requires psutil. Install the packages in requirements.txt and try again."))
+            self.set_state(status=tr("Pause requires psutil. Install the packages in requirements.txt and try again."),
+                           statusLevel="warning")
             return
         try:
             psutil.Process(pid).suspend()
         except psutil.Error as error:
-            self.set_state(status=tr("Could not pause encoding: {v0}").format(v0=error))
+            self.set_state(status=tr("Could not pause encoding: {v0}").format(v0=error), statusLevel="error")
             return
-        self.set_state(paused=True, status=tr("Paused: {v0}").format(v0=self.row["name"]))
+        if self.resumed_at is not None:
+            self.active_time += time.monotonic() - self.resumed_at
+            self.resumed_at = None
+        self.set_state(paused=True, status=tr("Paused: {v0}").format(v0=self.row["name"]), statusLevel="active",
+                       encodeStats={**self.state["encodeStats"], "elapsed": self.active_time})
 
     @Slot()
     def resumeEncoding(self):
@@ -963,9 +1324,11 @@ class TranscoderDialog(QuickDialog):
             try:
                 psutil.Process(pid).resume()
             except psutil.Error as error:
-                self.set_state(status=tr("Could not resume encoding: {v0}").format(v0=error))
+                self.set_state(status=tr("Could not resume encoding: {v0}").format(v0=error), statusLevel="error")
                 return
-        self.set_state(paused=False, status=self._encoding_status() if pid else tr("Verifying encoded video…"))
+        self.resumed_at = time.monotonic()
+        self.set_state(paused=False, status=self._encoding_status() if pid else tr("Verifying encoded video…"),
+                       statusLevel="active")
         if not pid and self.verify is None:
             self._next()
 
@@ -974,11 +1337,11 @@ class TranscoderDialog(QuickDialog):
         if not self.state["encoding"] or self.state["stopping"]:
             return
         self.cancelled = True
-        self.set_state(stopping=True, canPause=False, paused=False, status=tr("Stopping encoding…"))
+        self.set_state(stopping=True, canPause=False, paused=False, status=tr("Stopping encoding…"), statusLevel="active")
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
         elif self.verify is None:
-            self._stop(self._stopped_status())
+            self._stop(self._stopped_status(), "warning")
 
     @staticmethod
     def _stopped_status():
@@ -999,20 +1362,44 @@ class TranscoderDialog(QuickDialog):
         self.stdout = lines.pop()
         for line in lines:
             key, _, value = line.partition(b"=")
-            if not self.state["paused"] and key == b"out_time_us" and value.isdigit() and self.row["duration"] > 0:
-                self.set_state(progress=min(99, int(int(value) / 10_000 / self.row["duration"])))
+            value = value.strip()
+            if key == b"frame" and value.isdigit():
+                self.frames = int(value)
+            elif key == b"out_time_us" and value.isdigit() and self.row["duration"] > 0:
+                self.done = min(1.0, int(value) / 1_000_000 / self.row["duration"])
+            elif key == b"progress" and not self.state["paused"]:
+                self._report_progress()
+
+    def _encode_time(self):
+        """Seconds spent encoding the current file, leaving out time spent paused."""
+        return self.active_time + (time.monotonic() - self.resumed_at if self.resumed_at is not None else 0.0)
+
+    def _report_progress(self):
+        elapsed = self._encode_time()
+        done = self.done if self.row["duration"] > 0 else None
+        # Rates come from active time, as FFmpeg's own fps and speed keep counting while it is paused.
+        remaining = elapsed * (1 - done) / done if done and done >= 0.01 and elapsed >= 2 else -1.0
+        fps = self.frames / elapsed if self.frames and elapsed >= 1 else -1.0
+        stats = {"file": self.row["name"], "elapsed": elapsed, "remaining": remaining, "fps": fps}
+        if done is None:
+            self.set_state(encodeStats=stats)
+        else:
+            self.set_state(progress=min(99, int(done * 100)), encodeStats=stats)
 
     def _errors(self):
         self.stderr = (self.stderr + bytes(self.process.readAllStandardError()))[-4096:]
 
     def _process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
-            self._stop(self._stopped_status() if self.cancelled else self.process.errorString())
+            if self.cancelled:
+                self._stop(self._stopped_status(), "warning")
+            else:
+                self._stop(self.process.errorString())
 
     def _finished(self, code, status):
         self._errors()
         if self.cancelled:
-            self._stop(self._stopped_status())
+            self._stop(self._stopped_status(), "warning")
         elif code or status != QProcess.ExitStatus.NormalExit:
             self._stop(tr("Encoding failed: {v0}").format(
                 v0=self.stderr.decode(errors="replace").strip() or self.process.errorString()))
@@ -1026,13 +1413,16 @@ class TranscoderDialog(QuickDialog):
 
     @Slot(str)
     def _verification_failed(self, error):
-        self._stop(self._stopped_status() if self.cancelled else error)
+        if self.cancelled:
+            self._stop(self._stopped_status(), "warning")
+        else:
+            self._stop(error)
 
     @Slot(object)
     def _publish(self, video):
         self.verify = None
         if self.cancelled:
-            self._stop(self._stopped_status())
+            self._stop(self._stopped_status(), "warning")
             return
         depth = video_depth(video)
         if depth != self.depth:
@@ -1059,22 +1449,23 @@ class TranscoderDialog(QuickDialog):
         except (OSError, ValueError) as error:
             self._stop(tr("Could not publish the encoded file: {v0}").format(v0=error))
             return
+        self._discard_previews(self.row["path"])
         self.set_state(inputs=[row for row in self.state["inputs"] if row["path"] != self.row["path"]])
         self._next()
 
-    @Slot(str)
-    def _stop(self, status):
+    def _stop(self, status, level="error"):
         if self.partial is not None:
             try:
                 self.partial.unlink(missing_ok=True)
             except OSError as error:
                 status += "\n" + tr("Could not remove the partial output: {v0}").format(v0=error)
+                level = "error"
             self.partial = None
         self.scan = None
         self.verify = None
         self.pending.clear()
         self.set_state(busy=False, encoding=False, canPause=False, paused=False, stopping=False,
-                       progress=-1, batchTotal=0, batchIndex=0, status=status)
+                       progress=-1, batchTotal=0, batchIndex=0, status=status, statusLevel=level, encodeStats=IDLE_STATS)
 
     @Slot()
     def cancel(self):
@@ -1091,5 +1482,5 @@ class TranscoderDialog(QuickDialog):
             self.close_for_shutdown()
 
     def close_for_shutdown(self):
-        self.previewFile("")
+        self._clear_previews()
         super().reject()

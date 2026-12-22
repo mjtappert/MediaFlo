@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo import __version__
 from mediaflo.ui import MainWindow
-from mediaflo.updates import download, fetch_latest, is_newer, version_tuple
+from mediaflo.plugins import Plugin
+from mediaflo.updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, is_newer, version_tuple
 
 
 def response(payload=None, chunks=(), status=200):
@@ -104,6 +105,92 @@ class FetchTests(unittest.TestCase):
         session.get.return_value = response(payload)
         with patch("mediaflo.updates.sys.platform", "darwin"):
             self.assertEqual(fetch_latest(session)["installer_url"], "https://example/dmg")
+
+    def test_plugin_updates_come_from_public_repositories_and_skip_unreadable_ones(self):
+        plugins = [Plugin("Public", Path("Public.qml"), "public", "0.2.0", updates="someone/public"),
+                   Plugin("Private", Path("Private.qml"), "private", "0.1.0", updates="someone/private"),
+                   Plugin("Current", Path("Current.qml"), "current", "1.0.0", updates="someone/current"),
+                   Plugin("Unlisted", Path("Unlisted.qml"), "unlisted", "0.1.0")]
+        replies = {"someone/public": response({"tag_name": "v0.3.0", "html_url": "https://github.com/someone/public/releases/tag/v0.3.0"}),
+                   "someone/private": response(status=404),
+                   "someone/current": response({"tag_name": "v1.0.0"})}
+        session = MagicMock()
+        session.get.side_effect = lambda url, **_: replies[url.split("/repos/")[1].removesuffix("/releases/latest")]
+        unreadable = []
+        self.assertEqual(fetch_plugin_updates(plugins, session=session, unreadable=unreadable),
+                         [{"id": "public", "name": "Public", "current": "0.2.0", "version": "0.3.0",
+                           "page": "https://github.com/someone/public/releases/tag/v0.3.0",
+                           "repository": "someone/public", "folder": "."}])
+        self.assertEqual(session.get.call_count, 3)
+        self.assertEqual(unreadable, ["Private"])
+
+    @staticmethod
+    def plugin_zip(files):
+        import io
+        import zipfile
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            for name, text in files.items():
+                bundle.writestr(name, text)
+        return buffer.getvalue()
+
+    def install_from(self, root, files, release=None):
+        import json
+        files = {name: json.dumps(text) if isinstance(text, dict) else text for name, text in files.items()}
+        release = release or {"tag_name": "v0.2.0", "assets": [
+            {"name": "Example-0.2.0.zip", "browser_download_url": "https://example.test/Example-0.2.0.zip"}]}
+        session = MagicMock()
+        session.get.side_effect = lambda url, **_: (response(release) if "api.github.com" in url
+                                                    else response(chunks=[self.plugin_zip(files)]))
+        return install_plugin("someone/example", root, session=session)
+
+    def test_a_plugin_release_is_downloaded_unpacked_and_replaces_the_earlier_copy(self):
+        manifest = {"api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "version": "0.2.0"}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "plugins"
+            (root / "example").mkdir(parents=True)
+            (root / "example" / "Stale.qml").touch()
+            plugin = self.install_from(root, {"Example/plugin.json": manifest, "Example/Example.qml": "Item {}",
+                                              "Example/icons/a.svg": "<svg/>"})
+            self.assertEqual((plugin.identifier, plugin.version), ("example", "0.2.0"))
+            self.assertEqual(plugin.entry, (root / "example" / "Example.qml").resolve())
+            self.assertTrue((root / "example" / "icons" / "a.svg").is_file())
+            self.assertFalse((root / "example" / "Stale.qml").exists())
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ["example"])
+
+    def test_a_plugin_release_that_is_unsafe_or_not_a_plugin_is_refused_and_changes_nothing(self):
+        manifest = {"api": 1, "id": "example", "name": "Example", "entry": "Example.qml"}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "plugins"
+            for files in ({"plugin.json": manifest, "Example.qml": "", "../escape.txt": ""},
+                          {"a/plugin.json": manifest, "b/plugin.json": manifest},
+                          {"README.md": ""},
+                          {"plugin.json": {**manifest, "entry": "Missing.qml"}}):
+                with self.assertRaises((ValueError, OSError)):
+                    self.install_from(root, files)
+            self.assertEqual(list(root.iterdir()), [])
+            self.assertFalse((Path(folder) / "escape.txt").exists())
+            session = MagicMock()
+            session.get.return_value = response(status=404)
+            session.get.return_value.status_code = 404
+            with self.assertRaisesRegex(ValueError, "no public release"):
+                install_plugin("someone/private", root, session=session)
+
+    def test_a_downloaded_plugin_zip_installs_and_a_newer_one_updates_it(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            root, archive = Path(folder) / "plugins", Path(folder) / "Example.zip"
+            for version in ("0.1.0", "0.2.0"):
+                manifest = {"api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "version": version}
+                archive.write_bytes(self.plugin_zip({"plugin.json": json.dumps(manifest), "Example.qml": "Item {}"}))
+                plugin = install_plugin_archive(archive, root)
+                self.assertEqual(plugin.version, version)
+            self.assertEqual(plugin.entry, (root / "example" / "Example.qml").resolve())
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ["example"])
+            archive.write_text("not a zip")
+            with self.assertRaisesRegex(ValueError, "not a valid .zip"):
+                install_plugin_archive(archive, root)
+            self.assertTrue(plugin.entry.is_file())
 
     def test_download_saves_the_archive_and_removes_partial_files(self):
         folder = Path(tempfile.mkdtemp())
@@ -234,6 +321,87 @@ class PromptRuleTests(unittest.TestCase):
             self.window.update_checked(latest)
             self.window.update_checked(latest)
         offer.assert_called_once()
+
+    def test_startup_offers_each_new_plugin_version_only_once(self):
+        found = [{"id": "public", "name": "Public", "current": "0.2.0", "version": "0.3.0", "page": ""}]
+        self.window.update_manual = False
+        with patch.object(self.window, "offer_plugin_updates") as offer:
+            self.window.plugin_updates_checked(found)
+            self.window.plugin_updates_checked(found)
+        offer.assert_called_once_with(found)
+
+    def test_settings_keeps_a_plugin_repository_only_when_it_differs_from_the_manifest(self):
+        import json
+        from mediaflo.plugins import update_key
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = Path(folder) / "example"
+            plugin.mkdir()
+            (plugin / "Example.qml").touch()
+            (plugin / "plugin.json").write_text(json.dumps({"api": 1, "id": "example", "name": "Example", "entry": "Example.qml",
+                                                            "version": "0.1.0", "updates": "someone/example"}), encoding="utf-8")
+            self.window.settings.setValue("plugins/enabled", True)
+            self.window.settings.setValue("plugins/folder", str(plugin))
+            self.window.load_configured_plugin()
+            self.window.save_plugin_repositories({"example": "fork/example"})
+            self.window.load_configured_plugin()
+            self.assertEqual(self.window.plugins[0].updates, "fork/example")
+            self.window.save_plugin_repositories({"example": ""})
+            self.window.load_configured_plugin()
+            self.assertEqual(self.window.plugins[0].updates, "")
+            self.window.save_plugin_repositories({"example": "someone/example"})
+            self.assertFalse(self.window.settings.contains(update_key("example")))
+
+    def test_installed_plugins_load_beside_the_chosen_folder_without_replacing_its_plugins(self):
+        import json
+        from mediaflo.plugins import configured_plugins
+
+        def make(parent, identifier, name):
+            folder = parent / identifier
+            folder.mkdir(parents=True)
+            (folder / "Entry.qml").touch()
+            (folder / "plugin.json").write_text(json.dumps({"api": 1, "id": identifier, "name": name, "entry": "Entry.qml"}),
+                                                encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as folder:
+            chosen, installed = Path(folder) / "chosen", Path(folder) / "installed"
+            make(chosen, "shared", "Chosen copy")
+            make(installed, "shared", "Installed copy")
+            make(installed, "extra", "Extra")
+            settings = self.window.settings
+            settings.setValue("plugins/enabled", True)
+            settings.setValue("plugins/folder", str(chosen))
+            self.assertEqual([plugin.name for plugin in configured_plugins(settings, installed)], ["Chosen copy", "Extra"])
+            settings.setValue("plugins/folder", "")
+            self.assertEqual([plugin.name for plugin in configured_plugins(settings, installed)], ["Extra", "Installed copy"])
+
+    def test_removing_a_plugin_deletes_its_files_and_forgets_it_unless_its_window_is_open(self):
+        import json
+        from mediaflo.plugins import update_key
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = Path(folder) / "example"
+            plugin.mkdir()
+            (plugin / "Example.qml").touch()
+            (plugin / "plugin.json").write_text(json.dumps({"api": 1, "id": "example", "name": "Example", "entry": "Example.qml"}),
+                                                encoding="utf-8")
+            settings = self.window.settings
+            settings.setValue("plugins/enabled", True)
+            settings.setValue("plugins/folder", str(plugin))
+            settings.setValue(update_key("example"), "fork/example")
+            settings.setValue("plugins/example/transcode_presets", "[]")
+            self.window.load_configured_plugin()
+            loaded = self.window.plugins[0]
+            self.window.plugin_dialogs[loaded.entry.parent] = object()
+            with self.assertRaises(ValueError):
+                self.window.remove_plugin(loaded)
+            self.assertTrue(plugin.exists())
+            del self.window.plugin_dialogs[loaded.entry.parent]
+            self.window.remove_plugin(loaded)
+            self.assertFalse(plugin.exists())
+            self.assertEqual(self.window.plugins, [])
+            self.assertEqual(settings.value("plugins/folder", "", type=str), "")
+            self.assertFalse(settings.contains(update_key("example")))
+            self.assertTrue(settings.contains("plugins/example/transcode_presets"))
+            self.assertTrue(settings.value("plugins/enabled", type=bool))
 
 
 if __name__ == "__main__":

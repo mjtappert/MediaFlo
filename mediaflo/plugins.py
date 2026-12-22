@@ -2,10 +2,11 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .i18n import tr
+from .icons import DRAWINGS
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,9 @@ class Plugin:
     entry: Path
     identifier: str = ""
     version: str = ""
+    icon: str = ""
+    # The public GitHub repository, as owner/name, whose latest release MediaFlo offers as an update.
+    updates: str = ""
 
 
 def load_plugin(folder):
@@ -38,7 +42,28 @@ def load_plugin(folder):
     version = manifest.get("version", "")
     if not isinstance(version, str) or len(version.strip()) > 32:
         raise ValueError(tr("The plugin version must be text of at most 32 characters."))
-    return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip())
+    icon = manifest.get("icon", "")
+    if not isinstance(icon, str) or (icon and icon not in DRAWINGS):
+        raise ValueError(tr("The plugin icon must be a supported MediaFlo icon name."))
+    updates = manifest.get("updates", "")
+    if not isinstance(updates, str) or (updates and not REPOSITORY.fullmatch(updates.strip())):
+        raise ValueError(tr("The plugin updates field must be a GitHub repository written as owner/name."))
+    return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip())
+
+
+REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+
+
+def repository(text):
+    """owner/name from what someone types or pastes: owner/name itself, or a github.com link to the repository or any
+    page in it. Blank stays blank; anything else raises ValueError."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    match = re.fullmatch(r"(?:(?:https?://)?(?:www\.)?github\.com/)?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?(?:[/?#].*)?", text)
+    if not match or match.group(2) in (".", ".."):
+        raise ValueError(tr("Enter a GitHub repository as owner/name or as its github.com link."))
+    return f"{match.group(1)}/{match.group(2)}"
 
 
 def load_plugins(folder):
@@ -61,3 +86,23 @@ def load_plugins(folder):
     if not plugins:
         raise ValueError(tr("No plugin manifests were found in this folder."))
     return sorted(plugins.values(), key=lambda plugin: (plugin.name.casefold(), plugin.identifier))
+
+
+def update_key(identifier):
+    """The setting holding the GitHub repository a plugin updates from, when Settings → Plugins changes or sets it."""
+    return f"plugins/updates/{identifier}"
+
+
+def configured_plugins(settings, installed):
+    """The plugins MediaFlo offers: those in the folder chosen in Settings, then those installed from GitHub into
+    `installed`, MediaFlo's own folder, whose IDs the chosen folder does not already use. Each plugin updates from
+    the repository saved for it in Settings, or else the one its manifest names."""
+    if not settings.value("plugins/enabled", False, type=bool):
+        return []
+    folder = settings.value("plugins/folder", "", type=str).strip()
+    plugins = load_plugins(folder) if folder else []
+    used = {plugin.identifier for plugin in plugins}
+    if Path(installed).is_dir() and any((child / "plugin.json").is_file() for child in Path(installed).iterdir()):
+        plugins += [plugin for plugin in load_plugins(installed) if plugin.identifier not in used]
+    return [replace(plugin, updates=settings.value(update_key(plugin.identifier), plugin.updates, type=str))
+            if settings.contains(update_key(plugin.identifier)) else plugin for plugin in plugins]

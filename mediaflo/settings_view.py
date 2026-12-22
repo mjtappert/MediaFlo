@@ -45,9 +45,10 @@ class SettingsCard:
     def _add(self, **row):
         self.rows.append({"label": "", "note": "", "controls": (), "static": (), **row})
 
-    def add_row(self, label, *controls, note="", static=()):
-        """Controls, with the row's label shown beside a single control, and static text after them."""
-        self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note)
+    def add_row(self, label, *controls, note="", static=(), heading=False):
+        """Controls, with the row's label shown beside a single control, and static text after them. A `heading`
+        label names the thing the row is about, such as a plugin, so it stands out like a title."""
+        self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note, heading=heading)
 
     def add_text(self, *static, label="", note="", label_picture=None):
         """Text or pictures with no control, such as a hint, an example, or a tool's status."""
@@ -280,7 +281,8 @@ class SettingsBridge(QObject):
         kind = row["kind"]
         label_image = self._picture(row.get("label_picture"))[0]
         static = [self._static(item) for item in row["static"]]
-        result = {"label": row["label"], "labelImage": label_image, "controls": [], "static": static, "gridRows": [],
+        result = {"label": row["label"], "labelImage": label_image, "labelHeading": bool(row.get("heading")),
+                  "controls": [], "static": static, "gridRows": [],
                   "staticFirst": False, "staticFlow": False, "staticHeader": False, "pair": False}
         if row["note"]:
             result["note"] = row["note"]

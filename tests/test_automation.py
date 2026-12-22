@@ -393,6 +393,51 @@ class AutomationSettingTests(unittest.TestCase):
             self.assertIsNone(window.tray)
             self.assertTrue(QApplication.instance().quitOnLastWindowClosed())
 
+    def test_the_tray_menu_opens_each_configured_plugin(self):
+        import json
+        from mediaflo import tray
+
+        with tempfile.TemporaryDirectory() as folder, patch("mediaflo.tray.available", return_value=True):
+            plugin = Path(folder) / "plugin"
+            plugin.mkdir()
+            (plugin / "Example.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
+            (plugin / "plugin.json").write_text(json.dumps(dict(api=1, id="example", name="Example", entry="Example.qml",
+                                                                icon="video")), encoding="utf-8")
+            window = self.make_window(folder)
+            window.settings.setValue(tray.SETTING, True)
+            window.schedule_automation()
+            self.assertEqual(window.tray.plugin_actions, [])
+            self.assertFalse(window.tray.plugins_separator.isVisible())
+            window.settings.setValue("plugins/enabled", True)
+            window.settings.setValue("plugins/folder", str(plugin))
+            window.load_configured_plugin()
+            [action] = window.tray.plugin_actions
+            self.assertEqual(action.text(), "Open Example")
+            self.assertTrue(all(not item.icon().isNull() for item in window.tray.menu.actions() if not item.isSeparator()))
+            # The desktop draws the tray menu in the system's colors, so a dark system gets light icons even with
+            # MediaFlo set to light.
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QGuiApplication
+            for scheme, light in ((Qt.ColorScheme.Dark, True), (Qt.ColorScheme.Light, False)):
+                with patch.object(type(QGuiApplication.styleHints()), "colorScheme", return_value=scheme), \
+                        patch("mediaflo.tray.sys.platform", "linux"):
+                    window.tray.recolor()
+                image = action.icon().pixmap(16, 16).toImage()
+                inked = [image.pixelColor(x, y) for x in range(16) for y in range(16) if image.pixelColor(x, y).alpha() > 200]
+                self.assertTrue(inked)
+                self.assertEqual(all(color.lightness() > 128 for color in inked), light)
+            actions = window.tray.menu.actions()
+            self.assertLess(actions.index(action), actions.index(window.tray.quit_separator))
+            self.assertTrue(window.tray.plugins_separator.isVisible())
+            window.hide()
+            action.trigger()
+            self.assertIn(plugin.resolve(), window.plugin_dialogs)
+            self.assertTrue(window.plugin_dialogs[plugin.resolve()].isVisible())
+            window.plugin_dialogs[plugin.resolve()].reject()
+            window.settings.setValue("plugins/enabled", False)
+            window.load_configured_plugin()
+            self.assertEqual(window.tray.plugin_actions, [])
+
     def test_only_one_mediaflo_runs_automation_and_has_the_tray_icon(self):
         from mediaflo import tray
 
