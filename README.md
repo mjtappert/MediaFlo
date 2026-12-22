@@ -4,7 +4,7 @@
 
 **Organize your movie and TV files without guessing what will change.** MediaFlo is a free, open-source desktop app that finds titles and artwork, renames files, writes metadata, and keeps subtitles with their videos. It handles MP4, M4V, and MKV on Windows, macOS (Apple Silicon), and Linux.
 
-[Download the latest release](https://github.com/mjtappert/MediaFlo/releases/latest) · [Install and run](#install-and-run) · [Screenshots](#screenshots) · [User guide](docs/user-guide.md) · [Release notes](mediaflo/CHANGELOG.md)
+[Download the latest release](https://github.com/mjtappert/MediaFlo/releases/latest) · [Install and run](#install-and-run) · [Screenshots](#screenshots) · [Plugins](#plugins) · [User guide](docs/user-guide.md) · [Release notes](mediaflo/CHANGELOG.md)
 
 Reading the README from a release ZIP? The screenshots and guides are on the [MediaFlo project page](https://github.com/mjtappert/MediaFlo).
 
@@ -15,6 +15,7 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 - **Name files for your library.** Use filename and folder templates, add labels such as `4K` or a Plex ID, and put new episodes alongside shows you already have. Match by aired, DVD, or absolute episode order.
 - **Handle artwork, subtitles, and tracks in batches.** Embed tags and cover art, export artwork and `.nfo` files for media servers, and link, rename, or clean up subtitles. Compare tracks across a season and correct their language labels.
 - **Automate when you're ready.** Optional watch folders process confident matches and leave uncertain files for you to review. Run automation from the desktop or with `mediaflo-cli` on a headless server.
+- **Extend it with plugins.** Install plugins from GitHub or a .zip file, keep them updated alongside MediaFlo, and follow their progress from the main window. [Learn about plugins](#plugins).
 
 ## Screenshots
 
@@ -26,19 +27,54 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 [Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, and automation. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
 
-### Plugins in the main window
+## Plugins
 
-Use **Add plugins** in the top-right corner to choose a trusted local plugin folder.
+Plugins add their own windows and tools to MediaFlo, such as an encoder that works through a queue of files. They are written in Qt Quick (QML), use MediaFlo's theme, and open from the main window or the tray. Plugins run inside MediaFlo and are not sandboxed, so only add plugins you trust.
+
+### Add and install plugins
+
+Click **Add plugins** in the top-right corner, or open **Settings → Plugins**, to get started.
 
 [![MediaFlo header with the Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
-The same spot becomes the plugin launcher. During an action, its menu can reopen the plugin window, pause or resume the action, or stop it. The example below uses a generic encoder plugin.
+There are three ways to add a plugin:
+
+- **From GitHub:** Under **Install a plugin**, enter the plugin's public repository as `owner/name` or paste its github.com link, then click **Install**. MediaFlo downloads the latest release and unpacks it into its own plugins folder.
+- **From a .zip file:** Click **Choose .zip file…** to install a plugin you downloaded, such as a release from a private repository.
+- **From a folder:** Turn on **Enable local plugins** and choose a folder that contains `plugin.json`, or a folder with several plugin subfolders. This suits plugins you are writing or keep in a Git checkout.
+
+Installing turns plugins on. Installing a newer version the same way replaces the old one. MediaFlo checks every plugin before installing it, and refuses archives that hold more than one plugin, contain paths outside the plugin folder, or are larger than 100 MB.
+
+### Manage and update plugins
+
+**Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from.
+
+[![Settings → Plugins with the plugin folder, Install a plugin from GitHub or a .zip file, and Installed plugins with repositories, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+
+- **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
+- **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open, close and reopen it to use the new version.
+- **Repositories:** A plugin names its update repository in its manifest. You can set or change it in the plugin's field and click **Save**. Private repositories can't be checked, so MediaFlo skips them.
+- **Remove:** **Remove** deletes the plugin's files after you confirm. If the plugin folder is a Git repository, MediaFlo warns that unpushed work will be lost.
+
+### Use plugins
+
+Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one plugin, the button opens it. With several, a **Plugins** menu lists them. While a plugin is working, the same menu can reopen its window, or pause, resume, or stop its work. The example below shows a generic encoder plugin.
 
 [![Example Encoder menu in the MediaFlo header, with Open, Pause, and Stop actions](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
-The progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it to open the plugin menu.
+A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls.
 
 [![Example Encoder progress at the bottom left of the MediaFlo window, opposite Automation](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
+
+Hover over the pill to see a card with the plugin's icon, the current file, its place in the batch, time spent, time left, and frames per second.
+
+[![Progress card over the plugin pill, showing the current file, File 2 of 3, 42%, time spent, time left, and frames per second](docs/screenshots/plugins-progress-card.png)](docs/screenshots/plugins-progress-card.png)
+
+MediaFlo asks you to wait for plugin work to finish, or cancel it, before closing.
+
+### Write a plugin
+
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools. To create one, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md), which cover the manifest, the interface, and how to publish releases that MediaFlo can install and update.
 
 ## Install and run
 
@@ -123,7 +159,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 - [User guide](docs/user-guide.md) — settings, matching, naming, artwork, subtitles, and undo.
 - [Command line](docs/user-guide.md#command-line) and [automation](docs/user-guide.md#automation) — batch jobs, watch folders, and headless setup.
-- **Local plugins:** Click **Add plugins** in the top bar (or go to Settings → Plugins) to enable a trusted folder containing `plugin.json` or several plugin subfolders, or install a plugin from its public GitHub repository or a downloaded .zip file. Settings → Plugins lists each plugin with a button to remove it. Enabled plugins appear in that same spot and in the tray menu, and MediaFlo checks their repositories for updates. To create a plugin, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md).
+- [Plugins](#plugins) — install, update, and remove plugins, or write your own with the [plugin authoring instructions](docs/plugins/AGENTS.md).
 - [Development and packaging](docs/development.md) — local builds, releases, and tests.
 - [Full change history](mediaflo/CHANGELOG.md)
 
