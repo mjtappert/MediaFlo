@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.12.2
+
+- **Hotfix: Add Files and Scan Folder work again.** Fixed a window ownership bug that could leave MediaFlo stuck on “Scanning…” after closing a picker.
+- Reduced unnecessary file checks on network shares, moved the subtitle cleanup menu to QML, and polished menu icons and message dialogs.
+
 ## 1.12.1
 
 - **Updates install with the tray on.** Installing an update now closes MediaFlo fully, even when automation keeps it in the tray, so the installer actually runs.

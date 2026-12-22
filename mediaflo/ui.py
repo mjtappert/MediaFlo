@@ -343,12 +343,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         more_menu.addSeparator()
         self.automation_action = more_menu.addAction(tr("Run automation now"), lambda: self.run_automation(manual=True))
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
-        more_menu.addAction(tr("Automation activity…"), self.show_automation_activity).setToolTip(
-            tr("See what automation is doing now, file by file, and what its recent looks did."))
+        automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
+        automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
         self.clear_queue_action.setEnabled(False)
+        for action, icon in ((self.batch_edit_action, "edit"), (self.renumber_action, "sort"), (self.batch_rename_action, "rename"),
+                             (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
+                             (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
+                             (self.reread_details_action, "info"), (self.health_action, "check"),
+                             (self.automation_action, "play"), (automation_activity, "history"), (self.clear_queue_action, "trash")):
+            action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
                                                    "or clear the queue"), parent=self)
         self.more_button.setMenu(more_menu)

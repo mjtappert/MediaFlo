@@ -76,4 +76,21 @@ Rectangle {
             }
         }
     }
+
+    // The dialog's menus (menus.py), opened where Python asks, or at the pointer when it gives no place.
+    Component {
+        id: menuComponent
+        AppMenu { }
+    }
+    Connections {
+        target: typeof menus === "undefined" ? null : menus
+        function onOpened(menuId, entries, x, y, atPointer) {
+            var menu = menuComponent.createObject(page, { menuId: menuId, entries: entries })
+            menu.closed.connect(() => Qt.callLater(menu.destroy))
+            if (atPointer)
+                menu.popup()
+            else
+                menu.popup(x, y)
+        }
+    }
 }

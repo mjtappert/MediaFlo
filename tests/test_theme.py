@@ -9,14 +9,14 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QSize
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QMessageBox, QStyleFactory, QWidget
 
 from mediaflo import theme as theme_module
 from mediaflo.quick import Theme, theme_colors
-from mediaflo.theme import CORNERS, ThemeController, make_palette, read_omarchy_colors
+from mediaflo.theme import CORNERS, MenuStyle, ThemeController, make_palette, read_omarchy_colors
 
 
 class ThemeTests(unittest.TestCase):
@@ -34,6 +34,45 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(colors["accent"].name(), "#aabbcc")
             path.write_text('background = "invalid"\n')
             self.assertEqual(read_omarchy_colors(path), {})
+
+    def test_message_boxes_use_30_pixel_icons_or_no_info_icon(self):
+        style = MenuStyle(QStyleFactory.create("Fusion"))
+        dialog = QMessageBox()
+        dialog.setStyle(style)
+        dialog.setIcon(QMessageBox.Icon.Information)
+        self.assertTrue(dialog.iconPixmap().isNull())
+        for icon in (QMessageBox.Icon.Warning, QMessageBox.Icon.Critical, QMessageBox.Icon.Question):
+            with self.subTest(icon=icon):
+                dialog.setIcon(icon)
+                self.assertEqual(dialog.iconPixmap().deviceIndependentSize().toSize(), QSize(30, 30))
+
+    def test_message_box_content_sits_closer_to_its_buttons_than_to_the_window_edge(self):
+        style = MenuStyle(QStyleFactory.create("Fusion"))
+        for icon, details in ((QMessageBox.Icon.Information, ""), (QMessageBox.Icon.Information, "Check your selection."),
+                              (QMessageBox.Icon.Warning, "")):
+            with self.subTest(icon=icon, details=details):
+                dialog = QMessageBox(QMessageBox.Icon.NoIcon, "MediaFlo", "Check the selected files.", QMessageBox.StandardButton.Ok)
+                dialog.setStyle(style)
+                dialog.setIcon(icon)
+                if details:
+                    dialog.setInformativeText(details)
+                dialog.show()
+                try:
+                    QTest.qWait(20)
+                    labels = [label for label in dialog.findChildren(QLabel) if label.isVisible()]
+                    buttons = dialog.findChild(QDialogButtonBox)
+                    top = min(label.y() for label in labels)
+                    bottom = dialog.height() - buttons.geometry().bottom() - 1
+                    gap = buttons.y() - max(label.geometry().bottom() for label in labels) - 1
+                    self.assertEqual(top, bottom)
+                    self.assertGreater(gap, 0)
+                    self.assertLess(gap, top)
+                    if icon == QMessageBox.Icon.Information:
+                        self.assertEqual(len(labels), 2 if details else 1)
+                        self.assertTrue(all(label.x() == buttons.x() for label in labels))
+                        self.assertEqual(buttons.x(), top)
+                finally:
+                    dialog.close()
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Omarchy runs on Linux")
     def test_system_theme_tracks_replaced_theme_file_and_manual_override(self):

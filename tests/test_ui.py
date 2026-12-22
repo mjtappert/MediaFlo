@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
+from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QPoint, QPointF, QSettings, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QAccessible, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPalette, QStandardItemModel, QWheelEvent
-from PySide6.QtWidgets import QApplication, QDialog, QHeaderView, QMenu, QMessageBox, QPushButton, QScrollArea, QStatusBar, QTabWidget, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QStatusBar, QTabWidget, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -1654,6 +1654,45 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui.QStandardPaths.writableLocation", return_value=str(self.folder / "missing")), \
              patch("mediaflo.ui.Path.home", return_value=self.folder):
             self.assertEqual(self.window.input_directory(), str(self.folder))
+
+    def test_accepting_file_and_folder_pickers_keeps_the_qml_queue_alive(self):
+        video = self.folder / "Movie.mkv"
+        video.touch()
+        folder = self.folder / "Season"
+        folder.mkdir()
+        episode = folder / "Episode.mkv"
+        episode.touch()
+        self.window.show()
+        self.app.processEvents()
+
+        class WidgetPicker(QFileDialog):
+            def __init__(self, *args):
+                super().__init__(*args)
+                self.setOption(QFileDialog.Option.DontUseNativeDialog)
+
+        for action, path in ((self.window.add_files, video), (self.window.add_folder, folder)):
+            with self.subTest(path=path):
+                selected = []
+
+                def accept():
+                    dialog = self.app.activeModalWidget()
+                    if isinstance(dialog, QFileDialog):
+                        name = dialog.findChild(QLineEdit, "fileNameEdit")
+                        if name is not None:
+                            name.setText(str(path))
+                            selected.extend(Path(name).resolve() for name in dialog.selectedFiles())
+                            dialog.accept()
+                        if dialog.isVisible():
+                            dialog.reject()
+
+                with patch("mediaflo.pickers.QFileDialog", WidgetPicker), patch("mediaflo.ui.read_existing"):
+                    QTimer.singleShot(0, accept)
+                    action()
+                    wait_for_scan(self.window)
+                    self.assertEqual(selected, [path.resolve()])
+                self.assertTrue(self.window.quick_window.isVisible())
+                self.assertGreater(self.window.queue_view.root.width(), 0)
+        self.assertEqual({item.path.resolve() for item in self.window.items}, {video.resolve(), episode.resolve()})
 
     def wait_until_idle(self, window):
         end = time.time() + 20

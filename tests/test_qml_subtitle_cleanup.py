@@ -66,6 +66,27 @@ class QmlSubtitleCleanupTests(unittest.TestCase):
         self.find(dialog, "cleanupApply").clicked.emit()
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
+    def test_a_change_menu_opens_in_qml_and_runs_the_chosen_entry(self):
+        dialog = self.open({"ocr", "spaces", "music"})
+        dialog.show()
+        corrected = []
+        dialog.correct = corrected.append
+        entry = dialog.model.rows[1]["entry"]
+        origin = dialog.view.mapToGlobal(dialog.view.rect().center())
+        dialog.show_menu(entry, origin.x(), origin.y())
+        self.app.processEvents()
+        # The menu is drawn by AppMenu.qml in the dialog's own scene, not as a separate QMenu window.
+        pending, shown = [dialog.view.quickWindow().contentItem()], []
+        while pending:
+            item = pending.pop()
+            if item.property("text") == "Correct this subtitle…" and item.isVisible():
+                shown.append(item)
+            pending.extend(item.childItems())
+        self.assertTrue(shown)
+        dialog.menu_host.trigger(f"{dialog.change_menu.id}:0")
+        self.app.processEvents()
+        self.assertEqual(corrected, [entry])
+
     def settle(self, dialog):
         deadline = time.monotonic() + 10
         self.app.processEvents()

@@ -25,6 +25,7 @@ DRAWINGS = {
     "add": '<path d="M8 3v10M3 8h10"/>',
     "audio": '<path d="M2.75 6.25h2l3.25-2.75v9l-3.25-2.75h-2z"/><path d="M10.5 6.25a2.5 2.5 0 0 1 0 3.5"/>'
              '<path d="M12.25 4.5a5 5 0 0 1 0 7"/>',
+    "bolt": '<path d="M9 1.75L3.75 9h4l-1 5.25L12.25 7h-4z"/>',
     "camera": '<rect x="2" y="4.75" width="12" height="8.5" rx="1.5"/><path d="M5.5 4.75l1-1.75h3l1 1.75"/>'
               '<circle cx="8" cy="9" r="2.25"/>',
     "check": '<path d="M3 8.5l3 3 7-7"/>',
@@ -32,18 +33,26 @@ DRAWINGS = {
     "export": '<path d="M2.75 10v2.25a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1V10"/><path d="M8 10V2.75M5 5.75l3-3 3 3"/>',
     "file": '<path d="M4 2.25h4.75l3.25 3.25v8.25H4z"/><path d="M8.75 2.25v3.25H12"/>',
     "folder": '<path d="M2.25 4.25a1 1 0 0 1 1-1h2.75l1.5 1.5h5.25a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1z"/>',
+    "history": '<path d="M2.75 8a5.25 5.25 0 1 0 1.55-3.7"/><path d="M2.5 2.75v2.5h2.5"/><path d="M8 5.25V8l2 1.5"/>',
     "image": '<rect x="2.25" y="3" width="11.5" height="10" rx="1.5"/><circle cx="5.75" cy="6.5" r="1.25"/>'
              '<path d="M2.5 12l3.75-3.75 2.75 2.75 1.5-1.5 3 3"/>',
     "import": '<path d="M2.75 10v2.25a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1V10"/><path d="M8 2.75V10M5 7l3 3 3-3"/>',
     "info": '<circle cx="8" cy="8" r="5.75"/><path d="M8 7.5v3.5M8 5.1v.05"/>',
+    "play": '<path d="M5 3.25v9.5l7.5-4.75z"/>',
+    "question": '<path d="M5.2 5.5a2.85 2.85 0 1 1 4.7 2.15c-1 .82-1.9 1.15-1.9 2.6"/>'
+                '<path d="M8 12.5v.05"/>',
     "remove": '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+    "rename": '<rect x="1.75" y="5" width="9.5" height="6" rx="1"/><path d="M13.75 3v10M12.5 3h2.5M12.5 13h2.5"/>',
     "search": '<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25l3.25 3.25"/>',
     "settings": _gear(),
     "sort": '<path d="M5 13V3M2.75 5.25L5 3l2.25 2.25"/><path d="M11 3v10M8.75 10.75L11 13l2.25-2.25"/>',
-    "tv": '<rect x="2" y="4.75" width="12" height="8.5" rx="1.25"/><path d="M5.75 2l2.25 2.5L10.25 2"/>',
+    "tag": '<path d="M2.25 3.25v4.25l6.5 6.5 5.25-5.25-6.5-6.5H3.25a1 1 0 0 0-1 1z"/><circle cx="5.25" cy="5.25" r=".9"/>',
     "trash": '<path d="M3 4.5h10M6.5 4.5V3h3v1.5"/><path d="M4.25 4.5l.65 8.6a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9l.65-8.6"/>',
+    "tv": '<rect x="2" y="4.75" width="12" height="8.5" rx="1.25"/><path d="M5.75 2l2.25 2.5L10.25 2"/>',
     "undo": '<path d="M5.5 2.75L2.75 5.5l2.75 2.75"/><path d="M2.75 5.5h6.5a3.75 3.75 0 0 1 0 7.5H6.5"/>',
     "wand": '<path d="M2.75 13.25l7.5-7.5"/><path d="M11.75 2v3M10.25 3.5h3M13.5 7.25v2M12.5 8.25h2M6 2.5v2M5 3.5h2"/>',
+    "warning": '<path d="M7.1 2.5a1 1 0 0 1 1.8 0l5.5 10a1 1 0 0 1-.9 1.5h-11a1 1 0 0 1-.9-1.5z"/>'
+               '<path d="M8 5.5v3.25M8 11v.05"/>',
 }
 
 # The drawings as whole SVG documents, with COLOR standing for the colour to draw in.
