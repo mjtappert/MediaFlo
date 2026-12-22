@@ -182,6 +182,7 @@ window. The host launcher offers **Open**, **Pause encoding** / **Resume encodin
 and **Stop encoding** during an active encode. In the panel, use
 `pauseEncoding()`, `resumeEncoding()`, and `stopEncoding()`, with `encoding`,
 `canPause`, `paused`, and `stopping` from `transcoder.state` controlling availability.
+Use the shared `pause`, `play`, and `stop` icons on these controls.
 Stop discards the partial output but keeps completed outputs and the unfinished
 queue. Use
 `transcoder.clearQueue()` for an explicit **Clear encode queue** action:

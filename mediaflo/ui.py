@@ -871,12 +871,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.plugin_menu.clear()
         for plugin in self.plugins:
             label = tr("Open {v0}").format(v0=plugin.name) if encodes else plugin.name
-            self.plugin_menu.addAction(label, lambda plugin=plugin: self.open_plugin(plugin))
+            action = self.plugin_menu.addAction(label, lambda plugin=plugin: self.open_plugin(plugin))
+            if encodes:
+                action.setProperty("menuIcon", "video")
         configured = {plugin.entry.parent for plugin in self.plugins}
         for folder, dialog in encodes.items():
             if folder not in configured:
-                self.plugin_menu.addAction(tr("Open {v0}").format(v0=dialog.windowTitle()),
-                                           lambda folder=folder: self.show_plugin_dialog(folder))
+                action = self.plugin_menu.addAction(tr("Open {v0}").format(v0=dialog.windowTitle()),
+                                                    lambda folder=folder: self.show_plugin_dialog(folder))
+                action.setProperty("menuIcon", "video")
         if encodes:
             self.plugin_menu.addSeparator()
         for folder, dialog in encodes.items():
@@ -888,9 +891,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             command = "resumeEncoding" if paused else "pauseEncoding"
             action = menu.addAction(tr("Resume encoding") if paused else tr("Pause encoding"),
                                     lambda folder=folder, command=command: self.control_plugin_encode(folder, command))
+            action.setProperty("menuIcon", "play" if paused else "pause")
             action.setEnabled(not state["stopping"] and (paused or state["canPause"]))
             action = menu.addAction(tr("Stop encoding"),
                                     lambda folder=folder: self.control_plugin_encode(folder, "stopEncoding"))
+            action.setProperty("menuIcon", "stop")
             action.setEnabled(not state["stopping"])
         self.plugin_menu.popup(position)
 

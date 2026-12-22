@@ -2364,6 +2364,9 @@ class BatchWorkflowTests(unittest.TestCase):
         window.show_plugins(position)
         actions = {action.text(): action for action in window.plugin_menu.actions()}
         self.assertIn("Open Video Example", actions)
+        icons = {entry["text"]: entry["icon"] for entry in window.plugin_menu.entries() if entry["kind"] == "action"}
+        self.assertEqual((icons["Open Video Example"], icons["Pause encoding"], icons["Stop encoding"]),
+                         ("video", "pause", "stop"))
         with patch.object(dialog, "pauseEncoding") as pause:
             actions["Pause encoding"].trigger()
             pause.assert_called_once_with()
@@ -2374,6 +2377,7 @@ class BatchWorkflowTests(unittest.TestCase):
         window.show_plugins(position)
         actions = {action.text(): action for action in window.plugin_menu.actions()}
         self.assertNotIn("Pause encoding", actions)
+        self.assertEqual(actions["Resume encoding"].property("menuIcon"), "play")
         with patch.object(dialog, "resumeEncoding") as resume, patch.object(dialog, "stopEncoding") as stop:
             actions["Resume encoding"].trigger()
             actions["Stop encoding"].trigger()
