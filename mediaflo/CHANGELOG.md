@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.12.4
+
+- Added support for trusted local plugins. See [AGENTS.md](../docs/plugins/AGENTS.md) for plugin authoring instructions.
+
 ## 1.12.3
 
 - Multiline Settings fields keep keyboard focus while typing. Editing settings, including artwork naming toggles, no longer jumps the page back to the top.

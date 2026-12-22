@@ -107,6 +107,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 - [User guide](docs/user-guide.md) — settings, matching, naming, artwork, subtitles, and undo.
 - [Command line](docs/user-guide.md#command-line) and [automation](docs/user-guide.md#automation) — batch jobs, watch folders, and headless setup.
+- **Local plugins:** Click **Add plugins** in the top bar (or go to Settings → Plugins) to enable a trusted folder containing `plugin.json` or several plugin subfolders. Enabled plugins appear in that same spot. To create a plugin, give your coding agent the [plugin authoring instructions](docs/plugins/AGENTS.md).
 - [Development and packaging](docs/development.md) — local builds, releases, and tests.
 - [Full change history](mediaflo/CHANGELOG.md)
 

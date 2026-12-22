@@ -20,6 +20,7 @@ Item {
         return width
     }
     readonly property real separatorWidth: 14
+    readonly property real compactWidth: logo.width + 18 + trailWidth(false)
     readonly property bool compact: width < logo.width + 12 + title.implicitWidth + 30 + trailWidth(true)
     readonly property bool tight: compact && width < logo.width + 12 + title.implicitWidth + 30 + trailWidth(false)
 
@@ -35,15 +36,27 @@ Item {
             smooth: true
             anchors.verticalCenter: parent.verticalCenter
         }
-        Text {
-            id: title
+        Column {
             visible: !root.tight
-            text: stepTrail.title
-            color: theme.text
-            font.pixelSize: 24
-            font.weight: Font.Bold
-            font.letterSpacing: -0.3
             anchors.verticalCenter: parent.verticalCenter
+
+            Text {
+                id: title
+                text: stepTrail.title
+                color: theme.text
+                font.pixelSize: 24
+                font.weight: Font.Bold
+                font.letterSpacing: -0.3
+            }
+
+            Text {
+                objectName: "appTagline"
+                visible: root.width >= logo.width + 12 + Math.max(title.implicitWidth, implicitWidth) + 30
+                         + root.trailWidth(!root.compact)
+                text: stepTrail.tagline
+                color: theme.muted
+                font.pixelSize: 12
+            }
         }
     }
 

@@ -199,7 +199,8 @@ class QuickPanel(QQuickWidget):
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
         self.prepare()
-        self.setSource(QUrl.fromLocalFile(str(QML_DIR / f"{name}.qml")))
+        source = name if isinstance(name, Path) else QML_DIR / f"{name}.qml"
+        self.setSource(QUrl.fromLocalFile(str(source)))
         if self.status() == QQuickWidget.Status.Error:
             raise RuntimeError("; ".join(error.toString() for error in self.errors()))
         self.root = self.rootObject()

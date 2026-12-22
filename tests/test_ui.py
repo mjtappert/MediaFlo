@@ -2195,6 +2195,194 @@ class BatchWorkflowTests(unittest.TestCase):
             bridge.openCollections(10, 4, 120, 30)
         popup.assert_called_once()
 
+    def test_plugin_slot_prompts_for_setup_then_launches_the_enabled_plugin(self):
+        window = self.window
+        button = window.quick_window.findChild(QQuickItem, "pluginButton")
+        self.assertTrue(button.isVisible())
+        self.assertEqual(button.property("text"), "Add plugins")
+        window.quick_window.resize(480, 600)
+        QTest.qWait(20)
+        steps = window.quick_window.findChild(QQuickItem, "steps")
+        step_x, step_y, step_width, step_height = scene_rect(steps)
+        button_x, button_y, _, _ = scene_rect(button)
+        self.assertTrue(step_x + step_width <= button_x or step_y + step_height <= button_y)
+        opened_pages = []
+
+        def reject_settings(dialog):
+            opened_pages.append(dialog.tabs.currentWidget() is dialog.plugins_page)
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(SettingsDialog, "exec", new=reject_settings):
+            click_item(window, button)
+        self.assertEqual(opened_pages, [True])
+
+        entry = self.folder / "Example.qml"
+        entry.touch()
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "example", "name": "Example", "entry": "Example.qml"}', encoding="utf-8")
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.shell.bridge.sync()
+        QTest.qWait(20)
+        self.assertEqual(button.property("text"), "Example")
+        with patch.object(window, "open_plugin") as launch:
+            click_item(window, button)
+        launch.assert_called_once_with(window.plugins[0])
+
+    def test_modeless_plugin_progress_shares_status_line_with_automation(self):
+        entry = self.folder / "Example.qml"
+        entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "video-example", "name": "Video Example", "entry": "Example.qml"}', encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.open_plugin(window.plugins[0])
+        dialog = window.plugin_dialogs[entry.parent.resolve()]
+
+        def finish_if_open():
+            if dialog in window.plugin_dialogs.values():
+                dialog.set_state(busy=False)
+
+        self.addCleanup(finish_if_open)
+        self.assertEqual((dialog.isModal(), dialog.width(), dialog.height()), (False, 988, 700))
+        window.open_plugin(window.plugins[0])
+        self.assertEqual(list(window.plugin_dialogs.values()), [dialog])
+
+        footer = window.footer_view.root
+        idle_height = footer.height()
+        dialog.set_state(busy=True, progress=-1, status="Scanning")
+        QTest.qWait(30)
+        self.assertTrue(window.footer_view.bridge.state["plugins"][0]["busy"])
+        dialog.set_state(busy=True, progress=50, batchIndex=2, batchTotal=3, status="Encoding Film")
+        window.progress.setVisible(True)
+        window.jobs_button.setText("Writing files")
+        window.jobs_button.setVisible(True)
+        window.jobs_progress.setVisible(True)
+        window.automation_button.setText("Automation: scanning")
+        window.automation_button.setVisible(True)
+        look = window.automation_log.start()
+        window.automation_log.report(look, {"path": str(self.folder / "Completed.mkv"), "state": "applied"})
+        window.automation_log.report(look, {"path": str(self.folder / "Pending.mkv"), "state": "queued"})
+        QTest.qWait(30)
+        plugin = window.footer_view.bridge.state["plugins"][0]
+        self.assertEqual((plugin["value"], plugin["detail"]), (0.5, "File 2 of 3 · Encoding Film"))
+        self.assertEqual(window.footer_view.bridge.state["automationProgress"]["value"], 0.5)
+        badge = window.quick_window.findChild(QQuickItem, "pluginActivityDot")
+        self.assertTrue(badge.isVisible())
+        dialog.close()
+        self.assertFalse(dialog.isVisible())
+        self.assertTrue(dialog.state["busy"])
+        self.assertTrue(badge.isVisible())
+        window.open_plugin(window.plugins[0])
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(list(window.plugin_dialogs.values()), [dialog])
+        def visual_items(item):
+            yield item
+            for child in item.childItems():
+                yield from visual_items(child)
+
+        footer_items = {item.objectName(): item for item in visual_items(footer)}
+        task, jobs, auto_progress, pill, auto = (footer_items[name] for name in
+                                                ("taskProgress", "jobsProgress", "automationProgress",
+                                                 "pluginProgressPill", "automationChip"))
+        self.assertTrue(all(item.isVisible() for item in (task, jobs, auto_progress, pill, auto)))
+        self.assertEqual(pill.mapToItem(footer, QPointF()).y(), auto.mapToItem(footer, QPointF()).y())
+        self.assertEqual(pill.mapToItem(footer, QPointF()).x(), 0)
+        self.assertLess(pill.width(), footer.width() / 2)
+        self.assertLess(pill.width(), auto.mapToItem(footer, QPointF()).x())
+        self.assertLess(pill.mapToItem(footer, QPointF()).y(), task.mapToItem(footer, QPointF()).y())
+        self.assertLess(task.mapToItem(footer, QPointF()).y(), jobs.mapToItem(footer, QPointF()).y())
+        self.assertAlmostEqual(auto_progress.property("value"), 0.5)
+        self.assertGreater(footer.height(), idle_height)
+        dialog.close()
+        window.quick_window.resize(480, window.quick_window.height())
+        QTest.qWait(30)
+        self.assertLess(pill.width(), auto.mapToItem(footer, QPointF()).x())
+        self.assertTrue(auto_progress.isVisible())
+        center = pill.mapToScene(QPointF(pill.width() / 2, pill.height() / 2)).toPoint()
+        with patch.object(window, "show_plugins") as controls:
+            QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
+        controls.assert_called_once()
+        with patch.object(QMessageBox, "information"):
+            self.assertFalse(window.close_requested())
+
+        dialog.set_state(busy=False, progress=-1)
+        QTest.qWait(30)
+        self.assertFalse(badge.isVisible())
+        self.assertEqual(window.footer_view.bridge.state["plugins"], [])
+        self.assertTrue(jobs.isVisible())
+        window.open_plugin(window.plugins[0])
+        dialog.close()
+        self.assertEqual(window.plugin_dialogs, {})
+
+    def test_idle_plugin_keeps_its_queue_until_mediaflo_closes(self):
+        entry = self.folder / "Example.qml"
+        entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "video-example", "name": "Video Example", "entry": "Example.qml"}', encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.open_plugin(window.plugins[0])
+        dialog = window.plugin_dialogs[entry.parent.resolve()]
+        source = self.folder / "Film.mkv"
+        source.touch()
+        inputs = [{"path": str(source), "outputStem": "Renamed Film"}]
+        dialog.set_state(inputs=inputs)
+
+        dialog.close()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(list(window.plugin_dialogs.values()), [dialog])
+        window.open_plugin(window.plugins[0])
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.state["inputs"], inputs)
+
+        dialog.close()
+        self.assertTrue(window.close_requested())
+        self.assertEqual(window.plugin_dialogs, {})
+        self.assertTrue(source.exists())
+
+    def test_plugin_launcher_controls_an_encode_while_its_window_is_hidden(self):
+        entry = self.folder / "Example.qml"
+        entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "video-example", "name": "Video Example", "entry": "Example.qml"}', encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.open_plugin(window.plugins[0])
+        dialog = window.plugin_dialogs[entry.parent.resolve()]
+        self.addCleanup(dialog.set_state, busy=False, encoding=False, paused=False)
+        dialog.set_state(busy=True, encoding=True, canPause=True)
+        dialog.close()
+        position = window.quick_window.position()
+        window.show_plugins(position)
+        actions = {action.text(): action for action in window.plugin_menu.actions()}
+        self.assertIn("Open Video Example", actions)
+        with patch.object(dialog, "pauseEncoding") as pause:
+            actions["Pause encoding"].trigger()
+            pause.assert_called_once_with()
+        self.assertFalse(dialog.isVisible())
+
+        dialog.set_state(paused=True)
+        window.plugin_menu.hide()
+        window.show_plugins(position)
+        actions = {action.text(): action for action in window.plugin_menu.actions()}
+        self.assertNotIn("Pause encoding", actions)
+        with patch.object(dialog, "resumeEncoding") as resume, patch.object(dialog, "stopEncoding") as stop:
+            actions["Resume encoding"].trigger()
+            actions["Stop encoding"].trigger()
+            resume.assert_called_once_with()
+            stop.assert_called_once_with()
+        actions["Open Video Example"].trigger()
+        self.assertTrue(dialog.isVisible())
+        window.plugin_menu.hide()
+
     def test_qml_tooltips_use_the_mediaflo_style(self):
         from PySide6.QtQml import QQmlComponent
         from PySide6.QtQuickControls2 import QQuickStyle
@@ -2948,7 +3136,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(settings_button.property("text"), "Settings")
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
-                         ["General", "File list", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
+                         ["General", "File list", "Plugins", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
                           "Artwork", "Automation", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)

@@ -29,6 +29,8 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
+from .plugins import load_plugin, load_plugins
+from .transcode import TranscoderDialog
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout, size_words
@@ -91,6 +93,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self._size = QSize(1250, 850)
         self.shown_once = False
         self.settings = QSettings()
+        self.plugin_dialogs = {}
+        self.load_configured_plugin()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
         self.theme = ThemeController.shared(QApplication.instance(), self.settings)
         self.pool = QThreadPool.globalInstance()
@@ -264,8 +268,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         toolbar = [button(key, getattr(self, name)) for key, name in self.toolbar_order]
         filters = [{"key": key, "text": button.text(), "checked": button.isChecked(), "visible": button.isVisible()}
                    for key, button in self.filter_buttons.items()]
+        encodes = self.active_plugin_encodes()
+        plugin_name = self.plugins[0].name if len(self.plugins) == 1 else tr("Plugins ▾") if self.plugins else ""
+        if encodes and len(self.plugins) <= 1:
+            plugin_name = (plugin_name or tr("Plugins")) + " ▾"
         return {
             "busy": self.busy,
+            "pluginName": plugin_name,
+            "pluginSetupLabel": tr("Add plugins"),
+            "pluginSetupTip": tr("Open plugin settings. Enabled plugins will appear here."),
+            "pluginActive": any(dialog.state["busy"] for dialog in self.plugin_dialogs.values()),
+            "pluginActivityTip": tr("Open plugin and encoding controls") if encodes else tr("Plugin work is in progress"),
             "words": self.shell_words,
             "toolbar": toolbar,
             "filters": filters,
@@ -833,6 +846,116 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         finally:
             dialog.deleteLater()
 
+    def load_configured_plugin(self):
+        self.plugins = []
+        if self.settings.value("plugins/enabled", False, type=bool):
+            try:
+                self.plugins = load_plugins(self.settings.value("plugins/folder", "", type=str))
+            except (OSError, ValueError, RuntimeError) as error:
+                self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0=error), 20_000)
+
+    def active_plugin_encodes(self):
+        return {folder: dialog for folder, dialog in self.plugin_dialogs.items() if dialog.state["encoding"]}
+
+    def show_plugins(self, position):
+        encodes = self.active_plugin_encodes()
+        if not self.plugins and not encodes:
+            if not self.busy:
+                self.configure(page="plugins")
+            return
+        if len(self.plugins) == 1 and not encodes:
+            self.open_plugin(self.plugins[0])
+            return
+        if not hasattr(self, "plugin_menu"):
+            self.plugin_menu = Menu(self)
+        self.plugin_menu.clear()
+        for plugin in self.plugins:
+            label = tr("Open {v0}").format(v0=plugin.name) if encodes else plugin.name
+            self.plugin_menu.addAction(label, lambda plugin=plugin: self.open_plugin(plugin))
+        configured = {plugin.entry.parent for plugin in self.plugins}
+        for folder, dialog in encodes.items():
+            if folder not in configured:
+                self.plugin_menu.addAction(tr("Open {v0}").format(v0=dialog.windowTitle()),
+                                           lambda folder=folder: self.show_plugin_dialog(folder))
+        if encodes:
+            self.plugin_menu.addSeparator()
+        for folder, dialog in encodes.items():
+            menu = self.plugin_menu
+            if len(encodes) > 1:
+                menu = menu.addMenu(dialog.windowTitle())
+            state = dialog.state
+            paused = state["paused"]
+            command = "resumeEncoding" if paused else "pauseEncoding"
+            action = menu.addAction(tr("Resume encoding") if paused else tr("Pause encoding"),
+                                    lambda folder=folder, command=command: self.control_plugin_encode(folder, command))
+            action.setEnabled(not state["stopping"] and (paused or state["canPause"]))
+            action = menu.addAction(tr("Stop encoding"),
+                                    lambda folder=folder: self.control_plugin_encode(folder, "stopEncoding"))
+            action.setEnabled(not state["stopping"])
+        self.plugin_menu.popup(position)
+
+    def control_plugin_encode(self, folder, command):
+        dialog = self.plugin_dialogs.get(folder)
+        if dialog is not None:
+            if command == "pauseEncoding":
+                dialog.pauseEncoding()
+            elif command == "resumeEncoding":
+                dialog.resumeEncoding()
+            elif command == "stopEncoding":
+                dialog.stopEncoding()
+
+    def show_plugin_dialog(self, folder):
+        dialog = self.plugin_dialogs.get(folder)
+        if dialog is not None:
+            if dialog.isMinimized():
+                dialog.showNormal()
+            elif not dialog.isVisible():
+                dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+
+    def open_plugin(self, entry):
+        folder = entry.entry.parent
+        if folder in self.plugin_dialogs:
+            self.show_plugin_dialog(folder)
+            return
+        try:
+            plugin = load_plugin(folder)
+            dialog = TranscoderDialog(plugin, self.settings, self)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(None, tr("Could not open plugin"), str(error))
+            return
+        self.plugin_dialogs[folder] = dialog
+        dialog.changed.connect(self.sync_plugin_activity)
+        dialog.finished.connect(lambda _result: self.plugin_closed(folder))
+        dialog.show()
+
+    def sync_plugin_activity(self):
+        self.sync_footer()
+        self.shell.bridge.schedule()
+
+    def plugin_closed(self, folder):
+        self.plugin_dialogs.pop(folder).deleteLater()
+        self.sync_plugin_activity()
+
+    def plugin_activity(self):
+        rows = []
+        for dialog in self.plugin_dialogs.values():
+            state = dialog.state
+            if not state["busy"]:
+                continue
+            progress = state["progress"]
+            total = state.get("batchTotal", 0)
+            detail = state["status"]
+            value = max(0, progress) / 100
+            if total:
+                index = state["batchIndex"]
+                detail = tr("File {v0} of {v1}").format(v0=index, v1=total) + " · " + detail
+                value = (index - 1 + value) / total
+            rows.append({"title": dialog.windowTitle(), "detail": detail, "visible": True,
+                         "busy": progress < 0 and not state["paused"], "value": value, "tip": detail})
+        return rows
+
     def _configure_dialog(self, dialog, page, previous_theme):
         dialog.show_page(page)
         dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
@@ -898,6 +1021,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             scan_now = scan_folder and scan_folder != self.settings.value("session/scan_folder", "", type=str)
             self.settings.setValue("session/scan_folder", scan_folder)
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
+            self.settings.setValue("plugins/enabled", dialog.plugin_enabled.isChecked())
+            self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
+            self.load_configured_plugin()
+            self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
             self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
             if dialog.automation_login.isChecked() != autostart.enabled():
@@ -2046,6 +2173,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QTimer.singleShot(0, self, self.hide)
             self.tray.hidden_to_tray()
             return
+        if any(dialog.state["busy"] for dialog in self.plugin_dialogs.values()):
+            QMessageBox.information(None, tr("MediaFlo"), tr("Wait for plugin work to finish or cancel it before closing MediaFlo."))
+            event.ignore()
+            return
         if self.automation_worker is not None:
             QMessageBox.information(None, tr("MediaFlo"), tr("Automation is applying files. Close MediaFlo when it has finished."))
             event.ignore()
@@ -2085,6 +2216,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.save_queue_header()
         self.save_window_rect()
         self.settings.sync()
+        for dialog in list(self.plugin_dialogs.values()):
+            dialog.close_for_shutdown()
         event.accept()
         self.automation_timer.stop()
         self.automation_owner.release()

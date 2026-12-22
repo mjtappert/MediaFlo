@@ -2,6 +2,7 @@
 
 from PySide6.QtCore import Property, QObject, QPoint, QPointF, QRect, QTimer, Signal, Slot
 
+from .i18n import tr
 from .shell import ScenePart
 
 
@@ -49,6 +50,8 @@ class FooterBridge(QObject):
         if not hasattr(w, "summary_label"):
             return
         move = w.move_files
+        look = w.automation_log.current
+        done, total = look.progress() if look is not None else (0, 0)
         state = {
             "move": {"visible": not move.isHidden(), "checked": move.isChecked(), "text": move.text(), "tip": move.toolTip()},
             "collection": button_state(w.collection_button),
@@ -59,8 +62,11 @@ class FooterBridge(QObject):
             "progress": bar_state(w.progress),
             "cancel": button_state(w.cancel_button),
             "automation": button_state(w.automation_button),
+            "automationProgress": {"visible": look is not None, "busy": not total, "value": done / total if total else 0},
             "jobsProgress": bar_state(w.jobs_progress),
             "jobs": button_state(w.jobs_button),
+            "plugins": w.plugin_activity(),
+            "taskLabel": tr("MediaFlo"),
             "summary": w.summary_label.text(),
         }
         if state != self._state:
@@ -104,6 +110,10 @@ class FooterBridge(QObject):
     @Slot()
     def showAutomation(self):
         self.window.show_automation_activity()
+
+    @Slot(float, float, float, float)
+    def openPlugins(self, x, y, width, height):
+        self.window.show_plugins(self.global_rect(x, y, width, height).topLeft())
 
     @Slot(float, float, float, float)
     def openJobs(self, x, y, width, height):
