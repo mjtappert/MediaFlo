@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.12.6
+
+- Bug fixes and performance improvements.
+
 ## 1.12.5
 
 - **Install plugins from GitHub or a .zip file.** In Settings → Plugins, enter a plugin's public GitHub repository, as `owner/name` or a link, or choose a plugin .zip file you downloaded. MediaFlo unpacks it into its own plugins folder and turns plugins on. Installing a newer version the same way updates it.

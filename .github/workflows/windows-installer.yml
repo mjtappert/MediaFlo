@@ -35,7 +35,19 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
       - name: Install Python packages
-        run: python -m pip install --disable-pip-version-check -r requirements.txt "pyinstaller>=6.10,<7"
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      # PyInstaller's bootloader is compiled here rather than taken from its wheel: the stock bootloader is shared with
+      # malware packed by PyInstaller, so Windows Defender's ML model flags it (e.g. Trojan:Win32/Bearfoos.A!ml).
+      - name: Build PyInstaller with its bootloader compiled from source
+        shell: bash
+        env:
+          PYINSTALLER_TAG: v6.22.3
+        run: |
+          git clone --quiet --depth 1 --branch "$PYINSTALLER_TAG" https://github.com/pyinstaller/pyinstaller.git "$RUNNER_TEMP/pyinstaller"
+          cd "$RUNNER_TEMP/pyinstaller/bootloader"
+          python ./waf all --target-arch=64bit
+          sha256sum ../PyInstaller/bootloader/Windows-64bit-intel/run*.exe
+          python -m pip install --disable-pip-version-check "$RUNNER_TEMP/pyinstaller"
       - name: Verify file and folder picker regression
         env:
           QT_QPA_PLATFORM: offscreen

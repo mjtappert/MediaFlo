@@ -20,7 +20,7 @@ from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
 from mediaflo.properties import ffprobe_executable, probe_media
-from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output
+from mediaflo.transcode import Encoding, TranscoderDialog, encode_args, output_filename, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output
 from mediaflo.workers import TaskControl, WorkerSignals
 
 
@@ -422,6 +422,41 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(select_encoder("h264", "software", level="4.1"), ("system", "libx264", "yuv420p"))
         with self.assertRaisesRegex(ValueError, "not valid for this codec"):
             Encoding("mkv", "h264", 25, 0, "copy-best", False, "software", level="5.3")
+
+    @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_blu_ray_folders_give_main_clips_named_from_the_disc_and_pcm_becomes_flac(self):
+        executable, encoder, pixel = select_encoder("h264", "software")
+        ffmpeg = ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stream = root / "Library" / "Blue.2026.1080p.BluRay" / "BDMV" / "STREAM"
+            season = root / "Library" / "HARBOR_LIGHTS_S1_D1" / "BDMV" / "STREAM"
+            stream.mkdir(parents=True)
+            season.mkdir(parents=True)
+            for folder, name, seconds in ((stream, "00001.m2ts", 1), (stream, "00800.m2ts", 3),
+                                          (season, "00004.m2ts", 3), (season, "00005.m2ts", 3)):
+                subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=128x128:rate=5:duration={seconds}",
+                                "-f", "lavfi", "-i", f"sine=duration={seconds}:sample_rate=48000",
+                                "-c:v", "mpeg2video", "-c:a", "pcm_bluray", "-f", "mpegts", str(folder / name)],
+                               check=True, capture_output=True, timeout=30)
+            loose = root / "Library" / "recording.ts"
+            loose.write_bytes((stream / "00001.m2ts").read_bytes())
+
+            rows, errors = scan_inputs([root / "Library"], TaskControl(WorkerSignals()))
+            self.assertEqual(errors, [])
+            encoding = Encoding("mkv", "h264", 25, 0, "copy-best", False, "software")
+            self.assertEqual([(row["name"], output_filename(row, encoding)) for row in rows], [
+                ("Blue.2026.1080p.BluRay · 00800.m2ts", "Blue (2026) - 00800.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00004.m2ts", "Harbor Lights - S01 - 00004.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00005.m2ts", "Harbor Lights - S01 - 00005.mkv"),
+                ("recording.ts", "recording.mkv")])
+            self.assertEqual(rows[0]["audio"][0]["codec_name"], "pcm_bluray")
+            output = root / "output.mkv"
+            result = subprocess.run([executable, *encode_args(rows[0], output, encoding, encoder, pixel)],
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            audio = [stream for stream in probe_media(output)["streams"] if stream["codec_type"] == "audio"]
+            self.assertEqual([track["codec_name"] for track in audio], ["flac"])
 
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
     def test_forced_subtitle_selection_and_manual_flags_survive_encoding(self):

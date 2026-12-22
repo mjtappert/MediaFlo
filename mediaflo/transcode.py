@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from . import automation, pickers
 from .audio_tracks import valid_language
-from .core import SUPPORTED, collect, guess, known_year, safe_component, save_location_problem
+from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
 from .frames import ffmpeg_executable, grab_frame
 from .health import bibliographic
@@ -105,9 +105,71 @@ def chapter_metadata(chapters):
     return ("\n".join(lines) + "\n").encode()
 
 
+TRANSPORT_STREAMS = frozenset((".m2ts", ".mts", ".ts"))
+SOURCE_SUFFIXES = frozenset(SUPPORTED | TRANSPORT_STREAMS)
+
+
+def disc_folder(path):
+    """The Blu-ray folder (the one holding BDMV) for a clip in its BDMV/STREAM folder, otherwise None."""
+    if path.parent.name.upper() == "STREAM" and path.parent.parent.name.upper() == "BDMV":
+        return path.parent.parent.parent
+    return None
+
+
+def file_size(path):
+    try:
+        return path.stat().st_size
+    except OSError:
+        return -1
+
+
+DISC_NUMBER = re.compile(r"[ ._-]*(?<![a-z0-9])(?:d|dis[ck]|cd|vol(?:ume)?)[ ._-]*\d{1,2}(?![0-9]).*$", re.IGNORECASE)
+DISC_SEASON = re.compile(r"[ ._-]*(?<![a-z0-9])(?:s|season|series)[ ._-]*(\d{1,2})(?![0-9])"
+                         r"(?=$|[^a-z0-9]|[ ._-]*(?:d|dis[ck])[ ._-]*\d).*$", re.IGNORECASE)
+
+
+def readable_title(text):
+    text = re.sub(r"[._]+", " ", text).strip(" -")
+    return " ".join(word.capitalize() if len(word) > 1 else word for word in text.split()) if text.isupper() else text
+
+
+def disc_name(folder):
+    """A best-effort output stem for a disc folder's name: 'Show - S01' for a season disc, else 'Title (Year)'."""
+    season = DISC_SEASON.search(folder)
+    if season and season.start() > 0:
+        show = readable_title(folder[:season.start()])
+        if show:
+            return safe_component(f"{show} - S{int(season[1]):02d}")
+    title_part = DISC_NUMBER.sub("", folder)
+    item = guess(Path(title_part + ".mkv")) if title_part.strip(" ._-") else None
+    title = readable_title(item.query) if item is not None and item.kind == "movie" else ""
+    if not title:
+        return safe_component(readable_title(folder) or folder)
+    year = known_year(item)
+    return safe_component(f"{title} ({year})" if year else title)
+
+
+def transcode_sources(paths):
+    """(path, disc folder name or None) for each video to encode. A Blu-ray folder gives its main clips, the ones at
+    least 40% the size of its largest, so a movie's feature or a season disc's episodes are kept and menus and most
+    extras are left out."""
+    sources, discs = [], {}
+    for path in listed_files(paths, lambda path, _in_folder: path.suffix.lower() in SOURCE_SUFFIXES):
+        disc = disc_folder(path)
+        if disc is None:
+            sources.append((path, None, path))
+        else:
+            discs.setdefault(disc, []).append(path)
+    for disc, clips in discs.items():
+        largest = max(map(file_size, clips))
+        name = disc.name or disc.anchor.strip("\\/:") or "BDMV"
+        sources += [(clip, name, clip) for clip in clips if file_size(clip) >= largest * 0.4]
+    return [(path, disc) for path, disc, _ in sorted(sources, key=lambda source: natural_filename_key(str(source[2])))]
+
+
 def scan_inputs(paths, control):
     rows, failures = [], []
-    for path in sorted(collect(paths), key=lambda path: natural_filename_key(str(path))):
+    for path, disc in transcode_sources(paths):
         if control.cancelled:
             break
         try:
@@ -137,11 +199,15 @@ def scan_inputs(paths, control):
                 audio_name = best.get("profile") or best.get("codec_long_name") or best.get("codec_name")
                 if audio_name:
                     summary += f" · {audio_name}"
-            rows.append(dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
-                             duration=duration, summary=summary, chapters=chapters,
-                             subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks)))
+            row = dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
+                       duration=duration, summary=summary, chapters=chapters,
+                       subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks))
+            if disc is not None:
+                row.update(name=f"{disc} · {path.name}", disc=disc, stem=f"{disc_name(disc)} - {path.stem}",
+                           summary=f"Blu-ray {path.name} · {summary}")
+            rows.append(row)
         except (RuntimeError, ValueError, KeyError) as error:
-            failures.append(f"{path.name}: {error}")
+            failures.append(f"{disc + ' · ' if disc else ''}{path.name}: {error}")
     return rows, failures
 
 
@@ -370,6 +436,9 @@ def audio_plan(row, encoding):
             plan.append((track, default_codec, encoding.audio_channels, encoding.audio_bitrate))
         else:
             plan.append((track, codec, settings.get("channels", 0), settings.get("bitrate", 0)))
+    # MKV and MP4 cannot hold Blu-ray or DVD PCM as it is, so a kept copy becomes lossless FLAC.
+    plan = [(track, "flac", 0, 0) if codec == "copy" and track.get("codec_name") in ("pcm_bluray", "pcm_dvd")
+            else (track, codec, channels, bitrate) for track, codec, channels, bitrate in plan]
     if encoding.container == "mp4" and any(codec == "copy" and track.get("codec_name") == "truehd"
                                            for track, codec, _, _ in plan):
         raise ValueError(tr("Use MKV to pass through TrueHD audio."))
@@ -390,7 +459,7 @@ def audio_layout(track, codec, channels, bitrate):
 
 
 def output_filename(row, encoding):
-    return f'{row.get("outputStem") or Path(row["name"]).stem}.{encoding.container}'
+    return f'{row.get("outputStem") or row.get("stem") or Path(row["name"]).stem}.{encoding.container}'
 
 
 TEXT_SUBTITLE_CODECS = frozenset(("ass", "ssa", "subrip", "srt", "text", "webvtt", "mov_text"))
@@ -765,7 +834,7 @@ class TranscoderDialog(QuickDialog):
 
     @Slot()
     def pickFiles(self):
-        filters = " ".join(f"*{suffix}" for suffix in sorted(SUPPORTED))
+        filters = " ".join(f"*{suffix}" for suffix in sorted(SOURCE_SUFFIXES))
         self._scan(pickers.files(tr("Add videos"), filters=f"{tr('Videos')} ({filters})"))
 
     @Slot()
@@ -1077,7 +1146,7 @@ class TranscoderDialog(QuickDialog):
     def movieNameFields(self, index):
         row = self.state["inputs"][index]
         source = Path(row["path"])
-        stem = row.get("outputStem")
+        stem = row.get("outputStem") or (disc_name(row["disc"]) if row.get("disc") else "")
         if stem and guess(Path(stem + source.suffix)).kind == "movie":
             year = re.search(r" \(((?:19|20)[0-9]{2})\)$", stem)
             return {"title": stem[:year.start()] if year else stem, "year": year[1] if year else ""}
