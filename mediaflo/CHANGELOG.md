@@ -1,8 +1,8 @@
 # Change notes
 
-## Unreleased
+## 1.12.6
 
-- **Blu-ray folders in plugin encodes.** Choosing a folder with Blu-ray backups (`BDMV`) now finds each disc's main feature and names the output after the disc folder. Loose `.m2ts`, `.mts`, and `.ts` videos are found too, and Blu-ray PCM audio is kept losslessly as FLAC.
+- Bug fixes and performance improvements.
 
 ## 1.12.5
 

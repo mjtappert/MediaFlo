@@ -123,24 +123,53 @@ def file_size(path):
         return -1
 
 
+DISC_NUMBER = re.compile(r"[ ._-]*(?<![a-z0-9])(?:d|dis[ck]|cd|vol(?:ume)?)[ ._-]*\d{1,2}(?![0-9]).*$", re.IGNORECASE)
+DISC_SEASON = re.compile(r"[ ._-]*(?<![a-z0-9])(?:s|season|series)[ ._-]*(\d{1,2})(?![0-9])"
+                         r"(?=$|[^a-z0-9]|[ ._-]*(?:d|dis[ck])[ ._-]*\d).*$", re.IGNORECASE)
+
+
+def readable_title(text):
+    text = re.sub(r"[._]+", " ", text).strip(" -")
+    return " ".join(word.capitalize() if len(word) > 1 else word for word in text.split()) if text.isupper() else text
+
+
+def disc_name(folder):
+    """A best-effort output stem for a disc folder's name: 'Show - S01' for a season disc, else 'Title (Year)'."""
+    season = DISC_SEASON.search(folder)
+    if season and season.start() > 0:
+        show = readable_title(folder[:season.start()])
+        if show:
+            return safe_component(f"{show} - S{int(season[1]):02d}")
+    title_part = DISC_NUMBER.sub("", folder)
+    item = guess(Path(title_part + ".mkv")) if title_part.strip(" ._-") else None
+    title = readable_title(item.query) if item is not None and item.kind == "movie" else ""
+    if not title:
+        return safe_component(readable_title(folder) or folder)
+    year = known_year(item)
+    return safe_component(f"{title} ({year})" if year else title)
+
+
 def transcode_sources(paths):
-    """(path, stem) for each video to encode. A Blu-ray folder gives only its largest clip, the main feature, named
-    after the disc folder; menus and extras are left out. Other videos keep their own names (stem None)."""
+    """(path, disc folder name or None) for each video to encode. A Blu-ray folder gives its main clips, the ones at
+    least 40% the size of its largest, so a movie's feature or a season disc's episodes are kept and menus and most
+    extras are left out."""
     sources, discs = [], {}
     for path in listed_files(paths, lambda path, _in_folder: path.suffix.lower() in SOURCE_SUFFIXES):
         disc = disc_folder(path)
         if disc is None:
-            sources.append(path)
+            sources.append((path, None, path))
         else:
             discs.setdefault(disc, []).append(path)
-    sources = [(path, None, path) for path in sources] + [
-        (max(clips, key=file_size), disc.name or disc.anchor.strip("\\/:") or "BDMV", disc) for disc, clips in discs.items()]
-    return [(path, stem) for path, stem, _ in sorted(sources, key=lambda source: natural_filename_key(str(source[2])))]
+    for disc, clips in discs.items():
+        largest = max(map(file_size, clips))
+        name = disc.name or disc.anchor.strip("\\/:") or "BDMV"
+        sources += [(clip, name, clip) for clip in clips if file_size(clip) >= largest * 0.4]
+    return [(path, disc) for path, disc, _ in sorted(sources, key=lambda source: natural_filename_key(str(source[2])))]
 
 
 def scan_inputs(paths, control):
     rows, failures = [], []
-    for path, stem in transcode_sources(paths):
+    for path, disc in transcode_sources(paths):
         if control.cancelled:
             break
         try:
@@ -173,11 +202,12 @@ def scan_inputs(paths, control):
             row = dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
                        duration=duration, summary=summary, chapters=chapters,
                        subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks))
-            if stem is not None:
-                row.update(name=stem, stem=stem, summary=f"Blu-ray {path.name} · {summary}")
+            if disc is not None:
+                row.update(name=f"{disc} · {path.name}", disc=disc, stem=f"{disc_name(disc)} - {path.stem}",
+                           summary=f"Blu-ray {path.name} · {summary}")
             rows.append(row)
         except (RuntimeError, ValueError, KeyError) as error:
-            failures.append(f"{stem or path.name}: {error}")
+            failures.append(f"{disc + ' · ' if disc else ''}{path.name}: {error}")
     return rows, failures
 
 
@@ -1115,8 +1145,8 @@ class TranscoderDialog(QuickDialog):
     @Slot(int, result="QVariantMap")
     def movieNameFields(self, index):
         row = self.state["inputs"][index]
-        source = Path(row["stem"] + ".mkv") if row.get("stem") else Path(row["path"])
-        stem = row.get("outputStem")
+        source = Path(row["path"])
+        stem = row.get("outputStem") or (disc_name(row["disc"]) if row.get("disc") else "")
         if stem and guess(Path(stem + source.suffix)).kind == "movie":
             year = re.search(r" \(((?:19|20)[0-9]{2})\)$", stem)
             return {"title": stem[:year.start()] if year else stem, "year": year[1] if year else ""}

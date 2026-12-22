@@ -424,28 +424,33 @@ class PluginTests(unittest.TestCase):
             Encoding("mkv", "h264", 25, 0, "copy-best", False, "software", level="5.3")
 
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
-    def test_blu_ray_folder_gives_its_main_clip_named_after_the_disc_and_pcm_becomes_flac(self):
+    def test_blu_ray_folders_give_main_clips_named_from_the_disc_and_pcm_becomes_flac(self):
         executable, encoder, pixel = select_encoder("h264", "software")
         ffmpeg = ffmpeg_executable()
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             stream = root / "Library" / "Blue.2026.1080p.BluRay" / "BDMV" / "STREAM"
+            season = root / "Library" / "HARBOR_LIGHTS_S1_D1" / "BDMV" / "STREAM"
             stream.mkdir(parents=True)
-            for name, seconds in (("00001.m2ts", 1), ("00800.m2ts", 3)):
+            season.mkdir(parents=True)
+            for folder, name, seconds in ((stream, "00001.m2ts", 1), (stream, "00800.m2ts", 3),
+                                          (season, "00004.m2ts", 3), (season, "00005.m2ts", 3)):
                 subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=128x128:rate=5:duration={seconds}",
                                 "-f", "lavfi", "-i", f"sine=duration={seconds}:sample_rate=48000",
-                                "-c:v", "mpeg2video", "-c:a", "pcm_bluray", "-f", "mpegts", str(stream / name)],
+                                "-c:v", "mpeg2video", "-c:a", "pcm_bluray", "-f", "mpegts", str(folder / name)],
                                check=True, capture_output=True, timeout=30)
             loose = root / "Library" / "recording.ts"
             loose.write_bytes((stream / "00001.m2ts").read_bytes())
 
             rows, errors = scan_inputs([root / "Library"], TaskControl(WorkerSignals()))
             self.assertEqual(errors, [])
-            self.assertEqual([(row["name"], Path(row["path"]).name) for row in rows],
-                             [("Blue.2026.1080p.BluRay", "00800.m2ts"), ("recording.ts", "recording.ts")])
-            self.assertEqual(rows[0]["audio"][0]["codec_name"], "pcm_bluray")
             encoding = Encoding("mkv", "h264", 25, 0, "copy-best", False, "software")
-            self.assertEqual(output_filename(rows[0], encoding), "Blue.2026.1080p.BluRay.mkv")
+            self.assertEqual([(row["name"], output_filename(row, encoding)) for row in rows], [
+                ("Blue.2026.1080p.BluRay · 00800.m2ts", "Blue (2026) - 00800.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00004.m2ts", "Harbor Lights - S01 - 00004.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00005.m2ts", "Harbor Lights - S01 - 00005.mkv"),
+                ("recording.ts", "recording.mkv")])
+            self.assertEqual(rows[0]["audio"][0]["codec_name"], "pcm_bluray")
             output = root / "output.mkv"
             result = subprocess.run([executable, *encode_args(rows[0], output, encoding, encoder, pixel)],
                                     capture_output=True, timeout=30)
