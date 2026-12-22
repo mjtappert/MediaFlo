@@ -1380,6 +1380,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, settings, appearance, options, parent=None):
         super().__init__(dialog_parent(parent))
+        self.settings = settings
         self.owner = parent
         keep_open(self, parent)
         self.setWindowTitle(tr("MediaFlo settings"))
@@ -1435,6 +1436,11 @@ class SettingsDialog(QDialog):
         plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
                         note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
                                 "Plugins installed from GitHub or a .zip file load as well."))
+        self.plugin_indicator = Choice(((tr("Dot"), "dot"), (tr("Pulsing ring"), "ring"), (tr("Pulsing underline"), "bar")))
+        self.plugin_indicator.setCurrentIndex(max(0, self.plugin_indicator.findData(
+            settings.value("plugins/activity_indicator", "dot", type=str))))
+        plugins.add_row(tr("Busy indicator"), self.plugin_indicator,
+                        note=tr("How the plugin button shows that a plugin is working."))
         install = SettingsCard(tr("Install a plugin"),
                                tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
                                   "newer version of a plugin replaces the old one."))
@@ -1444,26 +1450,20 @@ class SettingsDialog(QDialog):
         self.plugin_install_status = Label(tr("Only install plugins you trust."), role="hint")
         install.add_row(tr("From GitHub"), self.plugin_repository, self.install_plugin_button,
                         note=tr("Downloads the repository's latest release. Private repositories cannot be installed this way."))
-        self.install_plugin_file_button = Button(tr("Choose .zip file…"), tr("Install or update a plugin from a .zip file you downloaded."),
-                                                 icon="folder")
+        self.install_plugin_file_button = Button(
+            tr("Install or update…"), tr("Choose a plugin .zip file to install a new plugin or replace its installed version."),
+            icon="folder")
         self.install_plugin_file_button.clicked.connect(self.install_plugin_file)
         install.add_row(tr("From a .zip file"), self.install_plugin_file_button, static=(self.plugin_install_status,))
         updates = SettingsCard(tr("Installed plugins"),
                                tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates."))
         self.plugins_card = updates
-        # (plugin, field) for each plugin loaded now; a plugin added in this window appears here the next time it opens.
+        # (plugin, field) for each plugin currently shown in the installed list.
         self.plugin_repositories = []
         installed_root = getattr(parent, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
         for plugin in getattr(parent, "plugins", []) or []:
-            field = LineEdit(plugin.updates, tr("owner/name or github.com link"))
-            remove = Button(tr("Remove"), tr("Delete {v0} and its files.").format(v0=plugin.name), icon="trash")
-            remove.clicked.connect(lambda plugin=plugin: self.remove_plugin(plugin))
-            folder = plugin.entry.parent
-            where = tr("Installed by MediaFlo.") if folder.parent == installed_root else str(folder)
-            updates.add_row(f"{plugin.name} {plugin.version}".strip(), field, remove, note=where, heading=True)
-            updates.rows[-1]["plugin"] = plugin.identifier
-            self.plugin_repositories.append((plugin, field))
+            self._add_installed_plugin_row(plugin, installed_root)
         self.no_plugins_hint = Static(tr("Plugins you add appear here, each with the repository its updates come from."), role="hint")
         if not self.plugin_repositories:
             updates.add_text(self.no_plugins_hint)
@@ -1481,6 +1481,26 @@ class SettingsDialog(QDialog):
         browse_output.clicked.connect(self.browse_output_directory)
         folders.add_row(tr("Save location"), self.output_directory, browse_output,
                         note=tr("Leave blank to keep files where they are. Batch rename always stays in the original folder."))
+        providers = [plugin for plugin in getattr(parent, "plugins", []) if plugin.destination is not None]
+        self.transcode_destination = Choice(
+            [(tr("Local output folder"), "")] + [(plugin.name, plugin.identifier) for plugin in providers])
+        selected_destination = settings.value("plugins/destination", "", type=str)
+        self.transcode_destination.setCurrentIndex(max(0, self.transcode_destination.findData(selected_destination)))
+        configure_destination = self.destination_configure_button = Button(tr("Configure"), icon="gear")
+        configure_destination.setEnabled(bool(selected_destination))
+
+        def configure_selected_destination():
+            plugin = next((item for item in getattr(self.owner, "plugins", [])
+                           if item.identifier == self.transcode_destination.currentData()), None)
+            if plugin is not None and hasattr(parent, "open_plugin"):
+                parent.open_plugin(plugin)
+
+        self.transcode_destination.currentIndexChanged.connect(
+            lambda _index: configure_destination.setEnabled(bool(self.transcode_destination.currentData())))
+        configure_destination.clicked.connect(configure_selected_destination)
+        folders.add_row(tr("Transcode destination"), self.transcode_destination, configure_destination,
+                        note=tr("A destination plugin receives each verified encode and reports its transfer progress. "
+                                "Failed transfers keep the local file for recovery."))
         layout = appsettings.folder_layout(settings)
         self.movie_folders = LineEdit(layout.movie, tr("None: movies go straight into the save location"))
         folders.add_row(tr("Movies"), self.movie_folders)
@@ -2092,6 +2112,53 @@ class SettingsDialog(QDialog):
         """{plugin ID: owner/name} as typed for each plugin, checked when Settings is saved."""
         return {plugin.identifier: field.text().strip() for plugin, field in self.plugin_repositories}
 
+    def _add_installed_plugin_row(self, plugin, installed_root, field=None):
+        if field is None:
+            field = LineEdit(plugin.updates, tr("owner/name or github.com link"))
+        remove = Button(tr("Remove"), tr("Delete {v0} and its files.").format(v0=plugin.name), icon="trash")
+        remove.clicked.connect(lambda plugin=plugin: self.remove_plugin(plugin))
+        folder = plugin.entry.parent
+        where = tr("Installed by MediaFlo.") if folder.parent == installed_root else str(folder)
+        picture = Picture("file", str(plugin.logo), 72, 24) if plugin.logo else None
+        self.plugins_card.add_row(f"{plugin.name} {plugin.version}".strip(), field, remove, note=where, heading=True,
+                                  label_picture=picture)
+        self.plugins_card.rows[-1]["plugin"] = plugin.identifier
+        self.plugin_repositories.append((plugin, field))
+        return self.plugins_card.rows[-1]
+
+    def refresh_installed_plugins(self):
+        """Rebuild the plugin rows from the owner's just-reloaded plugin list, preserving typed repositories."""
+        selected_destination = self.transcode_destination.currentData()
+        if not selected_destination:
+            selected_destination = self.settings.value("plugins/destination", "", type=str)
+        self.transcode_destination.clear()
+        self.transcode_destination.addItem(tr("Local output folder"), "")
+        for plugin in getattr(self.owner, "plugins", []) or []:
+            if plugin.destination is not None:
+                self.transcode_destination.addItem(plugin.name, plugin.identifier)
+        destination_index = self.transcode_destination.findData(selected_destination)
+        self.transcode_destination.setCurrentIndex(max(0, destination_index))
+        self.destination_configure_button.setEnabled(bool(self.transcode_destination.currentData()))
+        fields = {plugin.identifier: field for plugin, field in self.plugin_repositories}
+        rows = [row for row in self.plugins_card.rows
+                if "plugin" not in row and not any(item is self.no_plugins_hint for item in row["static"])]
+        self.plugins_card.rows = rows
+        self.plugin_repositories = []
+        installed_root = getattr(self.owner, "installed_plugins_root", None)
+        installed_root = installed_root().resolve() if installed_root else None
+        plugin_rows = [self._add_installed_plugin_row(plugin, installed_root, fields.get(plugin.identifier))
+                       for plugin in getattr(self.owner, "plugins", []) or []]
+        self.plugins_card.rows = [row for row in self.plugins_card.rows if row not in plugin_rows]
+        check_index = next((index for index, row in enumerate(self.plugins_card.rows)
+                            if self.check_plugins_button in row["controls"]), len(self.plugins_card.rows))
+        self.plugins_card.rows[check_index:check_index] = plugin_rows
+        if not self.plugin_repositories:
+            self.plugins_card.rows.insert(0, {"label": "", "note": "", "controls": (),
+                                              "static": (self.no_plugins_hint,), "kind": "static",
+                                              "label_picture": None})
+        self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
+        self.settings_bridge.sync()
+
     def install_plugin(self):
         try:
             name = repository(self.plugin_repository.text())
@@ -2129,6 +2196,7 @@ class SettingsDialog(QDialog):
         self.plugin_enabled.setChecked(True)
         if "/" in name:
             self.plugin_repository.clear()
+        self.refresh_installed_plugins()
         message = tr("Installed {v0} {v1}. Open it from the top bar.").format(v0=plugin.name, v1=plugin.version)
         loaded = next((item for item in getattr(self.owner, "plugins", []) if item.identifier == plugin.identifier), None)
         if loaded is not None and loaded.entry.parent != plugin.entry.parent:
@@ -2163,12 +2231,7 @@ class SettingsDialog(QDialog):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, tr("Could not remove plugin"), str(error))
             return
-        self.plugin_repositories = [(item, field) for item, field in self.plugin_repositories if item.identifier != plugin.identifier]
-        self.plugins_card.rows = [row for row in self.plugins_card.rows if row.get("plugin") != plugin.identifier]
-        if not self.plugin_repositories:
-            self.plugins_card.rows.insert(0, {"label": "", "note": "", "controls": (), "static": (self.no_plugins_hint,),
-                                              "kind": "static", "label_picture": None})
-            self.check_plugins_button.setEnabled(False)
+        self.refresh_installed_plugins()
         self.plugin_folder.setText(self.owner.settings.value("plugins/folder", "", type=str))
         if not self.plugin_repositories and not self.plugin_folder.text().strip():
             self.plugin_enabled.setChecked(False)

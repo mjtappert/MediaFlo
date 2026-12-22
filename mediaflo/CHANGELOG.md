@@ -1,5 +1,12 @@
 # Change notes
 
+## 1.13.0
+
+- **Plugin-owned transcode destinations and notifications.** Select a destination provider in Settings → Saving files. Providers receive verified encodes, report their own status, transfer progress, and speed to the footer, and can persist their configuration. Failed transfers keep a local recovery copy. Plugins can request desktop notifications; TME can notify on queue completion and optionally play a chime.
+- **More control over running queues.** Add files while an encode is running, edit waiting-file audio and subtitle tracks, and reorder selected queue rows together.
+- **More accurate disc metadata.** Preserve Blu-ray audio languages and chapter titles when available; show resolution labels in TME and add queue-wide subtitle-language overrides.
+- **Clearer plugin management.** Installed plugin lists refresh immediately, optional plugin logos appear in Settings, and the human-readable plugin API guide documents destination providers.
+
 ## 1.12.7
 
 - Even more bug fixes.

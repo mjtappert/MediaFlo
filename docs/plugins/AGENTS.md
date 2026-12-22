@@ -17,7 +17,8 @@ These instructions apply to MediaFlo builds that include **Settings → Plugins*
   file directly in that folder. Keep any additional QML and assets local to
   the plugin; do not reference absolute paths into a MediaFlo checkout.
 - API 1 loads QML and does not discover Python entry points or give plugins
-  arbitrary new backend capabilities. If a feature needs a host operation
+  arbitrary new backend capabilities, except for the documented optional
+  output-destination adapter. If a feature needs another host operation
   that isn't exposed, propose a host API addition rather than depending on
   private Python or QML internals.
 - Plugins are trusted local code and are not sandboxed. Document any local
@@ -46,12 +47,63 @@ An optional `version` string (up to 32 characters, e.g. `"0.1.0"`) identifies
 your plugin release independently of the MediaFlo version and manifest API.
 An optional `icon` string, such as `"video"`, selects a shared [MediaFlo
 icon](../../mediaflo/icons.py) for the single-plugin launcher.
+An optional `logo` string names a PNG, JPEG, WebP, or SVG image inside the
+plugin folder. It appears beside the plugin in **Settings → Plugins**; paths
+outside the plugin folder are rejected.
 An optional `updates` string names a public GitHub repository as
 `"owner/name"`. When MediaFlo checks for its own updates, it also reads that
 repository's latest release and offers it when the release tag, such as
 `v0.2.0`, is newer than `version`. Private repositories cannot be read without
 signing in to GitHub, so MediaFlo skips them quietly. Users can also set or
 change the repository for each plugin in **Settings → Plugins**.
+An optional `destination` string names a `.py` file inside the plugin folder.
+It registers the plugin as an app-wide transcode destination in
+**Settings → Saving files**. The module must define the transfer function
+described below. Python adapters run as trusted code with the user's
+permissions, just like the plugin's QML.
+
+### Output destination adapter
+
+The destination module defines:
+
+```python
+def transfer(file_path, filename, options, report, cancelled):
+    ...
+```
+
+MediaFlo calls this function on a worker thread for each verified transcode.
+`file_path` is a `pathlib.Path` to a local staging file; `filename` is its
+suggested output name; `options` is the dictionary saved by that plugin's QML
+window in `transcoder.state.destinationOptions`; `report` is the progress
+callback; and `cancelled` is a `threading.Event`. Return `None` only after a
+successful transfer. Raise an exception on failure. The host deletes the
+staging file after success and retains it, reporting its location, after a
+failure or cancellation.
+
+Call `report(status, fraction=None, speed="")` when transfer status changes.
+`status` must be non-empty text of at most 300 characters; `fraction` is
+`None` or a number from 0 to 1; and `speed` is optional display text of at most
+80 characters. The host shows these values in the active plugin pill and
+progress bar. Check `cancelled.is_set()` during long transfers and stop promptly
+when requested. Do not write secrets to status text or the manifest. The
+destination plugin decides the remote path and its overwrite policy.
+
+For example, the plugin's QML can edit and persist adapter options:
+
+```qml
+TextField {
+    id: server
+    text: transcoder.state.destinationOptions.server ?? ""
+}
+Button {
+    text: qsTr("Save destination")
+    onClicked: transcoder.saveDestinationOptions({ server: server.text })
+}
+```
+
+The provider's `transfer()` receives `{"server": ...}` in `options`. Use an OS
+credential store for passwords or tokens rather than saving them in these
+ordinary QSettings values.
 
 ### Publish a release users can install
 
@@ -198,11 +250,24 @@ undefined. Scans accept MKV, MP4, M4V, and MPEG transport streams (`.m2ts`,
 `.mts`, `.ts`). A Blu-ray folder (`BDMV/STREAM`) adds its main clips, those at
 least 40% the size of its largest. Their `disc` is the disc folder's name and
 `stem`, the default output name, is a best-effort title from it with the clip
-number appended, such as `Blue (2026) - 00800` or `Show - S01 - 00004`. See [transcode.py](../../mediaflo/transcode.py)
+number appended, such as `Blue (2026) - 00800` or `Show - S01 - 00004`. Disc
+clips carry no language tags or chapters of their own, so the scan fills audio
+and subtitle languages from the disc's `CLIPINF` files and chapters from its
+`PLAYLIST` files. Chapter titles exposed by the media probe are kept when their
+times match those playlist marks; marks without names use numbered titles.
+Encoding writes the chapter metadata to the output. See [transcode.py](../../mediaflo/transcode.py)
 for the exposed slots and state in the target host version. Media output
 intended for Automation goes in an eligible watched folder; publish completed
 files only and leave sources untouched. Ask before replacing an existing
 output, default to keeping it, and reject duplicate targets in the same queue.
+
+`transcoder.state.pluginSettings` and `savePluginSettings(options)` provide a
+per-plugin persistent settings map. Call `transcoder.notify(title, message,
+sound)` to request a desktop notification; the title is limited to 100
+characters and the message to 500. Notifications use the system tray when the
+desktop supports it, otherwise the host shows the text in MediaFlo's status
+line. The optional `sound` argument requests the platform alert sound; system
+notification preferences may override it.
 
 Audio encoders in `start()` and `setAudioTrack()` use the IDs `aac`, `eac3`, `flac`,
 `alac`, `pcm_s16le`, `pcm_s24le`, `opus`, and `mp3`. Use `copy` for
@@ -212,12 +277,36 @@ make it clear that MP3 downmixes surround audio to stereo and that FFmpeg's
 E-AC-3 encoder supports at most 5.1. Use `state.audioOptions` for the
 available channel and bitrate values. `outputSummary(index, options)` uses the
 same plan as encoding; use it for the selected file's pre-encode summary.
+Every kept audio and subtitle track is written with its source language unless
+the queue provides a missing-only or all-tracks override. Every kept audio
+track may also use its per-track language choice. When
+`state.audioLanguageOverride` is true, `start()` takes two more arguments after
+`subtitle_mode`, also accepted as
+`audio_language` and `audio_language_mode` options: a three-letter code
+(empty for none) given to tracks without a language (`missing`) or to every
+track without its own choice (`all`). When `state.subtitleLanguageOverride` is
+true, `start()` takes two more arguments after the audio language pair (or
+after `subtitle_mode` if the audio override is unsupported), also accepted as
+`subtitle_language` and `subtitle_language_mode` options. Older hosts omit the
+flags; leave the corresponding arguments and options out there.
+
+Audio language priority is per-track choice, all-tracks queue override, source,
+then missing-only override. Subtitles use all-tracks queue override, source,
+then missing-only override. Use lowercase three-letter language codes.
+
+The plugin window can be minimized and maximized, and remembers its size
+between sessions. It never reopens full screen. Call
+`transcoder.setWindowSize(name)` with `small`, `standard`, `large`,
+`maximized`, or `fullScreen` to offer preset sizes; `state.windowSize` names the
+current one, or `custom` after the user resizes, alongside `state.maximized`
+and `state.fullScreen`. Older hosts lack the slot; fall back to
+`showNormal()`, `showMaximized()`, and `showFullScreen()` there.
 
 Plugin dialogs are modeless so users can keep working in MediaFlo. The main
 window automatically shows host-managed scan and encode progress in a
 compact pill at the left of the footer status line, opposite Automation,
 and marks the plugin launcher as
-active. Hovering the pill shows a card with each busy plugin's current file,
+active with a dot, pulsing ring, or pulsing underline, as chosen in Settings. Hovering the pill shows a card with each busy plugin's current file,
 progress, time spent, estimated time left, and frame rate.
 Plugins do not need to register a separate progress reporter. Keep
 plugin work independent of other queues; show the current file and batch
@@ -232,7 +321,19 @@ and **Stop encoding** during an active encode. In the panel, use
 `canPause`, `paused`, and `stopping` from `transcoder.state` controlling availability.
 Use the shared `pause`, `play`, and `stop` icons on these controls.
 Stop discards the partial output but keeps completed outputs and the unfinished
-queue. Use
+queue. When `transcoder.state.addWhileEncoding` is true, `pickFiles()` and
+`pickFolder()` also work during an encode: `state.scanning` is true while the
+new videos are read, and they join the running batch with its settings.
+`remove(index)` takes out any waiting video, but not the one being encoded.
+`moveInput(from, to)` reorders one video; `moveInputs(indices, to)` moves the
+given indices together in their queue order. Both return `true` on success;
+during an encode only waiting videos move, and they are encoded in their new
+order. Check `typeof transcoder.moveInputs === "function"` before offering
+group reordering.
+While a batch is encoding, `canEditInput(index)` is true for waiting videos
+whose audio or subtitle tracks can still be changed. Those edits update the
+pending job; the video currently being encoded cannot be changed.
+Older hosts omit the flag and keep the queue fixed until the encode ends. Use
 `transcoder.clearQueue()` for an explicit **Clear queue** action:
 it asks for confirmation, leaves files untouched, and returns `true` only
 when the queue was cleared.

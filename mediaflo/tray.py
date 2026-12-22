@@ -132,9 +132,9 @@ class Tray(QObject):
         self.window.raise_()
         self.window.activateWindow()
 
-    def notify(self, text):
+    def notify(self, text, title=None):
         if self.icon.isVisible() and QSystemTrayIcon.supportsMessages():
-            self.icon.showMessage(tr("MediaFlo"), text, self.window.windowIcon(), 10_000)
+            self.icon.showMessage(title or tr("MediaFlo"), text, self.window.windowIcon(), 10_000)
 
     def hidden_to_tray(self):
         if not self.told:

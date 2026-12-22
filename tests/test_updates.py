@@ -12,8 +12,9 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo import __version__
+from mediaflo.dialogs import SettingsDialog
 from mediaflo.ui import MainWindow
-from mediaflo.plugins import Plugin
+from mediaflo.plugins import Plugin, load_plugin
 from mediaflo.updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, is_newer, version_tuple
 
 
@@ -220,6 +221,14 @@ class PromptRuleTests(unittest.TestCase):
             self.window = MainWindow()
         self.addCleanup(self.close_window)
 
+    def test_plugin_notifications_fall_back_to_the_status_line_and_beep(self):
+        with patch("mediaflo.ui.tray.available", return_value=False), \
+             patch("mediaflo.ui.QSystemTrayIcon.supportsMessages", return_value=False), \
+             patch("mediaflo.ui.QApplication.beep") as beep:
+            self.assertTrue(self.window.notify_plugin("Task complete", "The transfer finished.", True))
+        beep.assert_called_once_with()
+        self.assertEqual(self.window.statusBar().currentMessage(), "Task complete: The transfer finished.")
+
     def close_window(self):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.window.close()
@@ -350,6 +359,38 @@ class PromptRuleTests(unittest.TestCase):
             self.assertEqual(self.window.plugins[0].updates, "")
             self.window.save_plugin_repositories({"example": "someone/example"})
             self.assertFalse(self.window.settings.contains(update_key("example")))
+
+    def test_installed_plugin_list_refreshes_after_install_and_shows_its_logo(self):
+        import json
+        self.window.settings.setValue("plugins/enabled", True)
+        self.window.settings.setValue("plugins/folder", "")
+        self.window.plugins = []
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        try:
+            plugin_folder = self.window.installed_plugins_root() / "example"
+            self.addCleanup(shutil.rmtree, plugin_folder, True)
+            plugin_folder.mkdir(parents=True)
+            (plugin_folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (plugin_folder / "destination.py").write_text("def transfer(*args): pass\n", encoding="utf-8")
+            (plugin_folder / "logo.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>', encoding="utf-8")
+            (plugin_folder / "plugin.json").write_text(json.dumps({
+                "api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "logo": "logo.svg",
+                "destination": "destination.py",
+            }), encoding="utf-8")
+            self.window.load_configured_plugin()
+            dialog.plugin_installed("example.zip", load_plugin(plugin_folder), "")
+
+            self.assertEqual([plugin.identifier for plugin, _ in dialog.plugin_repositories], ["example"])
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
+            card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
+            row = next(row for row in card["rows"] if row["label"] == "Example")
+            self.assertEqual(row["labelImage"], (plugin_folder / "logo.svg").as_uri())
+            self.assertEqual(dialog.transcode_destination.itemData(dialog.transcode_destination.findData("example")), "example")
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            QApplication.processEvents()
 
     def test_installed_plugins_load_beside_the_chosen_folder_without_replacing_its_plugins(self):
         import json
