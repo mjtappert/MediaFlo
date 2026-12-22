@@ -9,8 +9,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QPointF, Qt, QThreadPool
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo.core import Item
@@ -146,11 +145,10 @@ class FlyoutTests(unittest.TestCase):
         self.assertEqual(details[-1], {"file": "Dune.mkv", "index": 0, "count": 1, "percent": 100, "copied": 400, "size": 400, "speed": 100.0})
 
     def test_waiting_jobs_are_listed_and_a_long_queue_is_shortened(self):
-        from mediaflo.queue_flyout import QueueFlyout
-        from PySide6.QtWidgets import QWidget
-        parent = QWidget()
-        self.addCleanup(parent.deleteLater)
-        flyout = QueueFlyout(parent, lambda: None)
+        from mediaflo.ui import MainWindow
+        window = MainWindow()
+        self.addCleanup(window.deleteLater)
+        flyout = window.jobs_flyout
         queue = JobQueue(QThreadPool.globalInstance())
         release = threading.Event()
         self.addCleanup(QThreadPool.globalInstance().waitForDone)
@@ -163,12 +161,13 @@ class FlyoutTests(unittest.TestCase):
         queue.current.progress = (5, 20)
         queue.current.worker.cancel()
         flyout.show_queue(queue)
-        self.assertEqual(flyout.waiting.text().splitlines(), [f"Rename {number} files" for number in range(1, 6)] + ["and 2 more jobs"])
-        self.assertTrue(flyout.waiting_title.isVisibleTo(flyout))
-        self.assertEqual(flyout.left.text(), "About 37 min left")
-        self.assertTrue(flyout.stopping.isVisibleTo(flyout))
+        state = flyout.bridge.state
+        self.assertEqual(state["waiting"].splitlines(), [f"Rename {number} files" for number in range(1, 6)] + ["and 2 more jobs"])
+        self.assertTrue(state["waitingVisible"])
+        self.assertEqual(state["left"], "About 37 min left")
+        self.assertTrue(state["stopping"])
         # Without a file name yet, the file lines stay hidden.
-        self.assertFalse(flyout.file.isVisibleTo(flyout))
+        self.assertFalse(state["fileVisible"])
         for job in list(queue.jobs)[1:]:
             queue.cancel(job)
 
@@ -216,7 +215,7 @@ class WindowQueueTests(unittest.TestCase):
         self.window.run_job("Remove audio tracks from 1 file", [written], work, lambda result, cancelled: results.append(result))
         self.assertTrue(wait_until(lambda: self.window.jobs.current is not None and self.window.jobs.current.detail))
         self.assertFalse(self.window.busy)
-        self.assertTrue(self.window.centralWidget().isEnabled())
+        self.assertTrue(self.window.shell.item("queuePane").isEnabled())
         self.assertFalse(self.window.details.isEnabled())
         self.assertEqual(self.window.review_bridge.state["lock"]["headline"], "Being written")
         self.assertEqual(self.window.target_items(), [])
@@ -227,23 +226,24 @@ class WindowQueueTests(unittest.TestCase):
         self.assertTrue(bridge.state["jobs"]["visible"] and bridge.state["jobsProgress"]["visible"])
         bridge.hoverJobs(True, 600, 40, 120, 22)
         self.assertTrue(flyout.isVisible())
-        self.assertEqual((flyout.title.text(), flyout.file.text()), ("Remove audio tracks from 1 file", "e01.mp4"))
-        self.assertEqual((flyout.file_count.text(), flyout.file_state.text(), flyout.file_bar.value()), ("File 1 of 2", "40% copied", 40))
-        self.assertEqual((flyout.job_percent.text(), flyout.job_bar.value(), flyout.job_bar.maximum()), ("25%", 1, 4))
-        self.assertTrue(flyout.elapsed.text().startswith("Running for"))
-        self.assertFalse(flyout.waiting.isVisibleTo(flyout))
+        state = flyout.bridge.state
+        self.assertEqual((state["title"], state["file"]), ("Remove audio tracks from 1 file", "e01.mp4"))
+        self.assertEqual((state["fileCount"], state["fileState"], state["fileProgress"]), ("File 1 of 2", "40% copied", 0.4))
+        self.assertEqual((state["jobPercent"], state["jobProgress"]), ("25%", 0.25))
+        self.assertTrue(state["elapsed"].startswith("Running for"))
+        self.assertFalse(state["waitingVisible"])
         bridge.hoverJobs(False, 600, 40, 120, 22)
-        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Enter))
-        time.sleep(0.5)
-        self.app.processEvents()
+        flyout.bridge.hover(True)
+        self.assertFalse(flyout.hide_timer.isActive())
         self.assertTrue(flyout.isVisible(), "the card stays open while the pointer is over it")
-        QApplication.sendEvent(flyout, QEvent(QEvent.Type.Leave))
+        flyout.bridge.hover(False)
+        self.assertTrue(flyout.hide_timer.isActive())
+        started = time.monotonic()
         self.assertTrue(wait_until(lambda: not flyout.isVisible()))
+        self.assertGreaterEqual(time.monotonic() - started, 0.35)
         with patch.object(self.window.jobs_menu, "popup") as popup:
             bridge.openJobs(600, 40, 120, 22)
-            press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 3), QPointF(5, 3), Qt.MouseButton.LeftButton,
-                                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-            QApplication.sendEvent(flyout, press)
+            flyout.bridge.openMenu()
         self.assertEqual(popup.call_count, 2)
         self.assertIn("Remove audio tracks from 1 file", self.window.jobs_button.text())
 

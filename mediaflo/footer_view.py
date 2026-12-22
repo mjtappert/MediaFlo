@@ -1,9 +1,8 @@
 """The bottom of the main window in QML: the move switch, the collection, Apply, and the status line beneath them."""
 
 from PySide6.QtCore import Property, QObject, QPoint, QPointF, QRect, QTimer, Signal, Slot
-from PySide6.QtWidgets import QSizePolicy, QToolTip
 
-from .quick import QuickPanel
+from .shell import ScenePart
 
 
 def bar_state(bar):
@@ -69,29 +68,32 @@ class FooterBridge(QObject):
             self.stateChanged.emit()
 
     def global_rect(self, x, y, width, height):
-        top_left = self.panel.mapToGlobal(QPoint(round(x), round(y)))
-        return QRect(top_left.x(), top_left.y(), round(width), round(height))
+        return self.panel.global_rect(x, y, width, height)
 
     @Slot(str, float, float, float, float)
     def showTip(self, text, x, y, width, height):
-        area = self.global_rect(x, y, width, height)
-        QToolTip.showText(area.topLeft() + QPoint(0, -8), text, self.panel, self.panel.rect())
+        self.window.shell.bridge.show_tip(text, x, y - 8)
 
     @Slot()
     def hideTip(self):
-        QToolTip.hideText()
+        self.window.shell.bridge.show_tip("", 0, 0)
 
     @Slot(bool)
     def setMoveFiles(self, checked):
-        self.window.move_files.setChecked(checked)
+        if not self.window.busy:
+            self.window.move_files.setChecked(checked)
+        else:
+            self.stateChanged.emit()
 
     @Slot(float, float, float, float)
     def openCollections(self, x, y, width, height):
+        if self.window.busy:
+            return
         self.window.collection_menu.popup(self.global_rect(x, y, width, height).bottomLeft())
 
     @Slot()
     def apply(self):
-        if self.window.apply_button.isEnabled():
+        if self.window.apply_button.isEnabled() and not self.window.busy:
             self.window.apply_checked()
 
     @Slot()
@@ -110,22 +112,21 @@ class FooterBridge(QObject):
 
     @Slot(bool, float, float, float, float)
     def hoverJobs(self, inside, x, y, width, height):
-        self.window.jobs_flyout.hover(inside, self.global_rect(x, y, width, height))
+        self.window.jobs_flyout.hover(inside, QRect(round(x), round(y), round(width), round(height)))
 
 
-class AppFooter(QuickPanel):
-    def __init__(self, window, parent=None):
+class AppFooter(ScenePart):
+    """The footer in Main.qml."""
+
+    def __init__(self, shell, window):
         self.bridge = FooterBridge(window)
-        super().__init__("AppFooter", "footer", {"footer": self.bridge}, parent)
+        super().__init__(shell, "appFooter", "footer", {"footerBridge": self.bridge})
         self.bridge.setParent(self)
         self.bridge.panel = self
-        self.setObjectName("appFooter")
-        self.setFixedHeight(70)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def jobs_rect(self):
         """The write queue chip's global QRect, for its menu when it is opened from the keyboard or the card."""
-        chip = self.root.findChild(QObject, "jobsChip")
+        chip = self.root.findChild(QObject, "jobsChip") if self.root is not None else None
         if chip is None or not chip.property("visible"):
             return QRect(self.mapToGlobal(QPoint(self.width() - 8, self.height() - 26)), self.mapToGlobal(QPoint(self.width(), self.height())))
         point = chip.mapToItem(None, QPointF(0, 0))

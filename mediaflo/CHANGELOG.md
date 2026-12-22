@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.12.0
+
+- **The move to QML is complete.** The whole window, toolbar and menus included, is now QML, and the underlying work is wrapped up.
+
 ## 1.11.5
 
 - **More cleanup after the move to QML.** The review panel now uses plain state instead of hidden widgets, reducing unnecessary work behind the scenes.

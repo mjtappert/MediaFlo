@@ -1,7 +1,8 @@
 import QtQuick
+import QtQuick.Controls
 
-// The logo, the name, and the step trail. `header.steps` gives each step's key, label, count, and state
-// ("done", "current", or ""); clicking one calls header.activate(key).
+// The logo, the name, and the step trail. `stepTrail.steps` gives each step's key, label, count, and state
+// ("done", "current", or ""); clicking one calls stepTrail.activate(key).
 Item {
     id: root
     implicitHeight: 44
@@ -10,10 +11,10 @@ Item {
     // its label, and when even that is too wide the name goes too, leaving the logo.
     function trailWidth(labels) {
         var width = 0
-        for (var i = 0; i < header.steps.length; ++i) {
-            var step = header.steps[i]
+        for (var i = 0; i < stepTrail.steps.length; ++i) {
+            var step = stepTrail.steps[i]
             width += 20 + (labels || step.state === "current" ? 7 + step.labelWidth : 0)
-            if (i < header.steps.length - 1)
+            if (i < stepTrail.steps.length - 1)
                 width += 6 + separatorWidth + 6
         }
         return width
@@ -28,7 +29,7 @@ Item {
         spacing: 12
         Image {
             id: logo
-            source: header.logo
+            source: stepTrail.logo
             sourceSize: Qt.size(68, 68)
             width: 34; height: 34
             smooth: true
@@ -37,7 +38,7 @@ Item {
         Text {
             id: title
             visible: !root.tight
-            text: header.title
+            text: stepTrail.title
             color: theme.text
             font.pixelSize: 24
             font.weight: Font.Bold
@@ -51,7 +52,7 @@ Item {
         anchors { left: brand.right; leftMargin: root.tight ? 18 : 30; verticalCenter: parent.verticalCenter }
         spacing: 6
         Repeater {
-            model: header.steps
+            model: stepTrail.steps
             delegate: Row {
                 id: step
                 required property var modelData
@@ -95,22 +96,28 @@ Item {
                                                        ? "&nbsp;<font color='" + theme.muted + "'>· " + step.modelData.count + "</font>" : "")
                         font.pixelSize: 13
                         font.weight: step.current ? Font.DemiBold : Font.Normal
-                        font.underline: click.containsMouse && click.enabled
-                        color: step.current || (click.containsMouse && click.enabled) ? theme.text : theme.muted
+                        font.underline: click.hovered && click.enabled
+                        color: step.current || (click.hovered && click.enabled) ? theme.text : theme.muted
                         Behavior on color { ColorAnimation { duration: 140 } }
                     }
-                    MouseArea {
+                    Button {
                         id: click
                         anchors.fill: parent
-                        // A step with no files has nothing to show.
                         enabled: step.modelData.enabled
+                        text: ""
+                        padding: 0
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: header.activate(step.modelData.key)
+                        focusPolicy: Qt.TabFocus
+                        objectName: "headerStep_" + step.modelData.key
+                        Accessible.name: (step.index + 1) + ". " + step.modelData.label
+                                      + (step.modelData.count > 0 && step.index > 0 ? ", " + step.modelData.count : "")
+                        Accessible.description: step.modelData.accessibleDescription
+                        background: Item {}
+                        onClicked: stepTrail.activate(step.modelData.key)
                     }
                 }
                 Text {
-                    visible: step.index < header.steps.length - 1
+                    visible: step.index < stepTrail.steps.length - 1
                     text: "›"
                     anchors.verticalCenter: parent.verticalCenter
                     width: root.separatorWidth

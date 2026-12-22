@@ -107,6 +107,10 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(theme.target["window"].name(), "#ffffff")
         self.assertEqual(theme.property("window").name(), "#000000")
         self.assertFalse(theme.property("dark"))
+        # The fade starts once the rest of the palette change has run, which takes longer with more windows open.
+        deadline = time.monotonic() + 2
+        while theme.animation.state() != theme.animation.State.Running and time.monotonic() < deadline:
+            QTest.qWait(5)
         QTest.qWait(theme.DURATION // 2)
         self.assertLess(0, theme.property("window").lightness())
         self.assertLess(theme.property("window").lightness(), 255)

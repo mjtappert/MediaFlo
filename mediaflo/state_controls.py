@@ -152,11 +152,40 @@ class Button(Control):
     def __init__(self, text="", tooltip="", icon="", parent=None):
         super().__init__(text, tooltip, parent)
         self.icon = icon
+        # How QML draws it: "primary" filled with the accent, "emphasis" outlined in it, "chip" as a rounded chip.
+        self.role = ""
         self._menu = None
+        self._checkable = False
+        self._checked = False
+        self._group = None
 
     def click(self):
         if self._enabled:
+            if self._checkable and not (self._checked and self._group is not None):
+                self.setChecked(not self._checked)
             self.clicked.emit()
+
+    def isCheckable(self):
+        return self._checkable
+
+    def setCheckable(self, checkable):
+        self._checkable = bool(checkable)
+
+    def isChecked(self):
+        return self._checked
+
+    def setChecked(self, checked):
+        checked = bool(checked) and self._checkable
+        if self._group is not None and checked:
+            for other in self._group:
+                if other is not self:
+                    other._set("_checked", False)
+        self._set("_checked", checked)
+
+    def join(self, group):
+        """Make this one of a list of buttons of which only one is checked, as an exclusive QButtonGroup does."""
+        self._group = group
+        group.append(self)
 
     def menu(self):
         return self._menu

@@ -1,0 +1,70 @@
+"""File and folder pickers for the main window, which is a QML window rather than a widget: each picker is told which
+window it belongs to, so it opens over MediaFlo and stays above it, as one given a parent widget would."""
+
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+
+
+def owner_window():
+    """The window a dialog opened now belongs to: the one with focus, or else MediaFlo's main window."""
+    window = QGuiApplication.focusWindow()
+    if window is not None and window.isVisible():
+        return window
+    shown = [window for window in QGuiApplication.topLevelWindows()
+             if window.isVisible() and window.objectName() == "mainWindow"]
+    return shown[0] if shown else None
+
+
+def _run(dialog):
+    dialog.create()
+    handle = dialog.windowHandle()
+    owner = owner_window()
+    if handle is not None and owner is not None and owner is not handle:
+        handle.setTransientParent(owner)
+    return dialog.exec() == QDialog.DialogCode.Accepted
+
+
+def files(title, directory="", filters=""):
+    """Paths of the existing files chosen, or [] when the picker is cancelled."""
+    dialog = QFileDialog(None, title, directory, filters)
+    dialog.setFileMode(QFileDialog.FileMode.ExistingFiles)
+    return dialog.selectedFiles() if _run(dialog) else []
+
+
+def file(title, directory="", filters=""):
+    """The path of the existing file chosen, or "" when the picker is cancelled."""
+    dialog = QFileDialog(None, title, directory, filters)
+    dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
+    chosen = dialog.selectedFiles() if _run(dialog) else []
+    return chosen[0] if chosen else ""
+
+
+def folder(title, directory=""):
+    """The folder chosen, or "" when the picker is cancelled."""
+    dialog = QFileDialog(None, title, directory)
+    dialog.setFileMode(QFileDialog.FileMode.Directory)
+    dialog.setOption(QFileDialog.Option.ShowDirsOnly, True)
+    chosen = dialog.selectedFiles() if _run(dialog) else []
+    return chosen[0] if chosen else ""
+
+
+class _DialogOwner(QObject):
+    """Gives every dialog with no parent widget the window it was opened from as its transient parent, as it shows."""
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Show and isinstance(watched, (QDialog, QMessageBox)) and watched.parentWidget() is None:
+            handle = watched.windowHandle()
+            owner = owner_window()
+            if handle is not None and owner is not None and owner is not handle and handle.transientParent() is None:
+                handle.setTransientParent(owner)
+        return False
+
+
+def keep_dialogs_over_window():
+    """Keep dialogs, message boxes, and pickers over the window they were opened from; called once."""
+    app = QApplication.instance()
+    if app.findChild(_DialogOwner, "mediaflo-dialog-owner") is None:
+        owner = _DialogOwner(app)
+        owner.setObjectName("mediaflo-dialog-owner")
+        app.installEventFilter(owner)

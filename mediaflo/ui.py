@@ -1,21 +1,20 @@
 """The main window: the file list, its toolbar and filters, settings, and background tasks. The review tabs,
 naming, matching, and applying live in the ui_* modules it is built from."""
 
-import html
 import os
 import shlex
 import shutil
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from PySide6.QtCore import QByteArray, QEvent, QItemSelection, QItemSelectionModel, QPoint, QProcess, QSettings, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot
-from PySide6.QtGui import QActionGroup, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QMenu,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-                               QSplitter, QTableWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
+                            QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
+from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
+                           QShortcut, QStandardItem)
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, system_package, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, pickers, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -27,7 +26,6 @@ from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
 from .history import History
-from .icons import icon, set_icon
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
@@ -35,12 +33,12 @@ from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .queue_flyout import QueueFlyout, size_words
 from .queue_store import QueueStore
-from .state_controls import Button, Label, Progress, StatusLine, Switch, TextArea
-from .subtitle_cards import tint
+from .menus import Menu
+from .shell import Shell, Splitter
+from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
 from .updates import download, fetch_latest, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
-from .flow_layout import FlowLayout
-from .theme import ThemeController, search_icon
+from .theme import ThemeController
 from .workers import Worker
 from .ui_apply import Applying
 from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTERS, SUBTITLE_CONCERN_COLORS,
@@ -65,19 +63,33 @@ def file_size(item):
         return 0
 
 
-class FilterButton(QPushButton):
-    def nextCheckState(self):
-        # Opening the flyout does not change whether a filter is applied.
-        pass
+class TaskbarButtonFilter(QAbstractNativeEventFilter):
+    """On Windows, the taskbar button can be made again (when Explorer restarts); its progress is shown again then."""
+
+    def __init__(self, window):
+        super().__init__()
+        self.window = window
+
+    def nativeEventFilter(self, event_type, message):
+        progress = self.window.taskbar_progress.backend
+        if isinstance(progress, WindowsProgress) and event_type == b"windows_generic_MSG" and progress.is_button_created(message):
+            QTimer.singleShot(0, self.window, lambda: self.window.update_taskbar_progress(force=True))
+        return False, 0
 
 
-class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
+class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
+    """The main window. Main.qml draws all of it (see shell.py); this object keeps its state and logic, and offers the
+    few window functions callers use (show, close, geometry, and so on), which act on the QML window."""
+
     def __init__(self, check_updates=False, restore_queue=False, automate=False):
         super().__init__()
+        self.setObjectName("mainController")
         self.status_line = StatusLine(self)
-        self.setWindowTitle(tr("MediaFlo {v0}").format(v0=__version__))
-        self.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg")))
-        self.resize(1250, 850)
+        self.quick_window = None
+        self._title = tr("MediaFlo {v0}").format(v0=__version__)
+        self._icon = QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg"))
+        self._size = QSize(1250, 850)
+        self.shown_once = False
         self.settings = QSettings()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
         self.theme = ThemeController.shared(QApplication.instance(), self.settings)
@@ -141,9 +153,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             QTimer.singleShot(0, self.restore_saved_queue)
         if check_updates and self.settings.value("updates/check_on_start", True, type=bool):
             QTimer.singleShot(3000, lambda: self.start_update_check(manual=False))
-        geometry = self.settings.value("window/geometry")
-        if isinstance(geometry, QByteArray):
-            self.restoreGeometry(geometry)
+        self.restore_window_rect()
         self.refresh_key_banner()
         self.schedule_automation()
         self.prepare_library()
@@ -152,83 +162,39 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             QTimer.singleShot(30_000, self.run_automation)
 
     def build_ui(self):
-        root = QWidget()
-        root.setObjectName("page")
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(18, 12, 18, 10)
-        layout.setSpacing(10)
-
-        header = QHBoxLayout()
+        # The whole window is Main.qml; what it shows is kept here in plain objects and menus.Menu, which it mirrors.
+        self.shell = Shell(self, self)
         # The logo, the name, and the step trail are drawn in QML. Each step shows the files at that step, with how
-        # many there are; the first one with files is the current step. `steps` keeps the same trail as rich text
-        # for screen readers.
-        self.header_view = AppHeader(root)
-        self.header_view.setAccessibleName(tr("MediaFlo"))
+        # many there are; the first one with files is the current step.
+        self.header_view = AppHeader(self.shell)
         self.header_view.trail.activated.connect(self.go_to_step)
-        header.addWidget(self.header_view, 1)
-        self.steps = QLabel(root)
-        self.steps.setObjectName("subtitle")
-        self.steps.setTextFormat(Qt.TextFormat.RichText)
-        self.steps.linkActivated.connect(self.go_to_step)
-        self.steps.hide()
         self.update_steps(self.group_counts())
-        undo_button = set_icon(QPushButton(tr("Undo")), "undo")
-        undo_button.setToolTip(tr("Undo changes MediaFlo made to files"))
-        undo_button.clicked.connect(self.undo_changes)
-        header.addWidget(undo_button)
-        settings_button = set_icon(QPushButton(tr("Settings")), "settings")
-        settings_button.setToolTip(tr("Open settings (Ctrl+,)"))
-        settings_button.clicked.connect(self.configure)
-        header.addWidget(settings_button)
-        layout.addLayout(header)
-
-        self.key_banner = QFrame()
-        self.key_banner.setObjectName("keyBanner")
-        self.key_banner.setStyleSheet(f"QFrame#keyBanner {{ background: {tint('rename', 0.14)}; border-left: 4px solid {tint('rename', 1)};"
-                                      f" border-radius: 6px; }} QFrame#keyBanner QLabel {{ background: transparent; }}")
-        banner = QHBoxLayout(self.key_banner)
-        banner.setContentsMargins(12, 6, 8, 6)
-        self.banner_text = QLabel()
-        self.banner_text.setWordWrap(True)
-        self.banner_text.setTextFormat(Qt.TextFormat.RichText)
-        self.banner_text.linkActivated.connect(self.open_link)
-        banner.addWidget(self.banner_text, 1)
-        banner_button = QPushButton(tr("Open Settings"))
-        banner_button.clicked.connect(lambda: self.configure(page="metadata"))
-        banner.addWidget(banner_button)
-        dismiss = QPushButton("✕")
-        dismiss.setFlat(True)
-        dismiss.setToolTip(tr("Hide this until MediaFlo is opened again"))
-        dismiss.setAccessibleName(tr("Hide the key notice"))
-        dismiss.clicked.connect(self.dismiss_key_banner)
-        banner.addWidget(dismiss)
+        self.key_banner = Control(parent=self)
+        self.banner_text = Label(rich=True, parent=self)
         self.key_banner_dismissed = False
-        layout.addWidget(self.key_banner)
+        for control in (self.key_banner, self.banner_text):
+            self.shell.bridge.watch(f"banner{id(control)}", control)
 
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(10)
-        self.splitter.addWidget(self.build_queue_pane())
-        self.splitter.addWidget(self.build_inspector())
-        self.splitter.setStretchFactor(0, 5)
-        self.splitter.setStretchFactor(1, 6)
-        self.splitter.setSizes([660, 540])
-        splitter_state = self.settings.value("layout/split_state")
-        if isinstance(splitter_state, QByteArray):
-            self.splitter.restoreState(splitter_state)
+        self.splitter = Splitter(parent=self)
+        state = self.settings.value("layout/split")
+        fraction = state if isinstance(state, (int, float, str)) else Splitter.legacy_fraction(self.settings.value("layout/split_state"))
+        try:
+            self.splitter.setFraction(float(fraction))
+        except (TypeError, ValueError):
+            pass
+        self.splitter.changed.connect(self.shell.bridge.splitChanged)
         self.splitter.splitterMoved.connect(self.save_queue_splitter)
-        layout.addWidget(self.splitter, 1)
-        # Matching is the step after adding files, so its buttons sit beside Add.
-        self.queue_toolbar.insertWidget(1, self.search_button)
-        self.queue_toolbar.insertWidget(2, self.match_all_button)
-        self.match_toolbar_heights()
+        self.build_queue_pane()
+        self.build_inspector()
+        for key, control in (("search", self.search_button), ("match_all", self.match_all_button)):
+            self.shell.bridge.watch(key, control)
 
         # The footer and the status line are drawn in QML; these objects are the state it shows, so the rest of the
         # window sets them as it would widgets.
         self.move_files = Switch("", self.settings.value("output/move_files", True, type=bool), parent=self)
         self.move_files.toggled.connect(lambda checked: (self.settings.setValue("output/move_files", checked), self.refresh()))
         # Where moved files go inside the save location, so it sits beside the switch that moves them.
-        self.collection_menu = QMenu(self)
+        self.collection_menu = Menu(self)
         self.collection_menu.aboutToShow.connect(lambda: self.fill_collection_menu(self.collection_menu))
         self.collection_button = Button("", tr("Choose the collection folder the selected files are moved into"), parent=self)
         self.move_files.toggled.connect(self.collection_button.setEnabled)
@@ -239,9 +205,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.apply_count = Label(parent=self)
         self.apply_button = Button(tr("Apply selected files"), tr("Write the selected files (Ctrl+Return)"), parent=self)
         self.apply_button.clicked.connect(self.apply_checked)
-        self.footer_view = AppFooter(self, root)
-        layout.addWidget(self.footer_view)
-        self.setCentralWidget(root)
+        self.footer_view = AppFooter(self.shell, self)
         self.summary_label = Label(parent=self)
         self.progress = Progress(self)
         self.progress.setVisible(False)
@@ -257,13 +221,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         # The write queue: what is being written now and what waits its turn.
         self.jobs_progress = Progress(self)
         self.jobs_progress.setVisible(False)
-        self.jobs_menu = QMenu(self)
+        self.jobs_menu = Menu(self)
         self.jobs_menu.aboutToShow.connect(self.fill_jobs_menu)
         self.jobs_button = Button(parent=self)
         self.jobs_button.setAccessibleDescription(tr("Files being written, one job at a time. Click to stop or remove a job."))
         self.jobs_button.setVisible(False)
         # Hovering over the queue's progress shows the details of the running job and what waits.
-        self.jobs_flyout = QueueFlyout(self, self.open_jobs_menu)
+        self.jobs_flyout = QueueFlyout(self.shell, self)
         self.status_line.messageChanged.connect(self.sync_footer)
         for control in (self.move_files, self.collection_button, self.apply_warning, self.apply_count, self.apply_button,
                         self.summary_label, self.progress, self.cancel_button, self.automation_button, self.jobs_progress,
@@ -275,6 +239,43 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.update_summary()
         self.update_episode_fields()
         self.footer_view.bridge.sync()
+        self.shell.bridge.sync()
+
+        self.quick_window = self.shell.load()
+        self.quick_window.setTitle(self._title)
+        self.quick_window.setIcon(self._icon)
+        self.quick_window.resize(self._size)
+        self.quick_window.widthChanged.connect(lambda _width: self.fit_layout_to_width())
+        self.quick_window.visibleChanged.connect(self.visibility_changed)
+        QApplication.instance().fontChanged.connect(self.font_changed)
+        if sys.platform == "win32":
+            self.taskbar_filter = TaskbarButtonFilter(self)
+            QApplication.instance().installNativeEventFilter(self.taskbar_filter)
+        # Every dialog opened while this window is up stays over it.
+        pickers.keep_dialogs_over_window()
+
+    def shell_state(self):
+        """What Main.qml shows, from the window's controls: see shell.ShellBridge."""
+        def button(key, control):
+            return {"key": key, "text": control.text().replace("&&", "&"), "icon": control.icon, "tip": control.toolTip(),
+                    "enabled": control.isEnabled(), "visible": control.isVisible(), "role": control.role,
+                    "accessible": control.accessibleName() or control.text()}
+
+        toolbar = [button(key, getattr(self, name)) for key, name in self.toolbar_order]
+        filters = [{"key": key, "text": button.text(), "checked": button.isChecked(), "visible": button.isVisible()}
+                   for key, button in self.filter_buttons.items()]
+        return {
+            "busy": self.busy,
+            "words": self.shell_words,
+            "toolbar": toolbar,
+            "filters": filters,
+            "filterButton": {"checked": self.queue_filter_button.isChecked(), "tip": self.queue_filter_button.toolTip(),
+                             "accessible": self.queue_filter_button.accessibleName(),
+                             "placeholder": self.queue_filter_text.placeholderText(), "clear": tr("Clear search")},
+            "sort": {"text": self.sort_button.text(), "tip": self.sort_button.toolTip(), "accessible": self.sort_button.accessibleName()},
+            "banner": {"visible": self.key_banner.isVisible(), "html": self.banner_text.text(), "open": tr("Open Settings"),
+                       "dismissTip": tr("Hide this until MediaFlo is opened again"), "dismissName": tr("Hide the key notice")},
+        }
 
     def statusBar(self):
         """The status line's message, which the QML footer shows; there is no QStatusBar."""
@@ -294,30 +295,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.jobs_menu.popup(anchor.topLeft())
 
     def build_queue_pane(self):
-        pane = QWidget()
-        layout = QVBoxLayout(pane)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        # The buttons and the filter chips wrap in a narrow window rather than squeezing; the filter box and the sort
-        # menu share the row between them at any width.
-        toolbar = FlowLayout(spacing=8)
-        self.queue_toolbar = toolbar
-        add_menu = QMenu(self)
-        add_menu.addAction(tr("Add files…"), self.add_files).setShortcut(QKeySequence("Ctrl+O"))
-        add_menu.addAction(tr("Scan folder…"), self.add_folder).setShortcut(QKeySequence("Ctrl+Shift+O"))
-        self.add_button = QPushButton()
-        self.add_button.setObjectName("primary")
-        self.add_button.setText(tr("Add ▾"))
-        self.add_button.setToolTip(tr("Add files (Ctrl+O) or scan a folder (Ctrl+Shift+O)"))
+        """The toolbar, the filter chips with the name filter and the sort menu, and the file list; QueuePane.qml
+        draws them."""
+        self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo changes MediaFlo made to files"),
+                            "settings": tr("Settings"), "settingsTip": tr("Open settings (Ctrl+,)"), "review": tr("File review")}
+        add_menu = Menu(self)
+        add_files = add_menu.addAction(tr("Add files"), self.add_files)
+        add_files.setShortcut(QKeySequence("Ctrl+O"))
+        add_files.setProperty("menuIcon", "file")
+        scan_folder = add_menu.addAction(tr("Scan folder"), self.add_folder)
+        scan_folder.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        scan_folder.setProperty("menuIcon", "folder")
+        self.add_button = Button(tr("Add ▾"), tr("Add files (Ctrl+O) or scan a folder (Ctrl+Shift+O)"), "add", parent=self)
+        self.add_button.role = "primary"
         self.add_button.setMenu(add_menu)
-        set_icon(self.add_button, "add")
-        toolbar.addWidget(self.add_button)
-        self.remove_button = set_icon(QPushButton(tr("Remove")), "remove")
-        self.remove_button.setToolTip(tr("Remove the selected files from the list (Delete). Files on disk are not changed."))
+        self.remove_button = Button(tr("Remove"), tr("Remove the selected files from the list (Delete). Files on disk are not changed."),
+                                    "remove", parent=self)
         self.remove_button.clicked.connect(self.remove_selected)
         # The More menu is grouped by what each option touches: the selected files' details, the files on disk,
         # automation, and the list itself.
-        more_menu = QMenu(self)
+        more_menu = Menu(self)
         more_menu.setToolTipsVisible(True)
         self.batch_edit_action = more_menu.addAction(tr("Edit fields…"), self.batch_edit)
         self.batch_edit_action.setShortcut(QKeySequence("Ctrl+E"))
@@ -352,61 +349,35 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
         self.clear_queue_action.setEnabled(False)
-        more = QPushButton()
-        more.setText(tr("More ▾"))
-        more.setToolTip(tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, or clear the queue"))
-        more.setMenu(more_menu)
-        toolbar.addWidget(self.remove_button)
-        # The overflow menu comes last.
-        toolbar.addWidget(more)
-        layout.addLayout(toolbar)
-        filters_row = QHBoxLayout()
-        filters_row.setSpacing(6)
-        filters = FlowLayout(spacing=6)
-        self.queue_filter_layout = filters
+        self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
+                                                   "or clear the queue"), parent=self)
+        self.more_button.setMenu(more_menu)
+        # Matching is the step after adding files, so its buttons sit beside Add; the overflow menu comes last.
+        self.toolbar_order = [("add", "add_button"), ("search", "search_button"), ("match_all", "match_all_button"),
+                              ("remove", "remove_button"), ("more", "more_button")]
         self.filter_buttons = {}
-        self.filter_group = QButtonGroup(self)
-        self.filter_group.setExclusive(True)
+        self.filter_group = []
         for key, label in QUEUE_FILTERS:
-            button = QPushButton(tr(label))
-            button.setObjectName("chip")
+            button = Button(tr(label), parent=self)
+            button.role = "chip"
             button.setCheckable(True)
+            button.join(self.filter_group)
             button.setChecked(key == "all")
             button.clicked.connect(self.apply_queue_filter)
-            self.filter_group.addButton(button)
             self.filter_buttons[key] = button
-            filters.addWidget(button)
-        list_tools = QWidget()
-        tools_layout = QHBoxLayout(list_tools)
-        tools_layout.setContentsMargins(0, 0, 0, 0)
-        tools_layout.setSpacing(6)
-        self.queue_filter_button = set_icon(FilterButton(), "search")
-        self.queue_filter_button.setObjectName("queueFilterButton")
+            self.shell.bridge.watch(f"filter_{key}", button)
+        self.queue_filter_button = Button("", tr("Filter files by name (Ctrl+F)"), "search", parent=self)
+        self.queue_filter_button.role = "chip"
         self.queue_filter_button.setCheckable(True)
-        self.queue_filter_button.setToolTip(tr("Filter files by name (Ctrl+F)"))
         self.queue_filter_button.setAccessibleName(tr("Filter files by name"))
-        self.queue_filter_button.clicked.connect(self.open_queue_filter)
-        self.queue_filter_text = QLineEdit()
-        self.queue_filter_text.setPlaceholderText(tr("Filter files…"))
+        self.queue_filter_text = LineEdit(placeholder=tr("Filter files…"), parent=self)
         self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
-        self.queue_filter_text.setObjectName("queueFilter")
-        self.queue_filter_text.addAction(search_icon(self.palette().color(QPalette.ColorRole.PlaceholderText)),
-                                         QLineEdit.ActionPosition.LeadingPosition)
-        self.queue_filter_clear = self.queue_filter_text.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
-        self.queue_filter_clear.setText(tr("Clear search"))
-        self.queue_filter_clear.setVisible(False)
-        self.queue_filter_clear.triggered.connect(self.queue_filter_text.clear)
-        self.queue_filter_text.setMinimumWidth(220)
-        self.queue_filter_menu = QMenu(self)
-        filter_action = QWidgetAction(self.queue_filter_menu)
-        filter_action.setDefaultWidget(self.queue_filter_text)
-        self.queue_filter_menu.addAction(filter_action)
+        self.queue_filter_open = False
         self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
         self.queue_filter_text.textChanged.connect(self.update_queue_filter_button)
-        self.queue_filter_text.returnPressed.connect(self.queue_filter_menu.hide)
-        QShortcut(QKeySequence.StandardKey.Find, self, self.open_queue_filter)
-        tools_layout.addWidget(self.queue_filter_button)
-        sort_menu = QMenu(self)
+        self.queue_filter_text.textChanged.connect(lambda _text: self.shell.bridge.filterTextChanged.emit())
+        self.queue_filter_text.returnPressed.connect(self.close_queue_filter)
+        sort_menu = Menu(self)
         self.sort_group = QActionGroup(self)
         self.sort_actions = {}
         for short, label, value in (("Name A–Z", "Original name A–Z", "original_asc"), ("Name Z–A", "Original name Z–A", "original_desc"),
@@ -419,27 +390,20 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             action.triggered.connect(lambda _checked=False, value=value: self.choose_sort(value))
             self.sort_group.addAction(action)
             self.sort_actions[value] = action
-        self.sort_button = set_icon(QPushButton(), "sort")
-        self.sort_button.setObjectName("chip")
-        self.sort_button.setToolTip(tr("Sort the list. Drag a row or use the row menu to move it."))
+        self.sort_button = Button("", tr("Sort the list. Drag a row or use the row menu to move it."), "sort", parent=self)
+        self.sort_button.role = "chip"
         self.sort_button.setMenu(sort_menu)
-        tools_layout.addWidget(self.sort_button)
         self.show_sort("original_asc")
-        filters_row.addLayout(filters, 1)
-        filters_row.addWidget(list_tools, 0, Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(filters_row)
-        self.table = DropTable()
-        self.table.setToolTip(tr("Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder."))
-        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        for key, control in (("add", self.add_button), ("remove", self.remove_button), ("more", self.more_button),
+                             ("queue_filter", self.queue_filter_button), ("sort", self.sort_button)):
+            self.shell.bridge.watch(key, control)
+        self.table = DropTable(self)
         self.table.customContextMenuRequested.connect(self.show_queue_menu)
         self.table.dropped.connect(self.add_paths)
         self.table.rowMoveRequested.connect(self.move_queue_row)
         self.table.currentCellChanged.connect(self.change_current)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self.table.cellClicked.connect(self.open_subtitle_details)
-        self.table.setMouseTracking(True)
-        self.table.cellEntered.connect(self.update_cell_cursor)
         self.table.removeRequested.connect(self.remove_selected)
         table_header = self.table.horizontalHeader()
         header_state = self.settings.value("queue/header_state_v2")
@@ -454,12 +418,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.table.setColumnHidden(0, True)
         table_header.sectionMoved.connect(self.save_queue_header)
         table_header.sectionResized.connect(self.save_queue_header)
-        # The table holds the list's rows, selection, and columns; QueueView draws them with Qt Quick.
-        self.table.setParent(pane)
-        self.table.hide()
-        self.queue_view = QueueView(self.table, pane)
-        layout.addWidget(self.queue_view, 1)
-        return pane
+        self.queue_view = QueueView(self.shell, self.table)
 
     def start_update_check(self, manual=True):
         self.update_manual = manual
@@ -473,7 +432,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.update_worker = None
         if not is_newer(latest["version"]):
             if self.update_manual:
-                QMessageBox.information(self, tr("Up to date"), tr("You have the latest version ({v0}).").format(v0=__version__))
+                QMessageBox.information(None, tr("Up to date"), tr("You have the latest version ({v0}).").format(v0=__version__))
             return
         if not self.update_manual and self.settings.value("updates/last_offered", "", type=str) == latest["version"]:
             return
@@ -484,10 +443,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     def update_failed(self, message):
         self.update_worker = None
         if self.update_manual:
-            QMessageBox.warning(self, tr("Update check failed"), tr("MediaFlo could not check for updates: {v0}").format(v0=message))
+            QMessageBox.warning(None, tr("Update check failed"), tr("MediaFlo could not check for updates: {v0}").format(v0=message))
 
     def offer_update(self, latest):
-        box = QMessageBox(self)
+        box = QMessageBox()
         box.setWindowTitle(tr("Update available"))
         box.setText(tr("MediaFlo {v0} is available. You have {v1}.").format(v0=latest['version'], v1=__version__))
         notes = latest["notes"].strip()
@@ -534,23 +493,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             box = QMessageBox(QMessageBox.Icon.Information, tr("Update downloaded"),
                               tr("The package for the new version is saved at:\n{v0}\n\nInstall it from a terminal with:\n\n{v1}\n\n"
                                  "With the MediaFlo repository in pacman.conf, sudo pacman -Syu updates MediaFlo along with everything else.").format(
-                                  v0=path, v1=f"sudo pacman -U {shlex.quote(str(path))}"), parent=self)
+                                  v0=path, v1=f"sudo pacman -U {shlex.quote(str(path))}"))
             box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             box.exec()
             return
         if path.suffix in (".deb", ".rpm"):
-            if QMessageBox.question(self, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
+            if QMessageBox.question(None, tr("Update downloaded"), tr("The package for the new version is saved at:\n{v0}\n\nOpen it in your software installer now? MediaFlo closes first.").format(v0=path),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
                     command = "sudo apt install" if path.suffix == ".deb" else "sudo dnf install"
                     QMessageBox.warning(None, tr("Update downloaded"), tr("No program could open the package. Install it from a terminal with:\n\n{v0}").format(v0=f"{command} {shlex.quote(str(path))}"))
             return
         if sys.platform == "darwin":
-            if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
+            if QMessageBox.question(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nOpen it now? MediaFlo closes first; drag the new MediaFlo to Applications to replace this one.").format(v0=path),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes and self.close():
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
             return
-        if QMessageBox.question(self, tr("Update downloaded"),
+        if QMessageBox.question(None, tr("Update downloaded"),
                                 tr("The installer for the new version is saved at:\n{v0}\n\nInstall it now? MediaFlo closes first, and your settings and file list are kept.").format(v0=path),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
@@ -566,9 +525,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         links and menu entries to it still work, and start it."""
         current = Path(os.environ.get("APPIMAGE", ""))
         if not current.name:
-            QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}").format(v0=path))
+            QMessageBox.information(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}").format(v0=path))
             return
-        if QMessageBox.question(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nReplace this copy of MediaFlo with it now? MediaFlo restarts, and your settings and file list are kept.").format(v0=path),
+        if QMessageBox.question(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nReplace this copy of MediaFlo with it now? MediaFlo restarts, and your settings and file list are kept.").format(v0=path),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
             return
         staged = current.with_name(f".{current.name}.new")
@@ -578,14 +537,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             # Renaming over the old file leaves the running copy intact until it closes.
             os.replace(staged, current)
         except OSError as error:
-            QMessageBox.warning(self, tr("Update downloaded"), tr("{v0} could not be replaced: {v1}\n\nThe new version is at:\n{v2}").format(
+            QMessageBox.warning(None, tr("Update downloaded"), tr("{v0} could not be replaced: {v1}\n\nThe new version is at:\n{v2}").format(
                 v0=current, v1=error.strerror or error, v2=staged if staged.exists() else path))
             return
         if self.close():
             QProcess.startDetached(str(current), [])
 
     def update_downloaded(self, path):
-        QMessageBox.information(self, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
+        QMessageBox.information(None, tr("Update downloaded"), tr("The new version is saved at:\n{v0}\n\nClose MediaFlo, unzip the file, and copy its contents over this folder, keeping .venv. Then run the installer or launcher again to update the dependencies.").format(v0=path))
 
     def schedule_automation(self):
         """Start or stop looking through the watched folders, as Settings → Automation says."""
@@ -681,7 +640,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         if self.busy or self.jobs.active:
             if manual:
-                QMessageBox.information(self, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
+                QMessageBox.information(None, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
             # The look waits for the next interval, which the status bar says.
             self.update_automation_status()
             return
@@ -712,7 +671,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         try:
             automation.forget_set_aside()
         except OSError as error:
-            QMessageBox.warning(self, tr("Automation"), tr("The files set aside could not be forgotten: {v0}").format(v0=error))
+            QMessageBox.warning(None, tr("Automation"), tr("The files set aside could not be forgotten: {v0}").format(v0=error))
             return
         self.run_automation(manual=True)
 
@@ -740,8 +699,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
                           ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette)):
-            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut = QShortcut(QKeySequence(key), self.quick_window)
             shortcut.activated.connect(slot)
+        QShortcut(QKeySequence.StandardKey.Find, self.quick_window, self.open_queue_filter)
 
     def palette_actions(self):
         """(name, shortcut, function) for each command the command palette offers."""
@@ -804,13 +764,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                  ("ready", tr("Apply"), counts["ready"])]
         # The step to work on next: the first after adding that has files, or adding when the list is empty.
         current = next((key for key, _, count in steps[1:] if count), "add" if not counts["all"] else "")
-        parts = []
-        for number, (key, words, count) in enumerate(steps, 1):
-            text = f"{number} {html.escape(words)}" + (f" · {count}" if count and key != "add" else "")
-            color = self.palette().color(QPalette.ColorRole.Text if key == current else QPalette.ColorRole.PlaceholderText).name()
-            style = f"color: {color}; text-decoration: none;" + (" font-weight: 700;" if key == current else "")
-            parts.append(f"<a href='{key}' style='{style}'>{text}</a>")
-        self.steps.setText("&nbsp;&nbsp;›&nbsp;&nbsp;".join(parts))
         position = [key for key, _, _ in steps].index(current) if current else len(steps)
         self.header_view.trail.set_steps([
             {"key": key, "label": words, "count": count, "enabled": key == "add" or count > 0,
@@ -818,8 +771,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             for number, (key, words, count) in enumerate(steps)])
 
     def save_queue_splitter(self, *args):
-        key = "layout/split_state" if self.splitter.orientation() == Qt.Orientation.Horizontal else "layout/split_state_stacked"
-        self.settings.setValue(key, self.splitter.saveState())
+        key = "layout/split" if self.splitter.orientation() == Qt.Orientation.Horizontal else "layout/split_stacked"
+        self.settings.setValue(key, self.splitter.fraction())
 
     def fit_layout_to_width(self):
         """Put the details under the file list when the window is too narrow for them to sit side by side, as when it
@@ -828,24 +781,23 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         stacked = self.width() < STACK_BELOW_WIDTH
         orientation = Qt.Orientation.Vertical if stacked else Qt.Orientation.Horizontal
-        if self.splitter.orientation() == orientation:
-            self.fit_review_pane()
-            return
-        self.splitter.setOrientation(orientation)
-        state = self.settings.value("layout/split_state_stacked" if stacked else "layout/split_state")
-        if isinstance(state, QByteArray):
-            self.splitter.restoreState(state)
+        if self.splitter.orientation() != orientation:
+            saved = self.settings.value("layout/split_stacked" if stacked else "layout/split")
+            if saved is None:
+                saved = Splitter.legacy_fraction(self.settings.value("layout/split_state_stacked" if stacked else "layout/split_state"))
+            try:
+                fraction = float(saved)
+            except (TypeError, ValueError):
+                fraction = 11 / 20 if stacked else 5 / 11
             self.splitter.setOrientation(orientation)
-        else:
-            total = sum(self.splitter.sizes())
-            self.splitter.setSizes([total * 11 // 20, total * 9 // 20] if stacked else [total * 5 // 11, total * 6 // 11])
+            self.splitter.setFraction(fraction)
         self.fit_review_pane()
 
     def fit_review_pane(self):
         """With the details under the list and no files yet, they have nothing to show: the list takes their room."""
         if hasattr(self, "splitter"):
             stacked = self.splitter.orientation() == Qt.Orientation.Vertical
-            self.splitter.widget(1).setVisible(not (stacked and not self.items))
+            self.splitter.setReviewVisible(not (stacked and not self.items))
 
     def save_queue_header(self, *args):
         self.settings.setValue("queue/header_state_v2", self.table.horizontalHeader().saveState())
@@ -936,7 +888,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 try:
                     autostart.set_enabled(dialog.automation_login.isChecked())
                 except OSError as error:
-                    QMessageBox.warning(self, tr("Automation"), tr("Starting MediaFlo when you log in could not be changed: {v0}").format(v0=error))
+                    QMessageBox.warning(None, tr("Automation"), tr("Starting MediaFlo when you log in could not be changed: {v0}").format(v0=error))
             self.save_undo_retention(dialog.undo_retention())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
@@ -946,7 +898,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             previous_language = self.settings.value("appearance/language", "system", type=str)
             self.settings.setValue("appearance/language", dialog.interface_language.currentData())
             if dialog.interface_language.currentData() != previous_language:
-                QMessageBox.information(self, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
+                QMessageBox.information(None, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
             self.settings.sync()
             self.schedule_automation()
             self.prepare_library()
@@ -973,7 +925,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         dropped = self.history.would_drop(retention)
         if dropped and QMessageBox.question(
-                self, tr("Undo history"), plural(dropped, "The new limit removes {v0} change from Undo now. It cannot be undone after that. Continue?",
+                None, tr("Undo history"), plural(dropped, "The new limit removes {v0} change from Undo now. It cannot be undone after that. Continue?",
                                                  "The new limit removes {v0} changes from Undo now. They cannot be undone after that. Continue?").format(v0=dropped),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             self.statusBar().showMessage(tr("Undo keeps changes as before."), 8000)
@@ -1004,7 +956,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def explain_settings(self, title, text, page):
         """Say what needs changing in Settings, with a button that opens the page it is on."""
-        box = QMessageBox(QMessageBox.Icon.Information, title, text, QMessageBox.StandardButton.Ok, self)
+        box = QMessageBox(QMessageBox.Icon.Information, title, text, QMessageBox.StandardButton.Ok)
         go = box.addButton(tr("Open Settings"), QMessageBox.ButtonRole.ActionRole)
         box.setDefaultButton(go)
         box.exec()
@@ -1027,14 +979,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         return str(Path.home())
 
     def add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add videos and subtitles"), self.input_directory(), tr("Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)"))
+        paths = pickers.files(tr("Add videos and subtitles"), self.input_directory(), tr("Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)"))
         if paths:
             self.settings.setValue("input/last_directory", str(Path(paths[0]).absolute().parent))
             self.settings.sync()
             self.add_paths(paths)
 
     def add_folder(self):
-        path = QFileDialog.getExistingDirectory(self, tr("Scan folder and subfolders"), self.input_directory())
+        path = pickers.folder(tr("Scan folder and subfolders"), self.input_directory())
         if path:
             self.settings.setValue("input/last_directory", str(Path(path).absolute()))
             self.settings.sync()
@@ -1093,15 +1045,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         unmatched_subtitles = [Path(path).name for path in paths if Path(path).suffix.lower() == ".srt"
                                and os.path.normcase(os.path.abspath(path)) not in associated]
         if unmatched_subtitles:
-            QMessageBox.information(self, tr("Subtitles not linked yet"), "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
+            QMessageBox.information(None, tr("Subtitles not linked yet"), "These subtitles could not be linked unambiguously to a video in the list. Matching the video may identify more subtitles. Review the subtitle preview before applying changes:\n\n" + "\n".join(unmatched_subtitles))
         if errors:
-            QMessageBox.warning(self, tr("Could not read some files"), "\n".join(errors))
+            QMessageBox.warning(None, tr("Could not read some files"), "\n".join(errors))
         folders = [Path(path).name for path in paths if Path(path).is_dir()]
         if not found and folders and startup:
             self.statusBar().showMessage(tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]), 8000)
             return
         if not found and folders:
-            QMessageBox.information(self, tr("No videos found"), tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]))
+            QMessageBox.information(None, tr("No videos found"), tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]))
         if self.last_cancelled:
             self.statusBar().showMessage(plural(len(added), "Scan cancelled. Added {v0} file.", "Scan cancelled. Added {v0} files.").format(v0=len(added)), 8000)
         else:
@@ -1121,7 +1073,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         art_names = appsettings.art_names(self.settings)
         for row, item in enumerate(self.items):
-            check = QTableWidgetItem()
+            check = QStandardItem()
             self.table.setItem(row, 0, check)
             concern = ""
             try:
@@ -1148,12 +1100,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 pill = ("red", tr("Could not inspect"))
             group, level, state = self.status_state(item, entries)
             self.queue_groups[id(item)] = group
-            check.setData(Qt.ItemDataRole.UserRole, group)
+            check.setData(group, Qt.ItemDataRole.UserRole)
             low_confidence = item.matched and item.match_confidence in LOW_CONFIDENCE
             if low_confidence:
                 check.setBackground(LOW_CONFIDENCE_BACKGROUND)
             for column, text in enumerate((item.path.name, item.filename, subtitles, display_status(item.status)), 1):
-                cell = QTableWidgetItem(text)
+                cell = QStandardItem(text)
                 if low_confidence:
                     cell.setBackground(LOW_CONFIDENCE_BACKGROUND)
                 if column == 1:
@@ -1173,7 +1125,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     # applied, whether it is.
                     fast = fast_start_state(item, keep_fast_start)
                     if fast is not None:
-                        cell.setData(BADGE_ROLE, fast[0])
+                        cell.setData(fast[0], BADGE_ROLE)
                         cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
                 if column == 2 and text != item.path.name:
                     font = cell.font()
@@ -1181,7 +1133,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                     cell.setFont(font)
                 if column == 3 and concern:
                     cell.setBackground(SUBTITLE_CONCERN_COLORS[concern])
-                    cell.setData(Qt.ItemDataRole.UserRole, concern)
+                    cell.setData(concern, Qt.ItemDataRole.UserRole)
                     cell.setToolTip("\n".join([tr("Click to open the Subtitles tab for details."), *subtitle_problem_lines(entries)]))
                 if column == 2:
                     if not item.matched and text == item.path.name:
@@ -1190,27 +1142,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                         detail = tr("was {v0}").format(v0=item.path.name) if text != item.path.name else tr("Name unchanged")
                     if collections:
                         detail = item_collection(item, collections) + " · " + detail
-                    cell.setData(DETAIL_ROLE, detail)
+                    cell.setData(detail, DETAIL_ROLE)
                     if (posters_on or art_kinds) and item.matched and not item.status.startswith("Done"):
                         # The artwork for media servers applying it will save, so it shows before anything is written.
                         target, art_layout = self.planned_target(item)
                         planned = planned_artwork(target, art_layout, posters_on, art_kinds, self.poster_choices, self.art_unavailable, art_names)
                         if planned:
-                            cell.setData(PILL_ROLE, ("rename", plural(len(planned), "+{v0} image", "+{v0} images").format(v0=len(planned))))
+                            cell.setData(("rename", plural(len(planned), "+{v0} image", "+{v0} images").format(v0=len(planned))), PILL_ROLE)
                             cell.setToolTip(cell.toolTip() + "\n\n" + tr("Also saves for media servers: {v0}").format(
                                 v0=", ".join(filename + (" " + tr("(replaces the one there)") if replacing else "") for _, filename, replacing in planned)))
                 if column == 3:
-                    cell.setData(PILL_ROLE, pill)
+                    cell.setData(pill, PILL_ROLE)
                 if column == 4:
-                    cell.setData(PILL_ROLE, (level, state))
+                    cell.setData((level, state), PILL_ROLE)
                 self.table.setItem(row, column, cell)
             size = file_size(item)
-            size_cell = QTableWidgetItem(size_text(size, appsettings.size_units(self.settings)) if size else "")
+            size_cell = QStandardItem(size_text(size, appsettings.size_units(self.settings)) if size else "")
             size_cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             size_cell.setToolTip(tr("{v0} bytes").format(v0=f"{size:,}") if size else "")
             self.table.setItem(row, 5, size_cell)
         self.table.blockSignals(False)
-        self.table.set_empty(not self.items)
         self.fit_review_pane()
         self.clear_queue_action.setEnabled(bool(self.items))
         self.batch_rename_action.setEnabled(bool(self.items))
@@ -1244,12 +1195,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             self.queue_groups[id(item)] = group
             check, cell = self.table.item(row, 0), self.table.item(row, 4)
             if check is not None:
-                check.setData(Qt.ItemDataRole.UserRole, group)
+                check.setData(group, Qt.ItemDataRole.UserRole)
             if cell is not None:
                 cell.setText(display_status(item.status))
                 reasons = [reason for _kind, _tab, reason in review_issues(item, self.subtitle_cache.get(id(item), []))]
                 cell.setToolTip(tr(item.status) + ("\n\n" + "\n".join(reasons) if reasons else ""))
-                cell.setData(PILL_ROLE, (level, state))
+                cell.setData((level, state), PILL_ROLE)
         self.table.blockSignals(False)
         self.fit_pill_columns()
         self.apply_queue_filter()
@@ -1306,21 +1257,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.show_filter("review")
         self.select_items([item])
         self.details.setCurrentIndex(tab)
-        self.table.scrollToItem(self.table.item(row, 0))
+        self.queue_view.show_row(row)
         self.next_issue_cursor = (id(item), kind)
         self.statusBar().showMessage(reason, 7000)
 
     def dismiss_key_banner(self):
         self.key_banner_dismissed = True
         self.key_banner.setVisible(False)
-
-    def update_cell_cursor(self, row, column):
-        """Show a pointing hand over Subtitles cells that open the Subtitles tab."""
-        cell = self.table.item(row, column)
-        if column == 3 and cell is not None and cell.data(Qt.ItemDataRole.UserRole):
-            self.table.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-        else:
-            self.table.viewport().unsetCursor()
 
     def open_subtitle_details(self, row, column):
         cell = self.table.item(row, 3)
@@ -1385,10 +1328,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         rows = self.selected_rows()
         if not rows:
             return
-        self.queue_context_menu(rows).exec(self.table.viewport().mapToGlobal(position))
+        menu = self.queue_context_menu(rows)
+        # Its chosen entry runs just after it closes, so it goes a moment later.
+        menu.aboutToHide.connect(lambda: QTimer.singleShot(1000, menu.deleteLater))
+        menu.exec(position)
 
     def queue_context_menu(self, rows):
-        menu = QMenu(self)
+        menu = Menu(self)
         menu.addAction(tr("Match selected…"), self.find_matches)
         menu.addAction(tr("Unmatch"), self.unmatch)
         menu.addAction(tr("Edit fields…"), self.batch_edit)
@@ -1563,17 +1509,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         self.sort_queue(choice)
 
     def open_queue_filter(self):
-        button = self.queue_filter_button
-        menu = self.queue_filter_menu
-        self.queue_filter_clear.setIcon(icon("remove", self.queue_filter_text.palette().color(QPalette.ColorRole.Text)))
-        position = button.mapToGlobal(QPoint(button.width() - menu.sizeHint().width(), button.height()))
-        menu.popup(position)
-        self.queue_filter_text.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self.queue_filter_text.selectAll()
+        """Open the name filter under its button, with its text selected to type over."""
+        self.shell.bridge.filterOpenRequested.emit()
+
+    def close_queue_filter(self):
+        self.shell.bridge.filterCloseRequested.emit()
+
+    def queue_filter_shown(self, shown):
+        self.queue_filter_open = shown
 
     def update_queue_filter_button(self, text):
         query = text.strip()
-        self.queue_filter_clear.setVisible(bool(text))
         self.queue_filter_button.setChecked(bool(query))
         self.queue_filter_button.setToolTip(tr("Name filter: {v0} (Ctrl+F)").format(v0=query)
                                            if query else tr("Filter files by name (Ctrl+F)"))
@@ -1679,7 +1625,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         removing = [self.items[row] for row in rows]
         if any(self.item_baselines.get(id(item)) != self.item_state(item) for item in removing):
-            if QMessageBox.question(self, tr("Remove files"), tr("Remove the selected files and discard their unwritten changes? The files on disk are not changed."), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            if QMessageBox.question(None, tr("Remove files"), tr("Remove the selected files and discard their unwritten changes? The files on disk are not changed."), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         self.current = None
@@ -1699,7 +1645,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         self.save_current()
         if self.has_unwritten_changes() and QMessageBox.question(
-            self, tr("Clear queue"), tr("Clear the list and discard unapplied changes? Your files are not touched."),
+            None, tr("Clear queue"), tr("Clear the list and discard unapplied changes? Your files are not touched."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -1720,7 +1666,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
 
     def set_busy(self, busy, message=""):
         self.busy = busy
-        self.centralWidget().setEnabled(not busy)
+        self.shell.bridge.sync()
         self.statusBar().showMessage(message)
 
     def run_worker(self, function, success, secret="", message="Working…", progress=False):
@@ -1770,7 +1716,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
     @Slot(str)
     def worker_failed(self, error):
         self.end_task()
-        QMessageBox.warning(self, tr("MediaFlo"), tr(error))
+        QMessageBox.warning(None, tr("MediaFlo"), tr(error))
 
     def run_job(self, description, items, run, finished):
         """Add a write to the queue. `run(control)` writes the files in the background; `finished(result, cancelled)`
@@ -1903,7 +1849,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
         """Restore files whose tags were being written when MediaFlo last closed unexpectedly."""
         restored = recover_interrupted(self.recovery_root())
         if restored:
-            QMessageBox.information(self, tr("Files restored"), plural(
+            QMessageBox.information(None, tr("Files restored"), plural(
                 len(restored), "MediaFlo closed while writing tags to this file, so it was put back the way it was:",
                 "MediaFlo closed while writing tags to these files, so they were put back the way they were:") + "\n\n" + "\n".join(restored))
         return restored
@@ -1947,66 +1893,156 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             return
         self.add_paths([folder], startup=True)
 
-    def match_toolbar_heights(self):
-        """Give every button and the filter box above the file list the same height, whatever their borders."""
-        widgets = [self.queue_toolbar.itemAt(index).widget() for index in range(self.queue_toolbar.count())]
-        widgets = [widget for widget in widgets if widget is not None]
-        for widget in widgets:
-            widget.setMinimumHeight(0)
-            widget.setMaximumHeight(16777215)
-        height = max(widget.sizeHint().height() for widget in widgets)
-        for widget in widgets:
-            widget.setFixedHeight(height)
+    # The window functions callers use, as QMainWindow had them, acting on the QML window.
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.fit_pill_columns()
-        self.fit_layout_to_width()
-        self.update_taskbar_progress(force=True)
+    def show(self):
+        self.quick_window.show()
 
-    def nativeEvent(self, event_type, message):
-        progress = self.taskbar_progress.backend if hasattr(self, "taskbar_progress") else None
-        if isinstance(progress, WindowsProgress) and event_type == b"windows_generic_MSG" and progress.is_button_created(message):
-            QTimer.singleShot(0, self, lambda: self.update_taskbar_progress(force=True))
-        return super().nativeEvent(event_type, message)
+    def hide(self):
+        self.quick_window.hide()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.fit_layout_to_width()
+    def isVisible(self):
+        return self.quick_window is not None and self.quick_window.isVisible()
 
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        # A new font or style changes how wide the pills are, so the columns are fitted again once it has applied.
-        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and hasattr(self, "table"):
-            QTimer.singleShot(0, self, self.fit_pill_columns)
-            QTimer.singleShot(0, self, self.match_toolbar_heights)
-        # The window only takes on the theme's colours once it is shown, and again when the theme changes; the tab
-        # colours are picked from them, so they are picked again then.
-        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "details"):
+    def isHidden(self):
+        return not self.isVisible()
+
+    def showNormal(self):
+        self.quick_window.showNormal()
+
+    def raise_(self):
+        self.quick_window.raise_()
+
+    def activateWindow(self):
+        self.quick_window.requestActivate()
+
+    def isActiveWindow(self):
+        return self.quick_window is not None and self.quick_window.isActive()
+
+    def windowHandle(self):
+        return self.quick_window
+
+    def winId(self):
+        return self.quick_window.winId()
+
+    def geometry(self):
+        return self.quick_window.geometry() if self.quick_window is not None else QRect(QPoint(), self._size)
+
+    def width(self):
+        return self.quick_window.width() if self.quick_window is not None else self._size.width()
+
+    def height(self):
+        return self.quick_window.height() if self.quick_window is not None else self._size.height()
+
+    def size(self):
+        return QSize(self.width(), self.height())
+
+    def resize(self, *size):
+        self._size = QSize(*size)
+        if self.quick_window is not None:
+            self.quick_window.resize(self._size)
+            self.fit_layout_to_width()
+
+    def screen(self):
+        screen = self.quick_window.screen() if self.quick_window is not None else None
+        return screen or QGuiApplication.primaryScreen()
+
+    def palette(self):
+        return QGuiApplication.palette()
+
+    def windowIcon(self):
+        return self._icon
+
+    def setWindowIcon(self, window_icon):
+        self._icon = QIcon(window_icon)
+        if self.quick_window is not None:
+            self.quick_window.setIcon(self._icon)
+
+    def windowTitle(self):
+        return self._title
+
+    def setWindowTitle(self, title):
+        self._title = title
+        if self.quick_window is not None:
+            self.quick_window.setTitle(title)
+
+    def close(self):
+        """Close the window as its close button does: True when it closed, False when it was kept open (to ask about
+        unwritten changes, to wait for work, or to hide to the tray)."""
+        if self.quick_window is None:
+            return True
+        if not self.quick_window.isVisible():
+            # A window that was never shown, or is in the tray, still goes through what closing does.
+            if not self.close_requested():
+                return False
+            self.quick_window.hide()
+            return True
+        closed = self.quick_window.close()
+        if not closed and self.tray is not None and not self.quitting:
+            self.quick_window.hide()
+        return closed
+
+    def restore_window_rect(self):
+        rect = self.settings.value("window/rect")
+        if isinstance(rect, QRect) and rect.width() > 200 and rect.height() > 200:
+            self.resize(rect.size())
+            if any(screen.availableGeometry().intersects(rect) for screen in QGuiApplication.screens()):
+                self.quick_window.setPosition(rect.topLeft())
+        if self.settings.value("window/maximized", False, type=bool):
+            self.quick_window.setWindowStates(Qt.WindowState.WindowMaximized)
+
+    def save_window_rect(self):
+        window = self.quick_window
+        maximized = bool(window.windowStates() & Qt.WindowState.WindowMaximized)
+        self.settings.setValue("window/maximized", maximized)
+        if not maximized:
+            self.settings.setValue("window/rect", window.geometry())
+
+    def visibility_changed(self, visible):
+        if visible and not self.shown_once:
+            self.shown_once = True
+            self.fit_pill_columns()
+            self.fit_layout_to_width()
+        if visible:
+            self.update_taskbar_progress(force=True)
+
+    def font_changed(self, _font):
+        # A new font changes how wide the pills are, so the columns are fitted again once it has applied.
+        QTimer.singleShot(0, self, self.fit_pill_columns)
+
+    def palette_changed(self):
+        """The theme changed: the review tab colours are picked from it, so they are picked again."""
+        if hasattr(self, "details"):
             self.mark_inspector_tab()
             self.update_inspector_header()
+
+    def close_requested(self):
+        """Whether the window may close now; Main.qml asks when it is closed."""
+        event = QCloseEvent()
+        self.closeEvent(event)
+        return event.isAccepted()
 
     def closeEvent(self, event):
         if self.tray is not None and not self.quitting:
             # Automation keeps working with the window hidden; Quit in the tray's menu ends MediaFlo.
             event.ignore()
             self.save_session()
-            self.hide()
+            QTimer.singleShot(0, self, self.hide)
             self.tray.hidden_to_tray()
             return
         if self.automation_worker is not None:
-            QMessageBox.information(self, tr("MediaFlo"), tr("Automation is applying files. Close MediaFlo when it has finished."))
+            QMessageBox.information(None, tr("MediaFlo"), tr("Automation is applying files. Close MediaFlo when it has finished."))
             event.ignore()
             return
         if self.busy:
-            QMessageBox.information(self, tr("MediaFlo"), tr("Please wait for the current operation to finish."))
+            QMessageBox.information(None, tr("MediaFlo"), tr("Please wait for the current operation to finish."))
             event.ignore()
             return
         if self.jobs.active:
             event.ignore()
             if self.close_when_written:
                 return
-            if QMessageBox.question(self, tr("Files are being written"),
+            if QMessageBox.question(None, tr("Files are being written"),
                                     tr("MediaFlo is still writing files. Finish the current file, cancel the rest, and close?"),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
@@ -2019,19 +2055,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
             try:
                 self.queue_store.save(self.items)
             except OSError as error:
-                QMessageBox.warning(self, tr("MediaFlo"), tr("The file list could not be saved: {v0}").format(v0=error))
+                QMessageBox.warning(None, tr("MediaFlo"), tr("The file list could not be saved: {v0}").format(v0=error))
         elif self.keeps_queue:
             self.queue_store.clear()
         if not self.restores_queue() and self.has_unwritten_changes():
             answer = QMessageBox.question(
-                self, tr("Unwritten changes"), tr("Some changes are not applied yet. Close MediaFlo and discard them?"),
+                None, tr("Unwritten changes"), tr("Some changes are not applied yet. Close MediaFlo and discard them?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
         self.save_queue_splitter()
         self.save_queue_header()
-        self.settings.setValue("window/geometry", self.saveGeometry())
+        self.save_window_rect()
         self.settings.sync()
         event.accept()
         self.automation_timer.stop()
@@ -2047,7 +2083,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QMainWindow):
                 pass
         self.save_queue_splitter()
         self.save_queue_header()
-        self.settings.setValue("window/geometry", self.saveGeometry())
+        self.save_window_rect()
         self.settings.sync()
 
     def session_ending(self, _manager):

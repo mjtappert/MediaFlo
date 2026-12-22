@@ -6,11 +6,11 @@ from pathlib import Path
 
 from PySide6.QtCore import (Property, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal, Slot)
-from PySide6.QtGui import QColor, QImage, QPalette
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget
 
 from .icons import ICONS
 from .subtitle_cards import LEVEL_COLORS
@@ -90,7 +90,7 @@ class Theme(QObject):
         if shape:
             self.shown.update(dark=colors["dark"], corner=colors["corner"])
             self.shapeChanged.emit()
-        if any(window.isVisible() for window in QApplication.topLevelWidgets()):
+        if any(window.isVisible() for window in QGuiApplication.topLevelWindows()):
             self.start = {key: QColor(self.shown[key]) for key in COLOR_KEYS}
             # Start once the rest of the theme change has run, so none of the fade is spent waiting on it.
             QTimer.singleShot(0, self.animation.start)
@@ -232,6 +232,22 @@ def qml_errors(folder=QML_DIR):
     return errors
 
 
+_kept = set()
+
+
+def dialog_parent(dialog_owner):
+    """The parent widget for a dialog opened by `dialog_owner`: the main window is a QML window, not a widget, so its
+    dialogs are top-level windows that pickers.keep_dialogs_over_window() keeps above it."""
+    return dialog_owner if isinstance(dialog_owner, QWidget) else None
+
+
+def keep_open(dialog, dialog_owner):
+    """Keep a dialog with no parent widget alive until it is closed, as a parent would have."""
+    if dialog_owner is not None and not isinstance(dialog_owner, QWidget):
+        _kept.add(dialog)
+        dialog.finished.connect(lambda *_args: _kept.discard(dialog))
+
+
 class QuickDialog(QDialog):
     """A dialog drawn entirely in QML. The Python class keeps the dialog's logic and its interface to callers; QML
     gets the dialog as `dialog`, its translated text as `words`, and whatever models the subclass passes to show().
@@ -240,7 +256,9 @@ class QuickDialog(QDialog):
     changed = Signal()
 
     def __init__(self, title, parent=None, size=(820, 520), minimum=(480, 320)):
-        super().__init__(parent)
+        super().__init__(dialog_parent(parent))
+        self.owner = parent
+        keep_open(self, parent)
         self.setWindowTitle(title)
         self.resize(*size)
         self.setMinimumSize(*minimum)

@@ -8,18 +8,17 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMimeData, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QMouseEvent, QPalette, QPixmap, QTextCursor, QWheelEvent
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolButton, QWidget
+from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QPoint, QPointF, QSettings, Qt, QThreadPool, QUrl
+from PySide6.QtGui import QAccessible, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPalette, QStandardItemModel, QWheelEvent
+from PySide6.QtWidgets import QApplication, QDialog, QHeaderView, QMenu, QMessageBox, QPushButton, QScrollArea, QStatusBar, QTabWidget, QWidget
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from mediaflo import __version__, appsettings, ui_review
-from mediaflo.theme import luminance, mix
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -120,6 +119,48 @@ def find_quick_item(parent, name):
     return None
 
 
+def scene_item(window, name):
+    """The item named `name` in the main window's scene, which Main.qml draws whole."""
+    item = window.shell.item(name)
+    if item is None:
+        raise AssertionError(f"No item named {name!r} in the window")
+    return item
+
+
+def scene_point(item, x=None, y=None):
+    """A point in `item` (its centre by default) in window coordinates, for QTest."""
+    return item.mapToScene(QPointF(item.width() / 2 if x is None else x, item.height() / 2 if y is None else y)).toPoint()
+
+
+def scene_rect(item):
+    top_left = item.mapToScene(QPointF(0, 0))
+    return (round(top_left.x()), round(top_left.y()), round(item.width()), round(item.height()))
+
+
+def click_item(window, item, modifier=Qt.KeyboardModifier.NoModifier, x=None, y=None):
+    QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, modifier, scene_point(item, x, y))
+    QCoreApplication.processEvents()
+
+
+def type_text(window, text):
+    for character in text:
+        QTest.keyClick(window.quick_window, character)
+    QCoreApplication.processEvents()
+
+
+def size_inspector(window, width=None, height=None):
+    """Give the details pane `width` (by moving the edge between it and the list) and at least `height` (by growing
+    the window), as dragging the window and the edge would."""
+    inspector = scene_item(window, "inspector")
+    if height is not None and inspector.height() < height:
+        window.resize(window.width(), window.height() + round(height - inspector.height()))
+        QTest.qWait(50)
+    if width is not None:
+        total = window.splitter.total()
+        window.splitter.setSizes([total - width, width])
+        QTest.qWait(50)
+
+
 class QueueLayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -188,8 +229,10 @@ class QueueLayoutTests(unittest.TestCase):
             header.setMinimumSectionSize(90)
             header.resizeSection(0, 90)
             self.app.processEvents()
-            self.assertIsNotNone(settings.value("layout/split_state"))
+            self.assertIsNotNone(settings.value("layout/split"))
+            moved = window.splitter.fraction()
             self.assertIsNotNone(settings.value("queue/header_state_v2"))
+
             window.close()
             window.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -205,10 +248,8 @@ class QueueLayoutTests(unittest.TestCase):
                 self.assertEqual(restored.sectionSize(4), 237)
                 self.assertTrue(restored.isSectionHidden(1))
                 self.assertEqual(restored.sectionSize(2), 185)
-                # Compare proportions: the offscreen screen can clamp the restored window height.
-                # The restored size depends on the screen, so only check that the saved split was applied.
-                self.assertEqual(len(reopened.splitter.sizes()), 2)
-                self.assertGreater(reopened.splitter.sizes()[0], 0)
+                # The window's size depends on the screen, so the list's share of it is what comes back.
+                self.assertAlmostEqual(reopened.splitter.fraction(), moved, places=3)
                 self.assertEqual(restored.sectionResizeMode(2), QHeaderView.ResizeMode.Interactive)
                 item = Item(path=Path(directory) / "Movie.mp4", filename="New.mp4")
                 reopened.items = [item]
@@ -223,6 +264,74 @@ class QueueLayoutTests(unittest.TestCase):
                 reopened.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.app.processEvents()
+
+    def test_queue_header_restores_legacy_widget_state_including_hidden_widths(self):
+        legacy = QHeaderView(Qt.Orientation.Horizontal)
+        legacy.setModel(QStandardItemModel(0, 6, legacy))
+        legacy.setMinimumSectionSize(24)
+        legacy.resizeSection(0, 31)
+        legacy.resizeSection(2, 205)
+        legacy.moveSection(legacy.visualIndex(2), 3)
+        legacy.setSectionHidden(0, True)
+        legacy.setSectionHidden(1, True)
+        old_order = [legacy.logicalIndex(index) for index in range(legacy.count())]
+
+        header = QueueHeader()
+        self.assertTrue(header.restoreState(legacy.saveState()))
+        self.assertEqual([header.logicalIndex(index) for index in range(header.count())], old_order)
+        self.assertTrue(header.isSectionHidden(0))
+        self.assertTrue(header.isSectionHidden(1))
+        self.assertEqual(header.sectionSize(2), 205)
+        self.assertEqual(header.sectionSize(0), 0)
+        header.setSectionHidden(0, False)
+        self.assertEqual(header.sectionSize(0), 31)
+
+    def test_queue_uses_a_plain_model_instead_of_a_hidden_table_widget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            self.assertNotIsInstance(window.table, QWidget)
+            self.assertNotIsInstance(window.table.model(), QWidget)
+
+    def test_header_steps_are_accessible_buttons_with_keyboard_focus(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.show()
+            self.app.processEvents()
+
+            QAccessible.setActive(True)
+            self.app.processEvents()
+
+            def steps(interface):
+                for index in range(interface.childCount()):
+                    child = interface.child(index)
+                    if child.role() == QAccessible.Role.Button and child.text(QAccessible.Text.Name)[:2] in ("1.", "2.", "3.", "4."):
+                        yield child
+                    yield from steps(child)
+
+            interface = QAccessible.queryAccessibleInterface(window.quick_window)
+            self.assertIsNotNone(interface)
+            buttons = list(steps(interface))
+            self.assertEqual([button.text(QAccessible.Text.Name) for button in buttons],
+                             ["1. Add files", "2. Match", "3. Review names, artwork, and subtitles", "4. Apply"])
+            self.assertTrue(all(button.role() == QAccessible.Role.Button for button in buttons))
+            self.assertEqual(buttons[0].text(QAccessible.Text.Description), "Current step")
+            activated = []
+            window.header_view.trail.activated.connect(activated.append)
+            action = buttons[0].actionInterface()
+            self.assertIn(action.setFocusAction(), action.actionNames())
+            self.assertIn(action.pressAction(), action.actionNames())
+            action.doAction(action.setFocusAction())
+            self.assertTrue(buttons[0].state().focused)
+            with patch("mediaflo.pickers.files", return_value=[]) as choose:
+                QTest.keyClick(window.quick_window, Qt.Key.Key_Space)
+            choose.assert_called_once()
+            self.assertEqual(activated, ["add"])
 
     def test_file_list_shows_multiple_rows_and_scrolls(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -246,13 +355,13 @@ class QueueLayoutTests(unittest.TestCase):
                 thumb = scrollbar.property("contentItem")
                 start = thumb.mapToScene(QPointF(thumb.width() / 2, thumb.height() / 2)).toPoint()
                 end = start + QPoint(0, round(scrollbar.height() / 2))
-                QTest.mousePress(window.queue_view, Qt.MouseButton.LeftButton, pos=start)
-                QTest.mouseMove(window.queue_view, end)
-                QTest.mouseRelease(window.queue_view, Qt.MouseButton.LeftButton, pos=end)
+                QTest.mousePress(window.quick_window, Qt.MouseButton.LeftButton, pos=start)
+                QTest.mouseMove(window.quick_window, end)
+                QTest.mouseRelease(window.quick_window, Qt.MouseButton.LeftButton, pos=end)
                 self.assertGreater(files.property("contentY"), 0)
                 header = window.queue_view.root.property("headerHeight")
-                QTest.mouseClick(window.queue_view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(120, header + 10))
-                QTest.keyClick(window.queue_view, Qt.Key.Key_End)
+                QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, scene_point(window.queue_view.root, 120, header + 10))
+                QTest.keyClick(window.quick_window, Qt.Key.Key_End)
                 self.app.processEvents()
                 self.assertEqual(window.table.currentRow(), 29)
                 self.assertGreater(files.property("contentY"), 0)
@@ -261,18 +370,18 @@ class QueueLayoutTests(unittest.TestCase):
                 window.table.selectRow(0)
                 self.app.processEvents()
                 window.details.setCurrentIndex(1)
-                window.inspector_view.setFixedHeight(180)
-                self.app.processEvents()
+                window.resize(1200, 420)
+                QTest.qWait(50)
                 review = find_quick_item(window.inspector_view.root, "inspectorScroll")
                 self.assertIsNotNone(review)
                 self.assertGreater(review.property("contentHeight"), review.height())
                 review.setProperty("contentY", review.property("contentHeight") - review.height())
                 self.assertGreater(review.property("contentY"), 0)
 
-                splitter = window.findChild(QSplitter)
+                splitter = window.splitter
                 previous_width = window.queue_view.width()
                 splitter.setSizes([300, 800])
-                self.app.processEvents()
+                QTest.qWait(50)
                 self.assertLess(window.queue_view.width(), previous_width)
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
@@ -291,27 +400,27 @@ class QueueLayoutTests(unittest.TestCase):
                 window.show()
                 QTest.qWait(50)
                 self.assertEqual(window.splitter.orientation(), Qt.Orientation.Horizontal)
-                self.assertLess(window.minimumSizeHint().width(), 600)
+                self.assertLess(window.quick_window.minimumWidth(), 600)
 
                 window.resize(560, 700)
                 QTest.qWait(50)
                 self.assertEqual(window.splitter.orientation(), Qt.Orientation.Vertical)
-                buttons = [window.add_button, window.search_button, window.match_all_button, window.remove_button]
-                for button in buttons:
-                    self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
-                self.assertGreater(window.sort_button.mapTo(window, QPoint(0, 0)).y(), window.add_button.mapTo(window, QPoint(0, 0)).y())
+                for key in ("add", "search", "match_all", "remove"):
+                    button = scene_item(window, f"toolbar_{key}")
+                    self.assertGreaterEqual(button.width(), button.implicitWidth(), key)
+                self.assertGreater(scene_rect(scene_item(window, "sortButton"))[1], scene_rect(scene_item(window, "toolbar_add"))[1])
                 # With no files, the empty details under the list give their room to it; a file brings them back.
-                self.assertFalse(window.splitter.widget(1).isVisible())
+                self.assertFalse(window.splitter.isReviewVisible())
                 window.items = [Item(path=Path(directory) / "Movie.mp4")]
                 window.refresh()
-                self.assertTrue(window.splitter.widget(1).isVisible())
+                self.assertTrue(window.splitter.isReviewVisible())
 
                 window.resize(1400, 700)
                 QTest.qWait(50)
                 self.assertEqual(window.splitter.orientation(), Qt.Orientation.Horizontal)
                 window.items = []
                 window.refresh()
-                self.assertTrue(window.splitter.widget(1).isVisible())
+                self.assertTrue(window.splitter.isReviewVisible())
             finally:
                 window.close()
                 window.deleteLater()
@@ -334,56 +443,55 @@ class QueueLayoutTests(unittest.TestCase):
                 window.resize(770, 700)
                 window.show()
                 QTest.qWait(50)
-                controls = [*window.filter_buttons.values(), window.queue_filter_button, window.sort_button, window.queue_view]
+                names = [f"filter_{key}" for key in window.filter_buttons] + ["queueFilterButton", "sortButton", "queueList"]
 
                 def positions():
-                    return [(control.mapTo(window, QPoint()), control.size()) for control in controls]
+                    return [scene_rect(scene_item(window, name)) for name in names]
 
                 for width in (560, 770):
                     window.resize(width, 700)
                     QTest.qWait(50)
-                    top = window.filter_buttons["all"].mapTo(window, QPoint()).y()
-                    self.assertEqual(window.queue_filter_button.mapTo(window, QPoint()).y(), top)
-                    self.assertEqual(window.sort_button.mapTo(window, QPoint()).y(), top)
+                    top = scene_rect(scene_item(window, "filter_all"))[1]
+                    self.assertEqual(scene_rect(scene_item(window, "queueFilterButton"))[1], top)
+                    self.assertEqual(scene_rect(scene_item(window, "sortButton"))[1], top)
                     if width == 560:
-                        self.assertGreater(window.filter_buttons["attention"].mapTo(window, QPoint()).y(), top)
+                        self.assertGreater(scene_rect(scene_item(window, "filter_attention"))[1], top)
 
                 before = positions()
-                QTest.mouseClick(window.queue_filter_button, Qt.MouseButton.LeftButton)
-                self.app.processEvents()
-                self.assertTrue(window.queue_filter_text.isVisible())
-                self.assertTrue(window.queue_filter_button.isVisible())
-                self.assertTrue(window.queue_filter_text.hasFocus())
+                popup_field = scene_item(window, "queueFilterField")
+                click_item(window, scene_item(window, "queueFilterButton"))
+                QTest.qWait(50)
+                self.assertTrue(window.queue_filter_open)
+                self.assertTrue(popup_field.isVisible())
+                self.assertTrue(popup_field.hasActiveFocus())
                 self.assertFalse(window.queue_filter_button.isChecked())
                 self.assertEqual(positions(), before)
 
-                QTest.keyClicks(window.queue_filter_text, "alp")
+                type_text(window, "alp")
+                self.assertEqual(window.queue_filter_text.text(), "alp")
                 self.assertEqual([row for row in range(window.table.rowCount()) if not window.table.isRowHidden(row)], [1])
-                self.app.processEvents()
                 self.assertEqual(positions(), before)
-                QTest.keyClick(window.queue_filter_text, Qt.Key.Key_Escape)
-                self.assertFalse(window.queue_filter_text.isVisible())
+                QTest.keyClick(window.quick_window, Qt.Key.Key_Escape)
+                QTest.qWait(50)
+                self.assertFalse(window.queue_filter_open)
                 self.assertTrue(window.queue_filter_button.isChecked())
+                self.assertTrue(scene_item(window, "queueFilterButton").property("checked"))
                 self.assertIn("alp", window.queue_filter_button.toolTip())
                 self.assertTrue(window.table.isRowHidden(0))
 
-                QTest.keyClick(window, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
-                self.assertTrue(window.queue_filter_text.isVisible())
-                self.assertEqual(window.queue_filter_text.selectedText(), "alp")
-                clear = next(button for button in window.queue_filter_text.findChildren(QToolButton)
-                             if button.defaultAction() is window.queue_filter_clear)
+                QTest.keyClick(window.quick_window, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+                QTest.qWait(50)
+                self.assertTrue(window.queue_filter_open)
+                self.assertEqual(popup_field.property("selectedText"), "alp")
+                clear = scene_item(window, "queueFilterClear")
                 self.assertTrue(clear.isVisible())
-                glyph = clear.icon().pixmap(16, 16).toImage()
-                ink = glyph.pixelColor(glyph.width() // 2, glyph.height() // 2)
-                background = window.palette().color(QPalette.ColorRole.Window)
-                visible_ink = mix(background, ink, ink.alphaF())
-                self.assertGreaterEqual((luminance(visible_ink) + 0.05) / (luminance(background) + 0.05), 4.5)
-                QTest.mouseClick(clear, Qt.MouseButton.LeftButton)
+                click_item(window, clear)
                 self.assertFalse(clear.isVisible())
-                QTest.keyClick(window.queue_filter_text, Qt.Key.Key_Return)
-                self.assertFalse(window.queue_filter_text.isVisible())
-                self.assertFalse(window.queue_filter_button.isChecked())
                 self.assertEqual(window.queue_filter_text.text(), "")
+                QTest.keyClick(window.quick_window, Qt.Key.Key_Return)
+                QTest.qWait(50)
+                self.assertFalse(window.queue_filter_open)
+                self.assertFalse(window.queue_filter_button.isChecked())
                 self.assertFalse(any(window.table.isRowHidden(row) for row in range(window.table.rowCount())))
 
                 self.assertEqual(window.sort_button.text(), "Name A–Z")
@@ -413,19 +521,19 @@ class QueueLayoutTests(unittest.TestCase):
                 root = view.root
 
                 def row_point(row):
-                    return QPoint(120, root.property("headerHeight") + root.property("rowHeight") * row + root.property("rowHeight") // 2)
+                    return scene_point(root, 120, root.property("headerHeight") + root.property("rowHeight") * row + root.property("rowHeight") // 2)
 
                 def selected():
                     return sorted(index.row() for index in window.table.selectionModel().selectedRows())
 
-                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, row_point(0))
+                QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, row_point(0))
                 self.assertEqual(selected(), [0])
                 self.assertEqual(window.table.currentRow(), 0)
-                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, row_point(2))
+                QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, row_point(2))
                 self.assertEqual(selected(), [0, 2])
-                QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, row_point(3))
+                QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, row_point(3))
                 self.assertEqual(selected(), [2, 3])
-                QTest.keyClick(view, Qt.Key.Key_Up)
+                QTest.keyClick(window.quick_window, Qt.Key.Key_Up)
                 self.assertEqual(selected(), [2])
 
                 window.queue_filter_text.setText("e")
@@ -435,7 +543,7 @@ class QueueLayoutTests(unittest.TestCase):
                 hidden = next(row for row in range(window.table.rowCount()) if window.table.isRowHidden(row))
                 view.rows.flush()
                 self.assertFalse(view.rows.rows[hidden]["shown"])
-                QTest.keyClick(view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+                QTest.keyClick(window.quick_window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
                 self.assertEqual(selected(), shown)
             finally:
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
@@ -600,13 +708,12 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.save_current()
         self.assertEqual((item.values["content_rating"], item.values["content_rating_country"]), ("12A", "GB"))
 
-        self.window.inspector_view.setMinimumHeight(900)
-        self.window.inspector_view.resize(self.window.inspector_view.width(), 900)
+        size_inspector(self.window, height=900)
         self.app.processEvents()
         keep = find_quick_item(self.window.inspector_view.root, "keep_content_rating")
         self.assertIsNotNone(keep)
         point = keep.mapToScene(QPointF(keep.width() / 2, keep.height() / 2))
-        QTest.mouseClick(self.window.inspector_view, Qt.MouseButton.LeftButton, pos=point.toPoint())
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=point.toPoint())
         self.app.processEvents()
         self.window.save_current()
         self.assertIn("content_rating", item.locks)
@@ -677,7 +784,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.current = item
         self.window.refresh()
         self.window.load_current()
-        self.window.inspector_view.setMinimumHeight(700)
+        size_inspector(self.window, height=700)
         self.app.processEvents()
 
         def find_quick_item(parent, name):
@@ -700,7 +807,7 @@ class BatchWorkflowTests(unittest.TestCase):
                 tab = find_quick_item(root, f"inspectorTab{index}")
                 self.assertTrue(tab.isEnabled())
                 point = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
-                QTest.mouseClick(self.window.inspector_view, Qt.MouseButton.LeftButton, pos=point.toPoint())
+                QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=point.toPoint())
                 self.app.processEvents()
                 self.assertEqual(self.window.review_bridge.state["tab"], index)
             self.assertFalse(find_quick_item(root, "field_title").isEnabled())
@@ -719,7 +826,9 @@ class BatchWorkflowTests(unittest.TestCase):
 
         with patch.object(self.window, "configure") as configure, patch("mediaflo.ui.QDesktopServices.openUrl") as browser:
             self.assertIn('href="settings:metadata"', self.window.banner_text.text())
-            self.window.banner_text.linkActivated.emit("settings:metadata")
+            self.app.processEvents()
+            self.assertIn('href="settings:metadata"', scene_item(self.window, "bannerText").property("text"))
+            self.window.shell.bridge.openLink("settings:metadata")
             configure.assert_called_once_with(page="metadata")
             configure.reset_mock()
 
@@ -753,9 +862,10 @@ class BatchWorkflowTests(unittest.TestCase):
 
         button = self.window.search_button
         self.assertEqual(button.text(), "Match selected")
-        self.assertFalse(button.icon().isNull())
-        # The icon carries its own space after it, as Qt leaves almost none before the text.
-        self.assertGreater(button.iconSize().width(), button.iconSize().height())
+        self.assertEqual(button.icon, "search")
+        drawn = scene_item(self.window, "toolbar_search")
+        self.assertEqual(drawn.property("iconName"), "search")
+        self.assertEqual(drawn.property("text"), "Match selected")
 
         def ink(widget):
             image = widget.icon().pixmap(widget.iconSize()).toImage()
@@ -794,7 +904,6 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.findChildren(QScrollArea), [])
 
     def test_qml_review_inspector_loads_all_tabs_and_edits_python_review_state(self):
-        from PySide6.QtQuickWidgets import QQuickWidget
 
         path = self.folder / "Movie.mp4"
         path.touch()
@@ -817,8 +926,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.load_current()
         self.app.processEvents()
 
-        self.assertEqual(self.window.inspector_view.status(), QQuickWidget.Status.Ready)
-        self.assertEqual(self.window.inspector_view.errors(), [])
+        self.assertIsNotNone(self.window.inspector_view.root)
+        self.assertEqual(self.window.shell.errors, [])
         self.assertTrue(self.window.review_bridge.state["hasItem"])
         self.assertEqual(len(self.window.review_bridge.state["metadata"]["fields"]), len(self.window.editors))
 
@@ -874,12 +983,13 @@ class BatchWorkflowTests(unittest.TestCase):
         scroll = self.window.inspector_view.root.findChild(QQuickItem, "inspectorScroll")
         self.assertIsNotNone(scroll)
         self.assertGreater(scroll.property("contentHeight"), scroll.height())
-        position = QPointF(self.window.inspector_view.width() - 40, self.window.inspector_view.height() - 50)
-        global_position = QPointF(self.window.inspector_view.mapToGlobal(QPoint(int(position.x()), int(position.y()))))
+        inspector = self.window.inspector_view
+        position = QPointF(scene_point(inspector.root, inspector.width() - 40, inspector.height() - 50))
+        global_position = QPointF(self.window.quick_window.mapToGlobal(position.toPoint()))
         event = QWheelEvent(position, global_position, QPoint(0, 0), QPoint(0, -120),
                             Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
                             Qt.ScrollPhase.ScrollUpdate, False)
-        QApplication.sendEvent(self.window.inspector_view, event)
+        QApplication.sendEvent(self.window.quick_window, event)
         self.app.processEvents()
         self.assertGreaterEqual(scroll.property("contentY"), 100)
 
@@ -906,7 +1016,7 @@ class BatchWorkflowTests(unittest.TestCase):
         def option(value):
             # The open list sits in the window's overlay, above or below the button depending on the room.
             QTest.qWait(50)
-            pending = [panel.quickWindow().contentItem()]
+            pending = [self.window.quick_window.contentItem()]
             while pending:
                 item = pending.pop()
                 if item.objectName() == "selectOption_" + value and item.isVisible():
@@ -926,23 +1036,23 @@ class BatchWorkflowTests(unittest.TestCase):
         submitted = []
         with patch.object(self.window, "find_matches", side_effect=lambda: submitted.append(self.window.query.text())):
             for text, submit_with_enter in (("First", False), ("Second", True)):
-                QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(title))
-                QTest.keyClick(panel, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
-                QTest.keyClicks(panel, text)
+                QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=center(title))
+                QTest.keyClick(self.window.quick_window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+                type_text(self.window, text)
                 if submit_with_enter:
-                    QTest.keyClick(panel, Qt.Key.Key_Return)
+                    QTest.keyClick(self.window.quick_window, Qt.Key.Key_Return)
                 else:
-                    QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(button))
+                    QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=center(button))
         self.assertEqual(submitted, ["First", "Second"])
 
-        panel.setFixedWidth(315)
+        size_inspector(self.window, width=315)
         self.app.processEvents()
         self.assertGreater(center(kind).y(), center(title).y())
         self.assertEqual(center(kind).x(), center(title).x())
 
-        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(kind))
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=center(kind))
         self.app.processEvents()
-        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=option("tv"))
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=option("tv"))
         self.assertEqual(self.window.kind.currentData(), "tv")
 
         QTest.qWait(50)
@@ -950,22 +1060,22 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertTrue(episode.isVisible())
         self.assertLess(season.width() + episode.width(), kind.width())
         episode_input = episode.findChild(QQuickItem, "numberInput")
-        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(episode_input))
-        QTest.keyClick(panel, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
-        QTest.keyClicks(panel, "12")
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=center(episode_input))
+        QTest.keyClick(self.window.quick_window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        type_text(self.window, "12")
         self.assertEqual(episode_input.property("text"), "12")
-        QTest.keyClick(panel, Qt.Key.Key_Return)
+        QTest.keyClick(self.window.quick_window, Qt.Key.Key_Return)
         self.assertEqual(self.window.episode.value(), 12)
         for x, expected in ((episode.width() - 16, 13), (16, 12)):
             point = episode.mapToScene(QPointF(x, episode.height() - 18)).toPoint()
-            QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=point)
+            QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=point)
             self.assertEqual(self.window.episode.value(), expected)
 
         # A list closed a moment ago ignores the next click on its button, so wait as a person would.
         QTest.qWait(300)
-        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=center(kind))
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=center(kind))
         self.app.processEvents()
-        QTest.mouseClick(panel, Qt.MouseButton.LeftButton, pos=option("movie"))
+        QTest.mouseClick(self.window.quick_window, Qt.MouseButton.LeftButton, pos=option("movie"))
         self.assertEqual(self.window.kind.currentData(), "movie")
         self.assertFalse(season.isVisible())
         self.assertFalse(episode.isVisible())
@@ -1001,7 +1111,6 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(root.findChild(QQuickItem, "matchPosterImage").property("sourceSize").height(), 400)
 
     def test_artwork_tile_actions_wrap_in_narrow_inspector(self):
-        from PySide6.QtQuickWidgets import QQuickWidget
 
         path = self.folder / "Movie.mp4"
         path.touch()
@@ -1016,11 +1125,12 @@ class BatchWorkflowTests(unittest.TestCase):
         self.app.processEvents()
 
         panel = self.window.inspector_view
-        self.assertEqual(panel.status(), QQuickWidget.Status.Ready)
-        panel.setFixedWidth(315)
+        self.assertIsNotNone(panel.root)
+        self.assertEqual(self.window.shell.errors, [])
+        size_inspector(self.window, width=315)
         QTest.qWait(100)
         grid = panel.root.findChild(QQuickItem, "artworkGrid")
-        self.assertIsNotNone(grid, (panel.root.childItems(), panel.status()))
+        self.assertIsNotNone(grid, (panel.root.childItems(), self.window.shell.errors))
         tiles = [child for child in grid.childItems() if child.objectName() == "artworkTile" and child.width() > 0]
         self.assertTrue(tiles)
         tile = tiles[0]
@@ -1112,7 +1222,7 @@ class BatchWorkflowTests(unittest.TestCase):
             return SimpleNamespace(exec=lambda: None)
 
         with patch("mediaflo.ui_review.read_poster_set", return_value=[image]), \
-                patch("mediaflo.ui_review.QFileDialog.getOpenFileNames", return_value=([str(folder / "set.zip")], "")), \
+                patch("mediaflo.pickers.files", return_value=[str(folder / "set.zip")]), \
                 patch("mediaflo.ui_review.PosterSetDialog", fake_dialog), \
                 patch.object(self.window, "load_art_previews"):
             self.window.import_poster_set()
@@ -1504,22 +1614,22 @@ class BatchWorkflowTests(unittest.TestCase):
             folder.mkdir()
         self.window.settings.setValue("output/directory", str(self.folder / "Output"))
         with patch("mediaflo.ui.QStandardPaths.writableLocation", return_value=str(videos)), \
-             patch.object(QFileDialog, "getOpenFileNames", return_value=([str(files_folder / "movie.mp4")], "")) as choose_files, \
+             patch("mediaflo.pickers.files", return_value=[str(files_folder / "movie.mp4")]) as choose_files, \
              patch.object(self.window, "add_paths") as add_paths:
             self.window.add_files()
-        self.assertEqual(choose_files.call_args.args[2], str(videos))
+        self.assertEqual(choose_files.call_args.args[1], str(videos))
         add_paths.assert_called_once_with([str(files_folder / "movie.mp4")])
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(scan_folder)) as choose_folder, \
+        with patch("mediaflo.pickers.folder", return_value=str(scan_folder)) as choose_folder, \
              patch.object(self.window, "add_paths"):
             self.window.add_folder()
-        self.assertEqual(choose_folder.call_args.args[2], str(files_folder))
-        with patch.object(QFileDialog, "getOpenFileNames", return_value=([], "")) as choose_files, \
-             patch.object(QFileDialog, "getExistingDirectory", return_value="") as choose_folder, \
+        self.assertEqual(choose_folder.call_args.args[1], str(files_folder))
+        with patch("mediaflo.pickers.files", return_value=[]) as choose_files, \
+             patch("mediaflo.pickers.folder", return_value="") as choose_folder, \
              patch.object(self.window, "add_paths") as add_paths:
             self.window.add_files()
             self.window.add_folder()
-        self.assertEqual(choose_files.call_args.args[2], str(scan_folder))
-        self.assertEqual(choose_folder.call_args.args[2], str(scan_folder))
+        self.assertEqual(choose_files.call_args.args[1], str(scan_folder))
+        self.assertEqual(choose_folder.call_args.args[1], str(scan_folder))
         add_paths.assert_not_called()
         restored = QSettings(str(self.folder / "settings.ini"), QSettings.Format.IniFormat)
         self.assertEqual(restored.value("input/last_directory"), str(scan_folder))
@@ -1553,7 +1663,7 @@ class BatchWorkflowTests(unittest.TestCase):
         for season in ("Season 01", "Season 02"):
             (show / season).mkdir(parents=True)
             (show / season / f"{season}.mp4").touch()
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(show)), patch("mediaflo.ui.read_existing"):
+        with patch("mediaflo.pickers.folder", return_value=str(show)), patch("mediaflo.ui.read_existing"):
             self.window.add_folder()
             self.assertTrue(self.window.busy)
             self.wait_until_idle(self.window)
@@ -1562,7 +1672,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_empty_folder_scan_says_no_videos_were_found(self):
         empty = self.folder / "Empty"
         empty.mkdir()
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(empty)), \
+        with patch("mediaflo.pickers.folder", return_value=str(empty)), \
              patch("mediaflo.ui.QMessageBox.information") as information:
             self.window.add_folder()
             self.wait_until_idle(self.window)
@@ -1623,18 +1733,20 @@ class BatchWorkflowTests(unittest.TestCase):
         item.filename = "Ted 2 (2015).mp4"
         self.window.refresh()
         status = self.window.table.item(0, 4)
-        status.setData(PILL_ROLE, ("orange", "Review the match for the proposed movie title"))
+        status.setData(("orange", "Review the match for the proposed movie title"), PILL_ROLE)
         subtitle = self.window.table.item(0, 3)
         subtitle.setText("Subtitles need attention")
-        subtitle.setData(PILL_ROLE, ("red", "This subtitle has a long language and forced-caption warning"))
-        subtitle.setData(Qt.ItemDataRole.UserRole, "red")
+        subtitle.setData(("red", "This subtitle has a long language and forced-caption warning"), PILL_ROLE)
+        subtitle.setData("red", Qt.ItemDataRole.UserRole)
 
         header = self.window.table.horizontalHeader()
         for column, width in ((4, 237), (2, 185), (5, 120), (3, 263)):
             header.resizeSection(column, width)
         self.window.resize(1400, 680)
         view = self.window.queue_view
-        view.setFixedWidth(620)
+        total = self.window.splitter.total()
+        self.window.splitter.setSizes([620, total - 620])
+        QTest.qWait(50)
         view.rows.reload()
         QTest.qWait(80)
 
@@ -1659,11 +1771,11 @@ class BatchWorkflowTests(unittest.TestCase):
         handle = find_quick_item(root, "resizeColumn_4")
         self.assertIsNotNone(handle)
         original_width = header.sectionSize(4)
-        window = view.quickWindow()
+        window = self.window.quick_window
         view.bridge.resizeColumnBy(4, 40)
         self.assertAlmostEqual(header.sectionSize(4), original_width + 40, delta=1)
 
-        view.setFixedWidth(360)
+        self.window.splitter.setSizes([360, total - 360])
         QTest.qWait(80)
         self.assertTrue(root.property("compact"))
         self.assertEqual(find_quick_item(root, "compactQueueHeading").property("text"), "Files")
@@ -1779,7 +1891,7 @@ class BatchWorkflowTests(unittest.TestCase):
         image.fill(0)
         poster = self.folder / "poster.png"
         image.save(str(poster))
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(poster), "")):
+        with patch("mediaflo.pickers.file", return_value=str(poster)):
             self.window.choose_poster_file("show")
         self.assertIn("poster.png", self.window.poster_rows["show"].status.text())
         self.assertEqual(self.window.poster_choices[("tmdb", 5, None)][1], "png")
@@ -2554,13 +2666,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIn("32 × 18", self.window.artwork_info.text())
         self.assertIn("Match this file", self.window.artwork_hint.text())
         self.assertFalse(self.window.artwork_tmdb.isEnabled())
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(image_path), "")):
+        with patch("mediaflo.pickers.file", return_value=str(image_path)):
             self.window.artwork_local.click()
         self.assertIn("Local image: cover.png", self.window.artwork_info.text())
         self.assertTrue(self.window.has_unwritten_changes())
         invalid = self.folder / "broken.png"
         invalid.write_bytes(b"not an image")
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")), patch.object(QMessageBox, "warning") as warning:
+        with patch("mediaflo.pickers.file", return_value=str(invalid)), patch.object(QMessageBox, "warning") as warning:
             self.window.choose_local_artwork()
         warning.assert_called_once()
         self.assertEqual(first.artwork, data)
@@ -2686,9 +2798,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
     def test_settings_button_opens_one_tabbed_dialog(self):
-        buttons = self.window.findChildren(QPushButton)
-        settings_button = next(button for button in buttons if button.text() == "Settings")
-        self.assertIsNone(settings_button.menu())
+        settings_button = scene_item(self.window, "settingsButton")
+        self.assertEqual(settings_button.property("text"), "Settings")
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
                          ["General", "File list", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
@@ -2696,13 +2807,13 @@ class BatchWorkflowTests(unittest.TestCase):
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)
-        toolbar = [self.window.add_button, self.window.search_button, self.window.match_all_button, self.window.remove_button]
-        self.assertEqual(len({button.height() or button.minimumHeight() for button in toolbar}), 1)
+        toolbar = [scene_item(self.window, f"toolbar_{key}") for key in ("add", "search", "match_all", "remove")]
+        self.assertEqual(len({button.height() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")
         self.assertTrue(dialog.tmdb_key.password)
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Rejected) as execute:
-            settings_button.click()
+            click_item(self.window, settings_button)
         execute.assert_called_once()
 
     def test_removing_files_with_unwritten_changes_asks_first(self):
@@ -2722,9 +2833,9 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.items, [])
 
     def test_file_adding_actions_are_highlighted(self):
-        self.assertEqual(self.window.add_button.objectName(), "primary")
+        self.assertEqual(self.window.add_button.role, "primary")
         self.assertEqual(self.window.add_button.text(), "Add ▾")
-        self.assertNotEqual(self.window.remove_button.objectName(), "primary")
+        self.assertNotEqual(self.window.remove_button.role, "primary")
 
     def test_batch_rename_preview_and_counter_controls(self):
         paths = [self.folder / f"FLINTSTONES{number}.mp4" for number in (812, 813)]
@@ -2854,32 +2965,21 @@ class BatchWorkflowTests(unittest.TestCase):
         rename.assert_not_called()
         self.assertIn("Select the files", information.call_args.args[2])
 
-    def test_queue_drop_reorders_rows_and_still_accepts_external_files(self):
+    def test_queue_bridge_reorders_rows_and_accepts_external_files(self):
         paths = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4")]
         for path in paths:
             path.touch()
         with patch("mediaflo.ui.read_existing"):
             add_and_wait(self.window, paths)
         self.window.table.selectRow(0)
-        self.app.processEvents()
-        event = Mock()
-        event.source.return_value = self.window.table
-        event.position.return_value = QPointF(self.window.table.visualItemRect(self.window.table.item(2, 2)).bottomLeft())
-        self.window.table.dropEvent(event)
+        self.window.queue_view.bridge.moveRow(0, 3)
         self.assertEqual([item.path.name for item in self.window.items], ["Second.mp4", "Third.mp4", "First.mp4"])
         self.assertEqual(self.window.table.currentRow(), 2)
         self.assertEqual(self.window.table.rowCount(), 3)
-        event.accept.assert_called_once()
-        external = Mock()
-        external.source.return_value = None
-        mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(self.folder / "new.mp4"))])
-        external.mimeData.return_value = mime
         received = []
         self.window.table.dropped.connect(received.extend)
-        self.window.table.dropEvent(external)
+        self.window.queue_view.bridge.dropUrls([QUrl.fromLocalFile(str(self.folder / "new.mp4"))])
         self.assertEqual(received, [str(self.folder / "new.mp4")])
-        external.acceptProposedAction.assert_called_once()
 
     def test_batch_rename_checked_unmatched_files_preserves_pending_edits(self):
         paths = [self.folder / f"FLINTSTONES{number}.mp4" for number in (812, 813)]
@@ -3771,7 +3871,7 @@ class BatchWorkflowTests(unittest.TestCase):
         picture = QImage(20, 30, QImage.Format.Format_RGB32)
         picture.fill(Qt.GlobalColor.red)
         picture.save(str(image))
-        with patch("mediaflo.ui.QFileDialog.getOpenFileName", return_value=(str(image), "")):
+        with patch("mediaflo.pickers.file", return_value=str(image)):
             self.window.choose_local_artwork()
         self.assertEqual([item.artwork_choice for item in (first, second, third)], ["custom", "custom", "auto"])
         self.assertEqual(second.custom_artwork, image.read_bytes())
@@ -3841,12 +3941,11 @@ class BatchWorkflowTests(unittest.TestCase):
         notes = cards["What's new"]["rows"][0]["static"][0]["text"]
         self.assertTrue(notes.strip())
         self.assertNotIn("Release notes unavailable", notes)
-        self.assertIsNone(self.window.centralWidget().findChild(QLabel, "attribution"))
+        self.assertIsNone(self.window.shell.item("attribution"))
         attribution = next(item["text"] for row in cards["Credits and disclaimer"]["rows"] for item in row["static"] if "FFprobe" in item["text"])
         self.assertIn("FFmpeg", attribution)
 
     def test_about_credits_each_metadata_source_with_its_logo_and_notice(self):
-        from mediaflo.settings_view import Picture
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.addCleanup(dialog.deleteLater)
         credit_rows = [row for card in settings_page(dialog, "About")["cards"] for row in card["rows"] if row.get("sourceCredit")]
@@ -4485,7 +4584,7 @@ class LinkedSubtitleLabelTests(unittest.TestCase):
         self.assertEqual(linked_subtitle_labels([forced]), ["es forced"])
 
     def test_a_language_read_from_the_text_is_noted_on_the_card(self):
-        from mediaflo.subtitle_cards import SubtitleCard
+        from mediaflo.ui_review import SubtitleCardState as SubtitleCard
         QApplication.instance() or QApplication([])
         entry = SubtitleEntry(Path("/shows/Show - S01E01.srt"), Path("/shows/Show - S01E01.fr.srt"), language="fr", detected_language="fr",
                               guessed=("language", "captions"), captions=True, detected_captions=True)
@@ -4815,8 +4914,10 @@ class WindowTests(unittest.TestCase):
                         refresh.assert_not_called()
                         other_refresh.assert_not_called()
                         self.assertEqual(dialog.appearance.currentData(), "dark")
-                        for panel in (dialog.settings_view, window.queue_view, other_window.queue_view):
-                            self.assertIs(panel.rootContext().contextProperty("theme"), panel.theme)
+                        for panel, context in ((dialog.settings_view, dialog.settings_view.rootContext()),
+                                               (window.queue_view, window.shell.engine.rootContext()),
+                                               (other_window.queue_view, other_window.shell.engine.rootContext())):
+                            self.assertIs(context.contextProperty("theme"), panel.theme)
                             self.assertEqual(panel.theme.target["window"].name(), "#17191e")
                         # Every panel shares one theme, which crossfades to the new colors.
                         QTest.qWait(window.queue_view.theme.DURATION + 150)

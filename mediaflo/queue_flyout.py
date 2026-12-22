@@ -1,12 +1,10 @@
-"""The card that opens over the write queue's progress in the status bar: the running job, the file it is on and how
-far through it, the whole job's progress, the time taken and left, and the jobs waiting their turn. It follows the
-theme through the app style sheet (QFrame#flyout and the flyout* names)."""
+"""The QML card over the write queue's status-bar progress: the active job, its file and progress, and jobs waiting
+their turn."""
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Property, QObject, QRect, QTimer, Signal, Slot
 
 from .i18n import plural, tr
+from .shell import ScenePart
 
 WIDTH = 360
 SHOWN_WAITING = 5
@@ -40,96 +38,72 @@ def transfer_words(detail):
     return words
 
 
-def label(name="", text=""):
-    widget = QLabel(text)
-    widget.setTextFormat(Qt.TextFormat.PlainText)
-    if name:
-        widget.setObjectName(name)
-    return widget
+class QueueFlyoutBridge(QObject):
+    changed = Signal()
+    shownChanged = Signal()
+
+    def __init__(self, window, parent=None):
+        super().__init__(parent)
+        self.window = window
+        self._state = {}
+        self._shown = False
+        self._anchor = QRect()
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        return self._state
+
+    def set_state(self, **state):
+        if state != self._state:
+            self._state = state
+            self.changed.emit()
+
+    def get_shown(self):
+        return self._shown
+
+    shown = Property(bool, get_shown, notify=shownChanged)
+
+    @Property(float, notify=shownChanged)
+    def anchorRight(self):
+        return float(self._anchor.x() + self._anchor.width())
+
+    @Property(float, notify=shownChanged)
+    def anchorTop(self):
+        return float(self._anchor.y())
+
+    def set_shown(self, shown, anchor=None):
+        anchor = QRect(anchor) if anchor is not None else self._anchor
+        if shown != self._shown or anchor != self._anchor:
+            self._shown, self._anchor = shown, anchor
+            self.shownChanged.emit()
+
+    @Slot()
+    def openMenu(self):
+        self.window.jobs_flyout.hide()
+        self.window.open_jobs_menu()
+
+    @Slot(bool)
+    def hover(self, inside):
+        """The pointer moved onto or off the card."""
+        self.window.jobs_flyout.card_hovered(inside)
+
+    @Slot()
+    def closed(self):
+        """The card closed itself, such as when Escape was pressed."""
+        self.set_shown(False)
 
 
-def bar():
-    widget = QProgressBar()
-    widget.setObjectName("flyoutBar")
-    widget.setTextVisible(False)
-    widget.setFixedHeight(6)
-    return widget
+class QueueFlyout(ScenePart):
+    """Shown above the write queue in the status line while the pointer is over it (reported with `hover`), or over
+    the card itself; updated with `show_queue`. Clicking the card opens the job options. Main.qml draws it as a
+    popup; `anchor` is the queue chip's place in the window."""
 
-
-def split_row(left, right):
-    """Two labels on one line, the second at the right edge."""
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(12)
-    row.addWidget(left, 1)
-    right.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-    row.addWidget(right)
-    return row
-
-
-def rule():
-    line = QFrame()
-    line.setObjectName("flyoutRule")
-    line.setFixedHeight(1)
-    return line
-
-
-class QueueFlyout(QWidget):
-    """Shown while the pointer is over the write queue in the status line (reported with `hover`), or over the card
-    itself; updated with `show_queue`. Clicking the card calls `open_menu`."""
-
-    def __init__(self, parent, open_menu):
-        super().__init__(parent, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    def __init__(self, shell, window):
+        self.bridge = QueueFlyoutBridge(window)
+        super().__init__(shell, "queueFlyout", "jobs-flyout", {"jobsFlyout": self.bridge})
+        self.bridge.setParent(self)
+        self.owner = window
         self.anchor = QRect()
-        self.open_menu = open_menu
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        card = QFrame()
-        card.setObjectName("flyout")
-        card.setFixedWidth(WIDTH)
-        outer.addWidget(card)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(6)
-        self.title = label("flyoutTitle")
-        self.title.setWordWrap(True)
-        layout.addWidget(self.title)
-        self.file = label("flyoutFile")
-        self.file.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self.file)
-        self.file_count, self.file_state = label("hint"), label("hint")
-        layout.addLayout(split_row(self.file_count, self.file_state))
-        # A copy to another drive gets a line of its own, as its sizes, speed, and time left do not fit beside the file
-        # count of a long queue, and a right-aligned label that is too narrow loses the start of its text.
-        self.transfer = label("hint")
-        layout.addWidget(self.transfer)
-        self.file_bar = bar()
-        layout.addWidget(self.file_bar)
-        layout.addSpacing(4)
-        self.job_name, self.job_percent = label("hint", tr("Whole job")), label("hint")
-        layout.addLayout(split_row(self.job_name, self.job_percent))
-        self.job_bar = bar()
-        layout.addWidget(self.job_bar)
-        layout.addSpacing(2)
-        self.elapsed, self.left = label("hint"), label("hint")
-        layout.addLayout(split_row(self.elapsed, self.left))
-        self.stopping = label("flyoutWarning", tr("Stopping after the current file."))
-        layout.addWidget(self.stopping)
-        self.waiting_rule = rule()
-        layout.addSpacing(4)
-        layout.addWidget(self.waiting_rule)
-        layout.addSpacing(2)
-        self.waiting_title = label("flyoutHeading", tr("Up next").upper())
-        layout.addWidget(self.waiting_title)
-        self.waiting = label()
-        self.waiting.setWordWrap(True)
-        layout.addWidget(self.waiting)
-        layout.addSpacing(4)
-        layout.addWidget(rule())
-        layout.addWidget(label("hint", tr("Click for options")))
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
         # Long enough to move the pointer from the status bar up onto the card.
@@ -137,7 +111,7 @@ class QueueFlyout(QWidget):
         self.hide_timer.timeout.connect(self.hide)
 
     def hover(self, inside, anchor):
-        """The pointer moved onto (`inside`) or off the queue, whose global QRect is `anchor`."""
+        """The pointer moved onto (`inside`) or off the queue, whose QRect in the window is `anchor`."""
         if inside:
             self.anchor = QRect(anchor)
             self.hide_timer.stop()
@@ -145,89 +119,83 @@ class QueueFlyout(QWidget):
         else:
             self.hide_timer.start()
 
-    def enterEvent(self, event):
-        self.hide_timer.stop()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.hide_timer.start()
-        super().leaveEvent(event)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.hide()
-            self.open_menu()
-        super().mousePressEvent(event)
+    def card_hovered(self, inside):
+        if inside:
+            self.hide_timer.stop()
+        else:
+            self.hide_timer.start()
 
     def popup(self):
-        if not self.parent().jobs.active:
+        if not self.owner.jobs.active:
             return
-        self.show_queue(self.parent().jobs)
-        self.adjustSize()
-        self.place()
-        self.show()
+        self.show_queue(self.owner.jobs)
+        self.bridge.set_shown(True, self.anchor)
 
-    def place(self):
-        """Open above the status line, with its right edge at the queue's, and keep it on the screen."""
-        anchor = self.anchor
-        if anchor.isNull():
-            return
-        corner = QPoint(anchor.x() + anchor.width(), anchor.y())
-        position = QPoint(corner.x() - self.width(), corner.y() - self.height() - 8)
-        screen = (QGuiApplication.screenAt(corner) or self.parent().screen() or QGuiApplication.primaryScreen()).availableGeometry()
-        position.setX(max(screen.left() + 8, min(position.x(), screen.right() - self.width() - 8)))
-        position.setY(max(screen.top() + 8, position.y()))
-        self.move(position)
+    def hide(self):
+        self.hide_timer.stop()
+        self.bridge.set_shown(False)
+
+    def isVisible(self):
+        return self.bridge.get_shown()
 
     def show_queue(self, queue):
         """Fill the card from the queue; called again whenever the queue reports progress."""
         job = queue.current
-        if job is None:
-            self.title.setText(tr("Waiting to start"))
-            for widget in (self.file, self.file_count, self.file_state, self.transfer, self.file_bar, self.job_name, self.job_percent,
-                           self.job_bar, self.elapsed, self.left, self.stopping):
-                widget.hide()
-        else:
-            self.title.setText(job.description)
+        state = {
+            "title": tr("Waiting to start"),
+            "hasJob": job is not None,
+            "fileVisible": False,
+            "file": "",
+            "fileTooltip": "",
+            "fileCount": "",
+            "fileState": "",
+            "transferVisible": False,
+            "transfer": "",
+            "fileProgressVisible": False,
+            "fileProgress": 0.0,
+            "jobPercent": "",
+            "jobName": tr("Whole job"),
+            "jobBusy": False,
+            "jobProgress": 0.0,
+            "elapsed": "",
+            "left": "",
+            "stopping": False,
+            "stoppingText": tr("Stopping after the current file."),
+            "waitingTitle": tr("Up next").upper(),
+            "optionsText": tr("Click for options"),
+        }
+        if job is not None:
+            state["title"] = job.description
             detail = job.detail
             name = detail.get("file", "")
-            self.file.setText(self.file.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, WIDTH - 32))
-            self.file.setToolTip(name)
-            self.file_count.setText(tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1, v1=detail.get("count", 1)))
+            state["fileVisible"] = bool(name)
+            state["file"] = name
+            state["fileTooltip"] = name
+            state["fileCount"] = tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1,
+                                                                  v1=detail.get("count", 1))
             percent = detail.get("percent")
-            self.file_state.setText("" if percent is None else tr("Checking the copy") if percent == 99
-                                    else tr("{v0}% copied").format(v0=percent))
+            state["fileState"] = ("" if percent is None else tr("Checking the copy") if percent == 99
+                                  else tr("{v0}% copied").format(v0=percent))
             words = transfer_words(detail) if detail.get("size") else ""
-            self.transfer.setText(self.transfer.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, WIDTH - 32))
-            self.transfer.setToolTip(words)
-            self.transfer.setVisible(bool(name and words))
-            self.file_bar.setValue(percent or 0)
-            for widget in (self.file, self.file_count, self.file_state):
-                widget.setVisible(bool(name))
-            self.file_bar.setVisible(bool(name) and percent is not None)
+            state["transferVisible"] = bool(name and words)
+            state["transfer"] = words
+            state["fileProgressVisible"] = bool(name) and percent is not None
+            state["fileProgress"] = (percent or 0) / 100
             done, total = job.progress
             if total:
-                self.job_bar.setRange(0, total)
-                self.job_bar.setValue(done)
-                self.job_percent.setText(f"{int(done * 100 / total)}%")
+                state["jobPercent"] = f"{int(done * 100 / total)}%"
+                state["jobProgress"] = done / total
             else:
-                # Busy, with no way to tell how far.
-                self.job_bar.setRange(0, 0)
-                self.job_percent.setText("")
-            for widget in (self.job_name, self.job_percent, self.job_bar, self.elapsed, self.left):
-                widget.show()
+                state["jobBusy"] = True
             elapsed, left = queue.remaining(job)
-            self.elapsed.setText(tr("Running for {v0}").format(v0=duration_words(elapsed)))
-            self.left.setText(tr("Working out time left…") if left is None else tr("Less than a minute left") if left < 60
-                              else tr("About {v0} left").format(v0=duration_words(left)))
-            self.stopping.setVisible(job.worker.control.cancelled)
+            state["elapsed"] = tr("Running for {v0}").format(v0=duration_words(elapsed))
+            state["left"] = (tr("Working out time left…") if left is None else tr("Less than a minute left") if left < 60
+                             else tr("About {v0} left").format(v0=duration_words(left)))
+            state["stopping"] = job.worker.control.cancelled
         waiting = [queued.description for queued in queue.jobs if not queued.running]
         lines = waiting[:SHOWN_WAITING]
         if len(waiting) > SHOWN_WAITING:
             lines.append(plural(len(waiting) - SHOWN_WAITING, "and {v0} more job", "and {v0} more jobs").format(v0=len(waiting) - SHOWN_WAITING))
-        self.waiting.setText("\n".join(lines))
-        for widget in (self.waiting_rule, self.waiting_title, self.waiting):
-            widget.setVisible(bool(waiting))
-        if self.isVisible():
-            self.adjustSize()
-            self.place()
+        state["waiting"] = "\n".join(lines)
+        state["waitingVisible"] = bool(waiting)
+        self.bridge.set_state(**state)

@@ -2,14 +2,13 @@
 which the rest of the app and its tests use as before; the table itself is not shown. QueueRows presents its rows to
 QML, and QueueView shows them and sends clicks, keys, drops, and column changes back to the table."""
 
-from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QPoint,
+from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QItemSelectionModel, QModelIndex, QObject,
                             Property, Qt, QTimer, Signal, Slot)
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QToolTip
 
 from .i18n import tr
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, WELCOME_HTML, bolt_pixmap
-from .quick import QuickPanel
+from .shell import ScenePart
 
 ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip", "fastStartLevel", "artworkCount",
          "subtitles", "subtitlesLevel", "subtitlesTip", "hasSubtitleInfo", "concern", "size", "sizeTip", "tint",
@@ -212,15 +211,11 @@ class QueueBridge(QObject):
         if 0 <= row < self.table.rowCount() and not self.table.selectionModel().isRowSelected(row, QModelIndex()):
             self.table.selectRow(row)
             self.anchor = row
-        position = self.panel().mapToGlobal(QPoint(x, y))
-        self.table.customContextMenuRequested.emit(self.table.viewport().mapFromGlobal(position))
+        self.table.customContextMenuRequested.emit(self.panel().scene_to_global(x, y))
 
     @Slot(int, int, int, int, str)
     def tip(self, row, column, x, y, text):
-        if text:
-            QToolTip.showText(self.panel().mapToGlobal(QPoint(x, y)), text, self.panel())
-        else:
-            QToolTip.hideText()
+        self.panel().shell.bridge.show_tip(text, x, y)
 
     def shown_rows(self):
         return [row for row in range(self.table.rowCount()) if not self.table.isRowHidden(row)]
@@ -286,33 +281,32 @@ class QueueBridge(QObject):
             header.moveSection(header.visualIndex(logical), header.visualIndex(shown[position]))
 
 
-class QueueView(QuickPanel):
-    """The file list as drawn: QueueList.qml over the window's DropTable."""
+class QueueView(ScenePart):
+    """The file list as drawn: QueueList.qml in Main.qml, over the window's DropTable."""
 
-    def __init__(self, table, parent=None):
+    def __init__(self, shell, table):
         self.rows = QueueRows(table)
         self.bridge = QueueBridge(table, lambda: self)
-        super().__init__("QueueList", "queue", {"files": self.rows, "queue": self.bridge}, parent)
+        super().__init__(shell, "queueList", "queue", {"files": self.rows, "queue": self.bridge})
         self.rows.setParent(self)
         self.bridge.setParent(self)
-        self.setObjectName("queueView")
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName(tr("Files"))
-        self.setToolTip(table.toolTip())
         self.rows.reload()
-        self.bridge.currentRowChanged.connect(lambda row: self.root.showRow(row) if row >= 0 else None)
+        self.bridge.currentRowChanged.connect(self.show_row)
+
+    def show_row(self, row):
+        if row >= 0 and self.root is not None:
+            self.root.showRow(row)
 
     def prepare(self):
-        self.rootContext().setContextProperty("fastStartIcons", {
-            level: self.images.put(level, bolt_pixmap(level, ratio=self.devicePixelRatioF()).toImage())
+        self.prepared_ratio = self.devicePixelRatioF()
+        self.shell.engine.rootContext().setContextProperty("fastStartIcons", {
+            level: self.images.put(level, bolt_pixmap(level, ratio=self.prepared_ratio).toImage())
             for level in ("ready", "rename", "orange")
         })
 
-    def event(self, event):
-        # The list draws its own tooltips, cell by cell.
-        if event.type() == event.Type.ToolTip:
-            return True
-        handled = super().event(event)
-        if event.type() == event.Type.DevicePixelRatioChange and hasattr(self, "images"):
+    def attach(self):
+        super().attach()
+        # The bolts are drawn for the screen the window is on.
+        self.shell.window.screenChanged.connect(lambda *_args: self.prepare())
+        if abs(self.devicePixelRatioF() - self.prepared_ratio) > 1e-3:
             self.prepare()
-        return handled
