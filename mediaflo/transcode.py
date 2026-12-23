@@ -16,13 +16,13 @@ from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 
-from PySide6.QtCore import (QByteArray, QEvent, Property, QProcess, QRect, QSettings, QSize, Qt, QTimer, QUrl,
+from PySide6.QtCore import (QByteArray, QEvent, Property, QProcess, QSettings, QSize, Qt, QTimer, QUrl,
                             QStandardPaths, Signal, Slot)
 from PySide6.QtGui import QIcon, QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import appsettings, automation, hyprland, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
+from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -35,6 +35,7 @@ from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
+from .window_sizes import WindowSizes
 from .workers import Worker
 
 logger = logging.getLogger(__name__)
@@ -1108,7 +1109,7 @@ def register_plugin_controls():
         qmlRegisterType(QUrl.fromLocalFile(str(QML_DIR / f"{name}.qml")), "MediaFlo.PluginControls", 1, 0, name)
 
 
-class TranscoderDialog(QuickDialog):
+class TranscoderDialog(WindowSizes, QuickDialog):
     previewsChanged = Signal()
     pluginSettingsSaved = Signal()
 
@@ -1237,91 +1238,6 @@ class TranscoderDialog(QuickDialog):
         if settings.value(self.size_name_key, "") in ("small", "standard", "large"):
             self.resize(self._preset_size(settings.value(self.size_name_key)))
         self._sync_window_state()
-
-    # Sizes a plugin can ask for with setWindowSize, besides "maximized" and "fullScreen". "large" is a share of the
-    # screen; "standard" is the size the plugin's QML asks for.
-    WINDOW_SIZES = ("small", "standard", "large", "maximized", "fullScreen")
-
-    def _fitted(self, size):
-        available = self.screen().availableGeometry().size()
-        minimum = self.minimumSize()
-        return QSize(max(minimum.width(), min(size.width(), available.width())),
-                     max(minimum.height(), min(size.height(), available.height())))
-
-    def _preset_size(self, name):
-        available = self.screen().availableGeometry().size()
-        if name == "small":
-            return self._fitted(QSize(round(self.standard_size.width() * 0.8), round(self.standard_size.height() * 0.8)))
-        if name == "large":
-            return self._fitted(QSize(max(self.standard_size.width(), round(available.width() * 0.85)),
-                                      max(self.standard_size.height(), round(available.height() * 0.85))))
-        return self._fitted(self.standard_size)
-
-    @Slot(str)
-    def setWindowSize(self, name):
-        """Resize the window to one of WINDOW_SIZES, centred on its screen for the fixed sizes."""
-        if name not in self.WINDOW_SIZES:
-            return
-        window = hyprland.client(self.windowTitle())
-        if window is not None:
-            self._size_on_hyprland(name, window)
-            return
-        if name == "fullScreen":
-            self.showFullScreen()
-            return
-        if name == "maximized":
-            self.showMaximized()
-            return
-        if self.isFullScreen() or self.isMaximized():
-            self.showNormal()
-        size = self._preset_size(name)
-        rect = QRect(0, 0, size.width(), size.height())
-        rect.moveCenter(self.screen().availableGeometry().center())
-        self.setGeometry(rect)
-        self._sync_window_state()
-
-    def _size_on_hyprland(self, name, window):
-        if name == "fullScreen":
-            self.showFullScreen()
-        elif name == "maximized":
-            hyprland.maximize(window)
-        else:
-            size = self._preset_size(name)
-            hyprland.resize(window, size.width(), size.height())
-        self._queue_window_state()
-
-    def _window_size_name(self):
-        window = hyprland.client(self.windowTitle())
-        if window is not None:
-            # Qt reports every Hyprland window as maximized, so ask Hyprland.
-            fullscreen = hyprland.state(window)
-            if fullscreen != hyprland.NORMAL:
-                return "fullScreen" if fullscreen == hyprland.FULL_SCREEN else "maximized"
-        elif self.isFullScreen():
-            return "fullScreen"
-        elif self.isMaximized():
-            return "maximized"
-        for name in ("small", "standard", "large"):
-            if self.size() == self._preset_size(name):
-                return name
-        return "custom"
-
-    def _sync_window_state(self):
-        if getattr(self, "view", None) is not None:
-            name = self._window_size_name()
-            self.set_state(fullScreen=name == "fullScreen", maximized=name == "maximized", windowSize=name)
-
-    def _queue_window_state(self):
-        """Sync the window state now, or shortly on Hyprland: asking it takes a hyprctl call, and it applies sizes
-        after the dispatch returns."""
-        if not hyprland.available():
-            self._sync_window_state()
-            return
-        timer = getattr(self, "_window_state_timer", None)
-        if timer is None:
-            timer = self._window_state_timer = QTimer(self, singleShot=True, interval=150)
-            timer.timeout.connect(self._sync_window_state)
-        timer.start()
 
     def set_destination_name(self, name):
         self.set_state(destinationName=name)

@@ -354,11 +354,8 @@ DialogPage {
         }
     }
 
-    footerStart: DialogButton {
-        objectName: "cleanupFullScreen"
-        text: dialog.state.fullScreen ? words.exitFullScreen : words.fullScreen
-        tip: words.fullScreenTip
-        onClicked: dialog.toggle_full_screen()
+    titleEnd: WindowSizeButton {
+        tip: words.windowSize
     }
     footer: [
         DialogButton {

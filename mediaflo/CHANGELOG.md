@@ -4,6 +4,7 @@
 
 - In Settings → Plugins, a plugin's repository field now shrinks to make room for its buttons, so Add as app or Remove app and Remove stay on the same line instead of Remove wrapping below.
 - On Windows, a plugin that can be used as an app now has its own taskbar button, with its own icon, instead of being stacked under MediaFlo's. Pinning it to the taskbar opens the plugin. Plugin windows also show the plugin's logo as their window icon.
+- The Clean up subtitles window has the same window size button as plugin windows, at its top right, in place of the Full screen button at the bottom left: Small, Standard, Large, Maximize, or Full screen (F11). It still opens large.
 
 ## 1.14.2
 
