@@ -36,11 +36,6 @@ def start_menu_folder():
     return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
 
 
-def taskbar_pins_folder():
-    return (Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Internet Explorer"
-            / "Quick Launch" / "User Pinned" / "TaskBar")
-
-
 def icon_folder():
     from . import appsettings
 
@@ -97,18 +92,22 @@ def set_added(plugin, on, system=None):
     path = entry_path(plugin, system)
     if system == "win32":
         if on:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            windows_shortcut(path, command(plugin.identifier), save_icon(plugin, ".ico"))
             from . import windows_identity
 
-            windows_identity.set_shortcut(path, windows_identity.app_id(plugin))
-            # Pinning copies the shortcut, so a pin made before it had its ID would open a second taskbar button.
-            pinned = taskbar_pins_folder() / path.name
-            if pinned.is_file():
+            parts = command(plugin.identifier)
+            folder = autostart.project_folder()
+            wanted = (str(parts[0]), subprocess.list2cmdline(parts[1:]), str(folder or ""),
+                      str(save_icon(plugin, ".ico") or parts[0]), windows_identity.app_id(plugin))
+            if path.is_file():
                 try:
-                    windows_identity.set_shortcut(pinned, windows_identity.app_id(plugin))
+                    if windows_identity.read_shortcut(path) == wanted:
+                        return
                 except OSError:
                     pass
+            path.parent.mkdir(parents=True, exist_ok=True)
+            windows_identity.write_shortcut(path, *wanted)
+            if not path.is_file():
+                raise OSError(f"Could not create {path}")
         else:
             path.unlink(missing_ok=True)
         return
@@ -132,19 +131,3 @@ def refresh(plugins, system=None):
             except OSError:
                 pass
 
-
-def windows_shortcut(path, parts, icon=None):
-    def quoted(text):
-        return "'" + str(text).replace("'", "''") + "'"
-
-    target, arguments = parts[0], " ".join(f'"{part}"' if " " in part else part for part in parts[1:])
-    folder = autostart.project_folder()
-    script = (f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({quoted(path)}); "
-              f"$s.TargetPath = {quoted(target)}; $s.Arguments = {quoted(arguments)}; "
-              + (f"$s.WorkingDirectory = {quoted(folder)}; " if folder else "")
-              + (f"$s.IconLocation = {quoted(icon)}; " if icon else f"$s.IconLocation = {quoted(target)}; ")
-              + "$s.Save()")
-    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
-                            text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if result.returncode != 0 or not path.is_file():
-        raise OSError(result.stderr.strip() or f"Could not create {path}")

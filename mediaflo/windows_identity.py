@@ -11,6 +11,10 @@ VT_EMPTY, VT_LPWSTR = 0, 31
 IID_PROPERTY_STORE = UUID("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")
 CLSID_SHELL_LINK = UUID("00021401-0000-0000-c000-000000000046")
 IID_PERSIST_FILE = UUID("0000010b-0000-0000-c000-000000000046")
+IID_SHELL_LINK = UUID("000214f9-0000-0000-c000-000000000046")
+# IShellLinkW vtable slots.
+GET_PATH, GET_WORKING_DIRECTORY, SET_WORKING_DIRECTORY, GET_ARGUMENTS, SET_ARGUMENTS = 3, 8, 9, 10, 11
+GET_ICON_LOCATION, SET_ICON_LOCATION, SET_PATH = 16, 17, 20
 
 
 def app_id(plugin):
@@ -122,34 +126,61 @@ def window_app_id(hwnd):
         store.release()
 
 
-def _shortcut(path, change, save):
+def _shell_link():
     ctypes.windll.ole32.CoInitializeEx(None, 2)
     found = ctypes.c_void_p()
     result = ctypes.windll.ole32.CoCreateInstance(ctypes.byref(GUID.of(CLSID_SHELL_LINK)), None, 1,
-                                                  ctypes.byref(GUID.of(IID_PERSIST_FILE)), ctypes.byref(found))
+                                                  ctypes.byref(GUID.of(IID_SHELL_LINK)), ctypes.byref(found))
     if result < 0:
         raise OSError(f"Could not open a shortcut: HRESULT {result & 0xFFFFFFFF:#x}")
-    persist = _Com(found)
-    store = None
+    return _Com(found)
+
+
+def _text(link, index, *extra):
+    buffer = ctypes.create_unicode_buffer(1024)
+    link.call(index, buffer, ctypes.c_int(len(buffer)), *extra)
+    return buffer.value
+
+
+def write_shortcut(path, target, arguments="", folder="", icon="", identity=""):
+    """Write a .lnk file that starts `target` with `arguments`, drawn with `icon`, and carrying the AppUserModelID
+    `identity`, so the windows that share it are grouped under the shortcut's name and icon on the taskbar."""
+    link = _shell_link()
+    store = persist = None
     try:
-        persist.call(5, ctypes.c_wchar_p(str(path)), ctypes.c_ulong(2))
-        store = persist.query(IID_PROPERTY_STORE)
-        answer = change(store)
-        if save:
-            store.call(7)
-            persist.call(6, ctypes.c_wchar_p(str(path)), ctypes.c_int(1))
-        return answer
+        link.call(SET_PATH, ctypes.c_wchar_p(str(target)))
+        link.call(SET_ARGUMENTS, ctypes.c_wchar_p(arguments))
+        if folder:
+            link.call(SET_WORKING_DIRECTORY, ctypes.c_wchar_p(str(folder)))
+        link.call(SET_ICON_LOCATION, ctypes.c_wchar_p(str(icon or target)), ctypes.c_int(0))
+        store = link.query(IID_PROPERTY_STORE)
+        _set(store, APP_ID, identity)
+        store.call(7)
+        persist = link.query(IID_PERSIST_FILE)
+        persist.call(6, ctypes.c_wchar_p(str(path)), ctypes.c_int(1))
     finally:
-        if store is not None:
-            store.release()
-        persist.release()
+        for interface in (persist, store, link):
+            if interface is not None:
+                interface.release()
 
 
-def set_shortcut(path, identity):
-    """Stamp a .lnk file with an AppUserModelID, so the windows that share it are grouped under the shortcut's name and
-    icon on the taskbar."""
-    _shortcut(path, lambda store: _set(store, APP_ID, identity), save=True)
+def read_shortcut(path):
+    """What a .lnk file starts, as (target, arguments, folder, icon, AppUserModelID)."""
+    link = _shell_link()
+    store = persist = None
+    try:
+        persist = link.query(IID_PERSIST_FILE)
+        persist.call(5, ctypes.c_wchar_p(str(path)), ctypes.c_ulong(0))
+        store = link.query(IID_PROPERTY_STORE)
+        icon_index = ctypes.c_int()
+        return (_text(link, GET_PATH, None, ctypes.c_ulong(4)), _text(link, GET_ARGUMENTS),
+                _text(link, GET_WORKING_DIRECTORY), _text(link, GET_ICON_LOCATION, ctypes.byref(icon_index)),
+                _get(store, APP_ID))
+    finally:
+        for interface in (persist, store, link):
+            if interface is not None:
+                interface.release()
 
 
 def shortcut_app_id(path):
-    return _shortcut(path, lambda store: _get(store, APP_ID), save=False)
+    return read_shortcut(path)[4]

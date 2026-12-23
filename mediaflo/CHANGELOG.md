@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.14.4
+
+- On Windows, MediaFlo no longer runs PowerShell or changes your taskbar pins to keep plugin app shortcuts up to date. It writes its Start menu shortcuts itself, and only when they need changing. Windows security flagged that pattern after 1.14.3 and removed MediaFlo. If a plugin pinned to the taskbar opens a second button, unpin it and pin it again from the Start menu.
+
 ## 1.14.3
 
 - In Settings → Plugins, a plugin's repository field now shrinks to make room for its buttons, so Add as app or Remove app and Remove stay on the same line instead of Remove wrapping below.

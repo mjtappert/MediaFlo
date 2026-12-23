@@ -81,12 +81,14 @@ class PluginAppTests(unittest.TestCase):
             from mediaflo import windows_identity
 
             self.assertEqual(windows_identity.shortcut_app_id(shortcut), "MediaFlo.Plugin.encoder")
-            pinned = plugin_apps.taskbar_pins_folder() / "Encoder.lnk"
-            pinned.parent.mkdir(parents=True)
-            pinned.write_bytes(shortcut.read_bytes())
-            windows_identity.set_shortcut(pinned, "")
+            target, arguments, _folder, icon, _identity = windows_identity.read_shortcut(shortcut)
+            self.assertEqual(Path(target).name.lower(), Path(plugin_apps.command("encoder")[0]).name.lower())
+            self.assertTrue(arguments.endswith("--plugin encoder"))
+            self.assertEqual(Path(icon).name, "encoder.ico")
+            # Starting MediaFlo refreshes the shortcut; one that is already right is left untouched.
+            written = shortcut.stat().st_mtime_ns
             plugin_apps.refresh([plugin])
-            self.assertEqual(windows_identity.shortcut_app_id(pinned), "MediaFlo.Plugin.encoder")
+            self.assertEqual(shortcut.stat().st_mtime_ns, written)
             plugin_apps.set_added(plugin, False)
             self.assertFalse(shortcut.exists())
 
