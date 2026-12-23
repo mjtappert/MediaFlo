@@ -2458,3 +2458,43 @@ FRENCH.update({
     "The plugin stage must be alpha or beta, or left out once the plugin is stable.":
         "Le stade de l’extension doit être alpha ou beta, ou être omis une fois l’extension stable.",
 })
+
+FRENCH.update({
+    "Automatic cropping needs an FFmpeg build with the cropdetect filter.":
+        "Le recadrage automatique nécessite une version de FFmpeg avec le filtre cropdetect.",
+    "Two-pass encoding needs software H.264, HEVC, or AV1 (libaom), or an NVIDIA GPU.":
+        "L’encodage en deux passes nécessite H.264, HEVC ou AV1 (libaom) logiciel, ou un GPU NVIDIA.",
+    "Choose valid audio passthrough, gain, and dynamic range options.":
+        "Choisissez des options valides de copie audio, de gain et de plage dynamique.",
+    "Choose crop amounts that are even numbers of pixels from 0 to 4096.":
+        "Choisissez des recadrages en nombres pairs de pixels, de 0 à 4096.",
+    "Invalid picture or filter options.": "Options d’image ou de filtre invalides.",
+    "Choose a maximum width that is an even number of pixels from 64 to 7680, or Original.":
+        "Choisissez une largeur maximale paire de 64 à 7680 pixels, ou Originale.",
+    "Invalid video rate control options.": "Options de contrôle du débit vidéo invalides.",
+    "Choose an average video bitrate of at least 100 kbps.": "Choisissez un débit vidéo moyen d’au moins 100 kb/s.",
+    "Two-pass encoding needs an average bitrate.": "L’encodage en deux passes nécessite un débit moyen.",
+    "Could not remove the two-pass logs.": "Impossible de supprimer les journaux de l’encodage en deux passes.",
+    "Could not read FFmpeg filters: {v0}": "Impossible de lire les filtres de FFmpeg : {v0}",
+    "No FFmpeg build has the filters these settings need: {v0}.":
+        "Aucune version de FFmpeg n’a les filtres requis par ces réglages : {v0}.",
+    "The crop would leave too little of the picture in {v0}.":
+        "Le recadrage laisserait trop peu de l’image dans {v0}.",
+    "Could not find black borders: {v0}": "Impossible de détecter les bandes noires : {v0}",
+    "Finding black borders in {v0}…": "Détection des bandes noires dans {v0}…",
+    "Advanced encoder options must be a single line of at most 1024 characters.":
+        "Les options avancées de l’encodeur doivent tenir sur une seule ligne de 1024 caractères maximum.",
+    "Advanced options are available for software H.264 and HEVC only.":
+        "Les options avancées sont disponibles uniquement pour les encodeurs logiciels H.264 et HEVC.",
+    "Enter no more than 64 advanced encoder options.": "Saisissez au plus 64 options avancées d’encodeur.",
+    "Use unique key=value pairs; profile, level, preset, tune, and rate settings are controlled separately.":
+        "Utilisez des paires clé=valeur uniques ; le profil, le niveau, le préréglage, le réglage et le débit sont configurés séparément.",
+    "The selected video profile is not valid for this codec.": "Le profil vidéo choisi n’est pas valide pour ce codec.",
+    "The H.264 High 10 profile requires the software encoder.":
+        "Le profil H.264 High 10 nécessite l’encodeur logiciel.",
+    "The Main 10 profile requires HEVC.": "Le profil Main 10 nécessite HEVC.",
+    "The selected H.264 profile requires 8-bit output. Choose High 10 or change bit depth.":
+        "Le profil H.264 choisi nécessite une sortie 8 bits. Choisissez High 10 ou modifiez la profondeur de couleur.",
+    "The HEVC Main profile requires 8-bit output. Choose Main 10 or change bit depth.":
+        "Le profil HEVC Main nécessite une sortie 8 bits. Choisissez Main 10 ou modifiez la profondeur de couleur.",
+})

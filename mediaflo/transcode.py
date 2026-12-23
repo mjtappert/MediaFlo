@@ -380,6 +380,34 @@ def available_encoders(executable):
             and len(parts[0]) == 6 and parts[0][0] in "AV" and parts[1] != "="}
 
 
+@lru_cache(maxsize=8)
+def available_filters(executable):
+    result = subprocess.run([executable, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=5,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode:
+        raise ValueError(tr("Could not read FFmpeg filters: {v0}").format(v0=result.stderr.strip()))
+    return frozenset(parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 3
+                     and "->" in parts[2])
+
+
+def required_filters(encoding):
+    """FFmpeg filters the encode needs beyond the basic ones every build has. Some builds leave out GPL filters."""
+    names = {"pullup": encoding.detelecine, "bwdif": encoding.deinterlace != "off",
+             "hqdn3d": encoding.denoise != "off" and encoding.denoise_method == "hqdn3d",
+             "nlmeans": encoding.denoise != "off" and encoding.denoise_method == "nlmeans",
+             "deblock": encoding.deblock != "off", "unsharp": encoding.sharpen != "off",
+             "acompressor": encoding.audio_drc != "off"}
+    return frozenset(name for name, needed in names.items() if needed)
+
+
+def crop_detector():
+    """An FFmpeg build with the cropdetect filter."""
+    for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
+        if executable and "cropdetect" in available_filters(executable):
+            return executable
+    raise ValueError(tr("Automatic cropping needs an FFmpeg build with the cropdetect filter."))
+
+
 @lru_cache(maxsize=32)
 def pixel_formats(executable, encoder):
     result = subprocess.run([executable, "-hide_banner", "-h", f"encoder={encoder}"], capture_output=True,
@@ -401,11 +429,35 @@ def video_depth(video):
 
 PIXEL_FORMATS = {8: ("yuv420p", "nv12"), 10: ("yuv420p10le", "p010le"), 12: ("yuv420p12le", "p012le")}
 ENCODING_PRESETS = ("veryfast", "fast", "medium", "slow", "veryslow")
+PICTURE_FIELDS = ("crop", "crop_top", "crop_bottom", "crop_left", "crop_right", "deinterlace", "detelecine", "denoise",
+                  "denoise_method", "deblock", "sharpen", "grayscale", "rotate", "flip", "max_width", "scaler",
+                  "anamorphic", "rate_control", "video_bitrate", "two_pass")
 VIDEO_FIELDS = frozenset(("container", "codec", "quality", "max_height", "subtitles", "backend",
-                          "fast_start", "align", "frame_rate", "preset", "bit_depth", "tune", "level"))
+                          "fast_start", "align", "frame_rate", "preset", "bit_depth", "tune", "level",
+                          "profile", "advanced_options", *PICTURE_FIELDS))
+DENOISE_FILTERS = {
+    "hqdn3d": {"light": "hqdn3d=2:1:2:3", "medium": "hqdn3d=3:2:2:3", "strong": "hqdn3d=7:7:5:5"},
+    "nlmeans": {"light": "nlmeans=s=1.0", "medium": "nlmeans=s=2.0", "strong": "nlmeans=s=3.5"},
+}
+SHARPEN_FILTERS = {"light": "unsharp=5:5:0.4:5:5:0.0", "medium": "unsharp=5:5:0.8:5:5:0.0",
+                   "strong": "unsharp=5:5:1.2:5:5:0.0"}
+ROTATE_FILTERS = {90: "transpose=clock", 180: "hflip,vflip", 270: "transpose=cclock"}
+DRC_FILTERS = {"light": "acompressor=threshold=-18dB:ratio=2:attack=20:release=250",
+               "medium": "acompressor=threshold=-21dB:ratio=3:attack=20:release=250",
+               "strong": "acompressor=threshold=-24dB:ratio=4:attack=20:release=250"}
+SCALERS = ("bicubic", "lanczos", "bilinear", "spline")
+# Codec names, as FFprobe reports them, that can be kept as they are when the queue lists which to pass through.
+PASSTHROUGH_CODECS = ("aac", "ac3", "eac3", "dts", "truehd", "flac", "alac", "opus", "mp3")
+# Software encoders that can run two passes, which reads the first pass's log on the second.
+TWO_PASS_SOFTWARE = frozenset(("libx264", "libx265", "libaom-av1"))
+ENCODER_PROFILES = {"h264": ("baseline", "main", "high", "high10"), "hevc": ("main", "main10"), "av1": ()}
+ADVANCED_OPTION_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
+ADVANCED_OPTION_VALUE = re.compile(r"[A-Za-z0-9_.,+-]+\Z")
+MANAGED_ADVANCED_OPTIONS = frozenset(("profile", "level", "level-idc", "pass", "stats", "preset", "tune", "crf",
+                                      "qp", "bitrate", "vbv-maxrate", "vbv-bufsize", "dump-yuv", "qpfile", "zones"))
 AUDIO_ENCODERS = {"aac": "aac", "flac": "flac", "alac": "alac", "pcm_s16le": "pcm_s16le",
                   "pcm_s24le": "pcm_s24le", "opus": "libopus", "mp3": "libmp3lame", "eac3": "eac3"}
-AUDIO_CHANNELS = {codec: (0, 2, 6, 8) for codec in AUDIO_ENCODERS} | {"mp3": (0, 2), "eac3": (0, 2, 6)}
+AUDIO_CHANNELS = {codec: (0, 1, 2, 6, 8) for codec in AUDIO_ENCODERS} | {"mp3": (0, 1, 2), "eac3": (0, 1, 2, 6)}
 AUDIO_BITRATES = {
     "aac": (0, 96, 128, 160, 192, 256, 320, 384, 512),
     "opus": (0, 64, 96, 128, 160, 192, 256, 320, 384, 448, 510),
@@ -431,7 +483,7 @@ def output_stamp(path):
 
 
 def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level="auto", *,
-                   audio_encoders: frozenset[str] = frozenset()):
+                   audio_encoders: frozenset[str] = frozenset(), filters: frozenset[str] = frozenset(), two_pass=False):
     if codec not in SOFTWARE or backend not in ("software", "intel", "nvidia"):
         raise ValueError(tr("Invalid encoding options."))
     names = SOFTWARE[codec] if backend == "software" else (f"{codec}_{'qsv' if backend == 'intel' else 'nvenc'}",)
@@ -443,9 +495,18 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
         names = tuple(name for name in names if name != "libopenh264")
     if level != "auto" and backend == "software":
         names = tuple(name for name in names if name in LEVEL_SOFTWARE)
-    missing_audio = None
+    if two_pass and backend == "software":
+        names = tuple(name for name in names if name in TWO_PASS_SOFTWARE)
+    if two_pass and backend == "intel" or not names:
+        raise ValueError(tr("Two-pass encoding needs software H.264, HEVC, or AV1 (libaom), or an NVIDIA GPU."))
+    missing_audio = missing_filters = None
     for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
         if executable:
+            absent = filters - available_filters(executable) if filters else frozenset()
+            if absent:
+                if missing_filters is None or len(absent) < len(missing_filters):
+                    missing_filters = absent
+                continue
             encoders = available_encoders(executable)
             for name in names:
                 if name in encoders:
@@ -460,6 +521,9 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
     if missing_audio:
         raise ValueError(tr("No compatible FFmpeg build has the required audio encoders: {v0}.").format(
             v0=", ".join(sorted(missing_audio))))
+    if missing_filters:
+        raise ValueError(tr("No FFmpeg build has the filters these settings need: {v0}.").format(
+            v0=", ".join(sorted(missing_filters))))
     if level != "auto":
         raise ValueError(tr("No FFmpeg encoder supports the selected level {v0} at {v1}-bit. Expected: {v2}.").format(
             v0=level, v1=depth, v2=" / ".join(names)))
@@ -468,6 +532,29 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
             v0=names[0], v1=depth))
     raise ValueError(tr("No FFmpeg encoder is available for {v0} ({v1}, {v2}-bit, {v3}). Expected: {v4}.").format(
         v0=codec, v1=backend, v2=depth, v3=preset, v4=" / ".join(names)))
+
+
+def parse_advanced_options(codec, backend, value):
+    """Parse safe, colon-separated x264/x265 key=value options and reject settings owned by the UI."""
+    if not isinstance(value, str) or len(value) > 1024 or any(ord(char) < 32 for char in value):
+        raise ValueError(tr("Advanced encoder options must be a single line of at most 1024 characters."))
+    if not value.strip():
+        return []
+    if codec not in ("h264", "hevc") or backend != "software":
+        raise ValueError(tr("Advanced options are available for software H.264 and HEVC only."))
+    entries = value.split(":")
+    if len(entries) > 64:
+        raise ValueError(tr("Enter no more than 64 advanced encoder options."))
+    parsed, seen = [], set()
+    for entry in entries:
+        key, separator, option = entry.partition("=")
+        normalized = key.lower()
+        if (not separator or not ADVANCED_OPTION_KEY.fullmatch(key) or not ADVANCED_OPTION_VALUE.fullmatch(option)
+                or normalized in MANAGED_ADVANCED_OPTIONS or normalized in seen):
+            raise ValueError(tr("Use unique key=value pairs; profile, level, preset, tune, and rate settings are controlled separately."))
+        parsed.append((key, option))
+        seen.add(normalized)
+    return parsed
 
 
 @dataclass(frozen=True)
@@ -495,6 +582,47 @@ class Encoding:
     audio_language_mode: str = "missing"
     subtitle_language: str = ""
     subtitle_language_mode: str = "missing"
+    crop: str = "none"
+    crop_top: int = 0
+    crop_bottom: int = 0
+    crop_left: int = 0
+    crop_right: int = 0
+    deinterlace: str = "off"
+    detelecine: bool = False
+    denoise: str = "off"
+    denoise_method: str = "hqdn3d"
+    deblock: str = "off"
+    sharpen: str = "off"
+    grayscale: bool = False
+    rotate: int = 0
+    flip: bool = False
+    max_width: int = 0
+    scaler: str = "bicubic"
+    anamorphic: str = "auto"
+    rate_control: str = "quality"
+    video_bitrate: int = 0
+    two_pass: bool = False
+    audio_passthrough: list[str] = field(default_factory=list)
+    audio_fallback: str = ""
+    audio_gain: int = 0
+    audio_drc: str = "off"
+    profile: str = "auto"
+    advanced_options: str = ""
+
+    @classmethod
+    def from_options(cls, options):
+        """An Encoding from a map of field names, as a plugin sends it. QML sends whole numbers as floats."""
+        if not isinstance(options, dict):
+            raise ValueError(tr("Invalid encoding options."))
+        return cls(**cls.whole_numbers(options))
+
+    @classmethod
+    def whole_numbers(cls, options):
+        """`options` with whole floats in integer fields turned into ints."""
+        numbers = {name for name, kind in cls.__annotations__.items() if kind is int}
+        return {key: int(value) if key in numbers and isinstance(value, float) and value.is_integer() else value
+                for key, value in options.items()}
+
     def __post_init__(self):
         if (self.container not in ("mp4", "mkv") or self.codec not in SOFTWARE or not 0 <= self.quality <= 51
                 or self.max_height not in (0, 480, 720, 1080, 2160) or self.audio not in ("copy", "copy-best", *AUDIO_ENCODERS)
@@ -505,6 +633,13 @@ class Encoding:
             raise ValueError(tr("Invalid encoding options."))
         if self.level != "auto" and self.level not in VIDEO_LEVELS[self.codec]:
             raise ValueError(tr("The selected video level is not valid for this codec."))
+        if self.profile == "high10" and (self.codec != "h264" or self.backend != "software"):
+            raise ValueError(tr("The H.264 High 10 profile requires the software encoder."))
+        if self.profile == "main10" and self.codec != "hevc":
+            raise ValueError(tr("The Main 10 profile requires HEVC."))
+        if self.profile != "auto" and self.profile not in ENCODER_PROFILES[self.codec]:
+            raise ValueError(tr("The selected video profile is not valid for this codec."))
+        parse_advanced_options(self.codec, self.backend, self.advanced_options)
         if not isinstance(self.audio_languages, list) or not all(
                 isinstance(code, str) and code and valid_language(code) for code in self.audio_languages):
             raise ValueError(tr("Choose valid audio languages."))
@@ -515,6 +650,44 @@ class Encoding:
                 self.subtitle_language_mode not in ("missing", "all"):
             raise ValueError(tr("Choose a valid subtitle language."))
         validate_audio_options(self.audio, self.audio_channels, self.audio_bitrate)
+        self._validate_picture()
+        if (not isinstance(self.audio_passthrough, list) or not set(self.audio_passthrough) <= set(PASSTHROUGH_CODECS)
+                or (self.audio_passthrough and self.audio_fallback not in AUDIO_ENCODERS)
+                or self.audio_fallback not in ("", *AUDIO_ENCODERS)
+                or type(self.audio_gain) is not int or not -20 <= self.audio_gain <= 20
+                or self.audio_drc not in ("off", *DRC_FILTERS)):
+            raise ValueError(tr("Choose valid audio passthrough, gain, and dynamic range options."))
+
+    def _validate_picture(self):
+        crops = (self.crop_top, self.crop_bottom, self.crop_left, self.crop_right)
+        if (self.crop not in ("none", "auto", "custom")
+                or not all(type(value) is int and 0 <= value <= 4096 and value % 2 == 0 for value in crops)):
+            raise ValueError(tr("Choose crop amounts that are even numbers of pixels from 0 to 4096."))
+        if (self.deinterlace not in ("off", "interlaced", "all") or type(self.detelecine) is not bool
+                or self.denoise not in ("off", "light", "medium", "strong") or self.denoise_method not in DENOISE_FILTERS
+                or self.deblock not in ("off", "weak", "strong") or self.sharpen not in ("off", *SHARPEN_FILTERS)
+                or type(self.grayscale) is not bool or self.rotate not in (0, 90, 180, 270) or type(self.flip) is not bool
+                or self.scaler not in SCALERS or self.anamorphic not in ("auto", "none")):
+            raise ValueError(tr("Invalid picture or filter options."))
+        if type(self.max_width) is not int or not (self.max_width == 0 or 64 <= self.max_width <= 7680) \
+                or self.max_width % 2:
+            raise ValueError(tr("Choose a maximum width that is an even number of pixels from 64 to 7680, or Original."))
+        if (self.rate_control not in ("quality", "bitrate") or type(self.video_bitrate) is not int
+                or type(self.two_pass) is not bool or not 0 <= self.video_bitrate <= 200_000):
+            raise ValueError(tr("Invalid video rate control options."))
+        if self.rate_control == "bitrate" and self.video_bitrate < 100:
+            raise ValueError(tr("Choose an average video bitrate of at least 100 kbps."))
+        if self.two_pass and self.rate_control != "bitrate":
+            raise ValueError(tr("Two-pass encoding needs an average bitrate."))
+
+
+def encoding_depth(encoding, video):
+    depth = 10 if encoding.profile in ("main10", "high10") else encoding.bit_depth or video_depth(video)
+    if encoding.codec == "h264" and encoding.profile in ("baseline", "main", "high") and depth > 8:
+        raise ValueError(tr("The selected H.264 profile requires 8-bit output. Choose High 10 or change bit depth."))
+    if encoding.codec == "hevc" and encoding.profile == "main" and depth > 8:
+        raise ValueError(tr("The HEVC Main profile requires 8-bit output. Choose Main 10 or change bit depth."))
+    return depth
 
 
 def video_level_id(codec, level):
@@ -561,7 +734,10 @@ def audio_plan(row, encoding):
     for track in audio:
         settings = selected[str(track["index"])] if selected is not None else {}
         codec = settings.get("codec", "default")
-        if codec == "default":
+        if codec == "default" and default_codec == "copy" and encoding.audio_passthrough and \
+                track.get("codec_name") not in encoding.audio_passthrough:
+            plan.append((track, encoding.audio_fallback, 0, 0))
+        elif codec == "default":
             plan.append((track, default_codec, encoding.audio_channels, encoding.audio_bitrate))
         else:
             plan.append((track, codec, settings.get("channels", 0), settings.get("bitrate", 0)))
@@ -638,34 +814,156 @@ def subtitle_plan(row, encoding):
     return plan
 
 
-def encode_args(row, target, encoding, encoder, pixel):
+def video_filters(row, encoding):
+    """The FFmpeg video filter chain for `encoding`: detelecine, deinterlace, crop, deblock, denoise, rotate and flip,
+    scale, sharpen, and grayscale, in that order."""
+    chain = []
+    if encoding.detelecine:
+        chain.append("pullup")
+    if encoding.deinterlace != "off":
+        chain.append(f"bwdif=mode=send_frame:deint={encoding.deinterlace}")
+    crop = crop_box(row, encoding)
+    if crop:
+        top, bottom, left, right = crop
+        chain.append(f"crop=iw-{left + right}:ih-{top + bottom}:{left}:{top}")
+    if encoding.deblock != "off":
+        chain.append(f"deblock=filter={encoding.deblock}")
+    if encoding.denoise != "off":
+        chain.append(DENOISE_FILTERS[encoding.denoise_method][encoding.denoise])
+    if encoding.rotate:
+        chain.append(ROTATE_FILTERS[encoding.rotate])
+    if encoding.flip:
+        chain.append("hflip")
+    if encoding.anamorphic == "none":
+        chain.append(f"scale=trunc(iw*sar/2)*2:ih:flags={encoding.scaler},setsar=1")
+    if not encoding.max_width and encoding.scaler == "bicubic":
+        height = f"min(ih\\,{encoding.max_height})" if encoding.max_height else "ih"
+        chain.append(f"scale=-2:trunc({height}/2)*2")
+    else:
+        width = f"min(iw\\,{encoding.max_width})" if encoding.max_width else "iw"
+        height = f"min(ih\\,{encoding.max_height})" if encoding.max_height else "ih"
+        chain.append(f"scale=w={width}:h={height}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                     f":flags={encoding.scaler}")
+    if encoding.sharpen != "off":
+        chain.append(SHARPEN_FILTERS[encoding.sharpen])
+    if encoding.grayscale:
+        chain.append("hue=s=0")
+    return ",".join(chain)
+
+
+def crop_box(row, encoding):
+    """(top, bottom, left, right) pixels to crop, or None. Auto uses the borders found by `detect_crop`."""
+    if encoding.crop == "custom":
+        box = (encoding.crop_top, encoding.crop_bottom, encoding.crop_left, encoding.crop_right)
+    elif encoding.crop == "auto":
+        box = tuple(row.get("autoCrop") or (0, 0, 0, 0))
+    else:
+        return None
+    width, height = row["video"].get("width") or 0, row["video"].get("height") or 0
+    if width and height and (box[0] + box[1] >= height - 32 or box[2] + box[3] >= width - 32):
+        raise ValueError(tr("The crop would leave too little of the picture in {v0}.").format(v0=Path(row["path"]).name))
+    return box if any(box) else None
+
+
+def detect_crop(path, duration, samples=6, timeout=60):
+    """Black borders, as (top, bottom, left, right) even pixel counts, found at `samples` points through the video.
+    Each side keeps the smallest border seen, so a bright scene is never cropped."""
+    executable = crop_detector()
+    found = []
+    points = [duration * (index + 1) / (samples + 1) for index in range(samples)] if duration > 0 else [0]
+    for point in points:
+        result = subprocess.run([executable, "-hide_banner", "-nostdin", "-ss", f"{point:.3f}", "-i", str(path),
+                                 "-map", "0:v:0", "-frames:v", "8", "-vf", "cropdetect=limit=24:round=2:reset=0",
+                                 "-f", "null", "-"], capture_output=True, text=True, timeout=timeout,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        matches = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", result.stderr)
+        if matches:
+            found.append(tuple(map(int, matches[-1])))
+    if not found:
+        return (0, 0, 0, 0)
+    width = max(match[0] + 2 * match[2] for match in found)
+    height = max(match[1] + 2 * match[3] for match in found)
+    top = min(match[3] for match in found)
+    left = min(match[2] for match in found)
+    bottom = min(height - match[1] - match[3] for match in found)
+    right = min(width - match[0] - match[2] for match in found)
+    return tuple(max(0, value - value % 2) for value in (top, bottom, left, right))
+
+
+def rate_args(encoding, encoder, backend, preset, quality, pass_number=0, passlog=""):
+    """Encoder arguments for constant quality or an average bitrate, and for the pass being run when it is two-pass."""
+    bitrate = encoding.rate_control == "bitrate"
+    rate = f"{encoding.video_bitrate}k"
+    if backend == "software":
+        if encoder == "libopenh264":
+            return ["-rc_mode", "bitrate", "-b:v", rate] if bitrate else ["-rc_mode", "quality", "-qmin", str(quality), "-qmax", str(quality)]
+        if encoder == "libkvazaar":
+            return []
+        if encoder == "libaom-av1":
+            speed = {"veryfast": "8", "fast": "7", "medium": "6", "slow": "4", "veryslow": "2"}[preset]
+            args = ["-cpu-used", speed] + (["-b:v", rate] if bitrate else ["-crf", str(quality), "-b:v", "0"])
+        else:
+            speed = ({"veryfast": "12", "fast": "10", "medium": "8", "slow": "5", "veryslow": "2"}[preset]
+                     if encoder == "libsvtav1" else preset)
+            args = ["-preset", speed] + (["-b:v", rate] if bitrate else ["-crf", str(quality)])
+        if pass_number and encoder != "libx265":
+            args += ["-pass", str(pass_number), "-passlogfile", passlog]
+        return args
+    if backend == "intel":
+        return ["-preset", preset] + (["-b:v", rate] if bitrate else ["-global_quality", str(max(1, quality))])
+    speed = {"veryfast": "p1", "fast": "p3", "medium": "p4", "slow": "p6", "veryslow": "p7"}[preset]
+    args = ["-preset", speed, "-rc", "vbr"] + (["-b:v", rate] if bitrate else ["-cq", str(max(1, quality)), "-b:v", "0"])
+    if encoding.two_pass:
+        args += ["-multipass", "fullres"]
+    return args
+
+
+def two_pass_runs(encoding, encoder):
+    """How many FFmpeg runs an encode takes: 2 for a software two-pass encode, else 1. NVIDIA GPUs make both passes
+    in one run."""
+    if not encoding.two_pass or encoding.backend == "nvidia":
+        return 1
+    if encoder not in TWO_PASS_SOFTWARE:
+        raise ValueError(tr("Two-pass encoding needs software H.264, HEVC, or AV1 (libaom), or an NVIDIA GPU."))
+    return 2
+
+
+def encode_args(row, target, encoding, encoder, pixel, pass_number=0, passlog=""):
+    """FFmpeg arguments that encode `row` to `target`. For a two-pass encode, `pass_number` 1 only analyses the video
+    and writes the log at `passlog`; pass 2 makes the file."""
     container, quality, backend, preset = encoding.container, encoding.quality, encoding.backend, encoding.preset
     level = encoding.level
     video = row["video"]
     audio = audio_plan(row, encoding)
     selected = row.get("selectedAudio")
-    height = f"min(ih\\,{encoding.max_height})" if encoding.max_height else "ih"
+    analysing = pass_number == 1
     args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
             "-protocol_whitelist", "file"]
     if encoding.align:
         args += ["-copyts", "-start_at_zero"]
     args += ["-i", row["path"]]
     chapter_input = "0" if encoding.keep_chapters else "-1"
-    if encoding.keep_chapters and row.get("chaptersEdited"):
+    if encoding.keep_chapters and row.get("chaptersEdited") and not analysing:
         chapter_input = "1" if row["chapters"] else "-1"
         if chapter_input == "1":
             args += ["-protocol_whitelist", "pipe", "-f", "ffmetadata", "-i", "pipe:0"]
-    args += ["-map", f'0:{video["index"]}', "-vf", f"scale=-2:trunc({height}/2)*2",
+    args += ["-map_metadata:s:v:0", "0:s:v:0"]
+    args += ["-map", f'0:{video["index"]}', "-vf", video_filters(row, encoding),
              "-c:v", encoder, "-pix_fmt", pixel]
+    if analysing:
+        audio = []
     for track, _, _, _ in audio:
         args += ["-map", f'0:{track["index"]}']
-    if selected is None and audio:
+    # One codec for every track, unless tracks were chosen one by one or passthrough falls back for some.
+    shared = selected is None and len({codec for _, codec, _, _ in audio}) == 1
+    if shared:
         codec = audio[0][1]
         args += ["-c:a", AUDIO_ENCODERS.get(codec, codec)]
     for index, (track, codec, channels, bitrate) in enumerate(audio):
         settings = selected[str(track["index"])] if selected is not None else {}
-        if selected is not None:
+        if not shared:
             args += [f"-c:a:{index}", AUDIO_ENCODERS.get(codec, codec)]
+        if selected is not None:
             title = settings.get("title", "")
             if title:
                 key = "handler_name" if container == "mp4" else "title"
@@ -676,13 +974,21 @@ def encode_args(row, target, encoding, encoder, pixel):
         channels, count, bitrate = audio_layout(track, codec, channels, bitrate)
         if channels:
             args += [f"-ac:a:{index}", str(channels)]
+        filters = []
         if codec == "opus" and count == 6 and track.get("channel_layout") == "5.1(side)":
-            args += [f"-filter:a:{index}", "channelmap=FL-FL|FR-FR|FC-FC|LFE-LFE|SL-BL|SR-BR:5.1"]
+            filters.append("channelmap=FL-FL|FR-FR|FC-FC|LFE-LFE|SL-BL|SR-BR:5.1")
+        if codec != "copy":
+            if encoding.audio_drc != "off":
+                filters.append(DRC_FILTERS[encoding.audio_drc])
+            if encoding.audio_gain:
+                filters.append(f"volume={encoding.audio_gain}dB")
+        if filters:
+            args += [f"-filter:a:{index}", ",".join(filters)]
         if bitrate:
             args += [f"-b:a:{index}", f"{bitrate}k"]
         elif codec == "mp3":
             args += [f"-q:a:{index}", "2"]
-    args += ["-map_chapters", chapter_input]
+    args += ["-map_chapters", "-1" if analysing else chapter_input]
     if encoding.frame_rate == "vfr":
         args += ["-fps_mode", "passthrough"]
     elif encoding.frame_rate == "cfr":
@@ -703,33 +1009,31 @@ def encode_args(row, target, encoding, encoder, pixel):
                         ("color_transfer", "color_trc"), ("color_primaries", "color_primaries")):
         if video.get(key) not in (None, "unknown", "unspecified", "reserved"):
             args += [f"-{option}", str(video[key])]
-    if backend == "software":
-        if encoder == "libopenh264":
-            args += ["-rc_mode", "quality", "-qmin", str(quality), "-qmax", str(quality)]
-        elif encoder == "libkvazaar":
-            options = f"preset={preset},qp={quality}"
-            if level != "auto":
-                options += f",level={level}"
-            args += ["-kvazaar-params", options]
-        elif encoder == "libaom-av1":
-            speed = {"veryfast": "8", "fast": "7", "medium": "6", "slow": "4", "veryslow": "2"}[preset]
-            args += ["-cpu-used", speed, "-crf", str(quality), "-b:v", "0"]
-        else:
-            speed = ({"veryfast": "12", "fast": "10", "medium": "8", "slow": "5", "veryslow": "2"}[preset]
-                     if encoder == "libsvtav1" else preset)
-            args += ["-preset", speed, "-crf", str(quality)]
-    elif backend == "intel":
-        args += ["-preset", preset, "-global_quality", str(max(1, quality))]
-    else:
-        speed = {"veryfast": "p1", "fast": "p3", "medium": "p4", "slow": "p6", "veryslow": "p7"}[preset]
-        args += ["-preset", speed, "-rc", "vbr",
-                 "-cq", str(max(1, quality)), "-b:v", "0"]
+    if encoder == "libkvazaar":
+        options = f"preset={preset}," + (f"bitrate={encoding.video_bitrate * 1000}"
+                                         if encoding.rate_control == "bitrate" else f"qp={quality}")
+        if level != "auto":
+            options += f",level={level}"
+        args += ["-kvazaar-params", options]
+    args += rate_args(encoding, encoder, backend, preset, quality, pass_number, passlog)
     if encoding.tune != "none":
         args += ["-tune", encoding.tune]
-    if level != "auto":
-        if encoder == "libx265":
-            args += ["-x265-params", f"level-idc={level}"]
-        elif encoder == "libsvtav1":
+    if encoding.profile != "auto":
+        args += ["-profile:v", encoding.profile]
+    advanced = parse_advanced_options(encoding.codec, backend, encoding.advanced_options)
+    x265 = []
+    if advanced and encoding.codec == "h264":
+        args += ["-x264-params", ":".join(f"{key}={value}" for key, value in advanced)]
+    elif advanced:
+        x265.extend(f"{key}={value}" for key, value in advanced)
+    if encoder == "libx265" and level != "auto":
+        x265.append(f"level-idc={level}")
+    if encoder == "libx265" and pass_number:
+        x265 += [f"pass={pass_number}", f"stats={passlog}.log"]
+    if x265:
+        args += ["-x265-params", ":".join(x265)]
+    if level != "auto" and encoder != "libx265":
+        if encoder == "libsvtav1":
             args += ["-svtav1-params", f"level={level.replace('.', '')}"]
         elif backend == "intel":
             args += ["-level:v", level.replace(".", "")]
@@ -737,6 +1041,8 @@ def encode_args(row, target, encoding, encoder, pixel):
             args += ["-level:v", level]
         elif encoder != "libkvazaar":
             raise ValueError(tr("The selected encoder does not support a manual video level."))
+    if analysing:
+        return args + ["-an", "-sn", "-f", "null", os.devnull]
     subtitles = subtitle_plan(row, encoding)
     if subtitles is None:
         args += ["-map", "0:s?", "-c:s", "copy"]
@@ -798,6 +1104,9 @@ class TranscoderDialog(QuickDialog):
         self.presets_key = f"plugins/{plugin.identifier}/transcode_presets"
         self.scan = None
         self.verify = None
+        self.crop_worker = None
+        self.passlog = ""
+        self.pass_number = 0
         self.preview_worker = None
         self.destination_worker = None
         self.destination_transfer = None
@@ -868,7 +1177,7 @@ class TranscoderDialog(QuickDialog):
                        audioOptions=audio_options, defaultsNotice=notice, previewStatus="", pluginVersion=plugin.version,
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
-                       presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True,
+                       presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,
                        scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
                        canUpload=plugin.upload is not None,
                        uploadSelected=plugin.upload is not None and settings.value(plugin_upload.SETTING, "", type=str) == plugin.identifier,
@@ -1225,7 +1534,7 @@ class TranscoderDialog(QuickDialog):
         if self.state["busy"]:
             return
         try:
-            encoding = Encoding(**options)
+            encoding = Encoding.from_options(options)
             output = self.state["output"]
             if output and not self._watched(Path(output)):
                 raise ValueError(tr("Choose an Automation watched folder before saving it as a default."))
@@ -1266,7 +1575,7 @@ class TranscoderDialog(QuickDialog):
         presets = self.state["userPresets"]
         try:
             name = self._preset_name(name, presets)
-            encoding = Encoding(**options)
+            encoding = Encoding.from_options(options)
         except (TypeError, ValueError) as error:
             self.set_state(presetNotice=str(error))
             return False
@@ -1973,12 +2282,16 @@ class TranscoderDialog(QuickDialog):
             return {}
         row = rows[index]
         try:
-            encoding = Encoding(**options)
+            encoding = Encoding.from_options(options)
         except (TypeError, ValueError) as error:
+            return {"error": str(error)}
+        try:
+            depth = encoding_depth(encoding, row["video"])
+        except ValueError as error:
             return {"error": str(error)}
         summary = {
             "filename": output_filename(row, encoding),
-            "bitDepth": encoding.bit_depth or video_depth(row["video"]),
+            "bitDepth": depth,
             "audio": [],
             "chapters": len(row["chapters"]) if encoding.keep_chapters else 0,
             "subtitles": 0,
@@ -2024,6 +2337,31 @@ class TranscoderDialog(QuickDialog):
               subtitle_language="", subtitle_language_mode="missing"):
         if self.state["busy"] or not self.state["inputs"]:
             return
+        try:
+            encoding = Encoding(container, codec, quality, max_height, audio, subtitles, backend, fast_start, align,
+                                frame_rate, preset, bit_depth, tune, level, keep_chapters,
+                                audio_languages=[] if audio_languages is None else audio_languages,
+                                audio_channels=audio_channels, audio_bitrate=audio_bitrate, subtitle_mode=subtitle_mode,
+                                audio_language=audio_language, audio_language_mode=audio_language_mode,
+                                subtitle_language=subtitle_language, subtitle_language_mode=subtitle_language_mode)
+        except (TypeError, ValueError) as error:
+            self._stop(str(error))
+            return
+        self._start(encoding, video_overrides)
+
+    @Slot("QVariantMap", "QVariantMap")
+    def startEncoding(self, options, video_overrides):
+        """Start the queue with every Encoding field named in `options`; unnamed fields keep their defaults."""
+        if self.state["busy"] or not self.state["inputs"]:
+            return
+        try:
+            encoding = Encoding.from_options(options)
+        except (TypeError, ValueError) as error:
+            self._stop(str(error) if isinstance(error, ValueError) else tr("Invalid encoding options."))
+            return
+        self._start(encoding, video_overrides)
+
+    def _start(self, encoding, video_overrides):
         staging = None
         try:
             destination = getattr(self.owner, "selected_destination_plugin", lambda: None)()
@@ -2038,12 +2376,6 @@ class TranscoderDialog(QuickDialog):
                 output = self.state["output"]
                 if not output or not self._watched(Path(output)):
                     raise ValueError(tr("Enable Automation, set a save location, and choose a watched folder for output."))
-            encoding = Encoding(container, codec, quality, max_height, audio, subtitles, backend, fast_start, align,
-                                frame_rate, preset, bit_depth, tune, level, keep_chapters,
-                                audio_languages=[] if audio_languages is None else audio_languages,
-                                audio_channels=audio_channels, audio_bitrate=audio_bitrate, subtitle_mode=subtitle_mode,
-                                audio_language=audio_language, audio_language_mode=audio_language_mode,
-                                subtitle_language=subtitle_language, subtitle_language_mode=subtitle_language_mode)
             pending, replacements = self._plan(self.state["inputs"], encoding, video_overrides or {}, output, set(),
                                                self.state["inputs"])
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
@@ -2093,7 +2425,7 @@ class TranscoderDialog(QuickDialog):
                 raise ValueError(tr("Invalid video settings for {v0}.").format(v0=row["name"]))
             video_options = encoding
             if override:
-                fields = dict(override)
+                fields = Encoding.whole_numbers(override)
                 if fields.get("container", encoding.container) != "mkv":
                     fields["subtitles"] = False
                 video_options = replace(encoding, **fields)
@@ -2109,13 +2441,18 @@ class TranscoderDialog(QuickDialog):
                 if any(target.samefile(source) for source in sources):
                     raise ValueError(tr("Cannot overwrite a source file: {v0}").format(v0=target))
                 replacements.append(str(target))
-            depth = video_options.bit_depth or video_depth(row["video"])
+            depth = encoding_depth(video_options, row["video"])
             audio_encoders = frozenset(AUDIO_ENCODERS[audio_codec]
                                        for _, audio_codec, _, _ in audio_plan(row, video_options)
                                        if audio_codec in AUDIO_ENCODERS)
             executable, encoder, pixel = select_encoder(video_options.codec, video_options.backend,
                                                       video_options.preset, depth, video_options.tune, video_options.level,
-                                                      audio_encoders=audio_encoders)
+                                                      audio_encoders=audio_encoders,
+                                                      filters=required_filters(video_options),
+                                                      two_pass=video_options.two_pass)
+            two_pass_runs(video_options, encoder)
+            if video_options.crop == "auto":
+                crop_detector()
             encode_args(row, target, video_options, encoder, pixel)
             pending.append((row, target, executable, encoder, pixel, depth, stamp, video_options))
         return pending, replacements
@@ -2176,11 +2513,46 @@ class TranscoderDialog(QuickDialog):
         if self.state["paused"]:
             return
         self.row, self.target, executable, encoder, pixel, self.depth, self.replacement, self.encoding = self.pending.pop(0)
+        self.job_encoder = (executable, encoder, pixel)
+        if self.encoding.crop == "auto" and "autoCrop" not in self.row:
+            row = self.row
+            self.set_state(busy=True, encoding=True, progress=-1, batchTotal=self.batch_total,
+                           batchIndex=self.batch_total - len(self.pending), statusLevel="active",
+                           status=tr("Finding black borders in {v0}…").format(v0=row["name"]),
+                           encodeStats={**IDLE_STATS, "file": row["name"]})
+            self.crop_worker = Worker(lambda: detect_crop(row["path"], row["duration"]))
+            self.crop_worker.signals.finished.connect(self._crop_found)
+            self.crop_worker.signals.failed.connect(self._crop_failed)
+            self.crop_worker.start()
+            return
+        self._launch()
+
+    @Slot(object)
+    def _crop_found(self, box):
+        self.crop_worker = None
+        if self.cancelled or not self.state["encoding"]:
+            self._stop(self._stopped_status(), "warning")
+            return
+        self.row["autoCrop"] = list(box)
+        self._launch()
+
+    @Slot(str)
+    def _crop_failed(self, error):
+        self.crop_worker = None
+        if self.cancelled:
+            self._stop(self._stopped_status(), "warning")
+        else:
+            self._stop(tr("Could not find black borders: {v0}").format(v0=error))
+
+    def _launch(self):
+        executable, encoder, pixel = self.job_encoder
         try:
             with tempfile.NamedTemporaryFile(dir=self.target.parent, prefix=".mediaflo-encode-", suffix=".part",
                                              delete=False) as file:
                 self.partial = Path(file.name)
-            arguments = encode_args(self.row, self.partial, self.encoding, encoder, pixel)
+            self.pass_number = 1 if two_pass_runs(self.encoding, encoder) == 2 else 0
+            self.passlog = f"{self.partial}.pass" if self.pass_number else ""
+            arguments = encode_args(self.row, self.partial, self.encoding, encoder, pixel, self.pass_number, self.passlog)
         except (OSError, ValueError) as error:
             self._stop(str(error))
             return
@@ -2188,7 +2560,7 @@ class TranscoderDialog(QuickDialog):
         self.stderr = b""
         self.file_progress = 0.0
         self.chapter_input = b""
-        if self.encoding.keep_chapters and self.row.get("chaptersEdited") and self.row["chapters"]:
+        if self.pass_number != 1 and self.encoding.keep_chapters and self.row.get("chaptersEdited") and self.row["chapters"]:
             self.chapter_input = chapter_metadata(self.row["chapters"])
         self.active_time, self.resumed_at, self.frames = 0.0, time.monotonic(), 0
         self.set_state(busy=True, encoding=True, progress=0 if self.row["duration"] > 0 else -1, batchTotal=self.batch_total,
@@ -2259,7 +2631,7 @@ class TranscoderDialog(QuickDialog):
             self.destination_worker.cancel()
         elif self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
-        elif self.verify is None:
+        elif self.verify is None and self.crop_worker is None:
             self._stop(self._stopped_status(), "warning")
 
     @staticmethod
@@ -2296,6 +2668,8 @@ class TranscoderDialog(QuickDialog):
     def _report_progress(self):
         elapsed = self._encode_time()
         done = self.file_progress if self.row["duration"] > 0 else None
+        if done is not None and self.pass_number:
+            done = (done + self.pass_number - 1) / 2
         # Rates come from active time, as FFmpeg's own fps and speed keep counting while it is paused.
         remaining = elapsed * (1 - done) / done if done and done >= 0.01 and elapsed >= 2 else -1.0
         fps = self.frames / elapsed if self.frames and elapsed >= 1 else -1.0
@@ -2322,13 +2696,45 @@ class TranscoderDialog(QuickDialog):
         elif code or status != QProcess.ExitStatus.NormalExit:
             self._stop(tr("Encoding failed: {v0}").format(
                 v0=self.stderr.decode(errors="replace").strip() or self.process.errorString()))
+        elif self.pass_number == 1:
+            self._second_pass()
         else:
+            self._remove_pass_logs()
             partial = self.partial
             self.verify = Worker(lambda: probe_media(partial)["streams"][0])
             self.verify.signals.finished.connect(self._publish)
             self.verify.signals.failed.connect(self._verification_failed)
             self.set_state(canPause=False)
             self.verify.start()
+
+    def _second_pass(self):
+        executable, encoder, pixel = self.job_encoder
+        self.pass_number = 2
+        try:
+            arguments = encode_args(self.row, self.partial, self.encoding, encoder, pixel, 2, self.passlog)
+        except (OSError, ValueError) as error:
+            self._stop(str(error))
+            return
+        self.stdout = b""
+        self.stderr = b""
+        self.file_progress, self.frames = 0.0, 0
+        if self.encoding.keep_chapters and self.row.get("chaptersEdited") and self.row["chapters"]:
+            self.chapter_input = chapter_metadata(self.row["chapters"])
+        self.process.start(executable, arguments)
+
+    def _remove_pass_logs(self):
+        """Delete the logs a two-pass encode wrote beside its output, which each encoder names its own way."""
+        if not self.passlog:
+            return ""
+        log = Path(self.passlog)
+        self.passlog = ""
+        problems = []
+        for path in log.parent.glob(f"{log.name}*"):
+            try:
+                path.unlink()
+            except OSError as error:
+                problems.append(str(error))
+        return "\n".join(problems)
 
     @Slot(str)
     def _verification_failed(self, error):
@@ -2465,6 +2871,9 @@ class TranscoderDialog(QuickDialog):
         return ""
 
     def _stop(self, status, level="error"):
+        self.pass_number = 0
+        if self._remove_pass_logs():
+            status += "\n" + tr("Could not remove the two-pass logs.")
         if self.partial is not None:
             try:
                 self.partial.unlink(missing_ok=True)

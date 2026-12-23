@@ -100,7 +100,15 @@ Typical entry points include:
 
 - `transcoder.pickFiles()` and `transcoder.pickFolder()` to add video files.
 - `transcoder.chooseOutput()` to choose an eligible output folder.
-- `transcoder.start(...)` to plan and start a batch.
+- `transcoder.start(...)` to plan and start a batch. On MediaFlo 1.13.6 or
+  later, where `state.pictureFilters` is true, `transcoder.startEncoding(options,
+  videoOverrides)` takes the same options as one map instead, including
+  cropping, picture filters, sizing, average bitrate and two-pass encoding, and
+audio passthrough, gain, and dynamic range. It also accepts H.264 / HEVC
+encoder profiles and safe, single-line advanced x264 / x265 `key=value`
+options. Video color tags and supported mastering-display/content-light
+metadata follow the source; dynamic HDR10+ and Dolby Vision preservation
+depends on the selected FFmpeg build, encoder, and filters.
 - `transcoder.pauseEncoding()`, `resumeEncoding()`, and `stopEncoding()` for
   an active batch.
 - `transcoder.outputSummary(index, options)` to preview the output plan.

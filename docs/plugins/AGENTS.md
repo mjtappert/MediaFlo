@@ -424,6 +424,45 @@ after `subtitle_mode` if the audio override is unsupported), also accepted as
 `subtitle_language` and `subtitle_language_mode` options. Older hosts omit the
 flags; leave the corresponding arguments and options out there.
 
+### Options map, picture, rate control, and encoder options (MediaFlo 1.13.6)
+
+When `state.pictureFilters` is true, `startEncoding(options, videoOverrides)`
+starts the queue from one map of option names, the same names `outputSummary`
+and `setWaitingVideo` use; names left out keep their defaults, and unknown
+names are rejected. Prefer it to the positional `start(...)`, which still works.
+The picture, filter, sizing, and rate options below may also be set per file in
+`videoOverrides` and `setWaitingVideo`. Older hosts omit the flag and reject
+these names, so send them only when the flag is true.
+
+| Option | Values |
+| --- | --- |
+| `crop` | `none`, `auto` (black borders found before each file encodes), `custom` |
+| `crop_top`, `crop_bottom`, `crop_left`, `crop_right` | Even pixels, 0 to 4096, for `custom` |
+| `deinterlace` | `off`, `interlaced` (only frames marked interlaced), `all` |
+| `detelecine` | `true` or `false` |
+| `denoise` / `denoise_method` | `off`, `light`, `medium`, `strong` / `hqdn3d`, `nlmeans` |
+| `deblock` | `off`, `weak`, `strong` |
+| `sharpen` | `off`, `light`, `medium`, `strong` |
+| `grayscale`, `flip` | `true` or `false`; `flip` mirrors left to right |
+| `rotate` | `0`, `90`, `180`, `270` clockwise |
+| `max_width` | `0` for none, or an even width from 64 to 7680; works with `max_height` and keeps the aspect ratio |
+| `scaler` | `bicubic`, `lanczos`, `bilinear`, `spline` |
+| `anamorphic` | `auto` keeps the source pixel shape; `none` makes square pixels |
+| `rate_control` / `video_bitrate` | `quality` uses `quality`; `bitrate` uses `video_bitrate` in kb/s, 100 to 200000 |
+| `two_pass` | Needs `bitrate`; software H.264, HEVC (x265), AV1 (libaom), or NVIDIA |
+| `profile` | `auto`; H.264 `baseline`, `main`, `high`, or software `high10`; HEVC `main` or `main10` |
+| `advanced_options` | Single-line colon-separated x264/x265 `key=value` options; software H.264 or HEVC only. The profile, level, preset, tune, and rate settings are controlled separately |
+| `audio_passthrough` / `audio_fallback` | Source codecs to copy (`aac`, `ac3`, `eac3`, `dts`, `truehd`, `flac`, `alac`, `mp3`, `opus`) when `audio` is `copy` or `copy-best`; other tracks use the fallback encoder ID, which is then required |
+| `audio_gain` | Whole decibels, -20 to 20, for encoded tracks |
+| `audio_drc` | `off`, `light`, `medium`, `strong` dynamic range compression for encoded tracks |
+
+`audio_channels` also accepts `1` for mono. Some FFmpeg builds leave out the
+detelecine, `hqdn3d` denoise, and black-border filters; MediaFlo then uses
+another installed FFmpeg that has them, or reports which are missing.
+Color tags and supported mastering-display/content-light metadata follow the
+source video. Dynamic HDR10+ and Dolby Vision metadata depend on the FFmpeg
+build, encoder, and filters used; verify the output before removing the source.
+
 Audio language priority is per-track choice, all-tracks queue override, source,
 then missing-only override. Subtitles use all-tracks queue override, source,
 then missing-only override. Use lowercase three-letter language codes.
