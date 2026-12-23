@@ -1,5 +1,11 @@
 # Change notes
 
+## 1.14.1
+
+- **Match scores.** Each result is scored from 0 to 100 for how sure MediaFlo is of it: how alike the titles are, whether the year agrees with the file's name or its show's folder, whether another result has the same title, and whether another source found it too. The Match window shows each result's score, coloured green, orange, or red, and lists the reasons for the one chosen; the Match tab shows the score of each matched file.
+- Settings → Automation's similar-titles switch is now **Apply matches**, a choice of the least score a match needs to be applied on its own: Very sure (90 and up), Sure (75 and up), or Fairly sure (60 and up). The switch carries over: off becomes Sure, on becomes Fairly sure. With Very sure, a show or movie that shares its title with another and has no year to tell them apart is left for you to check.
+- `mediaflo-cli match --auto --min-score 75` takes each top result scoring at least 75, whatever its title. The command line shows each result's score, and `--json` includes it.
+
 ## 1.14.0
 
 - **Plugins can now supply metadata.** A plugin can add its own metadata source beside TMDB, TheTVDB, and TVmaze, for example a database for a kind of show the built-in sources cover poorly. Its titles, details, and artwork are searched with the others in Find matches and Match all.

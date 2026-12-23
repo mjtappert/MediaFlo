@@ -72,7 +72,7 @@ def candidate_text(item, candidate):
         episode = f" S{candidate.inferred[2]:02d}E{candidate.inferred[3]:02d}"
     elif item.kind == "tv":
         episode = f" S{item.season:02d}E{item.episode:02d}"
-    return f"{candidate.title}{year}{episode} · {SOURCE_NAMES.get(candidate.source, candidate.source)} · {CONFIDENCE_WORDS.get(candidate.confidence, '')}"
+    return f"{candidate.title}{year}{episode} · {SOURCE_NAMES.get(candidate.source, candidate.source)} · {CONFIDENCE_WORDS.get(candidate.confidence, '')} · score {candidate.score}"
 
 
 def ask(question):
@@ -136,6 +136,10 @@ def match_items(items, settings, args, out, starting=lambda item: None):
                         questionary.Choice("Search with a different title…", value="search"), questionary.Choice("Skip this file", value=None)]))
             elif asking:
                 choice = choose_candidate(item, candidates)
+            elif getattr(args, "min_score", None) is not None:
+                choice = candidates[0] if candidates[0].score >= args.min_score else None
+                if choice is None:
+                    out(f"? {item.path.name}: skipped, the top result ({candidates[0].title}) scored {candidates[0].score}, below {args.min_score}.")
             elif candidates[0].confidence in ("exact", "close") or args.accept_weak:
                 choice = candidates[0]
             else:
@@ -163,7 +167,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
         set_match(item, result, naming)
         if result[7]:
             out(f"⚠ {item.path.name}: {result[7]}")
-        item.match_confidence = choice.confidence
+        item.match_confidence, item.match_score = choice.confidence, choice.score
         read_details(item, naming)
         matched.append(item)
     return matched
@@ -290,7 +294,7 @@ def command_match(args):
     if args.json:
         done = {id(item): (status, notes) for item, status, notes in results}
         print(json.dumps([{"file": str(item.path), "new_name": plan.target.name if plan else None, "target": str(plan.target) if plan else None,
-                           "error": error or None, "result": done.get(id(item), ("not applied", []))[0],
+                           "match_score": item.match_score, "error": error or None, "result": done.get(id(item), ("not applied", []))[0],
                            "warnings": done.get(id(item), ("", []))[1]} for item, plan, error in rows], ensure_ascii=False, indent=1))
     return 1 if failed or any(status == "failed" for _, status, _ in results) else 0
 
@@ -543,6 +547,13 @@ def command_undo(args):
     return 1 if problems else 0
 
 
+def score_value(text):
+    score = int(text) if text.strip().isdigit() else -1
+    if not 0 <= score <= 100:
+        raise argparse.ArgumentTypeError("give a whole number from 0 to 100")
+    return score
+
+
 def parser():
     main = argparse.ArgumentParser(prog="mediaflo-cli", description="Match, rename, and tag movies and TV episodes with MediaFlo's settings.")
     main.add_argument("--version", action="version", version=f"MediaFlo {__version__}")
@@ -555,6 +566,8 @@ def parser():
     match.add_argument("paths", nargs="+", help="files or folders; folders are searched with their subfolders")
     match.add_argument("--auto", action="store_true", help="take each file's top result instead of asking")
     match.add_argument("--accept-weak", action="store_true", help="with --auto, also take a top result whose title differs")
+    match.add_argument("--min-score", type=score_value, metavar="0-100",
+                       help="with --auto, take a top result only when its match score is at least this, whatever its title; see Settings → Automation")
     match.add_argument("--source", help="search only this source: tmdb, tvdb, tvmaze, or a metadata plugin's ID")
     match.add_argument("--dry-run", action="store_true", help="only show what would change")
     match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")

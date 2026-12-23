@@ -205,6 +205,7 @@ class Item:
     matched: bool = False
     match_signature: tuple | None = None
     match_confidence: str = ""
+    match_score: int = 0
     match_source: str = ""
     # The order a TV episode's season and episode numbers count in, from its source, such as a DVD order; "" for the
     # source's usual order. See the sources' episode_orders().
@@ -1091,6 +1092,9 @@ class Candidate:
     confidence: str
     inferred: tuple | None = None
     source: str = "tmdb"
+    # How sure MediaFlo is of the result, 0 to 100, and the reasons, as given by score_candidates().
+    score: int = 0
+    reasons: tuple = ()
 
     @property
     def title(self):
@@ -1129,6 +1133,54 @@ def find_candidates(client, item, match_by_title=False):
     candidates = [Candidate(result, match_confidence(item.query, result.get("title") or result.get("name") or ""), source=client.source)
                   for result in client.search(item.kind, item.query)]
     return sorted(candidates, key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
+
+
+def score_candidates(item, candidates, query=None):
+    """Give each result a score from 0 to 100 for how sure MediaFlo is that it is the file, with the reasons: how
+    close its title is to the name searched for, whether its year agrees with one in the file's name, whether another
+    result has the same title, and whether other sources agree. Returns the results in the same order."""
+    query = item.query if query is None else query
+    wanted, year = normalized_name(query), known_year(item)
+    titles = [normalized_name(candidate.title) for candidate in candidates]
+    scored = []
+    for position, (candidate, title) in enumerate(zip(candidates, titles)):
+        reasons = []
+        if candidate.inferred:
+            score = 85
+            reasons.append(("Episode found from its title", 85, ""))
+        else:
+            names = [title] + [normalized_name(candidate.result.get(key)) for key in ("original_title", "original_name")]
+            ratio = max((difflib.SequenceMatcher(None, wanted, name).ratio() for name in names if name and wanted), default=0)
+            score = 70 if ratio == 1 else round(ratio * 60)
+            reasons.append(("Title matches" if ratio == 1 else "Title is {v0}% alike", score, round(ratio * 100)))
+        if year and candidate.year:
+            points = 20 if candidate.year == year else -25
+            reasons.append(("Year matches" if points > 0 else "Year differs from {v0}", points, year))
+            score += points
+        same = [index for index, (other, other_title) in enumerate(zip(candidates, titles)) if index != position
+                and other_title == title and other.source == candidate.source]
+        if same and not (year and candidate.year == year and all(candidates[index].year != year for index in same)):
+            # The source's own first result for the title, usually the best known, is the likelier one.
+            if same[0] > position and not candidate.inferred and candidate.confidence != "weak":
+                reasons.append(("First of the results with this title", 5, ""))
+                score += 5
+            else:
+                reasons.append(("Another result has the same title", -15, ""))
+                score -= 15
+        elif not same and not candidate.inferred and candidate.confidence != "weak":
+            reasons.append(("No other result has this title", 10, ""))
+            score += 10
+        if any(other.source != candidate.source and other_title == title and (not candidate.year or other.year == candidate.year)
+               for other, other_title in zip(candidates, titles)):
+            reasons.append(("Another source agrees", 5, ""))
+            score += 5
+        scored.append(replace(candidate, score=max(0, min(100, score)), reasons=tuple(reasons)))
+    return scored
+
+
+def score_text(reasons, separator="\n"):
+    """The reasons for a score, as 'Title matches +70', one to a line unless another separator is given."""
+    return separator.join(f"{tr(text).format(v0=value)} {points:+d}" for text, points, value in reasons)
 
 
 def inferred_item(item, inferred):

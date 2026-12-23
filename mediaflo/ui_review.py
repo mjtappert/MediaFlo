@@ -643,10 +643,14 @@ class ReviewTabs:
         elif not item.matched:
             set_banner(self.match_banner, "muted", tr("Not matched yet"), tr("Use Match selected above, or change the search below."))
         elif item.match_confidence in LOW_CONFIDENCE or item.status.startswith("Check match"):
-            set_banner(self.match_banner, "orange", tr("Check this match"), tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(v0=source or tr("the source")))
+            set_banner(self.match_banner, "orange", tr("Check this match · score {v0}").format(v0=item.match_score) if item.match_score else tr("Check this match"),
+                       tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(v0=source or tr("the source")))
         else:
             confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
-            set_banner(self.match_banner, "ready", tr("Matched to {v0} · {v1}").format(v0=source or tr("the source"), v1=confidence))
+            headline = tr("Matched to {v0} · {v1}").format(v0=source or tr("the source"), v1=confidence)
+            if item.match_score:
+                headline = tr("{v0} · score {v1}").format(v0=headline, v1=item.match_score)
+            set_banner(self.match_banner, "ready", headline)
         if item.matched:
             values = item.values
             if item.kind == "tv":

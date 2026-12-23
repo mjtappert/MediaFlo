@@ -2542,3 +2542,26 @@ FRENCH.update({
     "The HEVC Main profile requires 8-bit output. Choose Main 10 or change bit depth.":
         "Le profil HEVC Main nécessite une sortie 8 bits. Choisissez Main 10 ou modifiez la profondeur de couleur.",
 })
+
+FRENCH.update({  # Match scores
+    "its top match scored {v0}, below the {v1} set in Settings": "sa meilleure correspondance a obtenu {v0}, sous le seuil de {v1} choisi dans les réglages",
+    "Apply matches": "Appliquer les correspondances",
+    "Each match is scored from 0 to 100 by how alike the titles are, whether the years agree, whether another result has the same title, and whether other sources agree. Matches below the score chosen are left for you to check.":
+        "Chaque correspondance reçoit un score de 0 à 100 selon la ressemblance des titres, l'accord des années, la présence d'un autre résultat au même titre et l'accord des autres sources. Les correspondances sous le score choisi vous sont laissées à vérifier.",
+    "{v0} and up": "{v0} et plus",
+    "{v0} · score {v1} of 100": "{v0} · score {v1} sur 100",
+    "{v0} · score {v1}": "{v0} · score {v1}",
+    "Check this match · score {v0}": "Vérifiez cette correspondance · score {v0}",
+    "Very sure (90 and up)": "Très sûr (90 et plus)",
+    "Sure (75 and up)": "Sûr (75 et plus)",
+    "Fairly sure (60 and up)": "Assez sûr (60 et plus)",
+    "Episode found from its title": "Épisode trouvé par son titre",
+    "Title matches": "Le titre correspond",
+    "Title is {v0}% alike": "Titre semblable à {v0} %",
+    "Year matches": "L'année correspond",
+    "Year differs from {v0}": "L'année diffère de {v0}",
+    "First of the results with this title": "Premier des résultats portant ce titre",
+    "Another result has the same title": "Un autre résultat porte le même titre",
+    "No other result has this title": "Aucun autre résultat ne porte ce titre",
+    "Another source agrees": "Une autre source concorde",
+})
