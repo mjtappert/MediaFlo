@@ -410,6 +410,17 @@ class PluginTests(unittest.TestCase):
                     self.assertIn("already exists", dialog.state["presetNotice"])
                 self.assertEqual(dialog.state["userPresets"], {"Small": options})
                 self.assertEqual(dialog.state["defaults"], {})
+                exported = root / "out.json"
+                with patch("mediaflo.transcode.pickers.save_file", return_value=str(exported)) as picker:
+                    self.assertFalse(dialog.exportUserPreset("Missing"))
+                    picker.assert_not_called()
+                    self.assertTrue(dialog.exportUserPreset("Small"))
+                self.assertEqual(json.loads(exported.read_text(encoding="utf-8")),
+                                 {"version": 1, "name": "Small", "encoding": options})
+                self.assertTrue(dialog.deleteUserPreset("Small"))
+                with patch("mediaflo.transcode.pickers.file", return_value=str(exported)):
+                    self.assertTrue(dialog.importUserPreset())
+                self.assertEqual(dialog.state["userPresets"], {"Small": options})
             finally:
                 dialog.close_for_shutdown()
                 dialog.deleteLater()

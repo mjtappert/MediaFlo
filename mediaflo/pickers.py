@@ -40,6 +40,17 @@ def file(title, directory="", filters=""):
     return chosen[0] if chosen else ""
 
 
+def save_file(title, path="", filters="", suffix=""):
+    """The path chosen to save to, or "" when the picker is cancelled. The picker asks before replacing a file."""
+    dialog = QFileDialog(None, title, path, filters)
+    dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+    dialog.setFileMode(QFileDialog.FileMode.AnyFile)
+    if suffix:
+        dialog.setDefaultSuffix(suffix)
+    chosen = dialog.selectedFiles() if _run(dialog) else []
+    return chosen[0] if chosen else ""
+
+
 def folder(title, directory=""):
     """The folder chosen, or "" when the picker is cancelled."""
     dialog = QFileDialog(None, title, directory)
