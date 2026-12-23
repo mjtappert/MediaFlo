@@ -2286,6 +2286,9 @@ FRENCH.update({
     "Choose a version 1 encoding preset with a name and encoding settings.":
         "Choisissez un préréglage d’encodage de version 1 contenant un nom et des paramètres d’encodage.",
     "Preset imported.": "Préréglage importé.",
+    "Export encoding preset": "Exporter un préréglage d’encodage",
+    "Could not save the preset file: {v0}": "Impossible d’enregistrer le fichier de préréglage : {v0}",
+    "Preset exported.": "Préréglage exporté.",
     "Unknown subtitle format": "Format de sous-titres inconnu",
     "MP4 cannot keep this subtitle track ({v0}). Choose MKV or exclude the track.":
         "MP4 ne peut pas conserver cette piste de sous-titres ({v0}). Choisissez MKV ou excluez la piste.",

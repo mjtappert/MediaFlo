@@ -1105,6 +1105,27 @@ class TranscoderDialog(QuickDialog):
         self.set_state(presetNotice=tr("Preset imported."))
         return True
 
+    @Slot(str, result=bool)
+    def exportUserPreset(self, name):
+        """Save a preset as a version 1 preset file, the format importUserPreset reads."""
+        presets = self.state["userPresets"]
+        if name not in presets:
+            self.set_state(presetNotice=tr("That preset no longer exists."))
+            return False
+        safe = "".join("_" if char in '<>:"/\\|?*' or not char.isprintable() else char for char in name).strip(" .")
+        path = pickers.save_file(tr("Export encoding preset"), str(Path.home() / f"{safe or 'preset'}.json"),
+                                 tr("JSON files (*.json)"), "json")
+        if not path:
+            return False
+        data = json.dumps({"version": 1, "name": name, "encoding": presets[name]}, indent=2, ensure_ascii=False) + "\n"
+        try:
+            Path(path).write_text(data, encoding="utf-8")
+        except OSError as error:
+            self.set_state(presetNotice=tr("Could not save the preset file: {v0}").format(v0=error))
+            return False
+        self.set_state(presetNotice=tr("Preset exported."))
+        return True
+
     def _watched(self, path):
         return watched_output(path, automation.options(self.settings),
                               self.settings.value("output/directory", "", type=str).strip())

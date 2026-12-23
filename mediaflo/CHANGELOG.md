@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.13.3
+
+- Plugins can export their saved configurations to disk.
+
 ## 1.13.2
 
 - Bug fixes and plugin improvements.
