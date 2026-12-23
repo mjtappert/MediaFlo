@@ -150,7 +150,7 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(states[listed.name][0], "listed")
         self.assertEqual(states[fresh.name][0], "settling")
         self.assertEqual(states[mystery.name][0], "set_aside")
-        self.assertRegex(states[mystery.name][1], r"^Set aside at \d\d:\d\d: skipped, the top result has a different title \(Something Else Entirely\)\.$")
+        self.assertRegex(states[mystery.name][1], r"^Set aside at \d\d:\d\d: skipped, the top result \(Something Else Entirely\) scored \d+, below 75\.$")
         self.assertEqual((result.waiting, result.set_aside, result.listed), (1, 2, 1))
         self.assertEqual(result.summary(), "Automation: 1 still being written, 2 set aside earlier, 1 in your list.")
 
@@ -266,11 +266,21 @@ class AutomationSettingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
             self.assertFalse(automation.options(settings).enabled)
-            chosen = automation.Options(enabled=True, folders=("/media/in", "/media/more"), interval=30, settle=2, similar_titles=True,
+            chosen = automation.Options(enabled=True, folders=("/media/in", "/media/more"), interval=30, settle=2, min_score=90,
                                         movies=False, tv=True, movie_collection="Main", tv_collection="Kids", list_left=False,
                                         movie_labels=("{quality}", "{plex_id}"), tv_labels=("[{codec}]",))
             automation.save_options(settings, chosen)
             self.assertEqual(automation.options(settings), chosen)
+
+    def test_the_old_similar_titles_switch_becomes_a_score(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            self.assertEqual(automation.options(settings).min_score, 75)
+            settings.setValue("automation/similar_titles", True)
+            self.assertEqual(automation.options(settings).min_score, 60)
+            automation.save_options(settings, automation.options(settings))
+            self.assertFalse(settings.contains("automation/similar_titles"))
+            self.assertEqual(automation.options(settings).min_score, 60)
 
     def test_a_watched_folder_can_be_typed_with_a_tilde(self):
         with tempfile.TemporaryDirectory() as folder:

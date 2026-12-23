@@ -47,6 +47,7 @@ Manifest fields:
 | `metadata` | No | Python adapter file that supplies titles, details, and artwork as a metadata source beside TMDB, TheTVDB, and TVmaze. MediaFlo 1.14.0 or later. See [Metadata sources](#metadata-sources). |
 | `menu` | No | Up to four extra entries for the plugin's header button, each `{"id", "text", "icon", "when"}`. `id` is lowercase letters, digits, and dashes; `text` is up to 40 characters; `icon` is an optional shared icon name; `when` is `""` (always) or `"uploadReady"` (while the plugin is the chosen upload target and its `target()` is ready). When an entry shows, the button gets a ▾ and opens a menu with **Open** and the entries. Choosing one opens the plugin's window and sets `transcoder.state.menuRequest` to `{id, serial}`; `serial` grows with each choice. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
+| `badge` | No | Short text, at most 12 characters, such as the plugin's name. The main window's file list shows it in the plugin's `color` beside each file the plugin made, with "Made by" and the plugin's name in its tooltip. The badge stays with the file when Apply renames or moves it. MediaFlo 1.14.1 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
 
 MediaFlo can install plugins from a public GitHub release or a ZIP archive.
@@ -126,12 +127,35 @@ depends on the selected FFmpeg build, encoder, and filters.
   folders to the main window's file list, as dropping them does; it returns
   false when none exist or MediaFlo is busy. These need MediaFlo 1.13.4 or
   later; check `typeof transcoder.addFiles === "function"` first.
+- `transcoder.setInputWatch({enabled, folder, minMinutes})` gives the plugin a
+  watch folder of its own, checked with each Automation look while Automation
+  is on. Each file or folder directly in it is taken once nothing in it has
+  changed for Automation's wait time: MediaFlo opens the plugin's window hidden
+  if it is closed, adds the videos at least `minMinutes` long to the queue (they
+  join a running encode), and sets `transcoder.state.watchedInputs` to
+  `{serial, paths, skipped}`. Watch `serial` to set up and start encoding the
+  new `paths`. Each item is taken once, and again only if it changes. It
+  returns `""` when saved, else the reason; a folder Automation watches, or the
+  save location, cannot be the watch folder. The saved watch is in
+  `transcoder.state.inputWatch`, and `transcoder.chooseFolder(title, start)`
+  picks a folder. These need MediaFlo 1.14.1 or later; check
+  `transcoder.state.watchesInputs` first.
+- Files the plugin's encodes finish get the plugin's `badge` in the main
+  window's file list. For files the plugin makes another way,
+  `transcoder.badgeFiles(paths)` marks them and returns how many it marked. It
+  needs a `badge` in `plugin.json` and MediaFlo 1.14.1 or later; check
+  `transcoder.state.badge` first.
 - `transcoder.notify(title, message, sound)` to request a desktop notification;
   notifications fall back to the app status line when the desktop has no
   notification-capable system tray.
 - `transcoder.state.pluginSettings` and
   `transcoder.savePluginSettings(options)` for plugin-specific persistent
   options.
+
+Put the plugin's own preferences, such as notifications and automation, in a
+**Settings** card opened from a gear button in the window's header, not on the
+main screen. Keep the main screen for the work itself: the queue, its
+destination, and the main action.
 
 Plugins may request notifications with a title, message, and optional chime.
 Keep notification text short and useful; `title` is limited to 100 characters

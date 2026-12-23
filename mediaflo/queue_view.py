@@ -7,10 +7,10 @@ from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QIte
 from PySide6.QtGui import QBrush, QColor
 
 from .i18n import tr
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, WELCOME_HTML, bolt_pixmap
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, WELCOME_HTML, bolt_pixmap
 from .shell import ScenePart
 
-ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip", "fastStartLevel", "artworkCount",
+ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip", "fastStartLevel", "pluginBadge", "pluginBadgeColor", "artworkCount",
          "subtitles", "subtitlesLevel", "subtitlesTip", "hasSubtitleInfo", "concern", "size", "sizeTip", "tint",
          "shown", "selected", "current")
 KEYS = {"status": 4, "name": 2, "subtitles": 3, "size": 5}
@@ -72,6 +72,7 @@ class QueueRows(QAbstractListModel):
         artwork_pill = name.data(PILL_ROLE) if name is not None else None
         subtitle_pill = subtitles.data(PILL_ROLE) if subtitles is not None else None
         concern = subtitles.data(Qt.ItemDataRole.UserRole) if subtitles is not None else None
+        plugin_badge = (name.data(PLUGIN_BADGE_ROLE) if name is not None else None) or ("", "", "")
         return {
             "status": status_pill[1] if status_pill else (status.text() if status is not None else ""),
             "statusLevel": status_pill[0] if status_pill else "muted",
@@ -81,6 +82,8 @@ class QueueRows(QAbstractListModel):
             "nameBold": bool(name is not None and name.font().bold()),
             "nameTip": "\n".join(filter(None, (name.text(), name.toolTip()))) if name is not None else "",
             "fastStartLevel": str(name.data(BADGE_ROLE) or "") if name is not None else "",
+            "pluginBadge": plugin_badge[0],
+            "pluginBadgeColor": plugin_badge[1],
             "artworkCount": artwork_pill[1] if artwork_pill else "",
             "subtitles": subtitle_pill[1] if subtitle_pill else (subtitles.text() if subtitles is not None else ""),
             "subtitlesLevel": subtitle_pill[0] if subtitle_pill else "muted",

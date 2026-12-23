@@ -34,6 +34,9 @@ DEFAULT_MOVIE_FOLDERS = "Movies/{collection}/{title} ({year})"
 DEFAULT_TV_FOLDERS = "TV Shows/{collection}/{series} ({year})/Season {season:02d}"
 DEFAULT_INTERVAL = 15
 DEFAULT_SETTLE = 5
+# The least score a match needs to be applied on its own, as Settings → Automation offers it.
+MIN_SCORES = ((90, "Very sure (90 and up)"), (75, "Sure (75 and up)"), (60, "Fairly sure (60 and up)"))
+DEFAULT_MIN_SCORE = 75
 
 
 @dataclass
@@ -42,7 +45,7 @@ class Options:
     folders: tuple = ()
     interval: int = DEFAULT_INTERVAL
     settle: int = DEFAULT_SETTLE
-    similar_titles: bool = False
+    min_score: int = DEFAULT_MIN_SCORE
     movies: bool = True
     tv: bool = True
     movie_collection: str = ""
@@ -58,7 +61,7 @@ def options(settings):
                    folders=tuple(watched_folder(line) for line in folders.splitlines() if line.strip()),
                    interval=max(1, settings.value("automation/interval", DEFAULT_INTERVAL, type=int)),
                    settle=max(0, settings.value("automation/settle", DEFAULT_SETTLE, type=int)),
-                   similar_titles=settings.value("automation/similar_titles", False, type=bool),
+                   min_score=settings.value("automation/min_score", legacy_min_score(settings), type=int),
                    movies=settings.value("automation/movies", True, type=bool),
                    tv=settings.value("automation/tv", True, type=bool),
                    movie_collection=settings.value("automation/movie_collection", "", type=str),
@@ -66,6 +69,11 @@ def options(settings):
                    list_left=settings.value("automation/list_left", True, type=bool),
                    movie_labels=tuple(parse_labels(settings.value("automation/movie_labels", "", type=str))),
                    tv_labels=tuple(parse_labels(settings.value("automation/tv_labels", "", type=str))))
+
+
+def legacy_min_score(settings):
+    """The score that stands for the switch earlier versions had: only the same title, or similar titles as well."""
+    return 60 if settings.value("automation/similar_titles", False, type=bool) else DEFAULT_MIN_SCORE
 
 
 def watched_folder(text):
@@ -78,7 +86,8 @@ def save_options(settings, chosen):
     settings.setValue("automation/folders", "\n".join(chosen.folders))
     settings.setValue("automation/interval", chosen.interval)
     settings.setValue("automation/settle", chosen.settle)
-    settings.setValue("automation/similar_titles", chosen.similar_titles)
+    settings.setValue("automation/min_score", chosen.min_score)
+    settings.remove("automation/similar_titles")
     settings.setValue("automation/movies", chosen.movies)
     settings.setValue("automation/tv", chosen.tv)
     settings.setValue("automation/movie_collection", chosen.movie_collection)
@@ -333,18 +342,18 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         out(text)
         # match_items reports skipped files as "✗ name: why" or "? name: why"; keep the reason for the list.
         name, _, why = text[2:].partition(": ")
-        # The command line's advice means nothing here, where similar titles are a choice in Settings.
-        notes[name] = why.replace(" Use --accept-weak to take it.", "")
+        notes[name] = why
 
-    arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, json=False, episode_order=None, sidecar=False,
-                                here=False, replace=False)
+    # The score chosen in Settings decides which top results are taken, whatever their titles.
+    arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, min_score=chosen.min_score, json=False,
+                                episode_order=None, sidecar=False, here=False, replace=False)
     matched = match_items(items, settings, arguments, note, starting=lambda item: report(item.path, "matching"))
     confident = []
     for item in matched:
-        if item.match_confidence == "exact" or (chosen.similar_titles and item.match_confidence == "close"):
+        if item.match_score >= chosen.min_score:
             confident.append(item)
         else:
-            notes[item.path.name] = tr("its top match has a similar title, not the same one")
+            notes[item.path.name] = tr("its top match scored {v0}, below the {v1} set in Settings").format(v0=item.match_score, v1=chosen.min_score)
     matched_ids = {id(item) for item in confident}
     for item in items:
         if id(item) not in matched_ids:

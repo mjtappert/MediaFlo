@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, Q
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from mediaflo import __version__, appsettings, plugin_upload, tray, ui_review
+from mediaflo import __version__, appsettings, plugin_badges, plugin_upload, tray, ui_review
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -28,6 +28,7 @@ from mediaflo.history import History, Retention
 from mediaflo.properties import media_details
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.library import LazyIndex
+from mediaflo.plugins import Plugin
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
 
@@ -206,6 +207,37 @@ class QueueLayoutTests(unittest.TestCase):
                     self.assertCountEqual([bolt.property("source").fileName() for bolt in bolts], ["ready", "rename", "orange"])
                     self.assertTrue(all(bolt.property("sourceSize").width() >= 20 for bolt in bolts))
                     self.assertEqual([badge.property("label") for badge in visible_items(root, "plannedArtworkCount")], ["+2 images"])
+
+    def test_plugin_badge_marks_the_files_a_plugin_made(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            settings = QSettings(str(folder / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            made, other = folder / "Encoded.mp4", folder / "Other.mp4"
+            made.touch()
+            other.touch()
+            records = folder / "badges.json"
+            plugin_badges.mark([str(made)], "encoder", records)
+            window.plugins = [Plugin("Encoder", folder / "Main.qml", "encoder", color="#1fb85a", badge="ENC")]
+            window.items = [Item(path, filename=path.name, media={}) for path in (made, other)]
+            window.show()
+            with patch("mediaflo.plugin_badges.store_file", return_value=records):
+                window.refresh()
+            window.queue_view.rows.flush()
+            rows = window.queue_view.rows.rows
+            self.assertEqual([(row["pluginBadge"], row["pluginBadgeColor"]) for row in rows], [("ENC", "#1fb85a"), ("", "")])
+            self.assertIn("Made by Encoder", rows[0]["nameTip"])
+            QTest.qWait(50)
+            def visible_badges(parent):
+                for child in parent.childItems():
+                    if child.isVisible():
+                        if child.objectName() == "pluginBadge":
+                            yield child
+                        yield from visible_badges(child)
+
+            self.assertEqual(len(list(visible_badges(window.queue_view.root))), 1)
 
     def test_queue_layout_persists_after_reopening(self):
         with tempfile.TemporaryDirectory() as directory:

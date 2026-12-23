@@ -115,6 +115,16 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("skipped, the top result has a different title", output)
         self.assertEqual(code, 1)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+    def test_min_score_takes_a_result_by_its_score_not_its_title(self):
+        make_video(self.folder / "dune.mp4")
+        self.start(self.tmdb())
+        code, output = self.run_cli("match", self.folder, "--auto", "--here", "--min-score", "90")
+        self.assertIn("skipped, the top result (Dune) scored 80, below 90.", output)
+        code, output = self.run_cli("match", self.folder, "--auto", "--here", "--min-score", "80")
+        self.assertNotIn("skipped", output)
+        self.assertIn("Use --yes to apply", output)
+
     def test_rename_numbers_subtitles_together_and_needs_yes_without_a_terminal(self):
         disc = "DISC_3"
         for name in (f"{disc}.Title201_eng_4608.srt", f"{disc}.Title201_fra_4608.srt"):

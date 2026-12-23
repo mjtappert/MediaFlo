@@ -16,7 +16,7 @@ from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
-from .core import (CONFIDENCE_ORDER, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
+from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
 from .artwork import ART, DEFAULT_NAMING, NAMING, kind_name, name_template_error, naming_title
@@ -1629,8 +1629,14 @@ class SettingsDialog(QDialog):
         self.automation_movies = Switch(tr("Movies"), chosen.movies)
         self.automation_tv = Switch(tr("TV episodes"), chosen.tv)
         rules.add_row(tr("Kinds"), self.automation_movies, self.automation_tv)
-        self.automation_similar = Switch(tr("Also when the top match's title is only similar to the file's"), chosen.similar_titles)
-        rules.add_row(tr("Matches"), self.automation_similar, note=tr("Off, only a match with the same title is applied; others are left for you to check."))
+        self.automation_min_score = Choice()
+        for score, words in automation.MIN_SCORES:
+            self.automation_min_score.addItem(tr(words), score)
+        if self.automation_min_score.findData(chosen.min_score) < 0:
+            self.automation_min_score.addItem(tr("{v0} and up").format(v0=chosen.min_score), chosen.min_score)
+        self.automation_min_score.setCurrentIndex(self.automation_min_score.findData(chosen.min_score))
+        rules.add_row(tr("Apply matches"), self.automation_min_score,
+                      note=tr("Each match is scored from 0 to 100 by how alike the titles are, whether the years agree, whether another result has the same title, and whether other sources agree. Matches below the score chosen are left for you to check."))
         collections = layout.collections
         self.automation_movie_collection = Choice()
         self.automation_tv_collection = Choice()
@@ -2201,7 +2207,7 @@ class SettingsDialog(QDialog):
             enabled=self.automation_enabled.isChecked(),
             folders=tuple(line.strip() for line in self.automation_folders.toPlainText().splitlines() if line.strip()),
             interval=self.automation_interval.value(), settle=self.automation_settle.value(),
-            similar_titles=self.automation_similar.isChecked(), movies=self.automation_movies.isChecked(), tv=self.automation_tv.isChecked(),
+            min_score=self.automation_min_score.currentData(), movies=self.automation_movies.isChecked(), tv=self.automation_tv.isChecked(),
             movie_collection=self.automation_movie_collection.currentData() or "", tv_collection=self.automation_tv_collection.currentData() or "",
             list_left=self.automation_list_left.isChecked(),
             movie_labels=tuple(parse_labels(self.automation_movie_labels.toPlainText())),
@@ -2457,6 +2463,19 @@ def confidence_reason(confidence):
     return tr(CONFIDENCE_REASONS[confidence])
 
 
+def candidate_level(candidate):
+    """The colour a result is shown in: by its score, green from 75, orange from 60, and red below; by how alike the
+    titles are for a result that was not scored."""
+    if not candidate.reasons:
+        return CONFIDENCE_LEVELS[candidate.confidence]
+    return "ready" if candidate.score >= 75 else "orange" if candidate.score >= 60 else "red"
+
+
+def with_score(words, candidate):
+    """Words about a result followed by its score, as Exact · 92, or alone for a result that was not scored."""
+    return tr("{v0} · {v1}").format(v0=words, v1=candidate.score) if candidate.reasons else words
+
+
 class MatchReviewDialog(QuickDialog):
     """Pick a match for each file from every available source; nothing is downloaded until the choices are accepted.
     The files, results, and the chosen result's details are drawn by MatchReview.qml; `current_row` is the file shown."""
@@ -2530,7 +2549,7 @@ class MatchReviewDialog(QuickDialog):
         choice = self.choices[row]
         if choice is not None:
             detail = tr("→ {v0} ({v1}) · {v2}").format(v0=choice.title, v1=choice.year or tr("year unknown"), v2=SOURCE_NAMES[choice.source])
-            level, pill = CONFIDENCE_LEVELS[choice.confidence], tr(CONFIDENCE_SHORT[choice.confidence])
+            level, pill = candidate_level(choice), with_score(tr(CONFIDENCE_SHORT[choice.confidence]), choice)
         else:
             detail, level, pill = tr("Left unchanged") if candidates else tr("No result · left unchanged"), "muted", tr("None")
         self.file_rows.update(row, detail=detail, level=level, pill=pill, tip=self.file_label(row))
@@ -2553,7 +2572,7 @@ class MatchReviewDialog(QuickDialog):
                 rows.append({"title": tr("{v0} · {v1}").format(v0=candidate.title, v1=candidate.year or tr("year unknown")),
                              "detail": f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}",
                              "overview": " ".join((candidate.result.get("overview") or "").split()),
-                             "level": CONFIDENCE_LEVELS[candidate.confidence], "pill": confidence_label(candidate.confidence),
+                             "level": candidate_level(candidate), "pill": with_score(confidence_label(candidate.confidence), candidate),
                              "poster": self.poster_urls.get(key, ""), "leave": False})
                 self.result_keys.append(key)
                 if key and key not in self.poster_urls:
@@ -2574,8 +2593,10 @@ class MatchReviewDialog(QuickDialog):
     def episode_note(candidate):
         if candidate.inferred:
             _, _, season, episode = candidate.inferred
-            return tr("Episode S{v0:02d}E{v1:02d} was found from the title.").format(v0=season, v1=episode)
-        return confidence_reason(candidate.confidence)
+            note = tr("Episode S{v0:02d}E{v1:02d} was found from the title.").format(v0=season, v1=episode)
+        else:
+            note = confidence_reason(candidate.confidence)
+        return note + "\n" + score_text(candidate.reasons, " · ") if candidate.reasons else note
 
     @Slot(int)
     def choose(self, index):
@@ -2611,8 +2632,9 @@ class MatchReviewDialog(QuickDialog):
         key = (choice.source, poster) if poster else None
         self.set_state(detailTitle=choice.title, detailMeta=tr("{v0} · {v1} {v2}").format(v0=choice.year or tr("Year unknown"), v1=SOURCE_NAMES[choice.source], v2=choice.result.get('id')),
                        sourceName=name, sourceUrl=url, sourceTip=tr("Open on {v0}").format(v0=name) + (f"\n{url}" if url else ""),
-                       logoLight=logos[0], logoDark=logos[1], bannerLevel="ready" if choice.inferred else CONFIDENCE_LEVELS[choice.confidence],
-                       bannerHeadline=confidence_label(choice.confidence), bannerDetails=self.episode_note(choice),
+                       logoLight=logos[0], logoDark=logos[1], bannerLevel=candidate_level(choice) if choice.reasons or not choice.inferred else "ready",
+                       bannerHeadline=tr("{v0} · score {v1} of 100").format(v0=confidence_label(choice.confidence), v1=choice.score)
+                       if choice.reasons else confidence_label(choice.confidence), bannerDetails=self.episode_note(choice),
                        overview=choice.result.get("overview") or tr("No overview available."), poster=self.poster_urls.get(key, ""),
                        posterText=tr("Loading poster…") if key else tr("No poster"))
         self.show_orders_for(row)
@@ -2662,7 +2684,7 @@ class MatchReviewDialog(QuickDialog):
             except Exception as error:
                 errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[source], v1=client.redact(error)))
         found.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], pair[0]))
-        return row, [candidate for _, candidate in found], "; ".join(errors)
+        return row, score_candidates(self.rows[row][0], [candidate for _, candidate in found], query), "; ".join(errors)
 
     @Slot(object)
     def search_finished(self, result):

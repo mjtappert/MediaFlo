@@ -20,6 +20,37 @@ class MatchConfidenceTests(unittest.TestCase):
         self.assertEqual(match_confidence("", "Dune"), "weak")
 
 
+class MatchScoreTests(unittest.TestCase):
+    def scores(self, path, query, results):
+        from mediaflo.core import score_candidates
+
+        item = Item(path=Path(path), query=query)
+        candidates = [Candidate(result, match_confidence(query, result["title"]), source=source) for source, result in results]
+        return [(candidate.score, [reason[0] for reason in candidate.reasons]) for candidate in score_candidates(item, candidates)]
+
+    def test_the_year_in_the_name_raises_the_result_from_that_year_and_lowers_the_other(self):
+        scores = self.scores("/tmp/none/Heat (1995).mp4", "Heat", [("tmdb", {"title": "Heat", "release_date": "1995-12-15"}),
+                                                                    ("tmdb", {"title": "Heat", "release_date": "1986-03-14"})])
+        self.assertEqual(scores[0], (90, ["Title matches", "Year matches"]))
+        self.assertEqual(scores[1][0], 30)
+
+    def test_the_same_title_twice_without_a_year_is_less_sure_than_one_alone_and_the_first_is_likelier(self):
+        alone = self.scores("/tmp/none/Heat.mp4", "Heat", [("tmdb", {"title": "Heat", "release_date": "1995-12-15"})])
+        twice = self.scores("/tmp/none/Heat.mp4", "Heat", [("tmdb", {"title": "Heat", "release_date": "1995-12-15"}),
+                                                          ("tmdb", {"title": "Heat", "release_date": "1986-03-14"})])
+        self.assertEqual(alone[0][0], 80)
+        self.assertEqual(twice[0], (75, ["Title matches", "First of the results with this title"]))
+        self.assertEqual(twice[1], (55, ["Title matches", "Another result has the same title"]))
+
+    def test_another_source_agreeing_adds_to_the_score_and_a_different_title_scores_low(self):
+        scores = self.scores("/tmp/none/Heat.mp4", "Heat", [("tmdb", {"title": "Heat", "release_date": "1995-12-15"}),
+                                                           ("tvdb", {"title": "Heat", "release_date": "1995-12-15"}),
+                                                           ("tmdb", {"title": "The Heat", "release_date": "2013-06-28"})])
+        self.assertEqual(scores[0][0], 85)
+        self.assertIn("Another source agrees", scores[0][1])
+        self.assertLess(scores[2][0], 60)
+
+
 class FindCandidatesTests(unittest.TestCase):
     def test_candidates_are_ordered_by_title_confidence(self):
         item = Item(path=Path("/tmp/none/Dune.mp4"), query="Dune", filename="Dune.mp4")

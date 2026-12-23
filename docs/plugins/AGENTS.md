@@ -93,6 +93,15 @@ An optional `stage` string, `"alpha"` or `"beta"`, marks a plugin that is early
 in development. MediaFlo shows a small ALPHA or BETA badge beside its name in
 **Settings → Plugins**. Leave it out once the plugin is stable. The plugin may
 show the same badge in its own window header.
+An optional `badge` string, at most 12 characters such as the plugin's name,
+marks the files the plugin makes in MediaFlo's file list (MediaFlo 1.14.1 and
+later). It is drawn in the plugin's `color`, with "Made by" and the plugin's
+name in its tooltip, and follows the file when Apply renames or moves it.
+Outputs the plugin's encodes finish are marked automatically; mark other files
+the plugin writes with `badgeFiles(paths)`, which needs the manifest `badge`
+(`state.badge` is the badge, or `""`). Add a badge when users benefit from
+knowing where a file came from, such as files a plugin made without anyone
+adding them.
 An optional `updates` string names a public GitHub repository as
 `"owner/name"`. When MediaFlo checks for its own updates, it also reads that
 repository's latest release and offers it when the release tag, such as
@@ -415,6 +424,10 @@ semantics over manually drawn controls.
   `MediaProgressBar` from `MediaFlo.PluginControls 1.0`, not a stock Qt
   `ProgressBar`. Set its range and value for known progress, use `indeterminate`
   only when the total is unknown, and provide an accessible name.
+- Put plugin preferences that are not part of an encode, such as
+  notifications and automation, in a **Settings** card opened from a header
+  button with the `settings` (gear) icon. Do not spend main-screen space on
+  them, and do not use the gear for anything else, such as presets.
 - Label settings **Entire queue** or **Selected file** next to the controls.
   Make inherited options explicit (for example **Use queue codec**) and say
   what the save-defaults action does not save. Do not copy track selections
@@ -520,6 +533,21 @@ characters and the message to 500. Notifications use the system tray when the
 desktop supports it, otherwise the host shows the text in MediaFlo's status
 line. The optional `sound` argument requests the platform alert sound; system
 notification preferences may override it.
+
+On MediaFlo 1.14.1 and later (`state.watchesInputs`), a plugin can watch a
+folder of its own with Automation. Save it with
+`setInputWatch({enabled, folder, minMinutes})`, which returns `""` or the
+reason it was refused. A folder Automation watches, or the save location,
+cannot be used. `chooseFolder(title, start)` picks one, and the saved watch is
+in `state.inputWatch`. With each Automation look, MediaFlo takes each file or
+folder directly in the watch folder once nothing in it has changed for
+Automation's wait time. It opens the plugin's window hidden if needed and adds
+the videos at least `minMinutes` long to the queue. Then it bumps
+`state.watchedInputs` to `{serial, paths, skipped}`. React to a new `serial`
+by setting up `paths` and starting the queue when idle; while encoding, they
+join the running batch. Give the user their own switch for this in the
+plugin's Settings card, and say that MediaFlo Automation must be on
+(`automationFolder()` returns `""` when it is off).
 
 Audio encoders in `start()` and `setAudioTrack()` use the IDs `aac`, `eac3`, `flac`,
 `alac`, `pcm_s16le`, `pcm_s24le`, `opus`, and `mp3`. Use `copy` for

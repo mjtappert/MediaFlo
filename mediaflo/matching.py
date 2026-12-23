@@ -1,6 +1,6 @@
 """Searching every source for a file and using the result chosen for it, shared by the window and the command line."""
 
-from .core import CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename
+from .core import CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename, score_candidates
 from .i18n import tr
 from .providers import make_client
 
@@ -51,7 +51,7 @@ def gather_candidates(clients, item, match_by_title=False):
     # taken for the 2018 remake.
     year = known_year(item)
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], bool(year) and pair[1].year != year, pair[0]))
-    ordered = [candidate for _, candidate in candidates]
+    ordered = score_candidates(item, [candidate for _, candidate in candidates])
     return item, ordered, "" if ordered else "; ".join(errors)
 
 
