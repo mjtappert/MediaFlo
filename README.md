@@ -49,7 +49,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 **Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
-[![Settings → Plugins with the plugin folder, Install a plugin from GitHub or a .zip file, and Installed plugins with repositories, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins with logos, a BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
 - **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open, close and reopen it to use the new version.
