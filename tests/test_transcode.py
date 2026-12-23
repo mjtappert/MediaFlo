@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,8 +24,10 @@ from mediaflo.icons import ICONS
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
 from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
-from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, disc_chapters, encode_args, grab_previews,
-                                output_filename, parse_chapter_text, scan_inputs, select_encoder, video_depth, watched_output)
+from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, crop_detector, disc_chapters, encode_args,
+                                encoding_depth, grab_previews, output_filename, parse_advanced_options,
+                                parse_chapter_text, scan_inputs, select_encoder, video_depth, video_filters,
+                                watched_output)
 from mediaflo.workers import TaskControl, WorkerSignals
 
 
@@ -1039,6 +1041,156 @@ class PluginTests(unittest.TestCase):
                 parse_chapter_text(text.replace("00:01:23.456", bad_time), [], 120)
 
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_picture_options_build_the_filter_chain_in_order_and_defaults_keep_the_old_scale(self):
+        row = dict(path="input.mkv", video={"index": 0}, audio=[], autoCrop=[60, 60, 0, 0])
+        self.assertEqual(video_filters(row, Encoding("mkv", "h264", 22, 720, "copy", False, "software")),
+                         "scale=-2:trunc(min(ih\\,720)/2)*2")
+        encoding = Encoding("mkv", "h264", 22, 720, "copy", False, "software", crop="auto", detelecine=True,
+                            deinterlace="interlaced", denoise="light", denoise_method="nlmeans", rotate=270,
+                            max_width=1280, scaler="lanczos", anamorphic="none", grayscale=True)
+        chain = video_filters(row, encoding).split(",")
+        names = [part.split("=")[0] for part in chain if "=" in part or part in ("pullup", "hflip")]
+        self.assertEqual(names[:5], ["pullup", "bwdif", "crop", "nlmeans", "transpose"])
+        self.assertEqual(chain[2], "crop=iw-0:ih-120:0:60")
+        self.assertIn("deint=interlaced", chain[1])
+        self.assertIn("min(iw\\,1280)", video_filters(row, encoding))
+        self.assertTrue(chain[-1] == "hue=s=0" and "flags=lanczos" in chain[-2])
+        with self.assertRaises(ValueError):
+            video_filters(dict(row, autoCrop=[0, 0, 300, 300], video={"index": 0, "width": 620, "height": 480}),
+                          encoding)
+        for invalid in (dict(crop_top=3), dict(max_width=10), dict(rate_control="bitrate"), dict(two_pass=True),
+                        dict(audio_passthrough=["ac3"]), dict(audio_gain=21), dict(denoise="extreme")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                Encoding("mkv", "h264", 22, 0, "copy", False, "software", crop="custom", **invalid)
+
+    def test_bitrate_and_two_pass_reach_each_encoder_and_pass_one_only_analyses_video(self):
+        row = dict(path="input.mkv", video={"index": 0},
+                   audio=[{"index": 1, "codec_name": "aac", "channels": 2}], chapters=[])
+        base = Encoding("mkv", "h264", 22, 0, "copy", False, "software", rate_control="bitrate", video_bitrate=2500,
+                        two_pass=True)
+        first = encode_args(row, "output.part", base, "libx264", "yuv420p", 1, "/tmp/log")
+        self.assertEqual(first[first.index("-b:v") + 1], "2500k")
+        self.assertEqual(first[first.index("-pass") + 1], "1")
+        self.assertEqual(first[first.index("-passlogfile") + 1], "/tmp/log")
+        self.assertEqual(first[first.index("-map_chapters") + 1], "-1")
+        self.assertEqual(first[-5:], ["-an", "-sn", "-f", "null", os.devnull])
+        self.assertNotIn("-c:a", first)
+        second = encode_args(row, "output.part", base, "libx264", "yuv420p", 2, "/tmp/log")
+        self.assertEqual(second[second.index("-pass") + 1], "2")
+        self.assertEqual(second[-1], "output.part")
+        hevc = replace(base, codec="hevc", level="4.1")
+        args = encode_args(row, "output.part", hevc, "libx265", "yuv420p", 2, "/tmp/log")
+        self.assertEqual(args[args.index("-x265-params") + 1], "level-idc=4.1:pass=2:stats=/tmp/log.log")
+        self.assertNotIn("-pass", args)
+        nvidia = replace(base, backend="nvidia")
+        args = encode_args(row, "output.part", nvidia, "h264_nvenc", "yuv420p")
+        self.assertEqual(args[args.index("-multipass") + 1], "fullres")
+        self.assertNotIn("-cq", args)
+        with self.assertRaises(ValueError):
+            select_encoder("h264", "intel", two_pass=True)
+
+    def test_profiles_advanced_options_and_hdr_metadata_are_applied_to_the_encode_plan(self):
+        row = dict(path="input.mkv", video={"index": 0, "pix_fmt": "yuv420p10le",
+                                             "color_primaries": "bt2020", "color_transfer": "smpte2084",
+                                             "color_space": "bt2020nc"}, audio=[], chapters=[])
+        h264 = Encoding("mkv", "h264", 22, 0, "copy", False, "software", profile="high",
+                        advanced_options="aq-mode=2:psy-rd=1.0")
+        args = encode_args(row, "output.part", h264, "libx264", "yuv420p")
+        self.assertEqual(args[args.index("-profile:v") + 1], "high")
+        self.assertEqual(args[args.index("-x264-params") + 1], "aq-mode=2:psy-rd=1.0")
+        self.assertIn("-map_metadata:s:v:0", args)
+        self.assertEqual(args[args.index("-map_metadata:s:v:0") + 1], "0:s:v:0")
+        self.assertEqual([args[args.index(option) + 1] for option in
+                          ("-color_primaries", "-color_trc", "-colorspace")],
+                         ["bt2020", "smpte2084", "bt2020nc"])
+
+        hevc = replace(h264, codec="hevc", profile="main10", advanced_options="aq-mode=3", level="4.1",
+                       rate_control="bitrate", video_bitrate=2500, two_pass=True)
+        self.assertEqual(encoding_depth(hevc, row["video"]), 10)
+        args = encode_args(row, "output.part", hevc, "libx265", "yuv420p10le", 2, "/tmp/log")
+        self.assertEqual(args[args.index("-profile:v") + 1], "main10")
+        self.assertEqual(args.count("-x265-params"), 1)
+        self.assertEqual(args[args.index("-x265-params") + 1],
+                         "aq-mode=3:level-idc=4.1:pass=2:stats=/tmp/log.log")
+
+        with self.assertRaisesRegex(ValueError, "unique key=value"):
+            parse_advanced_options("h264", "software", "aq-mode=2:aq-mode=3")
+        for options in ("profile=high", "stats=/tmp/file", "nope", "aq-mode=2\n-pix_fmt=yuv420p"):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                parse_advanced_options("h264", "software", options)
+        with self.assertRaisesRegex(ValueError, "8-bit output"):
+            encoding_depth(h264, row["video"])
+        with self.assertRaisesRegex(ValueError, "software encoder"):
+            Encoding("mkv", "h264", 22, 0, "copy", False, "nvidia", profile="high10")
+        with self.assertRaisesRegex(ValueError, "HEVC"):
+            Encoding("mkv", "h264", 22, 0, "copy", False, "software", profile="main10")
+
+    def test_passthrough_falls_back_per_track_and_gain_and_drc_skip_copied_audio(self):
+        row = dict(path="input.mkv", video={"index": 0}, chapters=[],
+                   audio=[{"index": 1, "codec_name": "ac3", "channels": 6},
+                          {"index": 2, "codec_name": "aac", "channels": 2}])
+        encoding = Encoding("mkv", "h264", 22, 0, "copy", False, "software", audio_passthrough=["ac3"],
+                            audio_fallback="opus", audio_gain=4, audio_drc="medium")
+        args = encode_args(row, "output.part", encoding, "libx264", "yuv420p")
+        self.assertNotIn("-c:a", args)
+        self.assertEqual(args[args.index("-c:a:0") + 1], "copy")
+        self.assertEqual(args[args.index("-c:a:1") + 1], "libopus")
+        self.assertNotIn("-filter:a:0", args)
+        self.assertTrue(args[args.index("-filter:a:1") + 1].startswith("acompressor="))
+        self.assertTrue(args[args.index("-filter:a:1") + 1].endswith(",volume=4dB"))
+
+    @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
+    def test_start_encoding_crops_black_bars_and_makes_two_passes_from_plugin_options(self):
+        try:
+            crop_detector()
+            select_encoder("h264", "software", two_pass=True)
+        except ValueError as error:
+            self.skipTest(str(error))
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, watched, library = root / "Letterboxed.mkv", root / "Inbox", root / "Library"
+            watched.mkdir()
+            library.mkdir()
+            entry = root / "Example.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            settings.setValue("output/directory", str(library))
+            automation.save_options(settings, automation.Options(enabled=True, folders=(str(watched),)))
+            subprocess.run([ffmpeg_executable(), "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=size=160x96:rate=10,pad=160:128:0:16:black", "-t", "2", "-c:v", "ffv1",
+                            str(source)], check=True, capture_output=True, timeout=30)
+            dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+            try:
+                self.assertTrue(dialog.state["pictureFilters"])
+                dialog._scan([str(source)])
+                for _ in range(300):
+                    if not dialog.state["busy"]:
+                        break
+                    QTest.qWait(20)
+                dialog.startEncoding({"container": "mkv", "codec": "h264", "quality": 22.0, "max_height": 0,
+                                      "audio": "copy", "subtitles": False, "backend": "software", "bogus": 1}, {})
+                self.assertEqual(dialog.state["statusLevel"], "error")
+                dialog.startEncoding({"container": "mkv", "codec": "h264", "quality": 22.0, "max_height": 0.0,
+                                      "audio": "copy", "subtitles": False, "backend": "software", "crop": "auto",
+                                      "rate_control": "bitrate", "video_bitrate": 300.0, "two_pass": True,
+                                      "profile": "high", "advanced_options": "aq-mode=1"}, {})
+                for _ in range(1500):
+                    if not dialog.state["busy"]:
+                        break
+                    QTest.qWait(20)
+                output = watched / source.name
+                self.assertTrue(output.is_file(), dialog.state["status"])
+                stream = probe_media(output)["streams"][0]
+                self.assertEqual((stream["width"], stream["height"]), (160, 96))
+                self.assertEqual(stream["profile"], "High")
+                self.assertEqual([path.name for path in watched.iterdir()], [source.name])
+            finally:
+                dialog.cancel()
+                dialog.process.waitForFinished(3000)
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_pause_resume_and_stop_preserve_completed_outputs_and_pending_sources(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:
