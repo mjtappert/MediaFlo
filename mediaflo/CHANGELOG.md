@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.14.2
+
+- **Plugins as apps.** A plugin made to work on its own, such as Courier, can be added to your app launcher (the app menu on Linux, the Start menu on Windows) with its own name and icon. Opening it there shows only the plugin's window, with MediaFlo waiting in the system tray; closing the window leaves MediaFlo running there. MediaFlo offers this the first time such a plugin opens, and Settings → Plugins has an Add as app button beside it.
+- Only one MediaFlo runs at a time. Starting it again, from the app launcher or a plugin's app entry, brings the running MediaFlo forward or opens the plugin, instead of starting a second copy.
+- The status line no longer grows a row for each task or the file writes, which pushed the window's contents up. The task's progress, Cancel, and the file writes now sit in the status line as compact pills, beside plugins' work and automation.
+- Plugins can say how far along their background work is. The status line shows a real progress bar for it, along with details such as transfer speed, and the taskbar shows the same progress.
+- On Windows, each plugin window has its own taskbar button with its own progress, and taskbar progress is more reliable.
+
 ## 1.14.1
 
 - **Match scores.** Each result is scored from 0 to 100 for how sure MediaFlo is of it: how alike the titles are, whether the year agrees with the file's name or its show's folder, whether another result has the same title, and whether another source found it too. The Match window shows each result's score, coloured green, orange, or red, and lists the reasons for the one chosen; the Match tab shows the score of each matched file.

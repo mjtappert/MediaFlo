@@ -19,6 +19,8 @@ TARGET_SETTING = "plugins/uploadTarget"
 _MEMORY = {}
 # What each upload plugin is doing in the background, by identifier: (name, text), set with UploadHost.activity().
 _ACTIVITY = {}
+# How far along that work is, from 0 to 1, by identifier, for plugins that say.
+_PROGRESS = {}
 
 
 class ActivityHub(QObject):
@@ -40,6 +42,19 @@ def activity_hub():
 def background_activity():
     """{identifier: (plugin name, what it is doing)} for each plugin working in the background now."""
     return dict(_ACTIVITY)
+
+
+def background_progress():
+    """{identifier: fraction from 0 to 1} for the background work whose plugin said how far along it is."""
+    return dict(_PROGRESS)
+
+
+def progress_fraction(value):
+    """A plugin's progress as a fraction from 0 to 1, rounded to a thousandth, or None when it is not a number from 0
+    to 1, which means not known."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        return None
+    return round(float(value), 3)
 
 
 def load_upload(plugin):
@@ -185,16 +200,23 @@ class UploadHost:
         threads. False for a one-off run, such as automation from the command line."""
         return self._background
 
-    def activity(self, text):
-        """What the plugin is doing in the background, such as "Uploading 3 files", or "" when it is done. Safe from any
-        thread. While set, the plugin's button shows it is working and quitting MediaFlo asks first."""
+    def activity(self, text, progress=None):
+        """What the plugin is doing in the background, such as "Uploading 3 files · 42 MB/s", or "" when it is done,
+        and how far along it is, from 0 to 1, or None when not known. Safe from any thread. While set, the plugin's
+        button shows it is working, MediaFlo's status line and taskbar button show its progress, and quitting MediaFlo
+        asks first."""
         text = text.strip()[:200] if isinstance(text, str) else ""
-        if (_ACTIVITY.get(self.identifier) or ("", ""))[1] == text:
+        progress = progress_fraction(progress) if text else None
+        if (_ACTIVITY.get(self.identifier) or ("", ""))[1] == text and _PROGRESS.get(self.identifier) == progress:
             return
         if text:
             _ACTIVITY[self.identifier] = (self.name, text)
         else:
             _ACTIVITY.pop(self.identifier, None)
+        if progress is None:
+            _PROGRESS.pop(self.identifier, None)
+        else:
+            _PROGRESS[self.identifier] = progress
         if _HUB:
             _HUB[0].changed.emit()
 

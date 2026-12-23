@@ -23,6 +23,8 @@ def _gear():
 
 DRAWINGS = {
     "add": '<path d="M8 3v10M3 8h10"/>',
+    "apps": '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/>'
+            '<rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
     "audio": '<path d="M2.75 6.25h2l3.25-2.75v9l-3.25-2.75h-2z"/><path d="M10.5 6.25a2.5 2.5 0 0 1 0 3.5"/>'
              '<path d="M12.25 4.5a5 5 0 0 1 0 7"/>',
     "bolt": '<path d="M9 1.75L3.75 9h4l-1 5.25L12.25 7h-4z"/>',

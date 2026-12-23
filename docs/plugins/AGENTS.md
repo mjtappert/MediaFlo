@@ -207,7 +207,10 @@ threads. Queued files count as uploaded and the host never deletes them, so the
 plugin removes them after sending, as `staged` and its settings say. When
 `host.background` is false (a one-off command-line run), upload before
 returning. Report background work with `host.activity("Uploading 3 files")`
-from any thread and `host.activity("")` when done. The plugin button then shows
+from any thread and `host.activity("")` when done. Add a progress from 0 to 1
+when known, `host.activity("Uploading 3 files · 42 MB/s", 0.4)`, and put a
+transfer speed in the text: the status line shows both (MediaFlo 1.14.2 or
+later). The plugin button then shows
 it is working, and quitting asks first.
 
 Two more optional functions support a queue:
@@ -353,10 +356,25 @@ MediaFlo then turns on **Keep MediaFlo running in the system tray** when the
 plugin is installed and again with each new `version`; a user who turns it off
 keeps it off until the plugin's next update.
 
+Add `"app": true` too when the plugin is useful on its own, as Courier is
+(MediaFlo 1.14.2 or later). The user can then add it to their app launcher, and opening it there
+shows only the plugin's window, with MediaFlo in the tray. MediaFlo offers this
+the first time the plugin opens and in Settings → Plugins. A plugin may offer a
+switch of its own: `transcoder.state.app` is `{supported, added}`, and
+`transcoder.setAppLauncher(on)` returns `""` or the reason it failed. Show the
+switch only when `state.app` exists and `state.app.supported` is true. The
+entry runs `mediaflo --plugin <id>`; a second start of MediaFlo hands its
+request to the one already running, so the plugin must not assume the main
+window is open or visible. Older MediaFlo ignores `app`. See
+[Plugins as apps](../plugins.md#plugins-as-apps).
+
 While the plugin does work of its own, such as a transfer started from its
 window, call `transcoder.setActivity("Uploading 3 files")`, and
 `transcoder.setActivity("")` when done (check
-`transcoder.state.canReportActivity` first). The activity shows in the footer,
+`transcoder.state.canReportActivity` first). Pass a second argument from 0 to 1
+when the plugin knows how far along it is, `setActivity("Uploading 3 files ·
+42 MB/s", 0.4)`, so the status line and the taskbar show real progress
+(MediaFlo 1.14.2 or later; -1 means not known). The activity shows in the footer,
 closing the plugin window hides it instead of stopping it, and quitting
 MediaFlo asks the user to confirm before stopping the work. Encodes, scans,
 destination transfers, and upload actions count as work automatically. Work an

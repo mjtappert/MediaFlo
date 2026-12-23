@@ -67,7 +67,6 @@ class FooterBridge(QObject):
             "jobsProgress": bar_state(w.jobs_progress),
             "jobs": button_state(w.jobs_button),
             "plugins": w.plugin_activity(),
-            "taskLabel": tr("MediaFlo"),
             "summary": w.summary_label.text(),
         }
         if state != self._state:

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, Q
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from mediaflo import __version__, appsettings, plugin_badges, plugin_upload, tray, ui_review
+from mediaflo import __version__, appsettings, plugin_apps, plugin_badges, plugin_upload, tray, ui_review
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -2329,6 +2329,31 @@ class BatchWorkflowTests(unittest.TestCase):
             click_item(window, button)
         launch.assert_called_once_with(window.plugins[0])
 
+    def test_plugin_opened_as_an_app_leaves_mediaflo_in_the_tray(self):
+        (self.folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "app-example", "name": "App Example", "entry": "Example.qml", "tray": true, "app": true}',
+            encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.settings.setValue(tray.SETTING, False)
+        window.hide()
+        self.assertTrue(window.launch_plugin("app-example"))
+        dialog = window.plugin_dialogs[self.folder.resolve()]
+        self.addCleanup(dialog.close)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(window.isVisible())
+        self.assertTrue(tray.keeps_running(window.settings))
+        self.assertEqual(dialog.state["app"]["supported"], plugin_apps.supported())
+        with patch("mediaflo.ui.QMessageBox.information") as told:
+            self.assertFalse(window.launch_plugin("missing"))
+            QTest.qWait(20)
+        told.assert_called_once()
+        window.handle_launch({})
+        self.assertTrue(window.isVisible())
+
     def test_modeless_plugin_progress_shares_status_line_with_automation(self):
         entry = self.folder / "Example.qml"
         entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
@@ -2411,10 +2436,15 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(pill.mapToItem(footer, QPointF()).x(), 0)
         self.assertLess(pill.width(), footer.width() / 2)
         self.assertLess(pill.width(), auto.mapToItem(footer, QPointF()).x())
-        self.assertLess(pill.mapToItem(footer, QPointF()).y(), task.mapToItem(footer, QPointF()).y())
-        self.assertLess(task.mapToItem(footer, QPointF()).y(), jobs.mapToItem(footer, QPointF()).y())
+        # Work shows in the one status line, so the footer keeps its height and nothing above it moves.
+        def middle(item):
+            return item.mapToItem(footer, QPointF(0, item.height() / 2)).y()
+        self.assertTrue(all(abs(middle(item) - middle(pill)) <= 1 for item in (task, jobs, auto_progress, auto)))
+        self.assertLess(pill.mapToItem(footer, QPointF()).x(), task.mapToItem(footer, QPointF()).x())
+        self.assertLess(task.mapToItem(footer, QPointF()).x(), jobs.mapToItem(footer, QPointF()).x())
+        self.assertLessEqual(task.width(), 80)
         self.assertAlmostEqual(auto_progress.property("value"), 0.5)
-        self.assertGreater(footer.height(), idle_height)
+        self.assertEqual(footer.height(), idle_height)
         dialog.close()
         window.quick_window.resize(480, window.quick_window.height())
         QTest.qWait(30)

@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
 
-// The move switch, the collection, and Apply; beneath them the status line: the latest message, the progress of a
-// task, automation, the write queue, and a summary of the list. `footerBridge.state` mirrors the window's own widgets.
+// The move switch, the collection, and Apply; beneath them the status line: plugins at work, the progress of a task,
+// the latest message, the write queue, automation, and a summary of the list. Work shows as compact pills in that one
+// line, so the footer keeps its height and nothing above it moves. `footerBridge.state` mirrors the window's own widgets.
 Item {
     id: root
-    implicitHeight: 70 + activity.height
+    implicitHeight: 70
     readonly property var s: footerBridge.state
 
     // A small rounded button in the status line.
@@ -81,20 +82,6 @@ Item {
         }
         property bool tipped: true
         onPointed: (inside) => { if (tipped) root.hoverTip(bar, inside, info.tip || "") }
-    }
-
-    component ActivityRow: Rectangle {
-        default property alias controls: row.data
-        width: activity.width
-        height: 28
-        radius: 6 * theme.corner
-        color: theme.panel
-        border.color: theme.border
-        RowLayout {
-            id: row
-            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-            spacing: 8
-        }
     }
 
     // Tooltips are the window's own, as a tooltip drawn in QML could not rise above this short panel.
@@ -313,6 +300,17 @@ Item {
             }
         }
 
+        Bar {
+            objectName: "taskProgress"
+            Layout.preferredWidth: 80
+            Layout.alignment: Qt.AlignVCenter
+            info: root.s.progress || ({})
+        }
+        Chip {
+            objectName: "cancelChip"
+            info: root.s.cancel || ({})
+            onClicked: footerBridge.cancel()
+        }
         Text {
             objectName: "statusMessage"
             Layout.fillWidth: true
@@ -323,6 +321,17 @@ Item {
             font.pixelSize: 12
         }
 
+        Chip {
+            id: jobsChip
+            objectName: "jobsChip"
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: status.width * 0.36
+            info: root.s.jobs || ({})
+            progress: Object.assign({objectName: "jobsProgress"}, root.s.jobsProgress)
+            tipped: false
+            onHovered: (inside) => root.hoverJobs(inside, jobsChip)
+            onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
+        }
         Chip {
             objectName: "automationChip"
             Layout.minimumWidth: 0
@@ -340,65 +349,6 @@ Item {
             elide: Text.ElideRight
             color: theme.muted
             font.pixelSize: 12
-        }
-    }
-
-    Flickable {
-        id: activity
-        anchors { left: parent.left; right: parent.right; top: status.bottom }
-        height: Math.min(lanes.implicitHeight, 128)
-        contentWidth: width
-        contentHeight: lanes.implicitHeight
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        FastWheel { flickable: activity; enabled: activity.contentHeight > activity.height }
-
-        Column {
-            id: lanes
-            spacing: 4
-
-            ActivityRow {
-                visible: !!root.s.progress?.visible || !!root.s.cancel?.visible
-                Text {
-                    Layout.fillWidth: true
-                    text: root.s.taskLabel || ""
-                    color: theme.text
-                    elide: Text.ElideRight
-                    font.pixelSize: 12
-                }
-                Bar {
-                    objectName: "taskProgress"
-                    Layout.preferredWidth: 120
-                    info: root.s.progress || ({})
-                }
-                Chip {
-                    objectName: "cancelChip"
-                    info: root.s.cancel || ({})
-                    onClicked: footerBridge.cancel()
-                }
-            }
-
-            ActivityRow {
-                visible: !!root.s.jobs && root.s.jobs.visible
-                Chip {
-                    id: jobsChip
-                    objectName: "jobsChip"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    info: root.s.jobs || ({})
-                    tipped: false
-                    onHovered: (inside) => root.hoverJobs(inside, jobsChip)
-                    onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
-                }
-                Bar {
-                    objectName: "jobsProgress"
-                    Layout.preferredWidth: 120
-                    info: root.s.jobsProgress || ({})
-                    tipped: false
-                    onPointed: (inside) => root.hoverJobs(inside, jobsChip)
-                    onClicked: { var r = root.rect(jobsChip); footerBridge.openJobs(r[0], r[1], r[2], r[3]) }
-                }
-            }
         }
     }
 }

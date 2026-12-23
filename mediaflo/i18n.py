@@ -2565,3 +2565,46 @@ FRENCH.update({  # Match scores
     "No other result has this title": "Aucun autre résultat ne porte ce titre",
     "Another source agrees": "Une autre source concorde",
 })
+
+FRENCH.update({
+    "Remove app": "Retirer l'application",
+    "Add as app": "Ajouter comme application",
+    "Take {v0} out of your app launcher.": "Retirer {v0} de votre lanceur d'applications.",
+    "Add {v0} to your app launcher, to open it on its own without the MediaFlo window. MediaFlo then waits in the system tray.":
+        "Ajouter {v0} à votre lanceur d'applications, pour l'ouvrir seul sans la fenêtre de MediaFlo. MediaFlo attend alors dans la zone de notification.",
+    "Choose a folder to watch.": "Choisissez un dossier à surveiller.",
+    "Automation already watches {v0}, so its files would be applied before they are encoded. Choose a folder Automation does not watch.":
+        "L'automatisation surveille déjà {v0}, ses fichiers seraient donc appliqués avant d'être encodés. Choisissez un dossier que l'automatisation ne surveille pas.",
+    "{v0} is not a folder on this computer.": "{v0} n'est pas un dossier de cet ordinateur.",
+    "{v0} is MediaFlo's save location. Choose a folder outside it.":
+        "{v0} est le dossier d'enregistrement de MediaFlo. Choisissez un dossier en dehors.",
+    "The plugin badge must be text of at most 12 characters.": "Le badge de l'extension doit être un texte d'au plus 12 caractères.",
+    "The plugin app field must be true or false, and an app plugin must also set tray to true.":
+        "Le champ app de l'extension doit valoir true ou false, et une extension application doit aussi mettre tray à true.",
+    "The least length must be a number of minutes.": "La durée minimale doit être un nombre de minutes.",
+    "Left out {v0} video shorter than {v1} minutes.": "{v0} vidéo de moins de {v1} minutes laissée de côté.",
+    "Left out {v0} videos shorter than {v1} minutes.": "{v0} vidéos de moins de {v1} minutes laissées de côté.",
+    "Choose a folder": "Choisir un dossier",
+    "{v0} cannot be opened as an app.": "{v0} ne peut pas s'ouvrir comme application.",
+    "Not now": "Pas maintenant",
+    "Add {v0} as an app?": "Ajouter {v0} comme application ?",
+    "{v0} can open on its own, like any other app, without the MediaFlo window.":
+        "{v0} peut s'ouvrir seul, comme toute autre application, sans la fenêtre de MediaFlo.",
+    "Add it to your app launcher, then open {v0} from there. MediaFlo starts in the system tray when {v0} needs it. You can change this later in Settings → Plugins.":
+        "Ajoutez-le à votre lanceur d'applications, puis ouvrez {v0} depuis celui-ci. MediaFlo démarre dans la zone de notification quand {v0} en a besoin. Modifiable plus tard dans Paramètres → Extensions.",
+    "Add {v0} as an app": "Ajouter {v0} comme application",
+    "{v0} is adding new videos from {v1}: {v2}": "{v0} ajoute les nouvelles vidéos de {v1} : {v2}",
+    "{v0} is not installed, or plugins are turned off in Settings → Plugins.":
+        "{v0} n'est pas installé, ou les extensions sont désactivées dans Paramètres → Extensions.",
+    "Open plugin": "Ouvrir l'extension",
+    "{v0} turned on Keep MediaFlo running in the system tray, so it can open as an app. Turn it off in Settings → General.":
+        "{v0} a activé Garder MediaFlo dans la zone de notification, pour pouvoir s'ouvrir comme application. Désactivez-le dans Paramètres → Général.",
+    "Could not change {v0} in the app launcher: {v1}": "Impossible de modifier {v0} dans le lanceur d'applications : {v1}",
+    "{v0} is now in your app launcher. Open it from there to use it on its own.":
+        "{v0} est maintenant dans votre lanceur d'applications. Ouvrez-le depuis celui-ci pour l'utiliser seul.",
+    "Removed {v0} from your app launcher.": "{v0} retiré de votre lanceur d'applications.",
+    "Could not open plugin: {v0}": "Impossible d'ouvrir l'extension : {v0}",
+    "Could not save what plugin watch folders handed over: {v0}":
+        "Impossible d'enregistrer ce que les dossiers surveillés des extensions ont transmis : {v0}",
+    "Made by {v0}": "Créé par {v0}",
+})

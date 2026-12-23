@@ -11,8 +11,12 @@ _UNSENT = object()
 
 
 class TaskbarProgress:
-    def __init__(self, window):
+    """Progress on a window's taskbar button (Windows), on the app's Dock tile (macOS), or on a launcher entry (Linux):
+    MediaFlo's own, or with `desktop`, the named .desktop entry, such as a plugin added as an app."""
+
+    def __init__(self, window, desktop=None):
         self.window = window
+        self.desktop = desktop
         self.last = _UNSENT
         self.backend = None
 
@@ -31,7 +35,7 @@ class TaskbarProgress:
                 elif sys.platform == "darwin":
                     self.backend = DockProgress()
                 elif sys.platform.startswith(("linux", "freebsd", "openbsd", "netbsd")):
-                    self.backend = LauncherProgress()
+                    self.backend = LauncherProgress(self.desktop)
             except ImportError as error:
                 logger.debug("Taskbar progress is unavailable: %s", error)
         if self.backend is not None:
@@ -40,15 +44,16 @@ class TaskbarProgress:
 
 
 class LauncherProgress:
-    def __init__(self):
+    def __init__(self, desktop=None):
         from PySide6.QtDBus import QDBusConnection
 
         self.bus = QDBusConnection.sessionBus()
+        self.desktop = desktop
 
     def update(self, fraction):
         from PySide6.QtDBus import QDBusMessage
 
-        desktop = QGuiApplication.desktopFileName()
+        desktop = self.desktop or QGuiApplication.desktopFileName()
         if not desktop or not self.bus.isConnected():
             return
         message = QDBusMessage.createSignal("/MediaFlo", "com.canonical.Unity.LauncherEntry", "Update")
@@ -66,6 +71,9 @@ class WindowsProgress:
 
         self.window = window
         self.button_created = ctypes.windll.user32.RegisterWindowMessageW("TaskbarButtonCreated")
+        # The taskbar is a COM object; this thread may not have started COM yet. Already started is fine too.
+        ctypes.windll.ole32.CoInitializeEx(None, 2)
+        self.reported = set()
 
     def is_button_created(self, message):
         import ctypes
@@ -87,7 +95,7 @@ class WindowsProgress:
             ctypes.byref(clsid), None, 1, ctypes.byref(iid), ctypes.byref(taskbar),
         )
         if result < 0:
-            logger.debug("Could not open Windows taskbar progress: HRESULT %#x", result & 0xFFFFFFFF)
+            self.report("Could not open Windows taskbar progress: HRESULT %#x", result)
             return
         vtable = ctypes.cast(taskbar, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
 
@@ -104,9 +112,16 @@ class WindowsProgress:
                 result = call(9, ctypes.c_long, (HWND, ctypes.c_uint64, ctypes.c_uint64),
                               (hwnd, round(fraction * 1000), 1000))
             if result < 0:
-                logger.debug("Could not update Windows taskbar progress: HRESULT %#x", result & 0xFFFFFFFF)
+                self.report("Could not update Windows taskbar progress: HRESULT %#x", result)
         finally:
             call(2, DWORD)
+
+
+    def report(self, message, result):
+        # Once for each failure, so a taskbar that is not there yet does not fill the log.
+        if result not in self.reported:
+            self.reported.add(result)
+            logger.warning(message, result & 0xFFFFFFFF)
 
 
 class DockProgress:

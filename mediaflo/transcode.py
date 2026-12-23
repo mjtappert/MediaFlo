@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -20,7 +21,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import appsettings, automation, hyprland, keystore, pickers, plugin_badges, plugin_upload, plugin_watch
+from . import appsettings, automation, hyprland, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -28,6 +29,7 @@ from .frames import ffmpeg_executable, grab_frame
 from .health import bibliographic
 from .i18n import plural, tr
 from .properties import duration_text as format_duration
+from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress
 from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
 from .quick import QML_DIR, QuickDialog
@@ -1117,6 +1119,10 @@ class TranscoderDialog(QuickDialog):
         self.size_name_key = f"plugins/{plugin.identifier}/window_size"
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        # Its own taskbar button on Windows, with its own progress, rather than one shared with the main window.
+        if sys.platform == "win32":
+            self.setProperty(pickers.STANDALONE, True)
+        self.taskbar = None
         self.presets_key = f"plugins/{plugin.identifier}/transcode_presets"
         self.scan = None
         self.verify = None
@@ -1204,10 +1210,13 @@ class TranscoderDialog(QuickDialog):
                        canSupplyMetadata=plugin.metadata is not None,
                        **metadata_state(plugin, settings),
                        uploadAction={"name": "", "running": False, "ok": True, "text": ""},
-                       canReportActivity=True, pluginActivity="", menuRequest={"id": "", "serial": 0},
+                       canReportActivity=True, pluginActivity="", activityProgress=-1, menuRequest={"id": "", "serial": 0},
                        watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
-                       watchedInputs={"serial": 0, "paths": [], "skipped": 0})
+                       watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state())
         register_plugin_controls()
+        self.taskbar = self._taskbar()
+        if self.taskbar is not None:
+            self.changed.connect(self.update_taskbar)
         view = self.show_qml(plugin.entry, transcoder=self)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
         self.standard_size = QSize(round(width) if width > 0 else self.width(), round(height) if height > 0 else self.height())
@@ -1391,12 +1400,40 @@ class TranscoderDialog(QuickDialog):
             return False
 
     @Slot(str)
-    def setActivity(self, text):
-        """What the plugin is doing in the background, such as "Uploading 3 files", or "" when it is done. While set,
-        quitting MediaFlo asks before it stops the work."""
+    @Slot(str, float)
+    def setActivity(self, text, progress=-1.0):
+        """What the plugin is doing in the background, such as "Uploading 3 files · 42 MB/s", or "" when it is done,
+        and how far along it is, from 0 to 1, or -1 when not known. While set, MediaFlo's status line and the taskbar
+        show it, and quitting MediaFlo asks before it stops the work."""
         text = text.strip()[:200] if isinstance(text, str) else ""
-        if text != self.state.get("pluginActivity", ""):
-            self.set_state(pluginActivity=text)
+        fraction = plugin_upload.progress_fraction(progress) if text else None
+        self.set_state(pluginActivity=text, activityProgress=-1 if fraction is None else fraction)
+
+    def activity_fraction(self):
+        """How far along the plugin's own work is, from 0 to 1; taskbar_progress.BUSY when it is working but cannot
+        say; None when it is idle. Its encodes first, then what it reported with setActivity, then its background
+        transfers."""
+        state = self.state
+        if state.get("busy"):
+            progress, total = state.get("progress", -1), state.get("batchTotal", 0)
+            if progress < 0 and not state.get("paused"):
+                return TASKBAR_BUSY
+            value = max(0, progress) / 100
+            return (state.get("batchIndex", 1) - 1 + value) / total if total else value
+        if state.get("pluginActivity"):
+            fraction = state.get("activityProgress", -1)
+            return fraction if fraction >= 0 else TASKBAR_BUSY
+        if self.plugin.identifier in plugin_upload.background_activity():
+            return plugin_upload.background_progress().get(self.plugin.identifier, TASKBAR_BUSY)
+        return None
+
+    def update_taskbar(self, force=False):
+        if self.taskbar is not None:
+            self.taskbar.update(self.activity_fraction(), force=force)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self, lambda: self.update_taskbar(force=True))
 
     def work_in_progress(self):
         """Short descriptions of the work quitting MediaFlo would stop, or [] when the plugin is idle."""
@@ -1489,6 +1526,48 @@ class TranscoderDialog(QuickDialog):
         self.settings.sync()
         self.set_state(inputWatch=watch)
         return ""
+
+    def _taskbar(self):
+        """The window's own taskbar progress: its own button on Windows, and its own app launcher entry on Linux once
+        it is added as an app. Elsewhere MediaFlo's progress shows the plugin's work."""
+        if sys.platform == "win32":
+            return TaskbarProgress(self)
+        if self.plugin.app and plugin_apps.supported() and plugin_apps.added(self.plugin):
+            return TaskbarProgress(self, desktop=plugin_apps.entry_path(self.plugin).stem)
+        return None
+
+    def _app_state(self):
+        return {"supported": self.plugin.app and plugin_apps.supported(),
+                "added": self.plugin.app and plugin_apps.supported() and plugin_apps.added(self.plugin)}
+
+    def refresh_app(self):
+        self.set_state(app=self._app_state())
+        if sys.platform != "win32":
+            if self.taskbar is not None:
+                self.taskbar.update(None)
+                self.changed.disconnect(self.update_taskbar)
+            self.taskbar = self._taskbar()
+            if self.taskbar is not None:
+                self.changed.connect(self.update_taskbar)
+                self.update_taskbar(force=True)
+
+    @Slot(bool, result=str)
+    def setAppLauncher(self, on):
+        """Add the plugin to the app launcher, so it opens on its own with MediaFlo in the system tray, or remove it.
+        Needs "app": true in plugin.json. Returns "" when done, else why not; state.app says whether it is added."""
+        if not self.plugin.app:
+            return tr("{v0} cannot be opened as an app.").format(v0=self.plugin.name)
+        change = getattr(self.owner, "set_plugin_app", None)
+        if callable(change):
+            problem = change(self.plugin, bool(on))
+        else:
+            try:
+                plugin_apps.set_added(self.plugin, bool(on))
+                problem = ""
+            except OSError as error:
+                problem = str(error)
+        self.refresh_app()
+        return problem
 
     @Slot("QVariantList", result=int)
     def badgeFiles(self, paths):
