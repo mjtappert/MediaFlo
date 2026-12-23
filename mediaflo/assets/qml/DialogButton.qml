@@ -10,6 +10,11 @@ Button {
     property bool danger: false
     property bool emphasis: false
     property bool chip: false
+    // A brand color, such as a plugin's, washed softly over the button with an outline in it. The text stays in the
+    // theme's text color, so it reads on any theme; the wash is stronger on dark themes, where a faint one vanishes.
+    property string tint: ""
+    readonly property color tintColor: tint !== "" ? tint : "transparent"
+    function wash(alpha) { return Qt.rgba(tintColor.r, tintColor.g, tintColor.b, alpha) }
     // A line icon from mediaflo/icons.py shown before the text, such as "export" or "edit".
     property string iconName: ""
     padding: 8
@@ -52,9 +57,11 @@ Button {
         radius: button.chip ? (theme.corner > 0 ? height / 2 : 2) : 8 * theme.corner
         color: button.primary ? (button.down ? Qt.darker(theme.accent, 1.15) : button.hovered ? Qt.lighter(theme.accent, 1.1) : theme.accent)
             : button.chip && button.checked ? theme.selected
+            : button.tint !== "" ? wash((theme.dark ? 0.22 : 0.14) + (button.down ? 0.14 : button.hovered ? 0.08 : 0))
             : button.down || button.hovered ? theme.raised : "transparent"
         border.width: button.primary && !button.activeFocus ? 0 : 1
         border.color: button.activeFocus ? (button.primary ? theme.text : theme.accent)
-            : button.emphasis || (button.chip && button.checked) ? theme.accent : theme.border
+            : button.emphasis || (button.chip && button.checked) ? theme.accent
+            : button.tint !== "" ? wash(theme.dark ? 0.6 : 0.5) : theme.border
     }
 }

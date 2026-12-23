@@ -38,12 +38,14 @@ def theme_colors(palette=None):
     # A well a little deeper than the window for lists: darker on dark themes, paler on light ones.
     colors["sunken"] = mix(background, QColor("black") if colors["dark"] else QColor("white"), 0.22 if colors["dark"] else 0.55)
     colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
+    # Anything that leaves this computer, such as files uploaded to a server: a color no status or theme accent uses.
+    colors["remote"] = QColor(150, 88, 226)
     colors["corner"] = CORNERS["scale"]
     return colors
 
 
 COLOR_KEYS = ("window", "text", "accent", "accentText", "panel", "raised", "border", "muted", "selected", "sunken",
-              *LEVEL_COLORS)
+              "remote", *LEVEL_COLORS)
 
 
 def _color(key, notify):
@@ -126,6 +128,7 @@ class Theme(QObject):
     yellow = _color("yellow", colorsChanged)
     rename = _color("rename", colorsChanged)
     ready = _color("ready", colorsChanged)
+    remote = _color("remote", colorsChanged)
 
 
 class ImageStore(QQuickImageProvider):

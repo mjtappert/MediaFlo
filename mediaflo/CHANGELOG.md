@@ -1,5 +1,27 @@
 # Change notes
 
+## 1.13.4
+
+- Plugin windows close, and MediaFlo quits, normally after an encode.
+- Each plugin gets its own button on the main window, in an order you choose with the arrows in Settings → Plugins. With three or more, the rest share a More plugins menu that shows which are working.
+- The plugin button's busy indicator is now a pulsing ring by default.
+- Plugins can upload applied files to a server, picked from the switch beside Move to and clearly marked as remote.
+- Plugins that work in the background can keep MediaFlo running in the tray, turning it on when they are installed or updated, and quitting while a plugin is working asks before stopping it.
+- Settings → Plugins shows each plugin's logo right beside its name, or its icon when it has no logo.
+- Plugins can supply their own symbol, drawn in the theme's text color on their button, in menus, and in the tray menu.
+- Plugins can name a brand color; their header button then gets a soft wash of it that reads in light, dark, and Omarchy themes.
+- Plugins can add entries to their header button's menu, such as one shown only while their upload server is ready.
+- The footer no longer overlaps in a narrow window: the upload target's address shortens, and the selection count and collection button make room first.
+- Settings → Saving files lines up the plugin choices and their Configure buttons, and shows the gear on them again.
+- Settings → Plugins shows a plugin's new version as soon as its update installs.
+- A plugin window's size choices (Small, Standard, Large, Maximize) now work on Hyprland, which ignores the sizes apps ask for and reports every window as maximized.
+- A plugin window closed at a size preset reopens at that preset, even when an update changed the plugin's size.
+- Menus with checks and icons draw each check in its own column, so it never covers an icon.
+- The upload target beside the Upload to switch is drawn like the buttons around it, with a small badge naming the server's kind.
+- Plugins can queue uploads and send them in the background: their button shows the progress, quitting asks before stopping them, and unfinished transfers can pick up again the next time MediaFlo starts.
+- Plugins can bring files to this computer into MediaFlo's default folder, an Automation folder, or straight into the file list.
+- A plugin early in its development can show an ALPHA or BETA badge beside its name in Settings → Plugins.
+
 ## 1.13.3
 
 - Plugins can export their saved configurations to disk.

@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import load_plugins, repository
+from .plugins import load_plugins, order_plugins, repository
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1401,6 +1401,7 @@ class SettingsDialog(QDialog):
         theme.add_row(tr("File sizes"), self.size_units, note=tr("Choose decimal or binary units for displayed file sizes."))
         background = SettingsCard(tr("In the background"))
         self.keep_in_tray = Switch(tr("Keep MediaFlo running in the system tray when its window is closed"), tray.keeps_running(settings))
+        self.keep_in_tray_was = self.keep_in_tray.isChecked()
         self.automation_login = Switch(tr("Start MediaFlo when you log in"), autostart.enabled())
         if tray.available():
             tray_note = tr("Automation only works while MediaFlo is running, so turning it on turns this on too. Quit from its icon in the tray.")
@@ -1436,9 +1437,9 @@ class SettingsDialog(QDialog):
         plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
                         note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
                                 "Plugins installed from GitHub or a .zip file load as well."))
-        self.plugin_indicator = Choice(((tr("Dot"), "dot"), (tr("Pulsing ring"), "ring"), (tr("Pulsing underline"), "bar")))
+        self.plugin_indicator = Choice(((tr("Pulsing ring"), "ring"), (tr("Pulsing underline"), "bar"), (tr("Dot"), "dot")))
         self.plugin_indicator.setCurrentIndex(max(0, self.plugin_indicator.findData(
-            settings.value("plugins/activity_indicator", "dot", type=str))))
+            settings.value("plugins/activity_indicator", "ring", type=str))))
         plugins.add_row(tr("Busy indicator"), self.plugin_indicator,
                         note=tr("How the plugin button shows that a plugin is working."))
         install = SettingsCard(tr("Install a plugin"),
@@ -1455,11 +1456,12 @@ class SettingsDialog(QDialog):
             icon="folder")
         self.install_plugin_file_button.clicked.connect(self.install_plugin_file)
         install.add_row(tr("From a .zip file"), self.install_plugin_file_button, static=(self.plugin_install_status,))
-        updates = SettingsCard(tr("Installed plugins"),
-                               tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates."))
+        updates = SettingsCard(tr("Installed plugins"))
         self.plugins_card = updates
         # (plugin, field) for each plugin currently shown in the installed list.
         self.plugin_repositories = []
+        # Plugin IDs in the order their buttons appear on the main window, saved with Settings.
+        self.plugin_order = [plugin.identifier for plugin in getattr(parent, "plugins", []) or []]
         installed_root = getattr(parent, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
         for plugin in getattr(parent, "plugins", []) or []:
@@ -1467,6 +1469,7 @@ class SettingsDialog(QDialog):
         self.no_plugins_hint = Static(tr("Plugins you add appear here, each with the repository its updates come from."), role="hint")
         if not self.plugin_repositories:
             updates.add_text(self.no_plugins_hint)
+        self.describe_installed_plugins()
         self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
@@ -1486,7 +1489,7 @@ class SettingsDialog(QDialog):
             [(tr("Local output folder"), "")] + [(plugin.name, plugin.identifier) for plugin in providers])
         selected_destination = settings.value("plugins/destination", "", type=str)
         self.transcode_destination.setCurrentIndex(max(0, self.transcode_destination.findData(selected_destination)))
-        configure_destination = self.destination_configure_button = Button(tr("Configure"), icon="gear")
+        configure_destination = self.destination_configure_button = Button(tr("Configure"), icon="settings")
         configure_destination.setEnabled(bool(selected_destination))
 
         def configure_selected_destination():
@@ -1501,6 +1504,26 @@ class SettingsDialog(QDialog):
         folders.add_row(tr("Transcode destination"), self.transcode_destination, configure_destination,
                         note=tr("A destination plugin receives each verified encode and reports its transfer progress. "
                                 "Failed transfers keep the local file for recovery."))
+        uploaders = [plugin for plugin in getattr(parent, "plugins", []) if plugin.upload is not None]
+        self.upload_plugin = Choice([(tr("This computer"), "")] + [(plugin.name, plugin.identifier) for plugin in uploaders])
+        selected_upload = settings.value("plugins/upload", "", type=str)
+        self.upload_plugin.setCurrentIndex(max(0, self.upload_plugin.findData(selected_upload)))
+        configure_upload = self.upload_configure_button = Button(tr("Configure"), icon="settings")
+        configure_upload.setEnabled(bool(self.upload_plugin.currentData()))
+
+        def configure_selected_upload():
+            plugin = next((item for item in getattr(self.owner, "plugins", [])
+                           if item.identifier == self.upload_plugin.currentData()), None)
+            if plugin is not None and hasattr(parent, "open_plugin"):
+                parent.open_plugin(plugin)
+
+        self.upload_plugin.currentIndexChanged.connect(
+            lambda _index: configure_upload.setEnabled(bool(self.upload_plugin.currentData())))
+        configure_upload.clicked.connect(configure_selected_upload)
+        folders.add_row(tr("Send applied files to"), self.upload_plugin, configure_upload,
+                        note=tr("With an upload plugin, Apply and Automation write files as usual, then the plugin copies them to "
+                                "its server in the same folders and collections. The switch beside Apply chooses this too. Undo "
+                                "changes only the files on this computer."))
         layout = appsettings.folder_layout(settings)
         self.movie_folders = LineEdit(layout.movie, tr("None: movies go straight into the save location"))
         folders.add_row(tr("Movies"), self.movie_folders)
@@ -2120,11 +2143,42 @@ class SettingsDialog(QDialog):
         folder = plugin.entry.parent
         where = tr("Installed by MediaFlo.") if folder.parent == installed_root else str(folder)
         picture = Picture("file", str(plugin.logo), 72, 24) if plugin.logo else None
-        self.plugins_card.add_row(f"{plugin.name} {plugin.version}".strip(), field, remove, note=where, heading=True,
-                                  label_picture=picture)
+        controls = [field]
+        if len(self.plugin_order) > 1:
+            position = self.plugin_order.index(plugin.identifier) if plugin.identifier in self.plugin_order else -1
+            up = Button("", tr("Move {v0} up, so its button comes earlier on the main window").format(v0=plugin.name),
+                        icon="up")
+            down = Button("", tr("Move {v0} down, so its button comes later on the main window").format(v0=plugin.name),
+                          icon="down")
+            up.setEnabled(position > 0)
+            down.setEnabled(0 <= position < len(self.plugin_order) - 1)
+            up.clicked.connect(lambda identifier=plugin.identifier: self.move_plugin(identifier, -1))
+            down.clicked.connect(lambda identifier=plugin.identifier: self.move_plugin(identifier, 1))
+            controls += [up, down]
+        badge, tip = {"alpha": (tr("ALPHA"), tr("{v0} is an early alpha: expect missing pieces and rough edges.")),
+                      "beta": (tr("BETA"), tr("{v0} is in beta, early in its development: keep copies of anything "
+                                              "important until you trust it."))}.get(plugin.stage, ("", ""))
+        self.plugins_card.add_row(f"{plugin.name} {plugin.version}".strip(), *controls, remove, note=where, heading=True,
+                                  label_picture=picture, label_icon=plugin.icon, label_badge=badge,
+                                  badge_tip=tip.format(v0=plugin.name))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
+
+    def describe_installed_plugins(self):
+        text = tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates.")
+        if len(self.plugin_order) > 1:
+            text += " " + tr("The arrows set the order of the plugin buttons at the top right of the main window. "
+                             "From three plugins, the first keeps its button and the rest share a More plugins menu.")
+        self.plugins_card.description = text
+
+    def move_plugin(self, identifier, step):
+        """Move a plugin's button `step` places earlier (-1) or later (1) on the main window, once Settings is saved."""
+        index = self.plugin_order.index(identifier)
+        other = index + step
+        if 0 <= other < len(self.plugin_order):
+            self.plugin_order[index], self.plugin_order[other] = self.plugin_order[other], self.plugin_order[index]
+            self.refresh_installed_plugins()
 
     def refresh_installed_plugins(self):
         """Rebuild the plugin rows from the owner's just-reloaded plugin list, preserving typed repositories."""
@@ -2139,6 +2193,14 @@ class SettingsDialog(QDialog):
         destination_index = self.transcode_destination.findData(selected_destination)
         self.transcode_destination.setCurrentIndex(max(0, destination_index))
         self.destination_configure_button.setEnabled(bool(self.transcode_destination.currentData()))
+        selected_upload = self.upload_plugin.currentData() or self.settings.value("plugins/upload", "", type=str)
+        self.upload_plugin.clear()
+        self.upload_plugin.addItem(tr("This computer"), "")
+        for plugin in getattr(self.owner, "plugins", []) or []:
+            if plugin.upload is not None:
+                self.upload_plugin.addItem(plugin.name, plugin.identifier)
+        self.upload_plugin.setCurrentIndex(max(0, self.upload_plugin.findData(selected_upload)))
+        self.upload_configure_button.setEnabled(bool(self.upload_plugin.currentData()))
         fields = {plugin.identifier: field for plugin, field in self.plugin_repositories}
         rows = [row for row in self.plugins_card.rows
                 if "plugin" not in row and not any(item is self.no_plugins_hint for item in row["static"])]
@@ -2146,8 +2208,10 @@ class SettingsDialog(QDialog):
         self.plugin_repositories = []
         installed_root = getattr(self.owner, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
+        plugins = order_plugins(getattr(self.owner, "plugins", []) or [], self.plugin_order)
+        self.plugin_order = [plugin.identifier for plugin in plugins]
         plugin_rows = [self._add_installed_plugin_row(plugin, installed_root, fields.get(plugin.identifier))
-                       for plugin in getattr(self.owner, "plugins", []) or []]
+                       for plugin in plugins]
         self.plugins_card.rows = [row for row in self.plugins_card.rows if row not in plugin_rows]
         check_index = next((index for index, row in enumerate(self.plugins_card.rows)
                             if self.check_plugins_button in row["controls"]), len(self.plugins_card.rows))
@@ -2157,6 +2221,7 @@ class SettingsDialog(QDialog):
                                               "static": (self.no_plugins_hint,), "kind": "static",
                                               "label_picture": None})
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
+        self.describe_installed_plugins()
         self.settings_bridge.sync()
 
     def install_plugin(self):
@@ -2258,7 +2323,14 @@ class SettingsDialog(QDialog):
             text += "\n" + tr("Could not read the repository for: {v0}").format(v0=", ".join(unreadable))
         self.plugin_check_status.setText(text)
         if found:
-            self.owner.offer_plugin_updates(found)
+            self.owner.offer_plugin_updates(found, self.plugin_updated)
+
+    def plugin_updated(self, plugin, problem):
+        if problem:
+            self.plugin_check_status.setText(tr("The plugin could not be updated: {v0}").format(v0=problem))
+            return
+        self.refresh_installed_plugins()
+        self.plugin_check_status.setText(tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version))
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())

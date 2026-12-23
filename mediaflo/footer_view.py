@@ -54,6 +54,7 @@ class FooterBridge(QObject):
         done, total = look.progress() if look is not None else (0, 0)
         state = {
             "move": {"visible": not move.isHidden(), "checked": move.isChecked(), "text": move.text(), "tip": move.toolTip()},
+            "target": dict(getattr(w, "move_target", {}) or {"visible": False}),
             "collection": button_state(w.collection_button),
             "warning": w.apply_warning.text(),
             "count": w.apply_count.text(),
@@ -96,6 +97,12 @@ class FooterBridge(QObject):
         if self.window.busy:
             return
         self.window.collection_menu.popup(self.global_rect(x, y, width, height).bottomLeft())
+
+    @Slot(float, float, float, float)
+    def openTargets(self, x, y, width, height):
+        if self.window.busy:
+            return
+        self.window.target_menu.popup(self.global_rect(x, y, width, height).bottomLeft())
 
     @Slot()
     def apply(self):

@@ -5,7 +5,7 @@ import QtQuick.Controls
 Item {
     id: root
     objectName: "settingsRoot"
-    property var ui: settings.state
+    property var ui: settings.state || ({ page: 0, pages: [] })
     property int currentPage: ui.page
     property var current: ui.pages.length ? ui.pages[currentPage] : ({})
     readonly property bool searching: search.text.trim() !== ""
@@ -58,7 +58,7 @@ Item {
     }
 
     Shortcut {
-        sequence: StandardKey.Find
+        sequences: [StandardKey.Find]
         onActivated: {
             search.forceActiveFocus()
             search.selectAll()
@@ -373,15 +373,29 @@ Item {
                                             Image {
                                                 visible: modelData.labelImage !== ""
                                                 source: modelData.labelImage || ""
-                                                sourceSize.width: 72
-                                                sourceSize.height: 24
+                                                sourceSize.height: 48
                                                 fillMode: Image.PreserveAspectFit
-                                                Layout.preferredWidth: visible ? 72 : 0
+                                                smooth: true
+                                                mipmap: true
+                                                // As wide as the picture is at 24 pixels tall, up to 72, so a
+                                                // square logo sits right beside the label.
+                                                Layout.preferredWidth: visible && implicitHeight > 0 ? Math.min(72, implicitWidth * 24 / implicitHeight) : 0
                                                 Layout.preferredHeight: visible ? 24 : 0
+                                            }
+                                            ButtonIcon {
+                                                objectName: "settingsRowIcon"
+                                                name: modelData.labelImage ? "" : modelData.labelIcon || ""
+                                                color: theme.text
+                                                width: 20
+                                                height: 20
+                                                sourceSize: Qt.size(20, 20)
+                                                Layout.preferredWidth: visible ? 20 : 0
+                                                Layout.preferredHeight: visible ? 20 : 0
                                             }
                                             Text {
                                                 objectName: "settingsRowLabel"
-                                                Layout.fillWidth: true
+                                                Layout.fillWidth: !modelData.labelBadge
+                                                Layout.maximumWidth: modelData.labelBadge ? implicitWidth : -1
                                                 visible: modelData.label !== ""
                                                 text: modelData.label
                                                 color: modelData.labelHeading ? theme.text : theme.muted
@@ -389,6 +403,33 @@ Item {
                                                 font.weight: modelData.labelHeading ? Font.DemiBold : Font.Normal
                                                 wrapMode: Text.WordWrap
                                             }
+                                            Rectangle {
+                                                objectName: "settingsRowBadge"
+                                                visible: !!modelData.labelBadge
+                                                Layout.alignment: Qt.AlignVCenter
+                                                implicitWidth: rowBadgeText.implicitWidth + 12
+                                                implicitHeight: 16
+                                                radius: 4
+                                                color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, 0.16)
+                                                border.width: 1
+                                                border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, 0.45)
+                                                Accessible.name: modelData.labelBadge || ""
+                                                Accessible.description: modelData.badgeTip || ""
+                                                ToolTip.visible: rowBadgeMouse.containsMouse && !!modelData.badgeTip
+                                                ToolTip.text: modelData.badgeTip || ""
+                                                ToolTip.delay: 300
+                                                Text {
+                                                    id: rowBadgeText
+                                                    anchors.centerIn: parent
+                                                    text: modelData.labelBadge || ""
+                                                    color: theme.orange
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                    font.letterSpacing: 0.6
+                                                }
+                                                MouseArea { id: rowBadgeMouse; anchors.fill: parent; hoverEnabled: true }
+                                            }
+                                            Item { Layout.fillWidth: true; visible: !!modelData.labelBadge }
                                         }
 
                                         Repeater {
@@ -664,8 +705,10 @@ Item {
                                             spacing: 8
                                             readonly property bool selectAndNumber: modelData.controls.length === 2
                                                 && modelData.controls[0].type === "select" && modelData.controls[1].type === "number"
+                                            readonly property bool selectAndButton: modelData.controls.length === 2
+                                                && modelData.controls[0].type === "select" && modelData.controls[1].type === "button"
                                             readonly property bool fitPair: selectAndNumber && width >= 310
-                                            readonly property bool showControlLabels: modelData.controls.length > 1 && !selectAndNumber
+                                            readonly property bool showControlLabels: modelData.controls.length > 1 && !selectAndNumber && !selectAndButton
                                             visible: !modelData.staticHeader && modelData.controls.length > 0 && modelData.gridRows.length === 0
                                             Repeater {
                                                 model: row.modelData.controls.length
@@ -675,13 +718,17 @@ Item {
                                                     objectName: modelData.key
                                                     width: modelData.type === "textarea" || modelData.type === "switch"
                                                         ? parent.width
+                                                        : modelData.type === "button" && !modelData.label && modelData.icon
+                                                            ? implicitWidth
                                                         : modelData.type === "button" || modelData.type === "menu"
                                                             ? Math.min(parent.width, Math.max(108, implicitWidth))
-                                                            : modelData.type === "select" ? Math.min(parent.width, fields.fitPair ? Math.min(240, fields.width - 144 - fields.spacing) : 360)
+                                                            : modelData.type === "select" ? Math.min(parent.width, fields.fitPair ? Math.min(240, fields.width - 144 - fields.spacing)
+                                                                : fields.selectAndButton ? Math.min(360, Math.max(240, implicitWidth)) : 360)
                                                             : modelData.type === "number" ? Math.min(parent.width, fields.selectAndNumber ? 144 : 200)
                                                             : Math.min(parent.width, 420)
                                                     field: modelData
                                                     bridge: settings
+                                                    fill: fields.selectAndButton
                                                     showLabel: parent.showControlLabels
                                                         && modelData.type !== "switch"
                                                         && modelData.type !== "button"

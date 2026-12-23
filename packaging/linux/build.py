@@ -63,7 +63,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 # keyring finds its Secret Service and KWallet backends through its package metadata.
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
-              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker"], excludes=["tkinter"],
+              hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker"], excludes=["tkinter"],
               # Bundles only the QML modules MediaFlo uses.
               hookspath=[{str(HOOKS)!r}])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)

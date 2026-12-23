@@ -46,7 +46,7 @@ Item {
     Popup {
         id: menu
         parent: Overlay.overlay
-        width: Math.min(Overlay.overlay.width, Math.max(root.width, 220,
+        width: Math.min(Overlay.overlay ? Overlay.overlay.width : 0, Math.max(root.width, 220,
             Math.min(420, root.options.reduce((largest, option) => Math.max(largest, String(option.label).length * 7 + 24), 0))))
         height: optionsColumn.implicitHeight + topPadding + bottomPadding
         padding: 4

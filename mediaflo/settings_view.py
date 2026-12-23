@@ -45,11 +45,14 @@ class SettingsCard:
     def _add(self, **row):
         self.rows.append({"label": "", "note": "", "controls": (), "static": (), **row})
 
-    def add_row(self, label, *controls, note="", static=(), heading=False, label_picture=None):
+    def add_row(self, label, *controls, note="", static=(), heading=False, label_picture=None, label_icon="",
+                label_badge="", badge_tip=""):
         """Controls, with the row's label shown beside a single control, and static text after them. A `heading`
-        label names the thing the row is about, such as a plugin, so it stands out like a title."""
+        label names the thing the row is about, such as a plugin, so it stands out like a title. A `label_icon`, one of
+        MediaFlo's line icons, is drawn in the theme's text color before a label with no picture. A `label_badge`, such
+        as BETA, is a small pill after the label, explained by `badge_tip`."""
         self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note, heading=heading,
-                  label_picture=label_picture)
+                  label_picture=label_picture, label_icon=label_icon, label_badge=label_badge, badge_tip=badge_tip)
 
     def add_text(self, *static, label="", note="", label_picture=None):
         """Text or pictures with no control, such as a hint, an example, or a tool's status."""
@@ -282,7 +285,9 @@ class SettingsBridge(QObject):
         kind = row["kind"]
         label_image = self._picture(row.get("label_picture"))[0]
         static = [self._static(item) for item in row["static"]]
-        result = {"label": row["label"], "labelImage": label_image, "labelHeading": bool(row.get("heading")),
+        result = {"label": row["label"], "labelImage": label_image, "labelIcon": "" if label_image else row.get("label_icon", ""),
+                  "labelHeading": bool(row.get("heading")),
+                  "labelBadge": row.get("label_badge", ""), "badgeTip": row.get("badge_tip", ""),
                   "controls": [], "static": static, "gridRows": [],
                   "staticFirst": False, "staticFlow": False, "staticHeader": False, "pair": False}
         if row["note"]:
@@ -292,9 +297,10 @@ class SettingsBridge(QObject):
             controls = row["controls"]
             entries = [self._control(control, row["label"] if len(controls) == 1 else "") for control in controls]
             types = [entry["type"] for entry in entries]
-            # A lone switch says what it does itself; other single controls, and a choice with its number or a field
-            # with its button, sit under the row's label.
-            if not ((len(entries) == 1 and types[0] != "switch") or types in (["select", "number"], ["text", "button"])):
+            # A lone switch says what it does itself; other single controls, and a choice with its number or button or a
+            # field with its button, sit under the row's label, as does everything in a row headed by what it is about.
+            if not (row.get("heading") or (len(entries) == 1 and types[0] != "switch")
+                    or types in (["select", "number"], ["select", "button"], ["text", "button"])):
                 result["label"] = ""
             result["controls"] = entries
         elif kind == "static":

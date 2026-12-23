@@ -15,6 +15,8 @@ T.MenuItem {
     property string logoLight: ""
     property string logoDark: ""
     property real leadWidth: 0
+    // Room before the art for the check of a checkable entry, so the two never overlap.
+    property real checkWidth: 0
     readonly property string logo: themed && theme.dark ? logoDark : logoLight
     readonly property color ink: !enabled ? (themed ? theme.muted : palette.placeholderText)
                                           : themed ? theme.text : palette.text
@@ -23,7 +25,7 @@ T.MenuItem {
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
-    leftPadding: leadWidth > 0 ? 10 + leadWidth + 8 : 30
+    leftPadding: leadWidth > 0 ? 10 + checkWidth + leadWidth + 8 : 30
     rightPadding: subMenu ? 28 : 12
     topPadding: 6
     bottomPadding: 6
@@ -57,7 +59,7 @@ T.MenuItem {
 
     Image {
         id: art
-        x: 10 + (control.leadWidth - width) / 2
+        x: 10 + control.checkWidth + (control.leadWidth - width) / 2
         y: (control.height - height) / 2
         visible: source != ""
         opacity: control.enabled ? 1 : 0.6

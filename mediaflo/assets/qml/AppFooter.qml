@@ -138,10 +138,96 @@ Item {
             onToggled: (checked) => footerBridge.setMoveFiles(checked)
             HoverHandler { onHoveredChanged: root.hoverTip(parent, hovered, root.s.move ? root.s.move.tip : "") }
         }
+        // Where applied files go, beside the switch, when an upload plugin is installed. Drawn like the collection
+        // button beside it; a server gets a small badge naming the protocol in its own color, so it is never mistaken
+        // for a folder on this computer.
+        Rectangle {
+            id: target
+            objectName: "moveTarget"
+            readonly property var info: root.s.target || ({})
+            readonly property bool remote: !!info.remote
+            readonly property color tone: remote ? theme.remote : theme.text
+            readonly property bool active: !!root.s.move && root.s.move.checked
+            visible: !!info.visible && moveSwitch.visible && room >= 96
+            anchors.verticalCenter: parent.verticalCenter
+            // Its full width, or what is left beside the switch, the collection button, and the Apply group, so a
+            // narrow window elides the address instead of overlapping.
+            readonly property real natural: Math.min((remote ? badge.width : targetIcon.width) + 6
+                                                     + Math.min(targetText.implicitWidth, 360) + 26, 460)
+            readonly property real room: applyGroup.x - 16 - (moveSwitch.visible ? moveSwitch.width + actions.spacing : 0)
+                                         - (collection.visible ? collection.width + actions.spacing : 0)
+            implicitWidth: Math.max(96, Math.min(natural, room))
+            implicitHeight: 30
+            radius: 8 * theme.corner
+            color: targetMouse.containsMouse ? theme.raised : "transparent"
+            border.width: 1
+            border.color: theme.border
+            opacity: active ? 1 : 0.5
+            Accessible.role: Accessible.Button
+            Accessible.name: (remote ? (info.kind || "") + " " : "") + (info.text || "")
+            Accessible.description: info.tip || ""
+            Accessible.onPressAction: openMenu()
+            function openMenu() { var r = root.rect(target); footerBridge.openTargets(r[0], r[1], r[2], r[3]) }
+            Row {
+                id: targetRow
+                anchors { left: parent.left; leftMargin: 13; verticalCenter: parent.verticalCenter }
+                spacing: 6
+                ButtonIcon {
+                    id: targetIcon
+                    visible: !target.remote
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "folder"
+                    color: theme.text
+                }
+                Rectangle {
+                    id: badge
+                    objectName: "moveTargetBadge"
+                    visible: target.remote
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: badgeText.implicitWidth + 12
+                    height: 16
+                    radius: 4 * theme.corner
+                    color: Qt.rgba(target.tone.r, target.tone.g, target.tone.b, 0.16)
+                    Text {
+                        id: badgeText
+                        anchors.centerIn: parent
+                        text: target.info.kind || ""
+                        color: target.tone
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.6
+                    }
+                }
+                Text {
+                    id: targetText
+                    objectName: "moveTargetText"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, Math.min(implicitWidth, 360, target.width - 26 - 6
+                                                - (target.remote ? badge.width : targetIcon.width)))
+                    text: (target.info.text || "") + " \u25be"
+                    elide: Text.ElideMiddle
+                    color: target.info.ready === false ? theme.orange : theme.text
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+            }
+            MouseArea {
+                id: targetMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: target.openMenu()
+                onContainsMouseChanged: root.hoverTip(target, containsMouse, target.info.tip || "")
+            }
+        }
         InspectorButton {
             id: collection
             objectName: "collectionButton"
+            // Left out when it can't fit beside the switch, a readable target, and the Apply group: where files go
+            // matters more.
             visible: !!root.s.collection && root.s.collection.visible
+                     && applyGroup.x - 16 - (moveSwitch.visible ? moveSwitch.width + actions.spacing : 0)
+                        - (target.info.visible && moveSwitch.visible ? 160 + actions.spacing : 0) >= implicitWidth
             enabled: !!root.s.collection && root.s.collection.enabled
             anchors.verticalCenter: parent.verticalCenter
             implicitHeight: 30
@@ -152,25 +238,35 @@ Item {
     }
 
     Row {
+        id: applyGroup
+        // The count also shows in the status line below, so it is the first thing to go when the footer is narrow.
+        readonly property real leftNeeds: (moveSwitch.visible ? moveSwitch.width + 12 : 0) + (target.visible ? 180 + 12 : 0)
+                                          + (collection.visible ? collection.width + 12 : 0) + 16
+        readonly property bool roomy: root.width - leftNeeds - applyButton.width - 12
+                                      >= (applyWarning.text ? applyWarning.implicitWidth + 12 : 0)
+                                         + (applyCount.text ? applyCount.implicitWidth + 12 : 0)
         anchors { right: parent.right; verticalCenter: actions.verticalCenter }
         spacing: 12
         Text {
+            id: applyWarning
             objectName: "applyWarning"
-            visible: text !== ""
+            visible: text !== "" && (applyGroup.roomy || root.width - applyGroup.leftNeeds - applyButton.width - 24 >= implicitWidth)
             text: root.s.warning || ""
             color: theme.red
             font.pixelSize: 12
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+            id: applyCount
             objectName: "applyCount"
-            visible: text !== ""
+            visible: text !== "" && applyGroup.roomy
             text: root.s.count || ""
             color: theme.muted
             font.pixelSize: 12
             anchors.verticalCenter: parent.verticalCenter
         }
         InspectorButton {
+            id: applyButton
             objectName: "applyButton"
             primary: true
             iconName: "export"

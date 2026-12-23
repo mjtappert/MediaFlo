@@ -26,6 +26,8 @@ Menu {
         clearEntries()
         // When any entry has art, every entry leaves room for it, so the text lines up.
         const lead = entries.some(entry => entry.icon || entry.logoLight) ? 22 : 0
+        // With art, a check would cover it, so checks then get their own column before the art.
+        const checks = lead > 0 && entries.some(entry => entry.checkable) ? 16 : 0
         for (let index = 0; index < entries.length; ++index) {
             const entry = entries[index]
             if (entry.kind === "separator") {
@@ -37,6 +39,7 @@ Menu {
                 if (holder) {
                     holder.enabled = entry.enabled
                     holder.leadWidth = lead
+                    holder.checkWidth = checks
                     holder.iconName = entry.icon || ""
                     holder.logoLight = entry.logoLight || ""
                     holder.logoDark = entry.logoDark || ""
@@ -45,7 +48,7 @@ Menu {
                 addItem(itemComponent.createObject(null, {
                     entryId: entry.id, text: entry.text, shortcutText: entry.shortcut, enabled: entry.enabled,
                     checkable: entry.checkable, checked: entry.checked, tip: entry.tip,
-                    iconName: entry.icon || "", logoLight: entry.logoLight || "", logoDark: entry.logoDark || "", leadWidth: lead
+                    iconName: entry.icon || "", logoLight: entry.logoLight || "", logoDark: entry.logoDark || "", leadWidth: lead, checkWidth: checks
                 }))
             }
         }
