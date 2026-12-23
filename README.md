@@ -56,7 +56,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 **Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
-[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins with logos, a BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins listing AnimeMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
 - **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open, close and reopen it to use the new version.
@@ -65,17 +65,17 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Use plugins
 
-Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. Use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** to choose the order. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. The example below shows a generic encoder plugin.
+Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. Use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** to choose the order. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, Courier is uploading in the background, and its menu has its own Transfers entry.
 
-[![Example Encoder menu in the MediaFlo header, with Open, Pause, and Stop actions](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
+[![AnimeMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
 A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
 
-[![Example Encoder progress at the bottom left of the MediaFlo window, opposite Automation](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
+[![Courier upload progress at the bottom left of the MediaFlo window](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
 
-Hover over the pill to see a card with the plugin's icon, the current file, its place in the batch, time spent, time left, and frames per second.
+Hover over the pill to see a card with the plugin's icon and what it is doing. For an encoder, the card also shows the current file, its place in the batch, time spent, time left, and frames per second.
 
-[![Progress card over the plugin pill, showing the current file, File 2 of 3, 42%, time spent, time left, and frames per second](docs/screenshots/plugins-progress-card.png)](docs/screenshots/plugins-progress-card.png)
+[![Progress card over the plugin pill, showing Courier uploading 3 files at 42%](docs/screenshots/plugins-progress-card.png)](docs/screenshots/plugins-progress-card.png)
 
 MediaFlo asks you to wait for plugin work to finish, or cancel it, before closing.
 
