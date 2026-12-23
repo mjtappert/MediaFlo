@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.13.2
+
+- Bug fixes and plugin improvements.
+
 ## 1.13.1
 
 - Bug fixes.
