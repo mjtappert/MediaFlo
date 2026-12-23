@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.13.5
+
+- Clicking Install in Settings → Plugins right after typing a GitHub repository now installs the plugin. Before, the repository only counted after pressing Enter, so the click did nothing.
+
 ## 1.13.4
 
 - Plugin windows close, and MediaFlo quits, normally after an encode.

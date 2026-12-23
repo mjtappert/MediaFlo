@@ -1308,6 +1308,32 @@ class BatchWorkflowTests(unittest.TestCase):
         QTest.mouseClick(dialog.settings_view, Qt.MouseButton.LeftButton, pos=center)
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
+    def test_settings_install_sees_a_repository_typed_without_pressing_enter(self):
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show_page("plugins")
+        dialog.show()
+        QTest.qWait(50)
+        view = dialog.settings_view
+        keys = {id(item): key for key, item in dialog.settings_bridge.controls.items()}
+
+        def shown(name, item=None):
+            item = item or view.root
+            if not item.isVisible():
+                return None
+            if item.objectName() == name:
+                return item
+            return next(filter(None, (shown(name, child) for child in item.childItems())), None)
+
+        field = shown(keys[id(dialog.plugin_repository)])
+        next(item for item in field.findChildren(QQuickItem)
+             if item.metaObject().className().startswith("QQuickTextInput")).forceActiveFocus()
+        QTest.keyClicks(view, "mjtappert/Courier")
+        calls = []
+        with patch.object(self.window, "install_plugin_release", side_effect=lambda name, done: calls.append(name)):
+            QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=scene_point(shown(keys[id(dialog.install_plugin_button)])))
+        self.assertEqual(calls, ["mjtappert/Courier"])
+
     def test_settings_multiline_edits_keep_focus_between_keystrokes(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.addCleanup(dialog.deleteLater)
