@@ -89,7 +89,9 @@ def art_options(client, media, identifier, key):
     file_path, width, height, iso_639_1, and source."""
     kind = ART[key]
     options = []
-    if client.source == "tmdb":
+    if client.source not in ("tmdb", "tvdb", "tvmaze"):
+        options = client.art_options(media, identifier, key)
+    elif client.source == "tmdb":
         images = client.get(f"{'tv' if media == 'tv' else 'movie'}/{identifier}/images", language=None)
         if key == "background":
             # Without words on it, so it works behind any title.

@@ -756,6 +756,40 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.save_current()
         self.assertFalse(item.locks)
 
+    def test_plugin_fields_show_in_the_metadata_tab_and_can_be_edited_reset_and_kept(self):
+        from mediaflo import custom_fields
+
+        custom_fields.update("anibase", custom_fields.parse("AniBase", {"anibase_id": "AniBase ID"}))
+        self.addCleanup(custom_fields.keep_sources, set())
+        key = "plugin:anibase:anibase_id"
+        path = self.folder / "Show.mp4"
+        path.touch()
+        item = Item(path=path, filename=path.name, matched=True, match_source="anibase", values={"title": "Show", key: "23"})
+        item.proposed = dict(item.values)
+        item.existing = {key: "9"}
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        self.window.items = [item]
+        self.window.current = item
+        self.window.refresh()
+        self.window.load_current()
+        self.window.review_bridge.setTab(1)
+        self.app.processEvents()
+
+        def row():
+            return next(field for field in self.window.review_bridge.state["metadata"]["fields"] if field["key"] == key)
+
+        self.assertEqual((row()["label"], row()["group"], row()["value"], row()["note"]), ("AniBase ID", "more", "23", "In the file now: 9"))
+        self.window.review_bridge.setField(key, "24")
+        self.assertTrue(row()["reset"])
+        self.window.review_bridge.resetAllFields()
+        self.assertEqual(item.values[key], "23")
+        self.window.review_bridge.setLocked(key, True)
+        self.window.save_current()
+        self.assertIn(key, item.locks)
+        self.assertEqual(row()["value"], "9")
+        self.window.review_bridge.setAllLocked(False)
+        self.assertNotIn(key, item.locks)
+
     def test_track_order_action_is_enabled_only_for_mkv_files(self):
         for suffix, enabled in ((".mkv", True), (".mp4", False)):
             path = self.folder / f"Movie{suffix}"
@@ -1563,7 +1597,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(metadata_cards[1]["title"], "TV matching")
         key_control_keys = {
             key for key, widget in bridge.controls.items()
-            if widget in (dialog.metadata_source, dialog.tmdb_key, dialog.tvdb_key)
+            if widget in (dialog.metadata_source, dialog.tmdb_key, dialog.tvdb_key, *dialog.source_switches.values())
         }
         first_card_keys = {
             control["key"]
@@ -2511,6 +2545,40 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.state["menuRequest"], {"id": "browse", "serial": 1})
         window.open_plugin(plugin, "browse")
         self.assertEqual(dialog.state["menuRequest"]["serial"], 2)
+
+    def test_upload_menu_selects_one_connection_and_does_not_fall_back_when_hidden(self):
+        (self.folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "upload.py").write_text(
+            "def upload(files, options, host):\n    return None\n"
+            "def targets(options):\n    return {key: {'host': key} for key in options['visible']}\n"
+            "def target(options):\n    return {'kind': 'SFTP', 'label': options['host']}\n",
+            encoding="utf-8")
+        (self.folder / "plugin.json").write_text(json.dumps({
+            "api": 1, "id": "sender", "name": "Sender", "entry": "Example.qml", "upload": "upload.py",
+        }), encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.settings.setValue("plugins/sender/settings", {"visible": ["archive", "library"]})
+        window.load_configured_plugin()
+        window.fill_target_menu(window.target_menu)
+        destinations = [action for action in window.target_menu.actions() if action.property("menuIcon") == "server"]
+        self.assertEqual(len(destinations), 2)
+        destinations[1].trigger()
+        self.assertEqual(window.upload_target()[1]["label"], "library")
+        upload, error = window.prepare_upload()
+        self.assertFalse(error)
+        self.assertEqual(upload[2], {"host": "library"})
+
+        window.settings.setValue("plugins/sender/settings", {"visible": ["archive"]})
+        window.fill_target_menu(window.target_menu)
+        destinations = [action for action in window.target_menu.actions() if action.property("menuIcon") == "server"]
+        self.assertEqual(len(destinations), 1)
+        self.assertFalse(destinations[0].isChecked())
+        self.assertFalse(window.upload_target()[1]["ready"])
+        upload, error = window.prepare_upload()
+        self.assertIsNone(upload)
+        self.assertTrue(error)
 
     def test_plugin_buttons_follow_the_chosen_order_and_gather_extra_plugins_in_a_menu(self):
         window = self.window

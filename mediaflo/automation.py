@@ -264,6 +264,7 @@ def upload_applied(settings, items, destination, out=lambda text: None, backgrou
         plugin = plugin_upload.selected_plugin(settings, configured_plugins(settings, appsettings.state_root() / "plugins"))
         if plugin is None:
             raise ValueError(tr("the upload plugin chosen in Settings → Saving files is not available."))
+        options = plugin_upload.selected_options(settings, plugin)
         module = plugin_upload.load_upload(plugin)
     except (OSError, ValueError, RuntimeError) as error:
         return [[tr("Not uploaded: {v0}").format(v0=error)] for _ in items]
@@ -276,7 +277,7 @@ def upload_applied(settings, items, destination, out=lambda text: None, backgrou
             out(status)
 
     host = plugin_upload.UploadHost(plugin, report, background=background)
-    return plugin_upload.upload_applied(plugin, module, plugin_upload.plugin_options(settings, plugin),
+    return plugin_upload.upload_applied(plugin, module, options,
                                         [item.undo_log for item in items], destination, host)
 
 

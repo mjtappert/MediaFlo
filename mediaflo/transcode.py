@@ -1181,7 +1181,10 @@ class TranscoderDialog(QuickDialog):
                        scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
                        canUpload=plugin.upload is not None,
                        uploadSelected=plugin.upload is not None and settings.value(plugin_upload.SETTING, "", type=str) == plugin.identifier,
-                       secretsAvailable=plugin.upload is not None and keystore.secrets_available(),
+                       uploadTargets=True, uploadTarget=settings.value(plugin_upload.TARGET_SETTING, "", type=str),
+                       secretsAvailable=(plugin.upload is not None or plugin.metadata is not None) and keystore.secrets_available(),
+                       canSupplyMetadata=plugin.metadata is not None,
+                       preferredSource=plugin.metadata is not None and settings.value("metadata/source", "tmdb", type=str) == plugin.identifier,
                        uploadAction={"name": "", "running": False, "ok": True, "text": ""},
                        canReportActivity=True, pluginActivity="", menuRequest={"id": "", "serial": 0})
         register_plugin_controls()
@@ -1301,7 +1304,27 @@ class TranscoderDialog(QuickDialog):
         return True
 
     def set_upload_selected(self, identifier):
-        self.set_state(uploadSelected=self.plugin.upload is not None and identifier == self.plugin.identifier)
+        self.set_state(uploadSelected=self.plugin.upload is not None and identifier == self.plugin.identifier,
+                       uploadTarget=self.settings.value(plugin_upload.TARGET_SETTING, "", type=str))
+
+    @Slot(bool, result=bool)
+    def setPreferredSource(self, preferred):
+        """Make this plugin's metadata source MediaFlo's preferred one, searched first and winning ties, or, with
+        `preferred` false, hand that back to TMDB. The user can change it again in Settings → Matching & metadata."""
+        from . import plugin_metadata
+
+        if self.plugin.metadata is None:
+            return False
+        if preferred:
+            plugin_metadata.sync(self.settings)
+            if plugin_metadata.source(self.plugin.identifier) is None:
+                self.set_state(status=tr("{v0} cannot supply metadata until it loads without errors.").format(v0=self.plugin.name), statusLevel="error")
+                return False
+            self.settings.setValue("metadata/source", self.plugin.identifier)
+        elif self.settings.value("metadata/source", "tmdb", type=str) == self.plugin.identifier:
+            self.settings.setValue("metadata/source", "tmdb")
+        self.set_state(preferredSource=preferred)
+        return True
 
     @Slot(str, str, result=bool)
     def saveSecret(self, name, value):

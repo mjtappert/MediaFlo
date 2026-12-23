@@ -44,6 +44,7 @@ Manifest fields:
 | `updates` | No | Public GitHub repository (`owner/name`) for update checks. |
 | `destination` | No | Python adapter file that receives verified transcodes when selected in **Settings → Saving files**. |
 | `upload` | No | Python adapter file that uploads the files Apply and Automation write, such as to a server. MediaFlo 1.13.4 or later. |
+| `metadata` | No | Python adapter file that supplies titles, details, and artwork as a metadata source beside TMDB, TheTVDB, and TVmaze. MediaFlo 1.14.0 or later. See [Metadata sources](#metadata-sources). |
 | `menu` | No | Up to four extra entries for the plugin's header button, each `{"id", "text", "icon", "when"}`. `id` is lowercase letters, digits, and dashes; `text` is up to 40 characters; `icon` is an optional shared icon name; `when` is `""` (always) or `"uploadReady"` (while the plugin is the chosen upload target and its `target()` is ready). When an entry shows, the button gets a ▾ and opens a menu with **Open** and the entries. Choosing one opens the plugin's window and sets `transcoder.state.menuRequest` to `{id, serial}`; `serial` grows with each choice. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
@@ -210,7 +211,7 @@ once they are uploaded.
 
 The adapter must define `upload(files, options, host)` and may define
 `target(options)`, `action(name, options, host)`, `resume(options, host)`, and
-`query(name, options, host)`:
+`query(name, options, host)`, and `targets(options)`:
 
 - `upload` runs on a worker thread after the files are written. `files` is a
   list of dicts:
@@ -237,6 +238,14 @@ The adapter must define `upload(files, options, host)` and may define
 - `target(options)` returns `{"kind": "SFTP", "label": "me@host:/media",
   "ready": bool}`, shown in the footer and the Apply preview. It runs on the
   main thread, so it must not touch the network.
+- `targets(options)` runs without network access and returns a mapping of stable
+  destination IDs to option maps. List only destinations that should appear in
+  **Move to**. MediaFlo passes the chosen option map to `target` and `upload`
+  for Apply and Automation. The empty ID preserves an existing single-target
+  selection; if the selected ID disappears, MediaFlo does not choose another
+  destination automatically. `transcoder.state.uploadTargets` indicates host
+  support, and `uploadTarget` is the currently selected destination ID.
+  Plugin actions and startup resume still use their own options.
 - `action(name, options, host)` runs a named job from the plugin window, such
   as testing a connection. QML calls `transcoder.runUploadAction(name,
   options)` and reads the result from `transcoder.state.uploadAction`
@@ -273,6 +282,135 @@ target, and `state.secretsAvailable` whether a keyring is available.
 secrets out of the plugin's settings, and `transcoder.chooseFile(title,
 start)` asks for a file such as an SSH key. Never put secrets in options,
 status text, or logs.
+
+## Metadata sources
+
+A plugin can supply metadata from a service MediaFlo does not include, such as
+an anime database, by naming a Python adapter in the manifest's `metadata`
+field. Metadata sources require MediaFlo 1.14.0 or later; older versions ignore
+the field. The source's ID is the plugin `id`, which cannot be `tmdb`, `tvdb`,
+or `tvmaze`. Matches, Undo history, and the `{match_id}` field remember it, as
+in `anibase-7`.
+
+While the plugin is installed and turned on, its source is searched with the
+built-in ones for **Find matches** and **Match all**, appears in **Match all ▾**
+with the provider's logo, can be the **Preferred source** in **Settings →
+Matching & metadata**, shows its logo and a link to the title in the Match
+window, and is credited in **Settings → About**. MediaFlo never needs an API
+key for it; the plugin keeps its own options and secrets.
+
+**Settings → Matching & metadata** lists each plugin source under the built-in
+providers, with its logo, what it covers, and an **Open settings** button that
+saves Settings and opens the plugin's window. Put the provider's options, such
+as an API key or client name, in that window. Save keys with
+`transcoder.saveSecret(name, value)` and read them in the adapter with
+`host.secret(name)`.
+
+Users can turn off any of the built-in providers there, so a plugin source can stand in for one entirely. A plugin can also offer to replace TMDB as the default provider. In QML, check
+`transcoder.state.canSupplyMetadata`, show whether the plugin's source is
+preferred with `transcoder.state.preferredSource`, and call
+`transcoder.setPreferredSource(true)` to make it the preferred source, searched
+first and winning ties, or `transcoder.setPreferredSource(false)` to hand that
+back to TMDB. It returns false when the adapter could not load. Only change it
+when the user asks, such as with a **Use as MediaFlo's default provider**
+switch; the user can change it again in Settings.
+
+### Provider credit and terms (required)
+
+Every metadata plugin **must**:
+
+- Give an **Information** (or **About**) button in its own window. It opens a
+  page that credits the provider in the words the provider asks for, links to
+  the provider's site and terms, shows the provider's logo where the provider
+  requires it, and states that MediaFlo and the plugin are not endorsed by the
+  provider unless they are.
+- Set `ATTRIBUTION` in the adapter to the provider's required credit. MediaFlo
+  refuses to load an adapter without one and shows it in **Settings → About**.
+- Follow every other requirement the provider sets, such as request limits,
+  caching rules, a registered client name, user agreements, and where its
+  logo must or must not appear. Use `host.wait(seconds)` for rate limits and
+  `host.data_folder` for caches the provider allows.
+- Use the provider's logo only as its brand guidelines permit. When they do
+  not allow it, leave `LOGO` out and MediaFlo shows the plugin's own logo.
+
+### The adapter
+
+The adapter module must define `client(host)`, returning an object with
+`search` and `details`. It may set these module attributes:
+
+| Attribute | Required | Meaning |
+| --- | --- | --- |
+| `ATTRIBUTION` | Yes | The credit the provider requires, up to 500 characters of plain text. |
+| `NAME` | No | The source's name as users see it, up to 24 characters. Defaults to the plugin name. |
+| `KINDS` | No | `("movie", "tv")` (the default), `("tv",)`, or `("movie",)`. Searches for other kinds report that the source does not cover them. |
+| `SITE` | No | The provider's website, `http://` or `https://`. |
+| `LOGO` | No | The provider's logo, an SVG or PNG file inside the plugin folder, drawn about 16 pixels tall on light backgrounds in the Match window, **Match all ▾**, Settings, and About. Defaults to the manifest `logo`. |
+| `LOGO_DARK` | No | A version of `LOGO` for dark backgrounds. Defaults to `LOGO`. |
+| `title_url(kind, id)` | No | Function returning the `https://` page for a movie or show, opened from the Match window. |
+| `FIELDS` | No | Extra metadata fields the source fills in; see [Custom fields](#custom-fields). |
+| `UNIQUE_ID` | No | The `type` of the `<uniqueid>` MediaFlo writes in .nfo files for this source's matches, such as `"anidb"`. Lowercase letters, numbers, `-`, and `_`. Defaults to the plugin `id`. |
+
+The client runs on worker threads and must not touch QML.
+
+- `search(kind, query)` returns a list of result dicts for `kind` (`"movie"`
+  or `"tv"`), best first. Each needs `id` and `title` (movies) or `name`
+  (shows), and may have `release_date` or `first_air_date` (`YYYY-MM-DD`),
+  `overview`, and `poster_path` (a full image URL).
+- `details(item, result)` returns `(values, image_url)` for the chosen
+  `result`. `item` is the file being matched, with `kind`, `query`, `season`,
+  and `episode`. `values` maps MediaFlo's template fields to text or numbers,
+  such as `title`, `year`, and, for TV, `series`, `season`, `episode`, and the
+  episode `title`. `image_url` is the artwork to save, or `None`.
+
+Optional methods, each with a safe default when missing:
+`episode_by_title(item, include_folder)` returns `(series, result, season,
+episode)` for a file named by episode title, or `None`;
+`episode_orders(id)` returns `[(order_id, name, kind), ...]`, where `kind` is
+`"dvd"`, `"absolute"`, or `""` for any other order, and
+`order_position(id, order_id, season, episode)` places an episode in one;
+`aired_episode(id, item)` returns the usual `(season, episode)`;
+`art_options(media, id, key)`, `poster_options(series_id, season)`, and
+`artwork_options(kind, id, season, episode)` return image dicts with
+`file_path` (a full URL) and optional `width`, `height`, and `iso_639_1`;
+`artwork(url)` returns `(bytes, "jpg" or "png")`; and `redact(text)` removes
+secrets from error text.
+
+`host` gives the adapter `name`, `identifier`, `language`,
+`artwork_language`, and `country` from Settings, `options` (the plugin's saved
+settings), `secret(name)` (saved with `transcoder.saveSecret`), `session` (a
+`requests` session with MediaFlo's user agent), `memory` (a dict kept while
+MediaFlo runs), `data_folder`, and `wait(seconds)`, which spaces this plugin's
+requests at least that far apart across every thread. Raise an exception with
+a short message when something fails; MediaFlo shows it beside the other
+sources' results.
+
+### Custom fields
+
+A source can fill in fields MediaFlo does not have, such as its own ID or
+rating. Declare them in `FIELDS`, then return them from `details` under the
+same names:
+
+```python
+FIELDS = {
+    "anibase_id": {"label": "AniBase ID", "mkv": "ANIBASE_ID", "mp4": "ANIBASE_ID", "nfo": "anibaseid"},
+    "score": "AniBase score",   # just a label: mkv SCORE, mp4 SCORE, nfo score
+}
+```
+
+Each field appears in the Metadata tab under **More**, where it can be edited,
+reset, or kept like MediaFlo's own fields. Applying writes it as a Matroska
+global tag (`mkv`) in MKV files, as an iTunes freeform atom
+`----:com.apple.iTunes:<mp4>` in MP4 files, and as an `<nfo>` element in .nfo
+files, and Undo puts back what the file had before. MediaFlo reads the tags
+back when a file is added.
+
+Names are lowercase letters, numbers, and `_` (up to 32 characters), with a
+label of up to 40 characters and at most 20 fields. `mkv` is uppercase letters,
+numbers, and `_`; `nfo` is lowercase. A field cannot reuse a tag MediaFlo
+writes itself, such as `TITLE`, `iTunEXTC`, `plot`, or `uniqueid`, and two
+fields cannot share a tag. MediaFlo refuses an adapter with an invalid field
+and shows why in Settings → Plugins. Undeclared fields `details` returns are
+not written to files.
 
 ## Background work
 

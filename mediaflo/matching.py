@@ -11,8 +11,32 @@ def use_candidate_identity(item, candidate):
         item.kind = "tv"
 
 
+class Unavailable:
+    """Stands in for a plugin's source that could not start, so searching reports its error beside the other sources'
+    results instead of stopping them."""
+
+    def __init__(self, source, error):
+        self.source, self.error, self.key = source, error, ""
+
+    def redact(self, text):
+        return str(text)
+
+    def __getattr__(self, name):
+        def fail(*args, **kwargs):
+            raise self.error
+        return fail
+
+
 def make_clients(keys, languages=("en", "en", "US")):
-    return {source: make_client(source, key, *languages) for source, key in keys.items()}
+    clients = {}
+    for source, key in keys.items():
+        try:
+            clients[source] = make_client(source, key, *languages)
+        except ValueError as error:
+            if source in ("tmdb", "tvdb", "tvmaze"):
+                raise
+            clients[source] = Unavailable(source, error)
+    return clients
 
 
 def gather_candidates(clients, item, match_by_title=False):

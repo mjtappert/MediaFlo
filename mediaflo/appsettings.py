@@ -184,8 +184,37 @@ def undo_retention(settings):
     return Retention(kind, settings.value(f"undo/{kind}", UNDO_LIMITS[kind], type=int))
 
 
+BUILT_IN_SOURCES = ("tmdb", "tvdb", "tvmaze")
+DISABLED_SOURCES = "metadata/disabled_sources"
+
+
+def disabled_sources(settings):
+    """The built-in sources turned off in Settings → Matching & metadata, which are never searched or shown."""
+    saved = settings.value(DISABLED_SOURCES, "", type=str)
+    return [source for source in BUILT_IN_SOURCES if source in saved.split(",")]
+
+
+def enabled_sources(settings):
+    """The built-in sources left on, then the plugin sources on offer."""
+    from . import plugin_metadata
+
+    disabled = disabled_sources(settings)
+    return [*(source for source in BUILT_IN_SOURCES if source not in disabled), *(found.identifier for found in plugin_metadata.sources())]
+
+
 def metadata_source(settings):
-    return settings.value("metadata/source", "tmdb", type=str)
+    """The preferred metadata source. One turned off, or a plugin's no longer offered, gives way to the first source
+    still on, or TMDB when there is none."""
+    source = settings.value("metadata/source", "tmdb", type=str)
+    enabled = enabled_sources(settings)
+    return source if source in enabled else (enabled[0] if enabled else "tmdb")
+
+
+def tvmaze_stills(settings, languages):
+    """The TVmaze client that adds episode stills for shows from other sources, or None when TVmaze is turned off."""
+    from .providers import make_client
+
+    return None if "tvmaze" in disabled_sources(settings) else make_client("tvmaze", "", *languages)
 
 
 def match_episodes_by_title(settings):
@@ -199,13 +228,20 @@ def language_settings(settings):
 
 
 def source_keys(settings):
-    """Keys for each source that can search, preferred source first. TVmaze needs no key and is always included."""
+    """Keys for each source that can search, preferred source first. TVmaze and plugin sources need no key and are
+    always included."""
+    from . import plugin_metadata
+    from .providers import needs_key
+
+    plugin_metadata.sync(settings)
     keys = {}
-    for source in [metadata_source(settings), "tmdb", "tvdb", "tvmaze"]:
+    for source in [metadata_source(settings), *enabled_sources(settings)]:
+        if source not in enabled_sources(settings):
+            continue
         if source in keys:
             continue
-        key = "" if source == "tvmaze" else keystore.load_key(settings, source)
-        if key or source == "tvmaze":
+        key = keystore.load_key(settings, source) if needs_key(source) else ""
+        if key or not needs_key(source):
             keys[source] = key
     return keys
 

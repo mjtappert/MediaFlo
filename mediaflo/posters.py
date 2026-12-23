@@ -28,7 +28,7 @@ def poster_options(client, series_id, season=None):
     elif client.source == "tvmaze":
         options = tvmaze_posters(client, series_id, season)
     else:
-        options = []
+        options = client.poster_options(series_id, season)
     return [{**option, "source": client.source} for option in options if option.get("file_path")]
 
 

@@ -1040,9 +1040,13 @@ def release_notes():
 SERVICE_SITES = (("ThePosterDB", "https://theposterdb.com"), ("FFmpeg", "https://ffmpeg.org"), ("MKVToolNix", "https://mkvtoolnix.download"))
 
 
-def source_credit_lines():
-    """(source, the credit each metadata source asks for), with links. TMDB's notice is the one its API terms require
-    word for word, and TheTVDB's is the one it suggests."""
+def source_credit_lines(disabled=()):
+    """(source, the credit each metadata source asks for), with links, leaving out the built-in sources `disabled`.
+    TMDB's notice is the one its API terms require word for word, and TheTVDB's is the one it suggests."""
+    return tuple(line for line in all_credit_lines() if line[0] not in disabled)
+
+
+def all_credit_lines():
     link = lambda url, text: f"<a href='{url}'>{html.escape(text)}</a>"
     return (("tmdb", tr("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.")
              + " " + link("https://www.themoviedb.org", "themoviedb.org")),
@@ -1051,14 +1055,37 @@ def source_credit_lines():
              + " " + tr("MediaFlo is not affiliated with or endorsed by TheTVDB.")),
             ("tvmaze", tr("TV information provided by {v0}, licensed under {v1}.").format(
                 v0=link("https://www.tvmaze.com", "TVmaze"), v1=link("https://creativecommons.org/licenses/by-sa/4.0/", "CC BY-SA 4.0"))
-             + " " + tr("MediaFlo is not affiliated with or endorsed by TVmaze.")))
+             + " " + tr("MediaFlo is not affiliated with or endorsed by TVmaze.")),
+            *plugin_credit_lines())
 
 
-def source_credits_card():
+def plugin_credit_lines():
+    """(source, credit) for each metadata source a plugin supplies, in the plugin's words with a link to its site."""
+    from . import plugin_metadata
+
+    lines = []
+    for found in plugin_metadata.sources():
+        text = html.escape(found.attribution) + " " + html.escape(tr("Supplied by the {v0} plugin; see its Information button for the provider's terms.").format(v0=found.plugin.name))
+        if found.site:
+            text += " " + f"<a href='{html.escape(found.site, quote=True)}'>{html.escape(found.site.split('//', 1)[1].rstrip('/'))}</a>"
+        lines.append((found.identifier, text))
+    return tuple(lines)
+
+
+def plugin_source_label(found):
+    """How the preferred-source list names a plugin's source, such as "AniDB (plugin, TV only)"."""
+    return tr("{v0} (plugin, {v1})").format(v0=found.name, v1=source_covers(found))
+
+
+def source_covers(found):
+    return {("movie",): tr("movies only"), ("tv",): tr("TV only")}.get(found.kinds, tr("movies and TV"))
+
+
+def source_credits_card(disabled=()):
     """Each metadata source's logo beside the credit it asks for. The logos are kept smaller than MediaFlo's own, as
     TMDB's terms require."""
     card = SettingsCard(tr("Metadata sources"), tr("Titles, details, and artwork come from these services, depending on the sources you use."))
-    for source, text in source_credit_lines():
+    for source, text in source_credit_lines(disabled):
         card.add_credit(Picture("logo", source, 18), text)
     card.add_text(Static(tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
                             "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."), role="hint"))
@@ -1111,10 +1138,10 @@ def disclaimer_text():
 def source_logo_files(source):
     """A metadata source's logo for QML: the file addresses of its versions for a light and a dark background (empty
     for a source without one), its website, name, and tooltip."""
-    from .source_logos import FOLDER, LOGOS, SITES
-    light, dark = (FOLDER / name for name in LOGOS[source]) if source in LOGOS else (None, None)
-    name = SOURCE_NAMES.get(source, source)
-    return {"light": light.as_uri() if light else "", "dark": dark.as_uri() if dark else "", "site": SITES.get(source, ""),
+    from .source_logos import logo_files, site
+    light, dark = logo_files(source) or (None, None)
+    name = SOURCE_NAMES[source]
+    return {"light": light.as_uri() if light else "", "dark": dark.as_uri() if dark else "", "site": site(source),
             "name": name, "tip": tr("Open on {v0}").format(v0=name)}
 
 
@@ -1772,15 +1799,36 @@ class SettingsDialog(QDialog):
                                          find_artwork, sidecars, servers, thumbnails, poster_sets)
 
         # Metadata
+        from . import plugin_metadata
+
+        plugin_metadata.sync(settings)
+        plugin_sources = plugin_metadata.sources()
         sources = SettingsCard(tr("Providers & API keys"),
-                               tr("All sources with a key are searched, plus TVmaze. The preferred one is listed first and wins ties.")
+                               tr("All sources with a key are searched, plus TVmaze and sources from plugins. The preferred one is listed first and wins ties.")
                                + " " + tr("Keys are stored in the {v0}.").format(v0=keystore.storage_name()))
-        sources.add_flow(tr("Data from"), (Picture("logo", source, 16) for source in ("tmdb", "tvdb", "tvmaze")),
+        disabled = appsettings.disabled_sources(settings)
+        sources.add_flow(tr("Data from"), (Picture("logo", source, 16) for source in appsettings.enabled_sources(settings)),
                          note=tr("Not affiliated with, endorsed, certified, or otherwise approved by these services. See About for each one's credit."))
-        self.metadata_source = Choice((tr(label), value) for label, value in (
-            ("TMDB (movies and TV)", "tmdb"), ("TVmaze (TV only, no key needed)", "tvmaze"), ("TheTVDB (movies and TV, needs a key)", "tvdb")))
-        self.metadata_source.setCurrentIndex(self.metadata_source.findData(settings.value("metadata/source", "tmdb", type=str)))
+        self.plugin_sources = plugin_sources
+        self.source_switches = {}
+        for source, note in (("tmdb", tr("Movies and TV. Needs a key.")), ("tvdb", tr("Movies and TV. Needs a key.")),
+                             ("tvmaze", tr("TV only. Also adds episode stills to shows from other sources."))):
+            switch = Switch(tr("Use {v0}").format(v0=SOURCE_NAMES[source]), source not in disabled)
+            switch.toggled.connect(lambda _checked: self.fill_metadata_sources())
+            self.source_switches[source] = switch
+            sources.add_row(SOURCE_NAMES[source], switch, label_picture=Picture("logo", source, 16),
+                            note=note + " " + tr("When off, it is never searched and is left out of Match all and the Match window."))
+        self.metadata_source = Choice()
+        self.fill_metadata_sources(appsettings.metadata_source(settings))
         sources.add_row(tr("Preferred source"), self.metadata_source)
+        self.open_plugin_after = None
+        for found in plugin_sources:
+            open_settings = Button(tr("Open settings"), tr("Save these settings and open {v0}'s window, where its provider's options, keys, and credits are.").format(
+                v0=found.plugin.name), icon="settings")
+            open_settings.clicked.connect(lambda plugin=found.plugin: self.open_plugin_settings(plugin))
+            sources.add_row(found.name, open_settings, label_picture=Picture("logo", found.identifier, 16),
+                            note=tr("From the {v0} plugin; covers {v1}. Its options and keys are kept in the plugin.").format(
+                                v0=found.plugin.name, v1=source_covers(found)))
         self.tmdb_key = LineEdit(keystore.load_key(settings), tr("Enter your TMDB API key"), password=True)
         self.tmdb_key.setAccessibleName(tr("TMDB API key"))
         sources.add_row(tr("TMDB API key"), self.tmdb_key, note=tr("Use your API key, not the API Read Access Token."))
@@ -1856,7 +1904,7 @@ class SettingsDialog(QDialog):
         credits = SettingsCard(tr("Credits and disclaimer"))
         credits.add_text(Static(attribution_html(), rich=True, role="attribution"))
         credits.add_text(Static(disclaimer_text(), role="attribution"))
-        about_page = SettingsPage(tr("About"), "", about, source_credits_card(), tools_card(), whats_new, credits)
+        about_page = SettingsPage(tr("About"), "", about, source_credits_card(appsettings.disabled_sources(settings)), tools_card(), whats_new, credits)
         # The keys `settings:<key>` links use; see SETTINGS_PAGES.
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
@@ -1936,7 +1984,40 @@ class SettingsDialog(QDialog):
     def insert_detail(self, field):
         self.labels.insertPlainText("{" + field + "}")
 
+    BUILT_IN_LABELS = (("TMDB (movies and TV)", "tmdb"), ("TVmaze (TV only, no key needed)", "tvmaze"),
+                       ("TheTVDB (movies and TV, needs a key)", "tvdb"))
+
+    def enabled_built_in(self):
+        return [source for source, switch in self.source_switches.items() if switch.isChecked()]
+
+    def disabled_built_in(self):
+        return [source for source, switch in self.source_switches.items() if not switch.isChecked()]
+
+    def fill_metadata_sources(self, chosen=None):
+        """The preferred-source list: the built-in sources left on, then plugin sources, keeping the choice if it is
+        still there."""
+        chosen = chosen if chosen is not None else self.metadata_source.currentData()
+        enabled = self.enabled_built_in()
+        self.metadata_source.clear()
+        for label, value in self.BUILT_IN_LABELS:
+            if value in enabled:
+                self.metadata_source.addItem(tr(label), value)
+        for found in self.plugin_sources:
+            self.metadata_source.addItem(plugin_source_label(found), found.identifier)
+        self.metadata_source.setCurrentIndex(max(self.metadata_source.findData(chosen), 0))
+
+    def open_plugin_settings(self, plugin):
+        """Save Settings and close them, then have the main window open the plugin's own window."""
+        self.open_plugin_after = plugin
+        self.accept()
+        if self.result() != QDialog.DialogCode.Accepted:
+            self.open_plugin_after = None
+
     def accept(self):
+        if not self.enabled_built_in() and not self.plugin_sources:
+            self.tabs.setCurrentWidget(self.pages["metadata"])
+            QMessageBox.warning(self, tr("No metadata source"), tr("Turn on at least one metadata source, or install a plugin that supplies one."))
+            return
         directory = self.output_directory.text().strip()
         if directory and (not Path(directory).is_absolute() or not Path(directory).is_dir()):
             self.tabs.setCurrentWidget(self.output_page)
@@ -2510,7 +2591,7 @@ class MatchReviewDialog(QuickDialog):
 
     def show_detail(self, row):
         from PySide6.QtCore import QUrl
-        from .source_logos import FOLDER, LOGOS
+        from .source_logos import logo_files
 
         choice = self.choices[row] if 0 <= row < len(self.rows) else None
         if choice is None:
@@ -2523,8 +2604,9 @@ class MatchReviewDialog(QuickDialog):
             return
         kind = "tv" if choice.inferred else self.rows[row][0].kind
         url = title_url(choice.source, kind, choice.result.get("id"))
-        name = SOURCE_NAMES.get(choice.source, choice.source)
-        logos = [QUrl.fromLocalFile(str(FOLDER / logo)).toString() for logo in LOGOS[choice.source]] if choice.source in LOGOS else ["", ""]
+        name = SOURCE_NAMES[choice.source]
+        files = logo_files(choice.source)
+        logos = [QUrl.fromLocalFile(str(logo)).toString() for logo in files] if files else ["", ""]
         poster = choice.result.get("poster_path")
         key = (choice.source, poster) if poster else None
         self.set_state(detailTitle=choice.title, detailMeta=tr("{v0} · {v1} {v2}").format(v0=choice.year or tr("Year unknown"), v1=SOURCE_NAMES[choice.source], v2=choice.result.get('id')),
