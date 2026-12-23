@@ -15,6 +15,8 @@ Rectangle {
     default property alias contentData: body.data
     property alias footer: footerEnd.data
     property alias footerStart: footerStartRow.data
+    // Buttons at the top right, beside the title, such as WindowSizeButton.
+    property alias titleEnd: titleEnd.data
     color: theme.window
 
     Shortcut {
@@ -28,15 +30,24 @@ Rectangle {
         anchors.margins: 18
         spacing: 12
 
-        Text {
+        RowLayout {
             Layout.fillWidth: true
-            visible: page.title !== ""
-            text: page.title
-            textFormat: Text.PlainText
-            color: theme.text
-            font.pixelSize: 21
-            font.weight: Font.Bold
-            elide: Text.ElideRight
+            spacing: 8
+            visible: page.title !== "" || titleEnd.children.length > 0
+            Text {
+                Layout.fillWidth: true
+                text: page.title
+                textFormat: Text.PlainText
+                color: theme.text
+                font.pixelSize: 21
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            Row {
+                id: titleEnd
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                spacing: 4
+            }
         }
         Text {
             Layout.fillWidth: true

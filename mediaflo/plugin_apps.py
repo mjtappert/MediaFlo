@@ -36,6 +36,11 @@ def start_menu_folder():
     return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
 
 
+def taskbar_pins_folder():
+    return (Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Internet Explorer"
+            / "Quick Launch" / "User Pinned" / "TaskBar")
+
+
 def icon_folder():
     from . import appsettings
 
@@ -94,6 +99,16 @@ def set_added(plugin, on, system=None):
         if on:
             path.parent.mkdir(parents=True, exist_ok=True)
             windows_shortcut(path, command(plugin.identifier), save_icon(plugin, ".ico"))
+            from . import windows_identity
+
+            windows_identity.set_shortcut(path, windows_identity.app_id(plugin))
+            # Pinning copies the shortcut, so a pin made before it had its ID would open a second taskbar button.
+            pinned = taskbar_pins_folder() / path.name
+            if pinned.is_file():
+                try:
+                    windows_identity.set_shortcut(pinned, windows_identity.app_id(plugin))
+                except OSError:
+                    pass
         else:
             path.unlink(missing_ok=True)
         return

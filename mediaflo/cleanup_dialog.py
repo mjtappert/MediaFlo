@@ -6,13 +6,14 @@ import difflib
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QPoint, Qt, Slot
+from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog
 
 from .i18n import plural, tr
 from .menus import Menu
 from .quick import QuickDialog, RowModel
+from .window_sizes import WindowSizes
 from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name
 from .workers import Worker
 
@@ -92,7 +93,7 @@ class ChangeModel(RowModel):
             self.endRemoveRows()
 
 
-class SubtitleCleanupDialog(QuickDialog):
+class SubtitleCleanupDialog(WindowSizes, QuickDialog):
     """Preview cleaning `files`, [(path, language)], with `fixes`, keys of subtitle_cleanup.FIXES. `options` holds the
     words spelling leaves alone and the user's replacements, from Settings; `ignore` is called with a word chosen to be
     left alone from now on.
@@ -156,8 +157,7 @@ class SubtitleCleanupDialog(QuickDialog):
             "leaveOut": tr("Leave this change out"), "keepChange": tr("Make this change"),
             "correct": tr("Correct"), "correctTip": tr("Double-click to correct this subtitle yourself."),
             "correctMenu": tr("Correct this subtitle…"), "leaveAlone": tr("Always leave “{v0}” alone"),
-            "cancel": tr("Cancel"), "fullScreen": tr("Full screen"), "exitFullScreen": tr("Exit full screen"),
-            "fullScreenTip": tr("Fill the screen with this window (F11). Esc puts it back."),
+            "cancel": tr("Cancel"), "windowSize": tr("Window size"),
             "fold": tr("Hide this file's changes"), "unfold": tr("Show this file's changes"),
             "checking": tr("Checking the subtitles…"), "nothing": tr("Nothing to change with these fixes."),
             "find": tr("Find in every subtitle"), "replaceWith": tr("Replace with"), "replaceAll": tr("Replace all"),
@@ -168,23 +168,26 @@ class SubtitleCleanupDialog(QuickDialog):
             "noMatches": tr("No subtitle has that text."), "clearSearch": tr("Clear the search"),
         }
         self.set_state(chosen=sorted(self.ticked), shift=0.0, rateFrom="", rateTo="", status="", busy=True,
-                       applyText=tr("Apply"), canApply=False, current=-1, fullScreen=False, search="", matches="",
+                       applyText=tr("Apply"), canApply=False, current=-1, fullScreen=False, maximized=False, windowSize="large",
+                       windowSizes=self.window_size_choices(), search="", matches="",
                        matchCase=False, wholeWords=False, showAll=False, replacements=[])
         self.show_qml("SubtitleCleanup", words, changeRows=self.model, fixList=fix_list, rates=rates)
         QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=self.toggle_full_screen)
         self.analyse()
 
     def fit_to_screen(self, parent):
-        """Open large, most of the screen the window opens on, but not overwhelming on a very large one."""
+        """Open Large, most of the screen the window opens on. Standard is a moderate size, not overwhelming on a very
+        large screen."""
         screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
-        available = screen.availableGeometry() if screen is not None else None
-        width, height = 1400, 900
-        if available is not None:
-            width, height = min(1800, int(available.width() * 0.9)), min(1100, int(available.height() * 0.9))
-        self.setMinimumSize(min(900, width), min(540, height))
-        self.resize(width, height)
-        if available is not None:
-            self.move(available.center() - self.rect().center())
+        available = screen.availableGeometry() if screen is not None else QRect(0, 0, 1600, 1000)
+        self.standard_size = QSize(min(1400, int(available.width() * 0.75)), min(880, int(available.height() * 0.75)))
+        self.setMinimumSize(min(900, self.standard_size.width()), min(540, self.standard_size.height()))
+        for size in (self.standard_size, None):
+            # Placed on its screen first, so Large is a share of that screen.
+            size = size or self._preset_size("large")
+            rect = QRect(0, 0, size.width(), size.height())
+            rect.moveCenter(available.center())
+            self.setGeometry(rect)
 
     @Slot()
     def toggle_full_screen(self, *_args):
@@ -197,7 +200,12 @@ class SubtitleCleanupDialog(QuickDialog):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == event.Type.WindowStateChange and hasattr(self, "model"):
-            self.set_state(fullScreen=self.isFullScreen())
+            self._queue_window_state()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "model"):
+            self._queue_window_state()
 
     @Slot()
     def close_dialog(self):

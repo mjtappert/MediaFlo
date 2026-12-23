@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QPoint, QPointF, QSettings, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QObject, QPoint, QPointF, QSettings, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QAccessible, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPalette, QStandardItemModel, QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QStatusBar, QTabWidget, QWidget
 from PySide6.QtQuick import QQuickItem
@@ -2964,11 +2964,20 @@ class BatchWorkflowTests(unittest.TestCase):
         from mediaflo.cleanup_dialog import SubtitleCleanupDialog
         dialog = SubtitleCleanupDialog([], set(), self.window)
         self.addCleanup(dialog.deleteLater)
-        available = self.window.screen().availableGeometry()
-        self.assertEqual((dialog.width(), dialog.height()), (min(1800, int(available.width() * 0.9)), min(1100, int(available.height() * 0.9))))
+        self.assertEqual(dialog.size(), dialog._preset_size("large"))
         self.assertTrue(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
         dialog.show()
         self.app.processEvents()
+        self.assertEqual(dialog.state["windowSize"], "large")
+        # The window size button at the top right, as plugin windows have, chooses among the same sizes.
+        root = dialog.view.rootObject()
+        self.assertIsNotNone(root.findChild(QObject, "windowSizeButton"))
+        self.assertEqual([choice["value"] for choice in dialog.state["windowSizes"]],
+                         ["small", "standard", "large", "maximized", "fullScreen"])
+        dialog.setWindowSize("small")
+        self.app.processEvents()
+        self.assertEqual(dialog.size(), dialog._preset_size("small"))
+        self.assertEqual(dialog.state["windowSize"], "small")
         dialog.toggle_full_screen()
         self.app.processEvents()
         self.assertTrue(dialog.isFullScreen())

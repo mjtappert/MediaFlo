@@ -275,9 +275,9 @@ class PluginTests(unittest.TestCase):
             dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
             window = {"address": "0x1", "floating": False, "fullscreen": 0}
             try:
-                with patch("mediaflo.transcode.hyprland.client", return_value=window), \
-                        patch("mediaflo.transcode.hyprland.resize") as resize, \
-                        patch("mediaflo.transcode.hyprland.maximize") as maximize:
+                with patch("mediaflo.hyprland.client", return_value=window), \
+                        patch("mediaflo.hyprland.resize") as resize, \
+                        patch("mediaflo.hyprland.maximize") as maximize:
                     dialog.setWindowSize("small")
                     size = dialog._preset_size("small")
                     resize.assert_called_once_with(window, size.width(), size.height())

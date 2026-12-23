@@ -2607,4 +2607,9 @@ FRENCH.update({
     "Could not save what plugin watch folders handed over: {v0}":
         "Impossible d'enregistrer ce que les dossiers surveillés des extensions ont transmis : {v0}",
     "Made by {v0}": "Créé par {v0}",
+    "Window size": "Taille de la fenêtre",
+    "Small": "Petite",
+    "Standard": "Standard",
+    "Large": "Grande",
+    "Maximize": "Agrandir",
 })
