@@ -52,6 +52,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest tests.test_ui.BatchWorkflowTests.test_accepting_file_and_folder_pickers_keeps_the_qml_queue_alive
+      # On the real Windows platform, not offscreen, so the window has a taskbar button to show progress on.
+      - name: Verify taskbar progress and plugin app shortcuts
+        shell: bash
+        run: |
+          python -m unittest tests.test_taskbar_progress -v
+          python -m unittest tests.test_plugin_apps -v
       - name: Build and check the exe and the installer
         run: python packaging/windows/build.py
       - name: Keep the installer

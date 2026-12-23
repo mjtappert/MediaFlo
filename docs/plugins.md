@@ -49,6 +49,7 @@ Manifest fields:
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `badge` | No | Short text, at most 12 characters, such as the plugin's name. The main window's file list shows it in the plugin's `color` beside each file the plugin made, with "Made by" and the plugin's name in its tooltip. The badge stays with the file when Apply renames or moves it. MediaFlo 1.14.1 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
+| `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
 
 MediaFlo can install plugins from a public GitHub release or a ZIP archive.
 Developers can also load a local plugin folder from **Settings → Plugins**.
@@ -145,6 +146,12 @@ depends on the selected FFmpeg build, encoder, and filters.
   `transcoder.badgeFiles(paths)` marks them and returns how many it marked. It
   needs a `badge` in `plugin.json` and MediaFlo 1.14.1 or later; check
   `transcoder.state.badge` first.
+- `transcoder.state.app` is `{supported, added}`: whether the plugin can be
+  added to the app launcher on this system, and whether it is.
+  `transcoder.setAppLauncher(on)` adds or removes it and returns `""`, or why
+  it could not. Both need `"app": true` in `plugin.json` and MediaFlo 1.14.2
+  or later; check `transcoder.state.app` first. See
+  [Plugins as apps](#plugins-as-apps).
 - `transcoder.notify(title, message, sound)` to request a desktop notification;
   notifications fall back to the app status line when the desktop has no
   notification-capable system tray.
@@ -293,11 +300,14 @@ choices)` for questions such as a one-time code or trusting a new server,
 `secret(name)` for passwords kept in the system keyring, `data_folder` for the
 plugin's own files, and `memory`, a dict kept while MediaFlo runs and shared by
 every call to the plugin, which is where a transfer queue can live. It also
-offers `background`, described above, and `activity(text)`. Call
-`activity(text)` from any thread with what the plugin is doing in the
-background, such as `"Uploading 3 files"`, and with `""` when it is done. While
-it is set, the plugin's button shows it is working and quitting MediaFlo asks
-first.
+offers `background`, described above, and `activity(text, progress=None)`.
+Call `activity(text)` from any thread with what the plugin is doing in the
+background, such as `"Uploading 3 files · 42 MB/s"`, and with `""` when it is
+done. While it is set, the plugin's button shows it is working, the status line
+shows the text, and quitting MediaFlo asks first. Pass `progress`, a number
+from 0 to 1, when the plugin knows how far along it is: the status line then
+shows a bar instead of a busy one, and the taskbar shows the same progress.
+`progress` needs MediaFlo 1.14.2 or later.
 
 In QML, check `transcoder.state.canUpload` before using these features.
 `state.uploadSelected` says whether the user picked this plugin as the upload
@@ -505,6 +515,43 @@ stops the work. Check `transcoder.state.canReportActivity` before calling
 `host.activity(text)` instead, which works even when the plugin window was
 never opened. Save queued work in `host.data_folder` and pick it up again in
 `resume()`, since quitting stops it.
+
+Both take an optional progress, from 0 to 1: `transcoder.setActivity(text,
+progress)` and `host.activity(text, progress)`. Put what someone would want to
+glance at, such as a transfer speed, in the text, and the progress in the
+number. MediaFlo shows the text and a bar in the status line and the progress
+on the taskbar. On Windows, the plugin's window has its own taskbar button with
+its own progress; on Linux, a plugin added as an app shows it on its own app
+entry, where the desktop supports launcher progress. Encodes show their
+progress there on their own. The progress argument needs MediaFlo 1.14.2 or
+later; leave it out, or pass -1, when the plugin cannot say.
+
+## Plugins as apps
+
+A plugin with `"app": true` (and `"tray": true`) can be used on its own, as an
+app, without the MediaFlo window. Courier, which uploads files to a server, is
+one example: added as an app, it opens straight to its own window from the app
+menu or Start menu. Opening it starts MediaFlo hidden in the
+system tray if it is not running, and opens only the plugin's window. Closing
+the window leaves MediaFlo in the tray, so background work carries on. A
+plugin opened as an app turns on **Keep MediaFlo running in the system tray**
+if it is off.
+
+The user adds a plugin to their app launcher (the app menu on Linux, the Start
+menu on Windows) in one click:
+
+- MediaFlo offers it the first time the plugin's window opens.
+- **Settings → Plugins** has an **Add as app** button beside the plugin, which
+  becomes **Remove app** once it is added.
+- The plugin can offer its own switch with `transcoder.state.app` and
+  `transcoder.setAppLauncher(on)`, for example in its settings.
+
+The entry has the plugin's name and its `logo`, and runs `mediaflo --plugin
+<id>`, which anyone can also run from a terminal or a shortcut of their own.
+Removing the plugin removes its entry. Only one MediaFlo runs at a time: a
+second start hands its request to the one already running, which shows its
+window or opens the plugin. Adding plugins as apps is not available on macOS
+yet.
 
 ## Compatibility and safety
 

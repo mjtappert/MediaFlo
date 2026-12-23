@@ -5,6 +5,10 @@ from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
+# A window that stands on its own, such as a plugin's window on Windows, where one owned by another gets no taskbar
+# button: it is given no window to stay over.
+STANDALONE = "mediafloStandalone"
+
 
 def owner_window():
     """The window a dialog opened now belongs to: the one with focus, or else MediaFlo's main window."""
@@ -64,7 +68,8 @@ class _DialogOwner(QObject):
     """Gives every dialog with no parent widget the window it was opened from as its transient parent, as it shows."""
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.Show and isinstance(watched, (QDialog, QMessageBox)) and watched.parentWidget() is None:
+        if (event.type() == QEvent.Type.Show and isinstance(watched, (QDialog, QMessageBox)) and watched.parentWidget() is None
+                and not watched.property(STANDALONE)):
             handle = watched.windowHandle()
             owner = owner_window()
             # PySide's transientParent() getter can make the dialog own the main window's Python wrapper.

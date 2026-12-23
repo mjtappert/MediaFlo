@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, plugin_apps, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
@@ -2245,12 +2245,34 @@ class SettingsDialog(QDialog):
         badge, tip = {"alpha": (tr("ALPHA"), tr("{v0} is an early alpha: expect missing pieces and rough edges.")),
                       "beta": (tr("BETA"), tr("{v0} is in beta, early in its development: keep copies of anything "
                                               "important until you trust it."))}.get(plugin.stage, ("", ""))
+        if plugin.app and plugin_apps.supported() and callable(getattr(self.owner, "set_plugin_app", None)):
+            app = Button("", "", icon="apps")
+            self._label_app_button(app, plugin)
+            app.clicked.connect(lambda plugin=plugin, app=app: self.toggle_plugin_app(plugin, app))
+            controls.append(app)
         self.plugins_card.add_row(f"{plugin.name} {plugin.version}".strip(), *controls, remove, note=where, heading=True,
                                   label_picture=picture, label_icon=plugin.icon, label_badge=badge,
                                   badge_tip=tip.format(v0=plugin.name))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
+
+    @staticmethod
+    def _label_app_button(button, plugin):
+        if plugin_apps.added(plugin):
+            button.setText(tr("Remove app"))
+            button.setToolTip(tr("Take {v0} out of your app launcher.").format(v0=plugin.name))
+        else:
+            button.setText(tr("Add as app"))
+            button.setToolTip(tr("Add {v0} to your app launcher, to open it on its own without the MediaFlo window. "
+                                 "MediaFlo then waits in the system tray.").format(v0=plugin.name))
+
+    def toggle_plugin_app(self, plugin, button):
+        """Add the plugin to the app launcher, or take it out, at once rather than when Settings is saved."""
+        problem = self.owner.set_plugin_app(plugin, not plugin_apps.added(plugin))
+        if problem:
+            QMessageBox.warning(dialog_parent(self), tr("Add as app"), problem)
+        self._label_app_button(button, plugin)
 
     def describe_installed_plugins(self):
         text = tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates.")

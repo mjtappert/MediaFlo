@@ -35,6 +35,8 @@ class Plugin:
     metadata: Path | None = None
     # Short text, such as the plugin's name, shown beside the files the plugin made in the file list; "" for none.
     badge: str = ""
+    # Whether the plugin can be added to the app launcher and opened on its own, with MediaFlo in the system tray.
+    app: bool = False
 
 
 # The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
@@ -119,9 +121,12 @@ def load_plugin(folder):
     badge = manifest.get("badge", "")
     if not isinstance(badge, str) or len(badge.strip()) > 12:
         raise ValueError(tr("The plugin badge must be text of at most 12 characters."))
+    app = manifest.get("app", False)
+    if not isinstance(app, bool) or (app and not tray):
+        raise ValueError(tr("The plugin app field must be true or false, and an app plugin must also set tray to true."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip())
+                  stage, metadata_path, badge.strip(), app)
 
 
 MENU_CONDITIONS = ("", "uploadReady")

@@ -9,7 +9,7 @@ hide_consoles()
 from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
-from . import __version__
+from . import __version__, instance
 from .dialogs import show_welcome_once
 from .i18n import configure as configure_language, current_language
 from .ui import MainWindow
@@ -75,6 +75,16 @@ def smoke_test(report):
     return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and not found["qml_errors"] else 1
 
 
+def launch_request(arguments):
+    """What a launch asks for: {"plugin": id} to open a plugin as an app, {"tray": True} to start in the tray, or {}
+    to show the window."""
+    if "--plugin" in arguments:
+        position = arguments.index("--plugin")
+        if position + 1 < len(arguments) and arguments[position + 1]:
+            return {"plugin": arguments[position + 1]}
+    return {"tray": True} if "--tray" in arguments else {}
+
+
 def main():
     use_own_taskbar_icon()
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
@@ -90,10 +100,21 @@ def main():
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
+    request = launch_request(sys.argv[1:])
+    # A MediaFlo already running does what this launch was asked to, such as opening a plugin as an app.
+    if instance.hand_off(request):
+        return 0
     window = MainWindow(check_updates=True, restore_queue=True, automate=True)
     app.setWindowIcon(window.windowIcon())
+    listener = instance.Listener(window)
+    listener.requested.connect(window.handle_launch)
+    listener.listen()
+    # --plugin opens only that plugin's window, with MediaFlo in the system tray.
+    if request.get("plugin") and window.launch_plugin(request["plugin"]):
+        window.recover_interrupted_writes()
+        return app.exec()
     # --tray, used when MediaFlo starts at login, opens it with only its tray icon when it keeps running there.
-    if "--tray" in sys.argv[1:] and window.tray is not None:
+    if request.get("tray") and window.tray is not None:
         window.recover_interrupted_writes()
         return app.exec()
     window.show()

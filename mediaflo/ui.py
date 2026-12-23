@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -88,8 +88,8 @@ class TaskbarButtonFilter(QAbstractNativeEventFilter):
 
     def nativeEventFilter(self, event_type, message):
         progress = self.window.taskbar_progress.backend
-        if isinstance(progress, WindowsProgress) and event_type == b"windows_generic_MSG" and progress.is_button_created(message):
-            QTimer.singleShot(0, self.window, lambda: self.window.update_taskbar_progress(force=True))
+        if isinstance(progress, WindowsProgress) and bytes(event_type) == b"windows_generic_MSG" and progress.is_button_created(message):
+            QTimer.singleShot(0, self.window, self.window.resend_taskbar_progress)
         return False, 0
 
 
@@ -142,6 +142,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.automation_timer.timeout.connect(self.run_automation)
         if automate:
             QApplication.instance().commitDataRequest.connect(self.session_ending)
+            plugin_apps.refresh(self.plugins)
         self.close_when_written = False
         self.ending_session = False
         self.details_reading = set()
@@ -945,6 +946,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0=error), 20_000)
         self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
+        if getattr(self, "automate", False):
+            plugin_apps.refresh(self.plugins)
         if hasattr(self, "shell"):
             # Plugin symbols join the icons as plugins load, after the main window's QML was given them.
             self.shell.engine.rootContext().setContextProperty("icons", ICONS)
@@ -1022,6 +1025,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                and dialog.destination_plugin.identifier == plugin.identifier
                for dialog in self.plugin_dialogs.values()):
             raise ValueError(tr("Cannot remove {v0} while it is handling an active transcode.").format(v0=plugin.name))
+        if plugin.app and plugin_apps.supported() and plugin_apps.added(plugin):
+            try:
+                plugin_apps.set_added(plugin, False)
+            except OSError:
+                pass
         shutil.rmtree(folder)
         chosen = self.settings.value("plugins/folder", "", type=str).strip()
         if chosen and Path(chosen).expanduser().resolve() == folder:
@@ -1033,8 +1041,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.remove(plugin_upload.TARGET_SETTING)
         self.settings.remove(update_key(plugin.identifier))
         self.settings.remove(f"plugins/last_offered/{plugin.identifier}")
+        self.settings.remove(f"plugins/app_offered/{plugin.identifier}")
         # Plugin settings share the plugins/ group with MediaFlo's own plugin settings, which are never removed here.
-        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered", "destination", "upload", "order", "activity_indicator"):
+        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered", "app_offered", "destination", "upload", "order", "activity_indicator"):
             self.settings.remove(f"plugins/{plugin.identifier}")
         self.load_configured_plugin()
         self.shell.bridge.schedule()
@@ -1244,15 +1253,91 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.show_plugin_dialog(folder)
             if request:
                 self.plugin_dialogs[folder].request_menu(request)
-            return
+            return True
         try:
             dialog = self.plugin_window(folder)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(None, tr("Could not open plugin"), str(error))
-            return
+            return False
         dialog.show()
         if request:
             dialog.request_menu(request)
+        QTimer.singleShot(400, dialog, lambda: self.offer_plugin_app(entry, dialog))
+        return True
+
+    def handle_launch(self, request):
+        """Another launch of MediaFlo asked this one to show its window, open a plugin as an app, or (from the tray at
+        login) nothing at all."""
+        if request.get("plugin") and self.launch_plugin(str(request["plugin"])):
+            return
+        if request.get("tray") and not request.get("plugin"):
+            return
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def launch_plugin(self, identifier):
+        """Open a plugin as an app: its window alone, with MediaFlo kept in the system tray. False when it cannot be,
+        with the reason shown once the main window is."""
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        if plugin is None or not plugin.app:
+            message = (tr("{v0} is not installed, or plugins are turned off in Settings → Plugins.") if plugin is None
+                       else tr("{v0} cannot be opened as an app.")).format(v0=plugin.name if plugin else identifier)
+            QTimer.singleShot(0, self, lambda: QMessageBox.information(dialog_parent(self), tr("Open plugin"), message))
+            return False
+        self.keep_running_for(plugin)
+        folder = plugin.entry.parent
+        if folder in self.plugin_dialogs:
+            self.show_plugin_dialog(folder)
+            return True
+        return bool(self.open_plugin(plugin))
+
+    def keep_running_for(self, plugin):
+        """Turn on Keep MediaFlo running in the system tray, which a plugin opened as an app needs."""
+        if not tray.keeps_running(self.settings):
+            self.settings.setValue(tray.SETTING, True)
+            self.statusBar().showMessage(tr("{v0} turned on Keep MediaFlo running in the system tray, so it can open as an "
+                                            "app. Turn it off in Settings → General.").format(v0=plugin.name), 20_000)
+            if hasattr(self, "automation_owner"):
+                self.schedule_automation()
+
+    def set_plugin_app(self, plugin, on):
+        """Add the plugin to the app launcher, or remove it. Returns "" when done, else why not."""
+        try:
+            plugin_apps.set_added(plugin, on)
+        except OSError as error:
+            return tr("Could not change {v0} in the app launcher: {v1}").format(v0=plugin.name, v1=error)
+        if on:
+            self.keep_running_for(plugin)
+        self.statusBar().showMessage(
+            tr("{v0} is now in your app launcher. Open it from there to use it on its own.").format(v0=plugin.name) if on
+            else tr("Removed {v0} from your app launcher.").format(v0=plugin.name), 20_000)
+        for dialog in self.plugin_dialogs.values():
+            dialog.refresh_app()
+        return ""
+
+    def offer_plugin_app(self, plugin, parent=None):
+        """Once per plugin that can be an app, the first time it opens: offer to add it to the app launcher."""
+        key = f"plugins/app_offered/{plugin.identifier}"
+        if (not self.automate or not plugin.app or not plugin_apps.supported()
+                or self.settings.value(key, False, type=bool) or plugin_apps.added(plugin)):
+            return
+        self.settings.setValue(key, True)
+        box = QMessageBox(QMessageBox.Icon.Question, tr("Add {v0} as an app?").format(v0=plugin.name),
+                          tr("{v0} can open on its own, like any other app, without the MediaFlo window.").format(v0=plugin.name),
+                          QMessageBox.StandardButton.NoButton, parent or dialog_parent(self))
+        box.setInformativeText(tr("Add it to your app launcher, then open {v0} from there. MediaFlo starts in the system "
+                                  "tray when {v0} needs it. You can change this later in Settings → Plugins.").format(v0=plugin.name))
+        if plugin.logo:
+            box.setIconPixmap(QIcon(str(plugin.logo)).pixmap(64, 64))
+        add = box.addButton(tr("Add {v0} as an app").format(v0=plugin.name), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Not now"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(add)
+        box.exec()
+        if box.clickedButton() is add:
+            problem = self.set_plugin_app(plugin, True)
+            if problem:
+                QMessageBox.warning(parent or dialog_parent(self), tr("Add {v0} as an app?").format(v0=plugin.name), problem)
 
     def plugin_window(self, folder):
         """The plugin's window, made (and left hidden) if it is not open yet."""
@@ -1303,7 +1388,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.statusBar().showMessage(tr("Could not save what plugin watch folders handed over: {v0}").format(v0=error), 20_000)
 
     def sync_plugin_activity(self):
-        self.sync_footer()
+        self.update_taskbar_progress()
+        for dialog in self.plugin_dialogs.values():
+            dialog.update_taskbar()
         if self.plugin_flyout.isVisible():
             self.plugin_flyout.refresh()
         self.shell.bridge.schedule()
@@ -1329,23 +1416,29 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.plugin_notification_icon.hide()
 
     def plugin_closed(self, folder):
-        self.plugin_dialogs.pop(folder).deleteLater()
+        dialog = self.plugin_dialogs.pop(folder)
+        if dialog.taskbar is not None:
+            dialog.taskbar.update(None, force=True)
+        dialog.deleteLater()
         self.sync_plugin_activity()
 
     def plugin_activity(self):
         rows = []
         icons = {plugin.identifier: plugin.icon for plugin in self.plugins}
+        progress = plugin_upload.background_progress()
         for identifier, (name, activity) in plugin_upload.background_activity().items():
+            known = identifier in progress
             rows.append({"title": name, "icon": icons.get(identifier, ""), "detail": activity, "visible": True,
-                         "busy": True, "value": 0, "tip": activity, "status": activity, "file": "", "fileCount": "",
+                         "busy": not known, "value": progress.get(identifier, 0), "tip": activity, "status": activity, "file": "", "fileCount": "",
                          "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
         for dialog in self.plugin_dialogs.values():
             state = dialog.state
             activity = state.get("pluginActivity", "")
             if not state["busy"]:
                 if activity:
+                    fraction = state.get("activityProgress", -1)
                     rows.append({"title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": activity, "visible": True,
-                                 "busy": True, "value": 0, "tip": activity, "status": activity, "file": "", "fileCount": "",
+                                 "busy": fraction < 0, "value": max(0, fraction), "tip": activity, "status": activity, "file": "", "fileCount": "",
                                  "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
                 continue
             progress = state["progress"]
@@ -2391,7 +2484,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
 
     def update_taskbar_progress(self, *, force=False):
         self.sync_footer()
-        # Prefer work initiated in this window to unattended automation.
+        # Prefer work initiated in this window to unattended automation, then plugins' work.
         if self.worker is not None or self.jobs.active:
             bar = self.progress if self.worker is not None else self.jobs_progress
             progress = TASKBAR_BUSY if bar.maximum() == 0 else max(0.0, min(1.0, bar.value() / bar.maximum()))
@@ -2399,8 +2492,25 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             done, total = look.progress()
             progress = done / total if total else TASKBAR_BUSY
         else:
-            progress = None
+            progress = self.plugin_fraction()
         self.taskbar_progress.update(progress, force=force)
+
+    def plugin_fraction(self):
+        """How far along plugins' work is, for the taskbar: the least finished, BUSY when one cannot say, or None."""
+        fractions = [fraction for dialog in self.plugin_dialogs.values() if (fraction := dialog.activity_fraction()) is not None]
+        background, progress = plugin_upload.background_activity(), plugin_upload.background_progress()
+        opened = {dialog.plugin.identifier for dialog in self.plugin_dialogs.values()}
+        fractions += [progress.get(identifier, TASKBAR_BUSY) for identifier in background if identifier not in opened]
+        if not fractions:
+            return None
+        known = [fraction for fraction in fractions if fraction != TASKBAR_BUSY]
+        return min(known) if known else TASKBAR_BUSY
+
+    def resend_taskbar_progress(self):
+        """Explorer made a taskbar button again: show the progress on every window's button again."""
+        self.update_taskbar_progress(force=True)
+        for dialog in self.plugin_dialogs.values():
+            dialog.update_taskbar(force=True)
 
     def fill_jobs_menu(self):
         self.jobs_menu.clear()
