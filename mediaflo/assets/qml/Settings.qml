@@ -709,8 +709,22 @@ Item {
                                                 && modelData.controls[0].type === "select" && modelData.controls[1].type === "button"
                                             readonly property bool fitPair: selectAndNumber && width >= 310
                                             readonly property bool showControlLabels: modelData.controls.length > 1 && !selectAndNumber && !selectAndButton
+                                            // A text field followed only by buttons, such as a plugin's repository, shrinks so the
+                                            // buttons stay on its line.
+                                            readonly property bool textAndButtons: modelData.controls.length > 1 && modelData.controls[0].type === "text"
+                                                && modelData.controls.slice(1).every(control => control.type === "button")
+                                            readonly property real buttonsWidth: {
+                                                let total = 0
+                                                for (let index = 1; index < fieldRepeater.count; ++index) {
+                                                    const item = fieldRepeater.itemAt(index)
+                                                    if (item)
+                                                        total += item.width + spacing
+                                                }
+                                                return total
+                                            }
                                             visible: !modelData.staticHeader && modelData.controls.length > 0 && modelData.gridRows.length === 0
                                             Repeater {
+                                                id: fieldRepeater
                                                 model: row.modelData.controls.length
                                                 delegate: SettingsField {
                                                     required property int index
@@ -725,6 +739,8 @@ Item {
                                                             : modelData.type === "select" ? Math.min(parent.width, fields.fitPair ? Math.min(240, fields.width - 144 - fields.spacing)
                                                                 : fields.selectAndButton ? Math.min(360, Math.max(240, implicitWidth)) : 360)
                                                             : modelData.type === "number" ? Math.min(parent.width, fields.selectAndNumber ? 144 : 200)
+                                                            : index === 0 && fields.textAndButtons
+                                                                ? Math.min(parent.width, Math.max(150, Math.min(420, fields.width - fields.buttonsWidth)))
                                                             : Math.min(parent.width, 420)
                                                     field: modelData
                                                     bridge: settings
