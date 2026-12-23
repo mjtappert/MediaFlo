@@ -96,7 +96,8 @@ class PluginAppTests(unittest.TestCase):
         window = QWidget()
         self.addCleanup(window.close)
         window.show()
-        windows_identity.set_window(window.winId(), "MediaFlo.Plugin.encoder", "Encoder", "mediaflo --plugin encoder")
+        windows_identity.set_window(window.winId(), "MediaFlo.Plugin.encoder", "Encoder",
+                                    subprocess.list2cmdline([sys.executable, "-m", "mediaflo", "--plugin", "encoder"]))
         self.assertEqual(windows_identity.window_app_id(window.winId()), "MediaFlo.Plugin.encoder")
         windows_identity.set_window(window.winId(), "")
         self.assertEqual(windows_identity.window_app_id(window.winId()), "")

@@ -97,9 +97,14 @@ def set_window(hwnd, identity, name="", command="", icon=""):
     store = _window_store(hwnd)
     try:
         if identity:
-            _set(store, RELAUNCH_COMMAND, command)
-            _set(store, RELAUNCH_NAME, name)
-            _set(store, RELAUNCH_ICON, icon)
+            # What a pinned button opens is a nicety; Windows refuses a command whose program it cannot find, and the
+            # window still gets its own button without it.
+            try:
+                _set(store, RELAUNCH_COMMAND, command)
+                _set(store, RELAUNCH_NAME, name)
+                _set(store, RELAUNCH_ICON, icon)
+            except OSError:
+                pass
             _set(store, APP_ID, identity)
         else:
             _set(store, APP_ID, "")
