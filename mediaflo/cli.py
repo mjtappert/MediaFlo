@@ -115,7 +115,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
         if args.source not in keys:
             if args.source in ("tmdb", "tvdb"):
                 raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Matching & metadata first.")
-            raise Stop(f"Unknown source {args.source}. Use tmdb, tvdb, tvmaze, or the ID of an installed plugin that supplies metadata.")
+            raise Stop(f"Unknown source {args.source}. Sources you can use: {', '.join(keys)}.")
         keys = {args.source: keys[args.source]}
     languages = appsettings.language_settings(settings)
     clients, tvmaze = make_clients(keys, languages), appsettings.tvmaze_stills(settings, languages)

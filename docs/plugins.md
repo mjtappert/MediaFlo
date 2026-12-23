@@ -450,6 +450,24 @@ fields cannot share a tag. MediaFlo refuses an adapter with an invalid field
 and shows why in Settings → Plugins. Undeclared fields `details` returns are
 not written to files.
 
+### The command line
+
+The adapter also runs from `mediaflo-cli match` and `mediaflo-cli watch`,
+searched like the built-in sources and chosen with `--source <id>`. There it
+has no window and often no display, so:
+
+- Never import Qt or QML, open a window, or ask the user anything; take
+  everything from `host`. Raise an exception with a short message instead.
+- Read settings from `host.options` and keys from `host.secret(name)`, which
+  the plugin window saved. On a server without a keyring `host.secret` returns
+  `""`, so say which key is missing rather than failing obscurely.
+- Each run is a new process: `host.memory` starts empty, and `host.wait`
+  spaces requests only within that run, not against the app or another run.
+  Keep caches, download dates, and ban or pause markers in
+  `host.data_folder` so scheduled runs follow the provider's limits too.
+
+Test it with `mediaflo-cli match --source <id> --auto --dry-run <folder>`.
+
 ## Background work
 
 Work a plugin does on its own, such as a transfer started from its window,
