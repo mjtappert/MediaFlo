@@ -328,6 +328,15 @@ episode)`, `artwork(url)`, and `redact(text)`; see
 client runs on worker threads; raise an exception with a short message on
 failure.
 
+Support the command line: the adapter also runs from `mediaflo-cli match` and
+`mediaflo-cli watch` (`--source <id>`), headless and without the plugin
+window. Never import Qt or QML or prompt; take settings from `host.options`
+and keys from `host.secret` (`""` on a server without a keyring, so name the
+missing key in the error). Each run is a new process, so `host.memory` starts
+empty and `host.wait` does not pace against the app or other runs: keep
+caches, download dates, and ban markers in `host.data_folder`. Check it with
+`mediaflo-cli match --source <id> --auto --dry-run <folder>`.
+
 ### Background work and the tray
 
 Add `"tray": true` to the manifest when the plugin works in the background.

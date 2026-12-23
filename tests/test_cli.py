@@ -147,6 +147,16 @@ class CommandLineTests(unittest.TestCase):
         code, output = self.run_cli("clean-subtitles", subtitle, "--fix", "nope")
         self.assertEqual(code, 2)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+    def test_an_unknown_source_lists_the_ones_that_can_be_used(self):
+        make_video(self.folder / "dune.mp4")
+        errors = StringIO()
+        with patch("mediaflo.appsettings.source_keys", return_value={"tmdb": "key", "tvmaze": "", "anibase": ""}), \
+                patch("sys.stderr", errors):
+            code, _ = self.run_cli("match", self.folder, "--source", "anybase")
+        self.assertEqual(code, 2)
+        self.assertIn("Sources you can use: tmdb, tvmaze, anibase.", errors.getvalue())
+
     def test_problems_are_reported_with_an_exit_code(self):
         errors = StringIO()
         with patch("sys.stderr", errors):
