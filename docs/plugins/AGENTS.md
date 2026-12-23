@@ -333,6 +333,15 @@ group reordering.
 While a batch is encoding, `canEditInput(index)` is true for waiting videos
 whose audio or subtitle tracks can still be changed. Those edits update the
 pending job; the video currently being encoded cannot be changed.
+When `transcoder.state.editWhileEncoding` is true, waiting videos also accept
+`nameMovie`, `resetName`, and chapter edits; `nameEpisodes` and `resetNames`
+change only the waiting videos. `setWaitingVideo(settings)` takes a map from
+waiting paths to video fields (the keys of the per-file video overrides passed
+to `start(...)`) and returns `true` only when every job was replanned; on
+`false`, the status explains why and nothing changed. `state.activePath` is the
+path being encoded and `state.queuedPaths` lists the waiting paths in order;
+both are empty when no encode is running. Rows in neither are not part of the
+running batch.
 Older hosts omit the flag and keep the queue fixed until the encode ends. Use
 `transcoder.clearQueue()` for an explicit **Clear queue** action:
 it asks for confirmation, leaves files untouched, and returns `true` only

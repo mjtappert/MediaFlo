@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.13.1
+
+- Bug fixes.
+
 ## 1.13.0
 
 - **Plugin-owned transcode destinations and notifications.** Select a destination provider in Settings → Saving files. Providers receive verified encodes, report their own status, transfer progress, and speed to the footer, and can persist their configuration. Failed transfers keep a local recovery copy. Plugins can request desktop notifications; TME can notify on queue completion and optionally play a chime.

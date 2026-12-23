@@ -118,7 +118,11 @@ selected files together. When `state.addWhileEncoding` is true, files can join
 a running batch. `state.scanning` reports when those new files are being read.
 On hosts that support it, `canEditInput(index)` reports whether a waiting
 file's audio or subtitle track selections can still be changed; changes update
-that pending job without affecting the file currently encoding.
+that pending job without affecting the file currently encoding. When
+`state.editWhileEncoding` is also true, waiting files can be renamed, numbered
+as TV episodes, and given new chapters, and `setWaitingVideo({path: fields})`
+changes their video settings. `state.activePath` and `state.queuedPaths` name
+the file being encoded and the files waiting, so a plugin can mark each row.
 
 Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`
