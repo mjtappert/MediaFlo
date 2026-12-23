@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_metadata, plugin_upload, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -31,7 +31,7 @@ from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
 from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
-from .transcode import TranscoderDialog, metadata_state
+from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .plugin_flyout import PluginFlyout
@@ -41,7 +41,7 @@ from .menus import Menu
 from .shell import Shell, Splitter
 from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
 from .updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, installer_name, is_newer
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
 from .quick import dialog_parent
 from .theme import ThemeController
 from .workers import Worker
@@ -750,6 +750,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         for the next interval if the window is busy or writing files."""
         if self.automation_worker is not None or not automation.options(self.settings).enabled or (self.automation_paused and not manual):
             return
+        if self.automation_owned or not self.automate:
+            self.check_plugin_watches()
         if self.busy or self.jobs.active:
             if manual:
                 QMessageBox.information(None, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
@@ -1244,19 +1246,61 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.plugin_dialogs[folder].request_menu(request)
             return
         try:
-            plugin = load_plugin(folder)
-            dialog = TranscoderDialog(plugin, self.settings, self)
+            dialog = self.plugin_window(folder)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(None, tr("Could not open plugin"), str(error))
             return
+        dialog.show()
+        if request:
+            dialog.request_menu(request)
+
+    def plugin_window(self, folder):
+        """The plugin's window, made (and left hidden) if it is not open yet."""
+        if folder in self.plugin_dialogs:
+            return self.plugin_dialogs[folder]
+        dialog = TranscoderDialog(load_plugin(folder), self.settings, self)
         self.plugin_dialogs[folder] = dialog
         dialog.changed.connect(self.sync_plugin_activity)
         dialog.pluginSettingsSaved.connect(self.refresh_targets)
         dialog.pluginSettingsSaved.connect(self.sync_metadata_plugins)
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
-        dialog.show()
-        if request:
-            dialog.request_menu(request)
+        return dialog
+
+    def check_plugin_watches(self):
+        """Hand each plugin the videos that have finished arriving in the folder it watches, opening its window
+        hidden when it is closed. Runs with each Automation look."""
+        chosen = automation.options(self.settings)
+        memory = None
+        for plugin in self.plugins:
+            watch = plugin_watch.load(self.settings, plugin.identifier)
+            if not watch["enabled"] or not watch["folder"]:
+                continue
+            if memory is None:
+                memory = plugin_watch.Memory()
+            if plugin_watch.folder_problem(watch["folder"], chosen, self.settings.value("output/directory", "", type=str).strip()):
+                continue
+            found = plugin_watch.ready(plugin.identifier, watch["folder"], chosen.settle, memory, suffixes=SOURCE_SUFFIXES)
+            if not found:
+                continue
+            try:
+                dialog = self.plugin_window(plugin.entry.parent)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.statusBar().showMessage(tr("Could not open plugin: {v0}").format(v0=error), 20_000)
+                continue
+            if not dialog.receive_watched([entry for entry, _ in found], watch["minMinutes"] * 60):
+                continue
+            for entry, current in found:
+                memory.remember(plugin.identifier, entry, current)
+            names = ", ".join(entry.name for entry, _ in found[:3]) + ("…" if len(found) > 3 else "")
+            message = tr("{v0} is adding new videos from {v1}: {v2}").format(v0=plugin.name, v1=watch["folder"], v2=names)
+            self.statusBar().showMessage(message, 20_000)
+            if self.tray is not None and not self.isVisible():
+                self.tray.notify(message)
+        if memory is not None:
+            try:
+                memory.save()
+            except OSError as error:
+                self.statusBar().showMessage(tr("Could not save what plugin watch folders handed over: {v0}").format(v0=error), 20_000)
 
     def sync_plugin_activity(self):
         self.sync_footer()
@@ -1590,6 +1634,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         else:
             self.statusBar().showMessage(plural(len(added), "Added {v0} file.", "Added {v0} files.").format(v0=len(added)), 8000)
 
+    def plugin_badges(self):
+        """{path key: (badge, colour, plugin name)} for the files in the list that a plugin with a badge made."""
+        plugins = {plugin.identifier: plugin for plugin in getattr(self, "plugins", []) if plugin.badge}
+        if not plugins or not self.items:
+            return {}
+        return {path: (plugins[owner].badge, plugins[owner].color, plugins[owner].name)
+                for path, owner in plugin_badges.load().items() if owner in plugins}
+
     def refresh(self):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.items))
@@ -1603,6 +1655,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         keep_fast_start = appsettings.keep_fast_start(self.settings)
         posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         art_names = appsettings.art_names(self.settings)
+        made_by = self.plugin_badges()
         for row, item in enumerate(self.items):
             check = QStandardItem()
             self.table.setItem(row, 0, check)
@@ -1658,6 +1711,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                     if fast is not None:
                         cell.setData(fast[0], BADGE_ROLE)
                         cell.setToolTip(cell.toolTip() + "\n\n" + fast[2])
+                    if badge := made_by.get(plugin_badges.key(item.path)):
+                        cell.setData(badge, PLUGIN_BADGE_ROLE)
+                        cell.setToolTip(cell.toolTip() + "\n\n" + tr("Made by {v0}").format(v0=badge[2]))
                 if column == 2 and text != item.path.name:
                     font = cell.font()
                     font.setBold(True)

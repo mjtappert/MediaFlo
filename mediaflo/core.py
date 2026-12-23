@@ -2235,6 +2235,9 @@ def remove_original_subtitles(plan, staged):
 def finish_apply(item, plan, staged, nfo=False):
     """Update the item after the video is committed. Problems from here on are warnings, not failures."""
     warnings = list(staged.warnings)
+    from . import plugin_badges
+
+    plugin_badges.moved(item.path, plan.target)
     item.path = plan.target
     if not item.lock_artwork:
         if item.artwork_choice == "remove":

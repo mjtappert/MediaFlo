@@ -128,6 +128,8 @@ DETAIL_ROLE = Qt.ItemDataRole.UserRole + 2
 # A lightning bolt at the right of a name, for whether an MP4 is fast start: "ready" (it is), "rename" (it becomes
 # so when applied), or "orange" (it is not, drawn crossed out).
 BADGE_ROLE = Qt.ItemDataRole.UserRole + 3
+# The badge of the plugin that made the file, as (text, #rrggbb or "" for the accent colour, plugin name).
+PLUGIN_BADGE_ROLE = Qt.ItemDataRole.UserRole + 4
 BOLT = ((9.5, 1), (3, 9.2), (7.6, 9.2), (6, 15), (13, 6.6), (8.4, 6.6), (10.6, 1))
 
 

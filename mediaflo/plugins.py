@@ -33,6 +33,8 @@ class Plugin:
     stage: str = ""
     # A Python adapter that supplies titles, details, and artwork as a metadata source beside the built-in ones.
     metadata: Path | None = None
+    # Short text, such as the plugin's name, shown beside the files the plugin made in the file list; "" for none.
+    badge: str = ""
 
 
 # The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
@@ -114,9 +116,12 @@ def load_plugin(folder):
     stage = manifest.get("stage", "")
     if stage not in STAGES:
         raise ValueError(tr("The plugin stage must be alpha or beta, or left out once the plugin is stable."))
+    badge = manifest.get("badge", "")
+    if not isinstance(badge, str) or len(badge.strip()) > 12:
+        raise ValueError(tr("The plugin badge must be text of at most 12 characters."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path)
+                  stage, metadata_path, badge.strip())
 
 
 MENU_CONDITIONS = ("", "uploadReady")

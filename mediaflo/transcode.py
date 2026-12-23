@@ -20,7 +20,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import appsettings, automation, hyprland, keystore, pickers, plugin_upload
+from . import appsettings, automation, hyprland, keystore, pickers, plugin_badges, plugin_upload, plugin_watch
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -1142,6 +1142,8 @@ class TranscoderDialog(QuickDialog):
         self.process.errorOccurred.connect(self._process_error)
         self.plugin_icon = plugin.icon
         self.plugin = plugin
+        # The least length, in seconds, of the videos a watch-folder scan keeps; None for a scan someone asked for.
+        self.watch_scan = None
         self.upload_worker = None
         self.pending = []
         self.partial = None
@@ -1202,7 +1204,9 @@ class TranscoderDialog(QuickDialog):
                        canSupplyMetadata=plugin.metadata is not None,
                        **metadata_state(plugin, settings),
                        uploadAction={"name": "", "running": False, "ok": True, "text": ""},
-                       canReportActivity=True, pluginActivity="", menuRequest={"id": "", "serial": 0})
+                       canReportActivity=True, pluginActivity="", menuRequest={"id": "", "serial": 0},
+                       watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
+                       watchedInputs={"serial": 0, "paths": [], "skipped": 0})
         register_plugin_controls()
         view = self.show_qml(plugin.entry, transcoder=self)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
@@ -1457,6 +1461,57 @@ class TranscoderDialog(QuickDialog):
         if not chosen.enabled:
             return ""
         return next((folder for folder in chosen.folders if Path(folder).is_dir()), "")
+
+    @Slot(str, str, result=str)
+    def chooseFolder(self, title, start):
+        """Pick a folder, starting in `start` when it exists; "" when cancelled."""
+        return pickers.folder(title or tr("Choose a folder"), start if start and Path(start).is_dir() else self._input_start()) or ""
+
+    @Slot("QVariantMap", result=str)
+    def setInputWatch(self, options):
+        """Save the plugin's watch folder: {enabled, folder, minMinutes}. With each Automation look, videos that
+        have finished arriving there are added to the queue and reported in state.watchedInputs. Returns "" when
+        saved, else why not; a folder Automation watches, or the save location, cannot be watched."""
+        current = plugin_watch.load(self.settings, self.plugin.identifier)
+        watch = {**current, **{key: options[key] for key in ("enabled", "folder", "minMinutes") if key in options}}
+        try:
+            watch["minMinutes"] = max(0, int(watch["minMinutes"]))
+        except (TypeError, ValueError):
+            return tr("The least length must be a number of minutes.")
+        watch["enabled"] = watch["enabled"] is True
+        watch["folder"] = str(watch["folder"] or "")
+        if watch["enabled"] or watch["folder"]:
+            problem = plugin_watch.folder_problem(watch["folder"], automation.options(self.settings),
+                                                  self.settings.value("output/directory", "", type=str).strip())
+            if problem:
+                return problem
+        self.settings.setValue(plugin_watch.setting_key(self.plugin.identifier), watch)
+        self.settings.sync()
+        self.set_state(inputWatch=watch)
+        return ""
+
+    @Slot("QVariantList", result=int)
+    def badgeFiles(self, paths):
+        """Show the plugin's badge beside these files in MediaFlo's file list, for files the plugin made itself. Files
+        the plugin's encodes finish get the badge without this. Needs a badge in plugin.json; returns how many files
+        were marked."""
+        if not self.plugin.badge:
+            return 0
+        try:
+            return plugin_badges.mark([path for path in paths if isinstance(path, str)], self.plugin.identifier)
+        except OSError:
+            return 0
+
+    def receive_watched(self, paths, minimum_seconds=0):
+        """Scan videos from the plugin's watch folder into the queue, keeping those at least `minimum_seconds` long.
+        False when the window is busy with something other than encoding, so they are offered again later."""
+        if not paths or self.scan is not None or (self.state["busy"] and not self.state["encoding"]):
+            return False
+        self.watch_scan = max(0, minimum_seconds)
+        self._scan([str(path) for path in paths])
+        if self.scan is None:
+            self.watch_scan = None
+        return self.scan is not None
 
     @Slot("QVariantList", result=bool)
     def addFiles(self, paths):
@@ -1797,6 +1852,7 @@ class TranscoderDialog(QuickDialog):
     @Slot(str)
     def _scan_failed(self, error):
         self.scan = None
+        self.watch_scan = None
         if self.state["encoding"]:
             self.set_state(scanning=False, status=f"{self._encoding_status()}\n{error}")
         else:
@@ -1805,6 +1861,11 @@ class TranscoderDialog(QuickDialog):
     @Slot(object)
     def _scanned(self, result):
         rows, failures = result
+        watched, self.watch_scan = self.watch_scan, None
+        short = []
+        if watched is not None:
+            short = [row for row in rows if row["duration"] < watched]
+            rows = [row for row in rows if row["duration"] >= watched]
         seen = {os.path.normcase(row["path"]) for row in self.state["inputs"]}
         added, duplicates = [], []
         for row in rows:
@@ -1826,7 +1887,9 @@ class TranscoderDialog(QuickDialog):
             notes = [self._join_batch(added)] if added else [tr("No new videos were found.")]
             if cancelled:
                 notes.insert(0, tr("Scan cancelled."))
-            self.set_state(status="\n".join(filter(None, [self._encoding_status(), *notes, duplicate_note, *failures])))
+            self.set_state(status="\n".join(filter(None, [self._encoding_status(), *notes, self._short_note(short, watched),
+                                                         duplicate_note, *failures])))
+            self._publish_watched(watched, added, short)
             return
         status = tr("Videos are ready to encode.") if added else tr("No new videos were found.")
         level = "ready" if added else "warning"
@@ -1837,6 +1900,8 @@ class TranscoderDialog(QuickDialog):
             level = "warning" if added else "error"
         elif duplicates:
             level = "warning"
+        if short:
+            status += "\n" + self._short_note(short, watched)
         if duplicate_note:
             status += "\n" + duplicate_note
         if failures:
@@ -1844,6 +1909,23 @@ class TranscoderDialog(QuickDialog):
         self.set_state(inputs=self.state["inputs"] + added)
         self.scan = None
         self._stop(status, level)
+        self._publish_watched(watched, added, short)
+
+    @staticmethod
+    def _short_note(short, minimum):
+        if not short:
+            return ""
+        minutes = max(1, round(minimum / 60))
+        return plural(len(short), "Left out {v0} video shorter than {v1} minutes.",
+                      "Left out {v0} videos shorter than {v1} minutes.").format(v0=len(short), v1=minutes)
+
+    def _publish_watched(self, watched, added, short):
+        """Tell the plugin which videos its watch folder just added, so it can set them up and start encoding."""
+        if watched is None:
+            return
+        previous = self.state["watchedInputs"]
+        self.set_state(watchedInputs={"serial": previous["serial"] + 1, "paths": [row["path"] for row in added],
+                                      "skipped": len(short)})
 
     @Property("QVariantList", notify=previewsChanged)
     def previews(self):
@@ -2911,6 +2993,11 @@ class TranscoderDialog(QuickDialog):
             v0=self.target, v1=error))
 
     def _finish_published_output(self):
+        if self.plugin.badge and self.destination_transfer is None:
+            try:
+                plugin_badges.mark([str(self.target)], self.plugin.identifier)
+            except OSError:
+                pass
         self._discard_previews(self.row["path"])
         self.set_state(inputs=[row for row in self.state["inputs"] if row["path"] != self.row["path"]])
         self._next()

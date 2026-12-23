@@ -64,18 +64,41 @@ FocusScope {
         spacing: 3
         Item {
             width: parent.width
-            height: Math.max(proposed.implicitHeight, bolt.visible ? bolt.height : 0)
+            height: Math.max(proposed.implicitHeight, bolt.visible ? bolt.height : 0, pluginBadge.visible ? pluginBadge.height : 0)
             Text {
                 id: proposed
                 objectName: "proposedName"
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                width: Math.max(0, parent.width - (bolt.visible ? bolt.width + 6 : 0))
+                width: Math.max(0, parent.width - (bolt.visible ? bolt.width + 6 : 0) - (pluginBadge.visible ? pluginBadge.width + 6 : 0))
                 text: names.entry.name
                 textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: 14
                 font.weight: names.entry.nameBold ? Font.Bold : Font.DemiBold
                 elide: Text.ElideMiddle
+            }
+            // The plugin that made the file, such as an encoder, in the plugin's own colour.
+            Rectangle {
+                id: pluginBadge
+                objectName: "pluginBadge"
+                readonly property color tone: names.entry.pluginBadgeColor !== "" ? names.entry.pluginBadgeColor : theme.accent
+                anchors { right: bolt.visible ? bolt.left : parent.right; rightMargin: bolt.visible ? 6 : 0; verticalCenter: parent.verticalCenter }
+                visible: names.entry.pluginBadge !== ""
+                width: badgeText.implicitWidth + 14
+                height: 18
+                radius: theme.corner > 0 ? height / 2 : 2
+                color: Qt.rgba(tone.r, tone.g, tone.b, 0.18)
+                border.width: 1
+                border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.45)
+                Text {
+                    id: badgeText
+                    anchors.centerIn: parent
+                    text: names.entry.pluginBadge
+                    textFormat: Text.PlainText
+                    color: theme.text
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
             }
             Image {
                 id: bolt
@@ -290,6 +313,8 @@ FocusScope {
                 required property bool nameBold
                 required property string nameTip
                 required property string fastStartLevel
+                required property string pluginBadge
+                required property string pluginBadgeColor
                 required property string artworkCount
                 required property string subtitles
                 required property string subtitlesLevel
