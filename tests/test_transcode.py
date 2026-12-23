@@ -1047,7 +1047,9 @@ class PluginTests(unittest.TestCase):
                 wait_for(lambda: not dialog.state["busy"])
                 with patch("mediaflo.transcode.encode_args", side_effect=realtime_args):
                     dialog.start("mkv", "h264", 25, 480, "copy-best", False, "software", True, True, "vfr", "medium", 0)
-                    wait_for(lambda: dialog.state["encoding"])
+                    wait_for(lambda: dialog.state["canPause"])
+                    dialog.pauseEncoding()
+                    self.assertTrue(dialog.state["paused"])
                     dialog._scan([str(second), str(third)])
                     self.assertTrue(dialog.state["scanning"] and dialog.state["encoding"])
                     wait_for(lambda: not dialog.state["scanning"])
@@ -1063,6 +1065,46 @@ class PluginTests(unittest.TestCase):
                     waiting = next(job[0] for job in dialog.pending if job[0]["path"] == str(second))
                     self.assertEqual(waiting["selectedAudio"][str(audio["index"])]["language"], "eng")
                     self.assertIn(str(subtitle["index"]), waiting["selectedSubtitles"])
+                    self.assertEqual(dialog.state["activePath"], str(first))
+                    self.assertEqual(dialog.state["queuedPaths"], [str(second), str(third)])
+
+                    dialog._scan([str(second)])
+                    wait_for(lambda: not dialog.state["scanning"])
+                    self.assertIn(f"Skipped {second.name} because it is already in the queue.", dialog.state["status"])
+                    self.assertEqual(dialog.state["batchTotal"], 3)
+
+                    dialog.nameEpisodes("Show", 1, 1)
+                    self.assertNotIn("outputStem", dialog.state["inputs"][0])
+                    self.assertEqual([job[1].name for job in dialog.pending], ["Show - S01E01.mkv", "Show - S01E02.mkv"])
+                    self.assertEqual(dialog.nameMovie(0, "Active", ""), "This file is no longer available for editing.")
+                    dialog.resetNames()
+                    self.assertEqual([job[1].name for job in dialog.pending], [second.name, third.name])
+
+                    self.assertFalse(dialog.setWaitingVideo({str(first): {"quality": 30}}))
+                    self.assertFalse(dialog.setWaitingVideo({str(second): {"unknown": 1}}))
+                    self.assertTrue(dialog.setWaitingVideo({str(second): {"quality": 30}}))
+                    self.assertEqual([job[7].quality for job in dialog.pending], [30, 25])
+
+                    third_output = watched / third.name
+                    third_output.write_bytes(b"approved output")
+                    with patch.object(dialog, "_confirm_replacements", return_value=True) as confirm:
+                        self.assertTrue(dialog.setWaitingVideo({str(third): {"quality": 27}}))
+                    confirm.assert_called_once_with([str(third_output.resolve())])
+                    approved_stamp = dialog.pending[1][6]
+                    third_output.write_bytes(b"changed after confirmation")
+                    self.assertEqual(dialog.addChapter(2, "00:00:00.500", "Waiting"), "")
+                    self.assertEqual(dialog.pending[1][6], approved_stamp)
+                    with patch.object(dialog, "_confirm_replacements", return_value=False) as confirm:
+                        self.assertFalse(dialog.setWaitingVideo({str(third): {"quality": 28}}))
+                    confirm.assert_called_once_with([str(third_output.resolve())])
+                    self.assertEqual(dialog.pending[1][7].quality, 27)
+                    self.assertEqual(third_output.read_bytes(), b"changed after confirmation")
+
+                    self.assertEqual(dialog.addChapter(1, "00:00:00.500", "Waiting"), "")
+                    self.assertEqual(dialog.addChapter(0, "00:00:00.500", "Active"),
+                                     "This file is no longer available for editing.")
+                    waiting = next(job[0] for job in dialog.pending if job[0]["path"] == str(second))
+                    self.assertIn("Waiting", [chapter["title"] for chapter in waiting["chapters"]])
                     self.assertFalse(dialog.moveInput(0, 2))
                     self.assertTrue(dialog.moveInput(2, 1))
                     self.assertEqual([row["name"] for row in dialog.state["inputs"]], [first.name, third.name, second.name])
@@ -1071,6 +1113,9 @@ class PluginTests(unittest.TestCase):
                     self.assertEqual(len(dialog.state["inputs"]), 3)
                     dialog.remove(1)
                     self.assertEqual(dialog.state["batchTotal"], 2)
+                    self.assertNotIn(str(third), dialog.batch_video_overrides)
+                    third_output.unlink()
+                    dialog.resumeEncoding()
                     wait_for(lambda: not dialog.state["busy"])
                 self.assertEqual(sorted(path.name for path in watched.iterdir()), [first.name, second.name])
                 self.assertEqual(dialog.state["inputs"], [])

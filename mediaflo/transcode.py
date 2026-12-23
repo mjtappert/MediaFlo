@@ -859,7 +859,7 @@ class TranscoderDialog(QuickDialog):
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True,
-                       scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True)
+                       scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True)
         register_plugin_controls()
         view = self.show_qml(plugin.entry, transcoder=self)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
@@ -1149,12 +1149,19 @@ class TranscoderDialog(QuickDialog):
     def _scanned(self, result):
         rows, failures = result
         seen = {os.path.normcase(row["path"]) for row in self.state["inputs"]}
-        added = []
+        added, duplicates = [], []
         for row in rows:
             key = os.path.normcase(row["path"])
             if key not in seen:
                 added.append(row)
                 seen.add(key)
+            else:
+                duplicates.append(row.get("name") or Path(row["path"]).name)
+        duplicate_note = ""
+        if duplicates:
+            names = ", ".join(duplicates[:3]) + ("…" if len(duplicates) > 3 else "")
+            duplicate_note = plural(len(duplicates), "Skipped {v0} because it is already in the queue.",
+                                    "Skipped {v1} videos already in the queue: {v0}").format(v0=names, v1=len(duplicates))
         if self.state["encoding"]:
             cancelled = self.scan.control.cancelled
             self.scan = None
@@ -1162,7 +1169,7 @@ class TranscoderDialog(QuickDialog):
             notes = [self._join_batch(added)] if added else [tr("No new videos were found.")]
             if cancelled:
                 notes.insert(0, tr("Scan cancelled."))
-            self.set_state(status="\n".join([self._encoding_status(), *filter(None, notes), *failures]))
+            self.set_state(status="\n".join(filter(None, [self._encoding_status(), *notes, duplicate_note, *failures])))
             return
         status = tr("Videos are ready to encode.") if added else tr("No new videos were found.")
         level = "ready" if added else "warning"
@@ -1171,6 +1178,10 @@ class TranscoderDialog(QuickDialog):
             level = "warning"
         elif failures:
             level = "warning" if added else "error"
+        elif duplicates:
+            level = "warning"
+        if duplicate_note:
+            status += "\n" + duplicate_note
         if failures:
             status += "\n" + "\n".join(failures)
         self.set_state(inputs=self.state["inputs"] + added)
@@ -1302,6 +1313,7 @@ class TranscoderDialog(QuickDialog):
             if path == self.row["path"] or not any(job[0]["path"] == path for job in self.pending):
                 return
             self.pending = [job for job in self.pending if job[0]["path"] != path]
+            self.batch_video_overrides.pop(path, None)
             self.batch_total -= 1
             self.set_state(batchTotal=self.batch_total, batchIndex=self.batch_total - len(self.pending))
         elif self.state["busy"]:
@@ -1338,12 +1350,75 @@ class TranscoderDialog(QuickDialog):
             return False
         if not self.state["busy"]:
             return True
-        return (self.state["encoding"] and self.scan is None and rows[index]["path"] != self.row["path"]
+        return (self.state["encoding"] and not self.state["stopping"] and self.scan is None
+                and rows[index]["path"] != self.row["path"]
                 and any(job[0]["path"] == rows[index]["path"] for job in self.pending))
 
     @Slot(int, result=bool)
     def canEditInput(self, index):
         return self._can_edit_input(index)
+
+    def set_state(self, **values):
+        # Plugins mark queue rows from these, so they are refreshed with every state change.
+        encoding = values.get("encoding", self._state.get("encoding", False))
+        row = getattr(self, "row", None) if encoding else None
+        values.update(activePath=row["path"] if row else "",
+                      queuedPaths=[job[0]["path"] for job in getattr(self, "pending", [])] if encoding else [])
+        super().set_state(**values)
+
+    def _replan_waiting(self, inputs, video_overrides):
+        """Replan every waiting job of the running encode for the given rows and video settings. Nothing changes and
+        the status reports why unless every job still plans and any newly replaced outputs are confirmed."""
+        current_inputs = self.state["inputs"]
+        waiting = tuple(self.pending)
+        rows = {row["path"]: row for row in inputs}
+        confirmed = {job[1]: job[6] for job in waiting if job[6] is not None}
+        try:
+            pending, _ = self._plan([rows[job[0]["path"]] for job in waiting], self.batch_encoding, video_overrides,
+                                    self.batch_output, {os.path.normcase(str(self.target))}, inputs)
+            fresh = [str(job[1]) for job in pending if job[6] is not None and job[6] != confirmed.get(job[1])]
+            if fresh and not self._confirm_replacements(fresh):
+                raise ValueError(tr("Kept the existing output."))
+        except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
+            self.set_state(status=str(error), statusLevel="error")
+            return False
+        # The encode can move on while the overwrite prompt is open.
+        if (not self.state["encoding"] or self.state["stopping"] or self.scan is not None
+                or self.state["inputs"] is not current_inputs or tuple(self.pending) != waiting):
+            self.set_state(status=tr("The queue changed before the edit was applied. Try again."), statusLevel="error")
+            return False
+        self.pending, self.batch_video_overrides = pending, dict(video_overrides)
+        return True
+
+    def _set_inputs(self, rows):
+        """Replace the queue rows, replanning waiting jobs first when an encode is running."""
+        if self.state["encoding"] and not self._replan_waiting(rows, self.batch_video_overrides):
+            return False
+        self.set_state(inputs=rows)
+        return True
+
+    def _can_edit_queue(self):
+        return not self.state["busy"] or (self.state["encoding"] and not self.state["stopping"] and self.scan is None)
+
+    @Slot("QVariantMap", result=bool)
+    def setWaitingVideo(self, settings):
+        """Change the video settings of waiting files in a running encode, as {path: video fields}. All of them change
+        or none do. Idle queues keep these settings in the plugin."""
+        if not self.state["encoding"] or self.state["stopping"] or self.scan is not None:
+            self.set_state(status=tr("This file is no longer available for editing."), statusLevel="error")
+            return False
+        waiting = {job[0]["path"]: job[0]["name"] for job in self.pending}
+        for path, fields in settings.items():
+            if path not in waiting:
+                self.set_state(status=tr("This file is no longer available for editing."), statusLevel="error")
+                return False
+            if not isinstance(fields, dict) or not VIDEO_FIELDS.issuperset(fields):
+                self.set_state(status=tr("Invalid video settings for {v0}.").format(v0=waiting[path]), statusLevel="error")
+                return False
+        if not settings:
+            return True
+        overrides = {**self.batch_video_overrides, **{path: dict(fields) for path, fields in settings.items()}}
+        return self._replan_waiting(self.state["inputs"], overrides)
 
     def _update_input(self, index, row):
         rows = self.state["inputs"]
@@ -1367,7 +1442,8 @@ class TranscoderDialog(QuickDialog):
                 self.set_state(status=tr("Changing track settings cannot change the queued output filename."),
                                statusLevel="error")
                 return False
-            self.pending[pending_index] = updated[0]
+            # Track and chapter edits do not authorize replacing a new or changed output.
+            self.pending[pending_index] = (*updated[0][:6], old_job[6], updated[0][7])
         self.set_state(inputs=rows[:index] + [row] + rows[index + 1:])
         return True
 
@@ -1451,14 +1527,12 @@ class TranscoderDialog(QuickDialog):
         self._set_subtitle_tracks(index, selected)
 
     def _set_chapters(self, index, chapters):
-        rows = self.state["inputs"]
-        self.set_state(inputs=rows[:index] + [{**rows[index], "chapters": chapters, "chaptersEdited": True}]
-                       + rows[index + 1:])
+        return self._update_input(index, {**self.state["inputs"][index], "chapters": chapters, "chaptersEdited": True})
 
     @Slot(int, result=str)
     def importChapters(self, index):
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows):
+        if not self._can_edit_input(index):
             return tr("This file is no longer available for editing.")
         row = rows[index]
         path = pickers.file(tr("Import chapter text"), filters=tr("Chapter text files (*.txt)"))
@@ -1477,16 +1551,17 @@ class TranscoderDialog(QuickDialog):
         except ValueError as error:
             return str(error)
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows) or rows[index] != row:
+        if not self._can_edit_input(index) or rows[index] != row:
             return tr("This file changed while the chapter picker was open.")
-        self._set_chapters(index, chapters)
+        if not self._set_chapters(index, chapters):
+            return self.state["status"]
         self.set_state(status=tr("Imported chapters for {v0}.").format(v0=row["name"]), statusLevel="ready")
         return ""
 
     @Slot(int, str, str, result=str)
     def addChapter(self, index, timestamp, title):
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows):
+        if not self._can_edit_input(index):
             return tr("This file is no longer available for editing.")
         try:
             start = parse_chapter_time(timestamp)
@@ -1504,13 +1579,12 @@ class TranscoderDialog(QuickDialog):
         if position and chapters[position - 1]["end"] > start:
             chapters[position - 1] = {**chapters[position - 1], "end": start, "endLabel": chapter_time_label(start)}
         chapters.insert(position, chapter_entry(start, end, {"title": title.strip()}))
-        self._set_chapters(index, chapters)
-        return ""
+        return "" if self._set_chapters(index, chapters) else self.state["status"]
 
     @Slot(int, int, str)
     def nameChapter(self, index, chapter, title):
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows):
+        if not self._can_edit_input(index):
             return
         chapters = list(rows[index]["chapters"])
         if 0 <= chapter < len(chapters) and title.strip() != chapters[chapter]["title"]:
@@ -1520,7 +1594,7 @@ class TranscoderDialog(QuickDialog):
     @Slot(int, int)
     def removeChapter(self, index, chapter):
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows):
+        if not self._can_edit_input(index):
             return
         chapters = list(rows[index]["chapters"])
         if 0 <= chapter < len(chapters):
@@ -1544,7 +1618,7 @@ class TranscoderDialog(QuickDialog):
     @Slot(int, str, str, result=str)
     def nameMovie(self, index, title, year):
         rows = self.state["inputs"]
-        if self.state["busy"] or not 0 <= index < len(rows):
+        if not self._can_edit_input(index):
             return tr("This file is no longer available for editing.")
         year = year.strip()
         if year and not re.fullmatch(r"(?:19|20)[0-9]{2}", year):
@@ -1555,20 +1629,21 @@ class TranscoderDialog(QuickDialog):
             return str(error)
         if year:
             stem += f" ({year})"
-        self.set_state(inputs=rows[:index] + [{**rows[index], "outputStem": stem}] + rows[index + 1:])
+        if not self._set_inputs(rows[:index] + [{**rows[index], "outputStem": stem}] + rows[index + 1:]):
+            return self.state["status"]
         return ""
 
     @Slot(int)
     def resetName(self, index):
         rows = self.state["inputs"]
-        if not self.state["busy"] and 0 <= index < len(rows):
+        if self._can_edit_input(index):
             row = dict(rows[index])
             row.pop("outputStem", None)
-            self.set_state(inputs=rows[:index] + [row] + rows[index + 1:])
+            self._set_inputs(rows[:index] + [row] + rows[index + 1:])
 
     @Slot(str, int, int)
     def nameEpisodes(self, show_title, season, first_episode):
-        if self.state["busy"]:
+        if not self._can_edit_queue():
             return
         try:
             title = safe_component(show_title)
@@ -1577,17 +1652,23 @@ class TranscoderDialog(QuickDialog):
         except ValueError as error:
             self.set_state(status=str(error), statusLevel="error")
             return
-        self.set_state(inputs=[
-            {**row, "outputStem": f"{title} - S{season:02d}E{episode:02d}"}
-            for episode, row in enumerate(self.state["inputs"], first_episode)
-        ], status=tr("Episode names assigned to outputs only. The source files will not be renamed."), statusLevel="ready")
+        # A running encode numbers only its waiting files; the file being encoded keeps its name.
+        rows = list(self.state["inputs"])
+        editable = [index for index in range(len(rows)) if self._can_edit_input(index)]
+        for episode, index in enumerate(editable, first_episode):
+            rows[index] = {**rows[index], "outputStem": f"{title} - S{season:02d}E{episode:02d}"}
+        if editable and self._set_inputs(rows):
+            self.set_state(status=tr("Episode names assigned to outputs only. The source files will not be renamed."),
+                           statusLevel="ready")
 
     @Slot()
     def resetNames(self):
-        if not self.state["busy"]:
-            self.set_state(inputs=[{key: value for key, value in row.items() if key != "outputStem"}
-                                   for row in self.state["inputs"]], status=tr("Outputs will use the source names."),
-                           statusLevel="ready")
+        if not self._can_edit_queue():
+            return
+        rows = [{key: value for key, value in row.items() if key != "outputStem"} if self._can_edit_input(index) else row
+                for index, row in enumerate(self.state["inputs"])]
+        if self._set_inputs(rows):
+            self.set_state(status=tr("Outputs will use the source names."), statusLevel="ready")
 
     @Slot(int, "QVariantMap", result="QVariantMap")
     def outputSummary(self, index, options):
