@@ -6,9 +6,7 @@
 
 ## 1.13.0
 
-- **Plugin-owned transcode destinations and notifications.** Select a destination provider in Settings → Saving files. Providers receive verified encodes, report their own status, transfer progress, and speed to the footer, and can persist their configuration. Failed transfers keep a local recovery copy. Plugins can request desktop notifications; TME can notify on queue completion and optionally play a chime.
-- **More control over running queues.** Add files while an encode is running, edit waiting-file audio and subtitle tracks, and reorder selected queue rows together.
-- **More accurate disc metadata.** Preserve Blu-ray audio languages and chapter titles when available; show resolution labels in TME and add queue-wide subtitle-language overrides.
+- **Plugin output destinations and notifications.** Select a destination provider in Settings → Saving files. Providers can report transfer progress, save their settings, and leave a local recovery copy if a transfer fails. Plugins can request desktop notifications with an optional sound.
 - **Clearer plugin management.** Installed plugin lists refresh immediately, optional plugin logos appear in Settings, and the human-readable plugin API guide documents destination providers.
 
 ## 1.12.7
@@ -25,8 +23,8 @@
 - **Plugin updates.** Each plugin can name the repository its updates come from, in its manifest or in Settings → Plugins. MediaFlo checks it along with its own updates, and **Check plugins now** checks on demand. Plugins installed from GitHub update in one click.
 - **Manage plugins.** Settings → Plugins lists every plugin, each with its repository and a **Remove** button that deletes its files after you confirm.
 - **Plugins in the tray.** The tray menu lists your plugins to open, and every item has an icon. Icons follow the system's light or dark colors, even when MediaFlo uses a different theme.
-- **Encode progress for plugins.** Hovering a plugin's progress pill shows a card with its icon, the current file, time spent, time left, and frames per second.
-- Plugins can use shared presets, subtitle track choices, output summaries, and full screen.
+- **Progress for plugins.** Hover over a plugin's progress indicator to see what it's working on, elapsed time, and estimated time remaining.
+- Plugins can use shared presets and open in full screen.
 - Buttons in Settings fit their text with larger fonts and in French.
 
 ## 1.12.4
