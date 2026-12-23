@@ -809,7 +809,10 @@ Item {
                         objectName: "settingsSave"
                         label: qsTr("Save")
                         primary: true
-                        onClicked: settings.accept()
+                        onClicked: {
+                            forceActiveFocus()
+                            settings.accept()
+                        }
                     }
                 }
             }

@@ -123,7 +123,13 @@ Item {
             iconName: root.field.icon || ""
             tip: root.field.label ? "" : root.field.tooltip || ""
             enabled: root.field.enabled
-            onClicked: root.bridge.click(root.field.key)
+            onClicked: {
+                const bridge = root.bridge
+                const key = root.field.key
+                // Taking focus ends an edit still in a text field, so the click sees what was typed.
+                forceActiveFocus()
+                bridge.click(key)
+            }
         }
     }
 }
