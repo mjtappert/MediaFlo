@@ -31,7 +31,7 @@ from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
 from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
-from .transcode import TranscoderDialog
+from .transcode import TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .plugin_flyout import PluginFlyout
@@ -1407,10 +1407,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.load_configured_plugin()
             destination = self.selected_destination_plugin()
             destination_name = destination.name if destination is not None else ""
-            preferred = appsettings.metadata_source(self.settings)
             for plugin_dialog in self.plugin_dialogs.values():
                 plugin_dialog.set_destination_name(destination_name)
-                plugin_dialog.set_state(preferredSource=plugin_dialog.plugin.metadata is not None and plugin_dialog.plugin.identifier == preferred)
+                plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.

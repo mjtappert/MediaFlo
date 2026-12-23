@@ -384,6 +384,44 @@ requests at least that far apart across every thread. Raise an exception with
 a short message when something fails; MediaFlo shows it beside the other
 sources' results.
 
+### Several sources in one plugin
+
+A plugin can offer more than one source, such as two databases for the same
+kind of media. Instead of module attributes, set `SOURCES` to a dict of up to
+8 sources, each under a lowercase key (letters, numbers, and `-`, up to 24
+characters). Each entry is a dict or an object with the same attributes as a
+single-source adapter, including its own `client(host)`:
+
+```python
+SOURCES = {
+    "anibase": {"NAME": "AniBase", "ATTRIBUTION": "Data from AniBase.", "LOGO": "anibase.svg",
+                "KINDS": ("tv",), "client": AniBaseClient},
+    "animelist": {"NAME": "AnimeList", "ATTRIBUTION": "Data from AnimeList.", "client": AnimeListClient},
+}
+```
+
+Each source gets the ID `<plugin id>.<key>`, such as `myplugin.anibase`, and
+appears on its own everywhere MediaFlo lists sources, with its own logo,
+credit, fields, and request spacing. Keep the keys the same between releases,
+because MediaFlo saves the preferred source and each match's source by ID.
+`host.identifier` is the source ID, and `host.key` its key. `host.options`,
+`host.secret(name)`, `host.data_folder`, and `host.memory` belong to the whole
+plugin, so keep each source's caches apart, for example in
+`host.data_folder / host.key`. `host.wait(seconds)` spaces each source's
+requests on its own.
+
+In the plugin window, `transcoder.state.metadataSources` lists the sources as
+`[{"id", "key", "name"}]`, and `transcoder.state.preferredSourceKey` is the key
+of the plugin's source that is preferred, or `""`. Call
+`transcoder.preferSource(key)` to make one preferred, or
+`transcoder.preferSource("")` to hand the preference back to TMDB.
+`transcoder.setPreferredSource(true)` prefers the plugin's first source.
+
+Raise `LookupError` from `details` when the show has no episode with the
+file's numbers; MediaFlo then tries the next match, as it does for the
+built-in sources. MediaFlo loads the adapter again when any Python file in the
+plugin folder changes.
+
 ### Custom fields
 
 A source can fill in fields MediaFlo does not have, such as its own ID or

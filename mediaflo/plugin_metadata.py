@@ -37,6 +37,12 @@ class Source:
     options: dict
     fields: dict = None
     unique_id: str = ""
+    # For a plugin with several SOURCES, the key of this one and its entry in SOURCES; "" and the module otherwise.
+    key: str = ""
+    spec: object = None
+
+    def attribute(self, name, default=None):
+        return attribute(self.spec if self.spec is not None else self.module, name, default)
 
 
 _SOURCES = {}
@@ -47,8 +53,17 @@ _MEMORY = {}
 _THROTTLES = {}
 
 
+MAX_SOURCES = 8
+SOURCE_KEY = re.compile(r"[a-z][a-z0-9-]{0,23}")
+
+
+def attribute(spec, name, default=None):
+    """An attribute of an adapter module or of one of its SOURCES entries, which can be a dict or an object."""
+    return spec.get(name, default) if isinstance(spec, dict) else getattr(spec, name, default)
+
+
 def load_metadata(plugin):
-    """The plugin's metadata module, which must define client(host)."""
+    """The plugin's metadata module, which must define client(host), or SOURCES with a client(host) in each."""
     if plugin.metadata is None:
         raise ValueError(tr("{v0} does not supply metadata.").format(v0=plugin.name))
     name = f"mediaflo_metadata_{re.sub(r'[^a-zA-Z0-9_]', '_', plugin.identifier)}"
@@ -62,14 +77,29 @@ def load_metadata(plugin):
     except Exception as error:
         sys.modules.pop(name, None)
         raise ValueError(tr("Could not start the metadata adapter for {v0}: {v1}").format(v0=plugin.name, v1=error)) from error
-    if not callable(getattr(module, "client", None)):
+    declared = getattr(module, "SOURCES", None)
+    if declared is not None:
+        if (not isinstance(declared, dict) or not 1 <= len(declared) <= MAX_SOURCES
+                or any(not isinstance(key, str) or not SOURCE_KEY.fullmatch(key) for key in declared)):
+            raise ValueError(tr("The metadata adapter for {v0} must list at most {v1} SOURCES, each under a lowercase key.").format(
+                v0=plugin.name, v1=MAX_SOURCES))
+        if any(not callable(attribute(spec, "client")) for spec in declared.values()):
+            raise ValueError(tr("Each source in the metadata adapter for {v0} must define client(host).").format(v0=plugin.name))
+    elif not callable(getattr(module, "client", None)):
         raise ValueError(tr("The metadata adapter for {v0} must define client(host).").format(v0=plugin.name))
     return module
 
 
+def adapter_stamp(plugin):
+    """When the adapter or any Python file beside it in the plugin folder last changed, so helper modules count too."""
+    root = plugin.metadata.parent
+    files = [plugin.metadata, *(path for path in root.rglob("*.py") if "__pycache__" not in path.parts)]
+    return max(path.stat().st_mtime_ns for path in files)
+
+
 def cached_metadata(plugin):
-    """load_metadata(), loaded again only when the adapter file changes."""
-    stamp = plugin.metadata.stat().st_mtime_ns
+    """load_metadata(), loaded again when the adapter or another Python file in the plugin changes."""
+    stamp = adapter_stamp(plugin)
     key = (plugin.identifier, str(plugin.metadata))
     if key not in _LOADED or _LOADED[key][0] != stamp:
         _LOADED[key] = (stamp, load_metadata(plugin))
@@ -91,15 +121,25 @@ def logo_file(plugin, value, field):
     return path
 
 
-def describe(plugin, module, options):
-    """The Source a loaded adapter describes with its ATTRIBUTION, the credit the provider asks for, and its optional
-    NAME, KINDS, SITE, LOGO, and LOGO_DARK."""
-    name = getattr(module, "NAME", plugin.name)
-    kinds = getattr(module, "KINDS", KINDS)
-    site = getattr(module, "SITE", "")
-    attribution = getattr(module, "ATTRIBUTION", "")
-    logo = logo_file(plugin, getattr(module, "LOGO", ""), "LOGO")
-    logo_dark = logo_file(plugin, getattr(module, "LOGO_DARK", ""), "LOGO_DARK") or logo
+def describe_all(plugin, module, options):
+    """Every Source a loaded adapter offers: one for the module itself, or one for each entry in its SOURCES, with
+    the ID "<plugin>.<key>"."""
+    declared = getattr(module, "SOURCES", None)
+    if declared is None:
+        return [describe(plugin, module, options)]
+    return [describe(plugin, module, options, key, spec) for key, spec in declared.items()]
+
+
+def describe(plugin, module, options, key="", spec=None):
+    """The Source a loaded adapter, or one entry in its SOURCES, describes with its ATTRIBUTION, the credit the
+    provider asks for, and its optional NAME, KINDS, SITE, LOGO, LOGO_DARK, FIELDS, and UNIQUE_ID."""
+    owner = module if spec is None else spec
+    name = attribute(owner, "NAME", plugin.name)
+    kinds = attribute(owner, "KINDS", KINDS)
+    site = attribute(owner, "SITE", "")
+    attribution = attribute(owner, "ATTRIBUTION", "")
+    logo = logo_file(plugin, attribute(owner, "LOGO", ""), "LOGO")
+    logo_dark = logo_file(plugin, attribute(owner, "LOGO_DARK", ""), "LOGO_DARK") or logo
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 24:
         raise ValueError(tr("The metadata adapter for {v0} must name its source in at most 24 characters.").format(v0=plugin.name))
     if isinstance(kinds, str) or not isinstance(kinds, (list, tuple)) or not kinds or any(kind not in KINDS for kind in kinds):
@@ -108,12 +148,13 @@ def describe(plugin, module, options):
         raise ValueError(tr("The metadata adapter for {v0} must give its site as an http or https address.").format(v0=plugin.name))
     if not isinstance(attribution, str) or not attribution.strip() or len(attribution) > 500:
         raise ValueError(tr("The metadata adapter for {v0} must credit its provider in ATTRIBUTION, in at most 500 characters.").format(v0=plugin.name))
-    fields = custom_fields.parse(plugin.name, getattr(module, "FIELDS", None))
-    unique_id = getattr(module, "UNIQUE_ID", "")
+    fields = custom_fields.parse(plugin.name, attribute(owner, "FIELDS", None))
+    unique_id = attribute(owner, "UNIQUE_ID", "")
     if not isinstance(unique_id, str) or (unique_id and not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", unique_id)):
         raise ValueError(tr("The metadata adapter for {v0} must give UNIQUE_ID in lowercase letters, numbers, - and _.").format(v0=plugin.name))
-    return Source(plugin.identifier, name.strip(), tuple(kind for kind in KINDS if kind in kinds), site.strip(),
-                  attribution.strip(), logo, logo_dark, plugin, module, dict(options), fields, unique_id)
+    identifier = f"{plugin.identifier}.{key}" if key else plugin.identifier
+    return Source(identifier, name.strip(), tuple(kind for kind in KINDS if kind in kinds), site.strip(),
+                  attribution.strip(), logo, logo_dark, plugin, module, dict(options), fields, unique_id, key, spec)
 
 
 def sync(settings, plugins=None):
@@ -133,7 +174,8 @@ def sync(settings, plugins=None):
             continue
         options = settings.value(f"plugins/{plugin.identifier}/settings", {})
         try:
-            found[plugin.identifier] = describe(plugin, cached_metadata(plugin), options if isinstance(options, dict) else {})
+            offered = describe_all(plugin, cached_metadata(plugin), options if isinstance(options, dict) else {})
+            found.update({source.identifier: source for source in offered})
         except (OSError, ValueError) as error:
             errors[plugin.identifier] = str(error)
     with _LOCK:
@@ -148,7 +190,7 @@ def sync(settings, plugins=None):
     for identifier, source in found.items():
         custom_fields.update(identifier, source.fields or {})
         custom_fields.set_unique_id(identifier, source.unique_id)
-        SOURCE_NAMES.update(BUILT_IN_NAMES)
+    SOURCE_NAMES.update(BUILT_IN_NAMES)
     return dict(errors)
 
 
@@ -163,6 +205,12 @@ def source(identifier):
         return _SOURCES.get(identifier)
 
 
+def plugin_sources(plugin_identifier):
+    """The sources one plugin offers, in the order it lists them."""
+    with _LOCK:
+        return [found for found in _SOURCES.values() if found.plugin.identifier == plugin_identifier]
+
+
 def errors():
     with _LOCK:
         return dict(_ERRORS)
@@ -175,25 +223,27 @@ class MetadataHost:
     def __init__(self, source, language="en", artwork_language="en", country="US"):
         self.name = source.name
         self.identifier = source.identifier
+        self.plugin_identifier = source.plugin.identifier
+        self.key = source.key
         self.language = language
         self.artwork_language = artwork_language
         self.country = country
         self.options = dict(source.options)
-        self.memory = _MEMORY.setdefault(source.identifier, {})
+        self.memory = _MEMORY.setdefault(source.plugin.identifier, {})
         self.session = requests.Session()
         self.session.headers["User-Agent"] = f"MediaFlo/{__version__}"
 
     def secret(self, name):
-        return keystore.load_secret(self.identifier, name)
+        return keystore.load_secret(self.plugin_identifier, name)
 
     @property
     def data_folder(self):
-        folder = appsettings.state_root() / "plugin-data" / self.identifier
+        folder = appsettings.state_root() / "plugin-data" / self.plugin_identifier
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
     def wait(self, seconds):
-        """Block until `seconds` have passed since this plugin's last wait() returned, across every thread and client,
+        """Block until `seconds` have passed since this source's last wait() returned, across every thread and client,
         so a service that allows one request every few seconds is never asked faster."""
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= 60:
             raise ValueError("The wait must be from 0 to 60 seconds.")
@@ -259,7 +309,13 @@ class PluginClient:
         return [dict(result) for result in results]
 
     def details(self, item, result):
-        found = self.client.details(item, dict(result))
+        from .core import EpisodeMissing
+
+        try:
+            found = self.client.details(item, dict(result))
+        except LookupError as error:
+            # A plugin says the show has no such episode, as the built-in sources do, so other matches are tried.
+            raise EpisodeMissing(str(error) or tr("{v0} has no episode with these numbers.").format(v0=self.name)) from error
         if not isinstance(found, tuple) or len(found) != 2 or not (found[1] is None or isinstance(found[1], str)):
             raise ValueError(tr("{v0} returned invalid details.").format(v0=self.name))
         values = scalar_values(found[0], self.name)
@@ -338,7 +394,7 @@ def make_client(identifier, language="en", artwork_language="en", country="US"):
     if found is None:
         raise ValueError(tr("The {v0} metadata source is not available. Install or turn on the plugin that supplies it.").format(v0=identifier))
     try:
-        client = found.module.client(MetadataHost(found, language, artwork_language, country))
+        client = found.attribute("client")(MetadataHost(found, language, artwork_language, country))
     except Exception as error:
         raise ValueError(tr("Could not start {v0}: {v1}").format(v0=found.name, v1=error)) from error
     if not callable(getattr(client, "search", None)) or not callable(getattr(client, "details", None)):
@@ -349,7 +405,7 @@ def make_client(identifier, language="en", artwork_language="en", country="US"):
 def title_url(identifier, kind, item_id):
     """The page for a title on the plugin source's website, from the adapter's optional title_url(kind, id)."""
     found = source(identifier)
-    method = getattr(found.module, "title_url", None) if found else None
+    method = found.attribute("title_url") if found else None
     if not callable(method) or item_id in (None, ""):
         return ""
     try:

@@ -45,6 +45,17 @@ def client(host):
 '''
 
 
+def plugin_bridge(plugin, settings, states):
+    """A stand-in for a plugin window's `transcoder`, enough for its metadata calls."""
+    from types import SimpleNamespace
+    from mediaflo.transcode import TranscoderDialog
+
+    bridge = SimpleNamespace(plugin=plugin, settings=settings, set_state=lambda **state: states.append(state))
+    for name in ("preferSource", "prefer", "cannot_supply"):
+        setattr(bridge, name, getattr(TranscoderDialog, name).__get__(bridge))
+    return bridge
+
+
 class MetadataPluginTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -145,12 +156,13 @@ class MetadataPluginTests(unittest.TestCase):
         self.settings.setValue("plugins/enabled", True)
         self.settings.setValue("plugins/folder", self.temp.name)
         states = []
-        bridge = SimpleNamespace(plugin=plugin, settings=self.settings, set_state=lambda **state: states.append(state))
+        bridge = plugin_bridge(plugin, self.settings, states)
         self.assertTrue(TranscoderDialog.setPreferredSource(bridge, True))
         self.assertEqual(appsettings.metadata_source(self.settings), "anibase")
         self.assertTrue(TranscoderDialog.setPreferredSource(bridge, False))
         self.assertEqual(appsettings.metadata_source(self.settings), "tmdb")
-        self.assertEqual(states, [{"preferredSource": True}, {"preferredSource": False}])
+        self.assertEqual([state["preferredSource"] for state in states], [True, False])
+        self.assertEqual(states[0]["metadataSources"], [{"id": "anibase", "key": "", "name": "AniBase"}])
 
     def test_wait_spaces_requests_from_one_plugin(self):
         plugin_metadata.sync(self.settings, [self.plugin()])
@@ -257,3 +269,97 @@ class CustomFieldTests(unittest.TestCase):
                 identifier = f"bad{abs(hash(fields)) % 10**6}"
                 errors = plugin_metadata.sync(self.settings, [self.plugin(identifier, adapter)])
                 self.assertIn("invalid field", errors.get(identifier, ""))
+
+
+MULTI_ADAPTER = '''
+class First:
+    NAME = "AniBase"
+    KINDS = ("tv",)
+    ATTRIBUTION = "Data from AniBase."
+    LOGO = "provider.svg"
+    FIELDS = {"base_id": "AniBase ID"}
+
+    @staticmethod
+    def title_url(kind, identifier):
+        return f"https://anibase.example/{identifier}"
+
+    @staticmethod
+    def client(host):
+        return Client(host, "Base")
+
+
+class Client:
+    def __init__(self, host, prefix):
+        self.host, self.prefix = host, prefix
+
+    def search(self, kind, query):
+        return [{"id": 1, "name": f"{self.prefix} show"}]
+
+    def details(self, item, result):
+        if item.episode > 10:
+            raise LookupError("No such episode")
+        return {"series": result["name"], "title": self.host.identifier, "base_id": 1, "list_id": 2}, None
+
+
+SOURCES = {
+    "base": First,
+    "list": {"NAME": "AniList-ish", "ATTRIBUTION": "Data from the list.", "FIELDS": {"list_id": "List ID"},
+             "client": lambda host: Client(host, "List")},
+}
+'''
+
+
+class MultipleSourceTests(unittest.TestCase):
+    setUp = CustomFieldTests.setUp
+    plugin = MetadataPluginTests.plugin
+
+    def test_a_plugin_can_offer_several_sources_each_with_its_own_id_credit_and_fields(self):
+        from mediaflo import custom_fields
+        from mediaflo.core import EpisodeMissing
+
+        self.assertEqual(plugin_metadata.sync(self.settings, [self.plugin(adapter=MULTI_ADAPTER)]), {})
+        self.assertEqual([found.identifier for found in plugin_metadata.sources()], ["anibase.base", "anibase.list"])
+        self.assertEqual((SOURCE_NAMES["anibase.base"], SOURCE_NAMES["anibase.list"]), ("AniBase", "AniList-ish"))
+        self.assertEqual(plugin_metadata.source("anibase.list").kinds, ("movie", "tv"))
+        self.assertEqual(title_url("anibase.base", "tv", 7), "https://anibase.example/7")
+        self.assertEqual(title_url("anibase.list", "tv", 7), "")
+        self.assertEqual(set(custom_fields.registered()), {"plugin:anibase.base:base_id", "plugin:anibase.list:list_id"})
+        clients = make_clients({"anibase.base": "", "anibase.list": ""})
+        item = guess(Path("/tmp/none/Show/Season 01/Show - S01E01.mkv"))
+        _, candidates, _ = gather_candidates(clients, item)
+        self.assertEqual({candidate.source for candidate in candidates}, {"anibase.base", "anibase.list"})
+        values, _ = clients["anibase.list"].details(item, {"id": 1, "name": "List show"})
+        self.assertEqual((values["title"], values["plugin:anibase.list:list_id"]), ("anibase.list", "2"))
+        self.assertNotIn("plugin:anibase.list:base_id", values)
+        hosts = [plugin_metadata.MetadataHost(found) for found in plugin_metadata.sources()]
+        self.assertEqual({host.data_folder for host in hosts}, {hosts[0].data_folder})
+        self.assertIs(hosts[0].memory, hosts[1].memory)
+        item.episode = 11
+        with self.assertRaises(EpisodeMissing):
+            clients["anibase.base"].details(item, {"id": 1, "name": "Base show"})
+
+    def test_the_plugin_window_chooses_which_of_its_sources_is_preferred(self):
+        from mediaflo.transcode import TranscoderDialog
+
+        plugin = self.plugin(adapter=MULTI_ADAPTER)
+        self.settings.setValue("plugins/enabled", True)
+        self.settings.setValue("plugins/folder", self.temp.name)
+        states = []
+        bridge = plugin_bridge(plugin, self.settings, states)
+        self.assertTrue(TranscoderDialog.preferSource(bridge, "list"))
+        self.assertEqual(appsettings.metadata_source(self.settings), "anibase.list")
+        self.assertEqual((states[-1]["preferredSource"], states[-1]["preferredSourceKey"]), (True, "list"))
+        self.assertEqual([source["key"] for source in states[-1]["metadataSources"]], ["base", "list"])
+        self.assertTrue(TranscoderDialog.setPreferredSource(bridge, True))
+        self.assertEqual(appsettings.metadata_source(self.settings), "anibase.list")
+        self.assertFalse(TranscoderDialog.preferSource(bridge, "missing"))
+        self.assertTrue(TranscoderDialog.preferSource(bridge, ""))
+        self.assertEqual(appsettings.metadata_source(self.settings), "tmdb")
+
+    def test_invalid_sources_are_refused(self):
+        for index, declared in enumerate(("[]", "{}", '{"Bad": {"client": print}}', '{"x": {"NAME": "X"}}')):
+            with self.subTest(declared=declared):
+                identifier = f"bad{index}"
+                errors = plugin_metadata.sync(self.settings, [self.plugin(identifier, f"SOURCES = {declared}\n")])
+                self.assertIn(identifier, errors)
+

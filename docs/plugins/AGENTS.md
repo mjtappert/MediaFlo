@@ -305,6 +305,18 @@ writes (`TITLE`, `RATING`, `plot`, `uniqueid`, …). `UNIQUE_ID = "anibase"` set
 the .nfo `<uniqueid type>` (defaults to the plugin `id`). See
 [Custom fields](../plugins.md#custom-fields).
 
+Several sources: set `SOURCES = {"key": spec, ...}` (up to 8, keys
+`[a-z][a-z0-9-]{0,23}`), where each spec is a dict or object with the
+single-source attributes plus its own `client(host)`. Source IDs are
+`<plugin id>.<key>`; never rename a key once released. Options, secrets,
+`data_folder`, and `memory` are shared by the plugin (use
+`host.data_folder / host.key`); `wait` is per source. QML gets
+`transcoder.state.metadataSources` (`[{id, key, name}]`) and
+`transcoder.state.preferredSourceKey`, and calls
+`transcoder.preferSource(key)` (`""` hands it back to TMDB). Raise
+`LookupError` from `details` for a missing episode. See
+[Several sources in one plugin](../plugins.md#several-sources-in-one-plugin).
+
 Optional client methods: `episode_by_title(item, include_folder)`,
 `episode_orders(id)`, `order_position(id, order_id, season, episode)`,
 `aired_episode(id, item)`, `art_options(media, id, key)`,
