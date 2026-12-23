@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .i18n import tr
-from .icons import DRAWINGS
+from .icons import DRAWINGS, ICONS
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,33 @@ class Plugin:
     updates: str = ""
     logo: Path | None = None
     destination: Path | None = None
+    # A Python adapter that uploads the files Apply and Automation write, such as to a server.
+    upload: Path | None = None
+    # Whether the plugin works in the background, so MediaFlo should stay running in the system tray.
+    tray: bool = False
+    # The plugin's brand color as #rrggbb, washed softly over its header button; "" for the standard button.
+    color: str = ""
+    # Extra entries for the plugin's header button menu, as (id, text, icon, when) tuples. "when" is "" for always or
+    # "uploadReady" for while the plugin is the chosen, ready upload target.
+    menu: tuple = ()
+    # "alpha" or "beta" while the plugin is early in development, shown as a badge beside its name; "" when stable.
+    stage: str = ""
+
+
+def adapter_path(root, manifest, field, message):
+    """The Python file a manifest field names inside the plugin folder, or None when the field is blank."""
+    name = manifest.get(field, "")
+    if not isinstance(name, str):
+        raise ValueError(message)
+    if not name:
+        return None
+    try:
+        path = (root / name).resolve(strict=True)
+    except OSError as error:
+        raise ValueError(message) from error
+    if root not in path.parents or not path.is_file() or path.suffix.lower() != ".py":
+        raise ValueError(message)
+    return path
 
 
 def load_plugin(folder):
@@ -62,22 +89,70 @@ def load_plugin(folder):
         if (root not in logo_path.parents or not logo_path.is_file()
                 or logo_path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".svg")):
             raise ValueError(tr("The plugin logo must name an image file inside the plugin folder."))
-    destination = manifest.get("destination", "")
-    if not isinstance(destination, str):
-        raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder."))
-    destination_path = None
-    if destination:
-        try:
-            destination_path = (root / destination).resolve(strict=True)
-        except OSError as error:
-            raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder.")) from error
-        if (root not in destination_path.parents or not destination_path.is_file()
-                or destination_path.suffix.lower() != ".py"):
-            raise ValueError(tr("The plugin destination must name a Python file inside the plugin folder."))
+    symbol = manifest.get("symbol", "")
+    if symbol:
+        icon = load_symbol(root, manifest["id"], symbol)
+    destination_path = adapter_path(root, manifest, "destination",
+                                    tr("The plugin destination must name a Python file inside the plugin folder."))
+    upload_path = adapter_path(root, manifest, "upload", tr("The plugin upload adapter must name a Python file inside the plugin folder."))
+    tray = manifest.get("tray", False)
+    if not isinstance(tray, bool):
+        raise ValueError(tr("The plugin tray field must be true or false."))
+    color = manifest.get("color", "")
+    if not isinstance(color, str) or (color and not COLOR.fullmatch(color.strip())):
+        raise ValueError(tr("The plugin color must be written as #rrggbb."))
+    stage = manifest.get("stage", "")
+    if stage not in STAGES:
+        raise ValueError(tr("The plugin stage must be alpha or beta, or left out once the plugin is stable."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
-                  destination_path)
+                  destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
+                  stage)
 
 
+MENU_CONDITIONS = ("", "uploadReady")
+STAGES = ("", "alpha", "beta")
+
+
+def menu_entries(entries):
+    """The manifest's `menu`: up to four {"id", "text", "icon", "when"} entries for the plugin's header button."""
+    message = tr("The plugin menu must list up to four entries, each with an id, text, and optionally an icon and when.")
+    if not isinstance(entries, list) or len(entries) > 4:
+        raise ValueError(message)
+    found = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(message)
+        identifier, text = entry.get("id"), entry.get("text")
+        icon, when = entry.get("icon", ""), entry.get("when", "")
+        if (not isinstance(identifier, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", identifier)
+                or not isinstance(text, str) or not 1 <= len(text.strip()) <= 40
+                or not isinstance(icon, str) or (icon and icon not in DRAWINGS)
+                or when not in MENU_CONDITIONS or any(identifier == other[0] for other in found)):
+            raise ValueError(message)
+        found.append((identifier, text.strip(), icon, when))
+    return tuple(found)
+
+
+def load_symbol(root, identifier, name):
+    """Register the plugin's own line icon, an SVG drawn in currentColor, as `plugin-<id>` among MediaFlo's icons, so
+    its button, menus, and tray entry draw it in the theme's text color like the built-in icons. Returns its name."""
+    message = tr("The plugin symbol must name an SVG file inside the plugin folder that draws in currentColor.")
+    if not isinstance(name, str):
+        raise ValueError(message)
+    try:
+        path = (root / name).resolve(strict=True)
+        text = path.read_text(encoding="utf-8") if root in path.parents and path.is_file() and path.suffix.lower() == ".svg" \
+            and path.stat().st_size <= 16_384 else ""
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(message) from error
+    if "<svg" not in text or "currentColor" not in text:
+        raise ValueError(message)
+    icon = f"plugin-{identifier}"
+    ICONS[icon] = text.strip().replace("currentColor", "COLOR")
+    return icon
+
+
+COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 
 
@@ -115,6 +190,16 @@ def load_plugins(folder):
     return sorted(plugins.values(), key=lambda plugin: (plugin.name.casefold(), plugin.identifier))
 
 
+# Plugin IDs, separated by commas, in the order their buttons appear.
+ORDER_KEY = "plugins/order"
+
+
+def tray_key(identifier):
+    """The plugin version MediaFlo last turned on the tray for, so it does so once per install or update and turning it
+    off in between is respected."""
+    return f"plugins/{identifier}/tray_enabled"
+
+
 def update_key(identifier):
     """The setting holding the GitHub repository a plugin updates from, when Settings → Plugins changes or sets it."""
     return f"plugins/updates/{identifier}"
@@ -131,5 +216,17 @@ def configured_plugins(settings, installed):
     used = {plugin.identifier for plugin in plugins}
     if Path(installed).is_dir() and any((child / "plugin.json").is_file() for child in Path(installed).iterdir()):
         plugins += [plugin for plugin in load_plugins(installed) if plugin.identifier not in used]
-    return [replace(plugin, updates=settings.value(update_key(plugin.identifier), plugin.updates, type=str))
-            if settings.contains(update_key(plugin.identifier)) else plugin for plugin in plugins]
+    plugins = [replace(plugin, updates=settings.value(update_key(plugin.identifier), plugin.updates, type=str))
+               if settings.contains(update_key(plugin.identifier)) else plugin for plugin in plugins]
+    return order_plugins(plugins, saved_order(settings))
+
+
+def saved_order(settings):
+    """The plugin IDs in the order chosen in Settings → Plugins."""
+    return [identifier for identifier in settings.value(ORDER_KEY, "", type=str).split(",") if identifier]
+
+
+def order_plugins(plugins, order):
+    """`plugins` with those named in `order` first, in that order, then the rest as they were."""
+    rank = {identifier: index for index, identifier in enumerate(order)}
+    return sorted(plugins, key=lambda plugin: rank.get(plugin.identifier, len(rank)))

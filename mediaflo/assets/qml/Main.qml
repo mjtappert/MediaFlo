@@ -44,61 +44,75 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignRight
                 spacing: 8
 
-                DialogButton {
-                    id: pluginButton
-                    objectName: "pluginButton"
-                    readonly property bool hasPlugins: !!window.s.pluginName
-                    readonly property bool pluginActive: hasPlugins && !!window.s.pluginActive
-                    primary: true
-                    enabled: hasPlugins || !window.busy
-                    text: hasPlugins ? window.s.pluginName : (window.s.pluginSetupLabel || "")
-                    iconName: hasPlugins ? (window.s.pluginIcon || "") : "add"
-                    tip: hasPlugins ? (pluginActive ? window.s.pluginActivityTip : "") : (window.s.pluginSetupTip || "")
-                    Accessible.description: tip
-                    readonly property string activityStyle: window.s.pluginIndicator || "dot"
-                    Rectangle {
-                        objectName: "pluginActivityDot"
-                        anchors { top: parent.top; right: parent.right; margins: 4 }
-                        width: 6
-                        height: width
-                        radius: width / 2
-                        color: theme.accentText
-                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "dot"
-                    }
-                    Rectangle {
-                        id: activityRing
-                        objectName: "pluginActivityRing"
-                        anchors { fill: parent; margins: -3 }
-                        radius: 8 * theme.corner + 3
-                        color: "transparent"
-                        border.width: 2
-                        border.color: theme.accent
-                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "ring"
-                        SequentialAnimation on opacity {
-                            running: activityRing.visible
-                            loops: Animation.Infinite
-                            NumberAnimation { from: 0.15; to: 0.75; duration: 1400; easing.type: Easing.InOutSine }
-                            NumberAnimation { from: 0.75; to: 0.15; duration: 1400; easing.type: Easing.InOutSine }
+                Repeater {
+                    id: pluginButtons
+                    // One button per plugin, or the first plugin and a menu of the rest; "Add plugins" with none. A
+                    // count, so the buttons, and their activity animations, last while the state refreshes.
+                    readonly property var buttons: window.s.pluginButtons || []
+                    model: Math.max(1, buttons.length)
+                    delegate: DialogButton {
+                        id: pluginButton
+                        required property int index
+                        readonly property var modelData: pluginButtons.buttons.length ? pluginButtons.buttons[index] || ({})
+                            : ({key: "", text: window.s.pluginSetupLabel || "", icon: "add", tip: window.s.pluginSetupTip || "",
+                                primary: true, active: false, setup: true})
+                        objectName: index === 0 ? "pluginButton" : "pluginButton" + index
+                        readonly property bool pluginActive: !!modelData.active
+                        primary: !!modelData.primary
+                        tint: modelData.color || ""
+                        enabled: !modelData.setup || !window.busy
+                        text: modelData.text || ""
+                        iconName: modelData.icon || ""
+                        tip: modelData.tip || ""
+                        Accessible.description: tip
+                        readonly property string activityStyle: window.s.pluginIndicator || "ring"
+                        Rectangle {
+                            objectName: "pluginActivityDot"
+                            anchors { top: parent.top; right: parent.right; margins: 4 }
+                            width: 6
+                            height: width
+                            radius: width / 2
+                            color: pluginButton.primary ? theme.accentText : theme.accent
+                            visible: pluginButton.pluginActive && pluginButton.activityStyle === "dot"
                         }
-                    }
-                    Rectangle {
-                        id: activityBar
-                        objectName: "pluginActivityBar"
-                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
-                        height: 2
-                        radius: 1
-                        color: theme.accentText
-                        visible: pluginButton.pluginActive && pluginButton.activityStyle === "bar"
-                        SequentialAnimation on opacity {
-                            running: activityBar.visible
-                            loops: Animation.Infinite
-                            NumberAnimation { from: 0.25; to: 0.9; duration: 1400; easing.type: Easing.InOutSine }
-                            NumberAnimation { from: 0.9; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
+                        Rectangle {
+                            id: activityRing
+                            objectName: "pluginActivityRing"
+                            anchors { fill: parent; margins: -3 }
+                            radius: 8 * theme.corner + 3
+                            color: "transparent"
+                            border.width: 2
+                            border.color: theme.accent
+                            visible: pluginButton.pluginActive && pluginButton.activityStyle === "ring"
+                            SequentialAnimation on opacity {
+                                running: activityRing.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { from: 0.15; to: 0.75; duration: 1400; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.75; to: 0.15; duration: 1400; easing.type: Easing.InOutSine }
+                            }
                         }
-                    }
-                    onClicked: {
-                        const point = mapToItem(window.contentItem, 0, height + 2)
-                        shell.openPlugin(point.x, point.y)
+                        Rectangle {
+                            id: activityBar
+                            objectName: "pluginActivityBar"
+                            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                            height: 2
+                            radius: 1
+                            color: pluginButton.primary ? theme.accentText : theme.accent
+                            visible: pluginButton.pluginActive && pluginButton.activityStyle === "bar"
+                            SequentialAnimation on opacity {
+                                running: activityBar.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { from: 0.25; to: 0.9; duration: 1400; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.9; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
+                            }
+                        }
+                        onClicked: {
+                            const point = mapToItem(window.contentItem, 0, height + 2)
+                            if (modelData.setup)
+                                shell.openPlugin(point.x, point.y)
+                            else
+                                shell.openPluginButton(modelData.key, point.x, point.y)
+                        }
                     }
                 }
                 DialogButton {

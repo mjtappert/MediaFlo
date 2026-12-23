@@ -285,6 +285,10 @@ class ShellBridge(QObject):
     def openPlugin(self, x, y):
         self.window.show_plugins(self.window.shell.window.mapToGlobal(QPoint(round(x), round(y))))
 
+    @Slot(str, float, float)
+    def openPluginButton(self, key, x, y):
+        self.window.open_plugin_button(key, self.window.shell.window.mapToGlobal(QPoint(round(x), round(y))))
+
     def show_tip(self, text, x, y):
         """Show `text` as a tooltip at (x, y) in the window."""
         if text:

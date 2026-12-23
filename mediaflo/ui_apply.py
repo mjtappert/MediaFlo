@@ -23,6 +23,7 @@ from .poster_sets import poster_set_key, write_queued_poster_sets
 from .inplace import DoesNotFit, NoRoom, fast_start, make_fast_start
 from .queue_flyout import size_words
 from .quick import dialog_parent
+from . import plugin_upload
 
 
 def transfer_reporter(control, **where):
@@ -43,6 +44,15 @@ def transfer_reporter(control, **where):
     return report
 
 
+def upload_reporter(control, name):
+    """The report() an upload plugin calls, shown in the write queue as what it is sending and how fast."""
+    def report(status, fraction=None, speed=""):
+        text = tr("{v0}: {v1}").format(v0=name, v1=status) + (f" · {speed}" if speed else "")
+        control.describe(uploading=text, percent=None if fraction is None else int(fraction * 100), uploader=name)
+
+    return report
+
+
 def queued_poster_name(target):
     """"show poster", "movie poster", or "Season N poster" for a poster set's target."""
     if target.startswith("season:"):
@@ -52,20 +62,115 @@ def queued_poster_name(target):
 
 
 class Applying:
+    def upload_plugins(self):
+        return [plugin for plugin in getattr(self, "plugins", []) or [] if plugin.upload is not None]
+
+    def upload_target(self):
+        """(plugin, {"kind", "label", "ready"}) for the upload plugin chosen as where applied files go, or (None, None)
+        when they stay on this computer."""
+        plugin = plugin_upload.selected_plugin(self.settings, getattr(self, "plugins", []))
+        if plugin is None:
+            return None, None
+        return plugin, plugin_upload.describe(plugin, plugin_upload.plugin_options(self.settings, plugin))
+
+    def uploading(self):
+        """Whether Apply now sends the files to an upload plugin's server."""
+        return self.move_files.isChecked() and self.upload_target()[0] is not None
+
     def refresh_move_option(self):
-        """Show the option to move files to the save location only when one is set."""
+        """Show the option to move files to the save location, or to upload them, when either is possible. With an
+        upload plugin installed, the target beside the switch says which, and a server is shown unmistakably."""
         destination = self.settings.value("output/directory", "", type=str)
-        self.move_files.setVisible(bool(destination))
-        if destination:
-            self.move_files.setText(tr("Move to {v0}").format(v0=Path(destination).name or destination))
-            organize = tr(", into the folders set in Settings") if appsettings.folder_layout(self.settings) else ""
+        plugin, target = self.upload_target()
+        choosing = bool(self.upload_plugins())
+        self.move_files.setVisible(bool(destination) or choosing)
+        organize = tr(", into the folders set in Settings") if appsettings.folder_layout(self.settings) else ""
+        if plugin is not None:
+            self.move_files.setText(tr("Upload to"))
+            written = (tr("in {v0}").format(v0=destination) if destination
+                       else tr("in a temporary folder, removed once uploaded"))
+            self.move_files.setToolTip(tr(
+                "Apply writes the selected files {v0}{v1}, then {v2} uploads them over {v3} to {v4}. Uncheck to tag and rename "
+                "files in their current folders. Undo changes only the files on this computer.").format(
+                v0=written, v1=organize, v2=plugin.name, v3=target["kind"], v4=target["label"]))
+            self.move_target = {"visible": True, "remote": True, "kind": target["kind"], "text": target["label"],
+                                "ready": target["ready"], "plugin": plugin.name,
+                                "tip": tr("Files go to a server over {v0} through {v1}, not to a folder on this computer. "
+                                          "Click to choose where applied files go.").format(v0=target["kind"], v1=plugin.name)}
+        else:
+            name = Path(destination).name or destination if destination else ""
+            if choosing:
+                self.move_files.setText(tr("Move to"))
+            elif destination:
+                self.move_files.setText(tr("Move to {v0}").format(v0=name))
             self.move_files.setToolTip(tr("Move applied files to {v0}{v1}. Uncheck to tag and rename files in their current folders.").format(
-                v0=destination, v1=organize))
+                v0=destination, v1=organize) if destination else tr("Choose where applied files go."))
+            self.move_target = {"visible": choosing, "remote": False, "kind": tr("Local"), "ready": bool(destination), "plugin": "",
+                                "text": name or tr("No save location set"),
+                                "tip": tr("Files go to {v0} on this computer. Click to choose where applied files go.").format(v0=destination)
+                                if destination else tr("No save location is set. Click to choose where applied files go.")}
         self.sync_footer()
+        # Plugin buttons show menu entries that depend on the upload target.
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.bridge.schedule()
+
+    def fill_target_menu(self, menu):
+        """Where applied files go: the save location on this computer, or each upload plugin's server."""
+        menu.clear()
+        destination = self.settings.value("output/directory", "", type=str)
+        chosen = self.settings.value(plugin_upload.SETTING, "", type=str)
+        plugins = self.upload_plugins()
+        local = menu.addAction(tr("This computer: {v0}").format(v0=destination) if destination else tr("This computer: no save location set"))
+        local.setProperty("menuIcon", "folder")
+        local.setCheckable(True)
+        local.setChecked(not any(plugin.identifier == chosen for plugin in plugins))
+        local.setEnabled(bool(destination) and not self.busy)
+        local.triggered.connect(lambda _checked: self.set_upload_target(""))
+        for plugin in plugins:
+            target = plugin_upload.describe(plugin, plugin_upload.plugin_options(self.settings, plugin))
+            action = menu.addAction(tr("{v0} server: {v1}").format(v0=target["kind"], v1=target["label"]).replace("&", "&&")
+                                    + "\t" + plugin.name)
+            action.setProperty("menuIcon", "server")
+            action.setCheckable(True)
+            action.setChecked(plugin.identifier == chosen)
+            action.setEnabled(not self.busy)
+            action.triggered.connect(lambda _checked, plugin=plugin: self.set_upload_target(plugin.identifier))
+        menu.addSeparator()
+        for plugin in plugins:
+            menu.addAction(tr("Set up {v0}").format(v0=plugin.name), lambda plugin=plugin: self.open_plugin(plugin)) \
+                .setProperty("menuIcon", "settings")
+        menu.addAction(tr("Change the save location"), lambda: self.configure(page="output")).setProperty("menuIcon", "edit")
+
+    def refresh_targets(self):
+        """Show again where applied files go, after the plugins or their settings change."""
+        self.refresh_move_option()
+        self.refresh_collection_option()
+        selected = self.settings.value(plugin_upload.SETTING, "", type=str)
+        for dialog in getattr(self, "plugin_dialogs", {}).values():
+            if hasattr(dialog, "set_upload_selected"):
+                dialog.set_upload_selected(selected)
+
+    def set_upload_target(self, identifier):
+        if self.busy:
+            return
+        self.settings.setValue(plugin_upload.SETTING, identifier)
+        if identifier and not self.move_files.isChecked():
+            self.move_files.setChecked(True)
+        self.refresh_targets()
+        self.refresh()
+        plugin, target = self.upload_target()
+        if plugin is not None:
+            self.statusBar().showMessage(tr("Applied files will be uploaded over {v0} to {v1}.").format(v0=target["kind"], v1=target["label"]), 8000)
+            if not target["ready"]:
+                self.open_plugin(plugin)
+        else:
+            self.statusBar().showMessage(tr("Applied files will be moved to {v0}.").format(
+                v0=self.settings.value("output/directory", "", type=str)), 8000)
 
     def refresh_collection_option(self):
         """Show Collection ▾ only when files can be moved to the save location and collections are set."""
-        destination = self.settings.value("output/directory", "", type=str)
+        destination = self.settings.value("output/directory", "", type=str) or self.upload_target()[0] is not None
         self.collection_button.setVisible(bool(destination and appsettings.folder_layout(self.settings).collections))
         self.update_collection_button()
         self.sync_footer()
@@ -115,7 +220,13 @@ class Applying:
     def output_location(self):
         """(save location, folder layout) for Apply. Both are off when files are to stay in their current folders."""
         destination = self.settings.value("output/directory", "", type=str)
-        if not destination or not self.move_files.isChecked():
+        if not self.move_files.isChecked():
+            return "", None
+        if not destination and self.upload_target()[0] is not None:
+            staging = plugin_upload.staging_folder()
+            staging.mkdir(parents=True, exist_ok=True)
+            destination = str(staging)
+        if not destination:
             return "", None
         return destination, appsettings.folder_layout(self.settings) or None
 
@@ -322,6 +433,13 @@ class Applying:
         if not selected:
             QMessageBox.information(None, tr("Nothing selected"), tr("Select the files you want to apply."))
             return
+        plugin, target = self.upload_target()
+        if self.uploading() and not target["ready"]:
+            QMessageBox.information(None, tr("Set up {v0}").format(v0=plugin.name), tr(
+                "{v0} is chosen to upload applied files, but it is not set up yet. Set it up, or choose This computer beside "
+                "the Upload to switch.").format(v0=plugin.name))
+            self.open_plugin(plugin)
+            return
         destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
         replacing = self.confirm_apply(selected, sidecar, destination, layout)
@@ -364,6 +482,8 @@ class Applying:
                           [entry.path for entry in self.subtitle_cache.get(id(item), []) if entry.destination is not None]
                           for item in selected} if cleaning else {}
 
+        uploader, upload_problem = self.prepare_upload()
+
         def apply_all(control):
             outcomes = []
             for index, item in enumerate(selected):
@@ -389,11 +509,40 @@ class Applying:
             if (write_posters or art_kinds) and not control.cancelled:
                 art_warnings = write_server_artwork(applied, layout, keys, languages, choices, write_posters, art_kinds, art_names)
                 outcomes = [(item, error, warnings + art_warnings.get(id(item), [])) for item, error, warnings in outcomes]
+            if upload_problem:
+                outcomes = [(item, error, warnings + ([upload_problem] if error is None else [])) for item, error, warnings in outcomes]
+            elif uploader is not None and not control.cancelled:
+                plugin, module, options, prompts = uploader
+                done = [(index, item) for index, (item, error, _) in enumerate(outcomes) if error is None and item.undo_log]
+                host = plugin_upload.UploadHost(plugin, upload_reporter(control, plugin.name), control.cancel_event, prompts,
+                                                background=True)
+                staged = not self.settings.value("output/directory", "", type=str)
+                found = plugin_upload.upload_applied(plugin, module, options, [item.undo_log for _, item in done], destination, host,
+                                                     always_remove=staged)
+                for (index, item), warnings in zip(done, found):
+                    if warnings:
+                        outcomes[index] = (item, None, outcomes[index][2] + warnings)
+                        item.status = "Done with warning"
             control.report(len(selected), len(selected))
             return outcomes
 
         self.run_job(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)), selected, apply_all,
                      lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled, written_posters))
+
+    def prepare_upload(self):
+        """(plugin, module, options, prompts) for the plugin chosen to upload applied files, or None, and the problem
+        that stops it from loading, if any."""
+        if not self.settings.value(plugin_upload.SETTING, "", type=str) or not self.move_files.isChecked():
+            return None, ""
+        plugin = plugin_upload.selected_plugin(self.settings, getattr(self, "plugins", []))
+        if plugin is None:
+            return None, tr("Not uploaded: the upload plugin chosen in Settings → Saving files is not available.")
+        try:
+            module = plugin_upload.load_upload(plugin)
+        except ValueError as error:
+            return None, tr("Not uploaded: {v0}").format(v0=error)
+        self.upload_prompts = plugin_upload.Prompts(dialog_parent(self))
+        return (plugin, module, plugin_upload.plugin_options(self.settings, plugin), self.upload_prompts), ""
 
     def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file, and ask again before deleting files already at the
@@ -431,6 +580,11 @@ class Applying:
             except (OSError, ValueError) as error:
                 rows.append((item.path.name, [], str(error), None))
         location = tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders")
+        plugin, target = self.upload_target()
+        if destination and plugin is not None:
+            location = tr("⇪ Upload to {v0} server: {v1} (through {v2})").format(v0=target["kind"], v1=target["label"], v2=plugin.name)
+            location += "\n" + (tr("Written first to {v0}").format(v0=destination) if self.settings.value("output/directory", "", type=str)
+                                 else tr("Written first to a temporary folder, removed once uploaded"))
         for kind, template in ((tr("Movies"), layout.movie if layout else ""), (tr("TV"), layout.tv if layout else "")):
             if template.strip():
                 location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
@@ -475,8 +629,12 @@ class Applying:
             QMessageBox.warning(None, tr("Undo changes"), tr("“{v0}” from {v1} changed some of the same files. Undo the newer changes first.").format(
                 v0=blockers[-1]["description"], v1=blockers[-1]["time"].replace("T", " ")))
             return
-        if QMessageBox.question(None, tr("Undo changes"), tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
-                v0=batch["description"], v1=batch["time"].replace("T", " ")),
+        uploaded = sorted({entry["uploaded"] for entry in batch["entries"] if entry.get("uploaded")})
+        question = tr("Undo “{v0}” from {v1}? Names and tags are put back as they were.").format(
+            v0=batch["description"], v1=batch["time"].replace("T", " "))
+        if uploaded:
+            question += "\n\n" + tr("Copies uploaded to {v0} stay there. Undo changes only the files on this computer.").format(v0=", ".join(uploaded))
+        if QMessageBox.question(None, tr("Undo changes"), question,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         originals = [entry["original"] for entry in batch["entries"]]
@@ -490,16 +648,21 @@ class Applying:
     def applied(self, selected, outcomes, cancelled=False, written_posters=()):
         for key in written_posters:
             self.queued_poster_sets.pop(key, None)
-        logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log]
+        # Files whose local copies were removed after they were uploaded have nothing left here to undo or list.
+        uploaded_away = {id(item) for item in selected if (item.undo_log or {}).get("local_removed")}
+        logs = [item.undo_log for item in selected if item.status in {"Done", "Done with warning"} and item.undo_log
+                and id(item) not in uploaded_away]
         if logs:
             self.history.record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
             # The files just moved into the save location join the library index without reading it again.
             destination, _layout = self.output_location()
-            library.record_applied(destination, [item.path for item in selected if item.status in {"Done", "Done with warning"}])
+            library.record_applied(destination, [item.path for item in selected if item.status in {"Done", "Done with warning"}
+                                                 and id(item) not in uploaded_away])
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)
-        removed = self.remove_finished(selected) if self.settings.value("queue/remove_finished", True, type=bool) else 0
+        removed = self.remove_finished(selected, uploaded_away) if self.settings.value("queue/remove_finished", True, type=bool) \
+            else self.remove_finished([], uploaded_away)
         self.finish_job(selected)
         if removed and self.current is None and self.items:
             self.table.selectRow(0)
@@ -525,9 +688,10 @@ class Applying:
         else:
             self.statusBar().showMessage(summary, 8000)
 
-    def remove_finished(self, items):
-        """Take files that were applied without problems out of the list. Returns how many were removed."""
-        finished = {id(item) for item in items if item.status == "Done"}
+    def remove_finished(self, items, gone=()):
+        """Take files that were applied without problems out of the list, and those in `gone`, whose local copies no
+        longer exist. Returns how many were removed."""
+        finished = {id(item) for item in items if item.status == "Done"} | set(gone)
         if not finished:
             return 0
         if self.current is not None and id(self.current) in finished:

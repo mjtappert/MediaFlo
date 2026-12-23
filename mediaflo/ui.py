@@ -14,7 +14,8 @@ from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, Q
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
 from .i18n import plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, pickers, system_package, tray
+from .icons import ICONS
+from . import __version__, appsettings, automation, autostart, keystore, library, pickers, plugin_upload, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -29,7 +30,7 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import configured_plugins, load_plugin, update_key
+from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
 from .transcode import TranscoderDialog
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -41,6 +42,7 @@ from .shell import Shell, Splitter
 from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
 from .updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, installer_name, is_newer
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, DropTable
+from .quick import dialog_parent
 from .theme import ThemeController
 from .workers import Worker
 from .ui_apply import Applying
@@ -56,6 +58,17 @@ __all__ = ["MainWindow", "gather_candidates", "linked_subtitle_labels"]
 
 # Narrower than this, the details go under the file list instead of beside it.
 STACK_BELOW_WIDTH = 1080
+
+
+def confirm_stop(title, text):
+    """Ask before quitting stops work in progress. Keeping it running is the default, so it takes a deliberate click."""
+    box = QMessageBox(QMessageBox.Icon.Warning, title, text)
+    stop = box.addButton(tr("Close and stop it"), QMessageBox.ButtonRole.DestructiveRole)
+    keep = box.addButton(tr("Keep working"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(keep)
+    box.setEscapeButton(keep)
+    box.exec()
+    return box.clickedButton() is stop
 
 
 def file_size(item):
@@ -130,6 +143,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if automate:
             QApplication.instance().commitDataRequest.connect(self.session_ending)
         self.close_when_written = False
+        self.ending_session = False
         self.details_reading = set()
         self.next_issue_cursor = None
         self.review_issue_count = 0
@@ -165,6 +179,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.restore_window_rect()
         self.refresh_key_banner()
         self.schedule_automation()
+        plugin_upload.activity_hub().changed.connect(self.sync_plugin_activity)
+        if automate:
+            # Transfers a plugin left unfinished when MediaFlo last quit carry on, once the window is up.
+            QTimer.singleShot(2000, self, self.resume_plugin_uploads)
         self.prepare_library()
         if automate and automation.options(self.settings).enabled:
             # The first look comes soon after opening rather than a whole interval later.
@@ -203,6 +221,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.move_files = Switch("", self.settings.value("output/move_files", True, type=bool), parent=self)
         self.move_files.toggled.connect(lambda checked: (self.settings.setValue("output/move_files", checked), self.refresh()))
         # Where moved files go inside the save location, so it sits beside the switch that moves them.
+        self.target_menu = Menu(self)
+        self.target_menu.aboutToShow.connect(lambda: self.fill_target_menu(self.target_menu))
         self.collection_menu = Menu(self)
         self.collection_menu.aboutToShow.connect(lambda: self.fill_collection_menu(self.collection_menu))
         self.collection_button = Button("", tr("Choose the collection folder the selected files are moved into"), parent=self)
@@ -275,19 +295,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         toolbar = [button(key, getattr(self, name)) for key, name in self.toolbar_order]
         filters = [{"key": key, "text": button.text(), "checked": button.isChecked(), "visible": button.isVisible()}
                    for key, button in self.filter_buttons.items()]
-        encodes = self.active_plugin_encodes()
-        plugin_name = self.plugins[0].name if len(self.plugins) == 1 else tr("Plugins ▾") if self.plugins else ""
-        if encodes and len(self.plugins) <= 1:
-            plugin_name = (plugin_name or tr("Plugins")) + " ▾"
         return {
             "busy": self.busy,
-            "pluginName": plugin_name,
-            "pluginIcon": self.plugins[0].icon if len(self.plugins) == 1 else "",
+            "pluginButtons": self.plugin_buttons(),
             "pluginSetupLabel": tr("Add plugins"),
             "pluginSetupTip": tr("Open plugin settings. Enabled plugins will appear here."),
-            "pluginActive": any(dialog.state["busy"] for dialog in self.plugin_dialogs.values()),
-            "pluginIndicator": self.settings.value("plugins/activity_indicator", "dot", type=str),
-            "pluginActivityTip": tr("Open plugin and encoding controls") if encodes else tr("Plugin work is in progress"),
+            "pluginIndicator": self.settings.value("plugins/activity_indicator", "ring", type=str),
             "words": self.shell_words,
             "toolbar": toolbar,
             "filters": filters,
@@ -497,7 +510,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if offered:
             self.offer_plugin_updates(offered)
 
-    def offer_plugin_updates(self, found):
+    def offer_plugin_updates(self, found, installed=None):
+        """Offer `found` plugin updates; `installed(plugin, problem)`, when given, is told as each one finishes, after
+        the plugins reload, so an open Settings window can show the new version."""
         box = QMessageBox()
         box.setWindowTitle(tr("Plugin update available") if len(found) == 1 else tr("Plugin updates available"))
         box.setText("\n".join(tr("{v0} {v1} is available. You have {v2}.").format(v0=item["name"], v1=item["version"], v2=item["current"])
@@ -512,8 +527,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if install_button is not None and box.clickedButton() is install_button:
+            def done(plugin, problem):
+                self.plugin_update_installed(plugin, problem)
+                if installed is not None:
+                    installed(plugin, problem)
+
             for item in installable:
-                self.install_plugin_release(item["repository"], self.plugin_update_installed)
+                self.install_plugin_release(item["repository"], done)
         elif box.clickedButton() is page_button:
             for item in found:
                 QDesktopServices.openUrl(QUrl(item["page"]))
@@ -745,7 +765,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 control.describe(path=str(path), state=state, why=why)
 
             # A settings object of its own, as QSettings is not shared between threads.
-            return automation.run_pass(QSettings(), skip=skip, report=report, bypass_settle=bypass_settle)
+            return automation.run_pass(QSettings(), skip=skip, report=report, bypass_settle=bypass_settle, background=True)
 
         self.automation_worker = Worker(run, reports_progress=True)
         self.automation_worker.signals.detail.connect(lambda detail: self.automation_log.report(look, detail))
@@ -916,8 +936,42 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.plugins = configured_plugins(self.settings, self.installed_plugins_root())
             except (OSError, ValueError, RuntimeError) as error:
                 self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0=error), 20_000)
+        self.enable_tray_for_plugins()
+        if hasattr(self, "shell"):
+            # Plugin symbols join the icons as plugins load, after the main window's QML was given them.
+            self.shell.engine.rootContext().setContextProperty("icons", ICONS)
         if getattr(self, "tray", None) is not None:
             self.tray.plugins_changed(self.plugins)
+        if hasattr(self, "move_files"):
+            self.refresh_targets()
+
+    def resume_plugin_uploads(self):
+        plugins, prompts = list(self.plugins), plugin_upload.Prompts(dialog_parent(self))
+        self.resume_prompts = prompts
+        worker = Worker(lambda: plugin_upload.resume_uploads(plugins, QSettings(), prompts))
+        worker.start(self.pool)
+        self.resume_worker = worker
+
+    def enable_tray_for_plugins(self):
+        """Turn on Keep MediaFlo running in the system tray when a plugin that asks for it is installed or updated, so its
+        background work can go on with the window closed. Turning it off again sticks until the plugin's next version."""
+        def stamp(plugin):
+            return plugin.version or "installed"
+
+        asking = [plugin for plugin in self.plugins
+                  if plugin.tray and self.settings.value(tray_key(plugin.identifier), "", type=str) != stamp(plugin)]
+        if not asking:
+            return
+        for plugin in asking:
+            self.settings.setValue(tray_key(plugin.identifier), stamp(plugin))
+        if tray.keeps_running(self.settings):
+            return
+        self.settings.setValue(tray.SETTING, True)
+        names = ", ".join(plugin.name for plugin in asking)
+        self.statusBar().showMessage(tr("{v0} turned on Keep MediaFlo running in the system tray, so it can keep working with "
+                                        "the window closed. Turn it off in Settings → General.").format(v0=names), 20_000)
+        if hasattr(self, "automation_owner"):
+            QTimer.singleShot(0, self, self.schedule_automation)
 
     def selected_destination_plugin(self):
         identifier = self.settings.value("plugins/destination", "", type=str)
@@ -960,10 +1014,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("plugins/folder", "")
         if self.settings.value("plugins/destination", "", type=str) == plugin.identifier:
             self.settings.remove("plugins/destination")
+        if self.settings.value("plugins/upload", "", type=str) == plugin.identifier:
+            self.settings.remove("plugins/upload")
         self.settings.remove(update_key(plugin.identifier))
         self.settings.remove(f"plugins/last_offered/{plugin.identifier}")
         # Plugin settings share the plugins/ group with MediaFlo's own plugin settings, which are never removed here.
-        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered"):
+        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered", "destination", "upload", "order", "activity_indicator"):
             self.settings.remove(f"plugins/{plugin.identifier}")
         self.load_configured_plugin()
         self.shell.bridge.schedule()
@@ -1024,23 +1080,103 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def active_plugin_encodes(self):
         return {folder: dialog for folder, dialog in self.plugin_dialogs.items() if dialog.state["encoding"]}
 
-    def show_plugins(self, position):
-        encodes = self.active_plugin_encodes()
-        if not self.plugins and not encodes:
+    # More plugins than this share one menu after the first plugin's button.
+    PLUGIN_BUTTONS = 2
+
+    def plugin_button_groups(self):
+        """(key, plugins, takes unlisted windows) for each plugin button in the header, in the chosen order. Windows
+        of plugins no longer listed, such as one removed while encoding, are controlled from the last button."""
+        if not self.plugins:
+            return [("*", [], True)] if self.active_plugin_encodes() else []
+        if len(self.plugins) <= self.PLUGIN_BUTTONS:
+            return [(plugin.identifier, [plugin], index == len(self.plugins) - 1)
+                    for index, plugin in enumerate(self.plugins)]
+        return [(self.plugins[0].identifier, [self.plugins[0]], False), ("*more", self.plugins[1:], True)]
+
+    def plugin_windows(self, plugins, unlisted):
+        """The open plugin windows belonging to `plugins`, plus those of unlisted plugins when `unlisted`."""
+        folders = {plugin.entry.parent for plugin in plugins}
+        listed = {plugin.entry.parent for plugin in self.plugins}
+        return {folder: dialog for folder, dialog in self.plugin_dialogs.items()
+                if folder in folders or (unlisted and folder not in listed)}
+
+    def plugin_buttons(self):
+        """What each plugin button in the header shows: a plugin's name and icon, or a menu of the rest."""
+        buttons = []
+        for key, plugins, unlisted in self.plugin_button_groups():
+            windows = self.plugin_windows(plugins, unlisted)
+            encoding = any(dialog.state["encoding"] for dialog in windows.values())
+            background = plugin_upload.background_activity()
+            active = any(dialog.state["busy"] for dialog in windows.values()) or any(plugin.identifier in background for plugin in plugins)
+            color = ""
+            if key == "*more":
+                text, icon, idle_tip = tr("More plugins ▾"), "", tr("Open {v0}").format(v0=", ".join(p.name for p in plugins))
+            elif key == "*":
+                text, icon, idle_tip = tr("Plugins ▾"), "", ""
+            else:
+                text = plugins[0].name + (" ▾" if encoding or self.plugin_menu_entries(plugins[0]) else "")
+                icon, idle_tip = plugins[0].icon, ""
+                color = plugins[0].color
+            tip = (tr("Open plugin and encoding controls") if encoding else tr("Plugin work is in progress")) if active \
+                else idle_tip
+            buttons.append({"key": key, "text": text, "icon": icon, "active": active, "tip": tip, "primary": key != "*more" and not color,
+                            "color": color})
+        return buttons
+
+    def plugin_menu_entries(self, plugin):
+        """The manifest menu entries `plugin` shows now: (id, text, icon) for each whose condition holds."""
+        if not plugin.menu:
+            return []
+        ready = False
+        if any(when == "uploadReady" for *_rest, when in plugin.menu):
+            chosen, target = self.upload_target()
+            ready = chosen is not None and chosen.identifier == plugin.identifier and bool(target and target["ready"])
+        return [(identifier, text, icon) for identifier, text, icon, when in plugin.menu
+                if when == "" or (when == "uploadReady" and ready)]
+
+    def open_plugin_button(self, key, position):
+        """A plugin button in the header was clicked."""
+        for button, plugins, unlisted in self.plugin_button_groups():
+            if button == key:
+                self.show_plugins(position, plugins, unlisted)
+                return
+        self.show_plugins(position)
+
+    def show_plugins(self, position, plugins=None, unlisted=True):
+        """Open the one plugin, or a menu of `plugins` (all of them by default) with controls for their encodes."""
+        if not self.plugins and not self.active_plugin_encodes():
             if not self.busy:
                 self.configure(page="plugins")
             return
-        if len(self.plugins) == 1 and not encodes:
-            self.open_plugin(self.plugins[0])
+        plugins = self.plugins if plugins is None else plugins
+        encodes = {folder: dialog for folder, dialog in self.plugin_windows(plugins, unlisted).items()
+                   if dialog.state["encoding"]}
+        entries = {plugin.identifier: self.plugin_menu_entries(plugin) for plugin in plugins}
+        if len(plugins) == 1 and not encodes and not entries[plugins[0].identifier]:
+            self.open_plugin(plugins[0])
+            return
+        if not plugins and not encodes:
             return
         if not hasattr(self, "plugin_menu"):
             self.plugin_menu = Menu(self)
         self.plugin_menu.clear()
-        for plugin in self.plugins:
-            label = tr("Open {v0}").format(v0=plugin.name) if encodes else plugin.name
+        for plugin in plugins:
+            label = tr("Open {v0}").format(v0=plugin.name) if encodes or len(plugins) == 1 else plugin.name
+            window = self.plugin_dialogs.get(plugin.entry.parent)
+            if window is not None and window.state["busy"]:
+                # Shown at the right of the entry, where a shortcut would be.
+                state = window.state
+                label += "\t" + (tr("Paused") if state.get("paused") else tr("Encoding") if state.get("encoding")
+                                 else tr("Working"))
             action = self.plugin_menu.addAction(label, lambda plugin=plugin: self.open_plugin(plugin))
-            if encodes:
-                action.setProperty("menuIcon", "video")
+            if plugin.icon or encodes:
+                action.setProperty("menuIcon", plugin.icon or "video")
+            for identifier, text, icon in entries[plugin.identifier]:
+                action = self.plugin_menu.addAction(
+                    text if len(plugins) == 1 else f"{text}\t{plugin.name}",
+                    lambda plugin=plugin, identifier=identifier: self.open_plugin(plugin, identifier))
+                if icon:
+                    action.setProperty("menuIcon", icon)
         configured = {plugin.entry.parent for plugin in self.plugins}
         for folder, dialog in encodes.items():
             if folder not in configured:
@@ -1086,10 +1222,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             dialog.raise_()
             dialog.activateWindow()
 
-    def open_plugin(self, entry):
+    def open_plugin(self, entry, request=""):
+        """Open the plugin's window; `request` is the id of a menu entry it was opened from, passed to its QML."""
         folder = entry.entry.parent
         if folder in self.plugin_dialogs:
             self.show_plugin_dialog(folder)
+            if request:
+                self.plugin_dialogs[folder].request_menu(request)
             return
         try:
             plugin = load_plugin(folder)
@@ -1099,8 +1238,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             return
         self.plugin_dialogs[folder] = dialog
         dialog.changed.connect(self.sync_plugin_activity)
+        dialog.pluginSettingsSaved.connect(self.refresh_targets)
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
         dialog.show()
+        if request:
+            dialog.request_menu(request)
 
     def sync_plugin_activity(self):
         self.sync_footer()
@@ -1134,9 +1276,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
 
     def plugin_activity(self):
         rows = []
+        icons = {plugin.identifier: plugin.icon for plugin in self.plugins}
+        for identifier, (name, activity) in plugin_upload.background_activity().items():
+            rows.append({"title": name, "icon": icons.get(identifier, ""), "detail": activity, "visible": True,
+                         "busy": True, "value": 0, "tip": activity, "status": activity, "file": "", "fileCount": "",
+                         "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
         for dialog in self.plugin_dialogs.values():
             state = dialog.state
+            activity = state.get("pluginActivity", "")
             if not state["busy"]:
+                if activity:
+                    rows.append({"title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": activity, "visible": True,
+                                 "busy": True, "value": 0, "tip": activity, "status": activity, "file": "", "fileCount": "",
+                                 "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
                 continue
             progress = state["progress"]
             total = state.get("batchTotal", 0)
@@ -1192,6 +1344,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.sidecar.setChecked(dialog.save_sidecar.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
+            self.settings.setValue("plugins/upload", dialog.upload_plugin.currentData() or "")
             layout = dialog.folder_layout()
             self.settings.setValue("output/movie_folders", layout.movie)
             self.settings.setValue("output/tv_folders", layout.tv)
@@ -1231,6 +1384,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("plugins/enabled", dialog.plugin_enabled.isChecked())
             self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
             self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
+            self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()
             destination = self.selected_destination_plugin()
@@ -1239,7 +1393,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 plugin_dialog.set_destination_name(destination_name)
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
-            self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
+            # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
+            if dialog.keep_in_tray.isChecked() != dialog.keep_in_tray_was:
+                self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
             if dialog.automation_login.isChecked() != autostart.enabled():
                 try:
                     autostart.set_enabled(dialog.automation_login.isChecked())
@@ -1633,7 +1789,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.apply_warning.setText(plural(attention, "⚠ {v0} selected file has subtitles that need attention",
                                           "⚠ {v0} selected files have subtitles that need attention").format(v0=attention) if attention else "")
         self.apply_count.setText(tr("{v0} of {v1} selected · Ctrl+A selects all").format(v0=len(selected), v1=len(self.items)) if self.items else "")
-        self.apply_button.setText(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)) if selected else tr("Apply selected files"))
+        if hasattr(self, "move_target") and self.uploading():
+            self.apply_button.setText(plural(len(selected), "Apply and upload {v0} file", "Apply and upload {v0} files").format(v0=len(selected))
+                                      if selected else tr("Apply and upload selected files"))
+        else:
+            self.apply_button.setText(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)) if selected else tr("Apply selected files"))
         self.apply_button.setEnabled(bool(selected))
         rewrites = self.full_writes(selected)
         tip = tr("Write the selected files (Ctrl+Return)")
@@ -2142,7 +2302,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         else:
             self.jobs_progress.setRange(0, 0)
         self.update_taskbar_progress()
-        if detail.get("size") and detail.get("speed"):
+        if detail.get("uploading"):
+            text += " · " + detail["uploading"]
+        elif detail.get("size") and detail.get("speed"):
             text += " · " + tr("{v0}/s").format(v0=size_words(detail["speed"]))
         if waiting:
             text += " · " + tr("{v0} more queued").format(v0=waiting)
@@ -2386,10 +2548,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QTimer.singleShot(0, self, self.hide)
             self.tray.hidden_to_tray()
             return
-        if any(dialog.state["busy"] for dialog in self.plugin_dialogs.values()):
-            QMessageBox.information(None, tr("MediaFlo"), tr("Wait for plugin work to finish or cancel it before closing MediaFlo."))
-            event.ignore()
-            return
+        plugin_work = [(dialog.windowTitle(), dialog.work_in_progress()) for dialog in self.plugin_dialogs.values()]
+        plugin_work = [(name, work) for name, work in plugin_work if work]
+        plugin_work += [(name, [activity]) for name, activity in plugin_upload.background_activity().values()]
+        if plugin_work and not self.ending_session and not self.close_when_written:
+            lines = "\n".join(f"• {name}: {', '.join(work)}" for name, work in plugin_work)
+            if not confirm_stop(tr("Plugins are still working"), tr(
+                    "Closing MediaFlo now stops this work before it finishes:\n\n{v0}\n\nWhat is not finished is lost and has "
+                    "to be started again.").format(v0=lines)):
+                event.ignore()
+                return
         if self.automation_worker is not None:
             QMessageBox.information(None, tr("MediaFlo"), tr("Automation is applying files. Close MediaFlo when it has finished."))
             event.ignore()
@@ -2402,10 +2570,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             event.ignore()
             if self.close_when_written:
                 return
-            if QMessageBox.question(None, tr("Files are being written"),
-                                    tr("MediaFlo is still writing files. Finish the current file, cancel the rest, and close?"),
-                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            uploader = self.jobs.current.detail.get("uploader") if self.jobs.current is not None else ""
+            if uploader:
+                confirmed = self.ending_session or confirm_stop(tr("Files are being uploaded"), tr(
+                    "{v0} is uploading applied files. Closing MediaFlo stops the upload; files not uploaded yet stay on this "
+                    "computer, and you can upload them again later.").format(v0=uploader))
+            else:
+                confirmed = QMessageBox.question(None, tr("Files are being written"),
+                                                 tr("MediaFlo is still writing files. Finish the current file, cancel the rest, and close?"),
+                                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+            if confirmed:
                 self.close_when_written = True
                 self.jobs.cancel_all()
                 self.statusBar().showMessage(tr("Closing once the current file has been written…"))
@@ -2430,6 +2605,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.save_window_rect()
         self.settings.sync()
         for dialog in list(self.plugin_dialogs.values()):
+            if dialog.work_in_progress():
+                dialog.abandon_work()
             dialog.close_for_shutdown()
         event.accept()
         self.automation_timer.stop()
@@ -2452,3 +2629,4 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         """Logging out or shutting down closes MediaFlo for real, rather than hiding it to the tray and holding up
         the logout."""
         self.quitting = True
+        self.ending_session = True

@@ -134,7 +134,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code. _wmi lets Python's
 # platform module read the Windows version without running cmd /c ver.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
-              hiddenimports=collect_submodules("keyring.backends") + ["spellchecker", "_wmi"], excludes=["tkinter"],
+              hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker", "_wmi"], excludes=["tkinter"],
               # Bundles only the QML modules MediaFlo uses.
               hookspath=[{str(HERE.parent / "pyinstaller_hooks")!r}])
 app = Analysis([{str(HERE / "launch.py")!r}], **common)

@@ -6,6 +6,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
@@ -13,12 +14,13 @@ from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, Property, QProcess, QRect, QSettings, QSize, Qt, QUrl, QStandardPaths, Signal, Slot
+from PySide6.QtCore import (QByteArray, QEvent, Property, QProcess, QRect, QSettings, QSize, Qt, QTimer, QUrl,
+                            QStandardPaths, Signal, Slot)
 from PySide6.QtGui import QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import appsettings, automation, pickers
+from . import appsettings, automation, hyprland, keystore, pickers, plugin_upload
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -781,6 +783,7 @@ def register_plugin_controls():
 
 class TranscoderDialog(QuickDialog):
     previewsChanged = Signal()
+    pluginSettingsSaved = Signal()
 
     def __init__(self, plugin, settings, parent=None):
         super().__init__(plugin.name, parent, size=(988, 700))
@@ -789,6 +792,7 @@ class TranscoderDialog(QuickDialog):
         self.destination_options_key = f"plugins/{plugin.identifier}/destination_options"
         self.plugin_settings_key = f"plugins/{plugin.identifier}/settings"
         self.geometry_key = f"plugins/{plugin.identifier}/window_geometry"
+        self.size_name_key = f"plugins/{plugin.identifier}/window_size"
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.presets_key = f"plugins/{plugin.identifier}/transcode_presets"
@@ -812,6 +816,8 @@ class TranscoderDialog(QuickDialog):
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._process_error)
         self.plugin_icon = plugin.icon
+        self.plugin = plugin
+        self.upload_worker = None
         self.pending = []
         self.partial = None
         self.cancelled = False
@@ -863,7 +869,12 @@ class TranscoderDialog(QuickDialog):
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True,
-                       scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True)
+                       scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
+                       canUpload=plugin.upload is not None,
+                       uploadSelected=plugin.upload is not None and settings.value(plugin_upload.SETTING, "", type=str) == plugin.identifier,
+                       secretsAvailable=plugin.upload is not None and keystore.secrets_available(),
+                       uploadAction={"name": "", "running": False, "ok": True, "text": ""},
+                       canReportActivity=True, pluginActivity="", menuRequest={"id": "", "serial": 0})
         register_plugin_controls()
         view = self.show_qml(plugin.entry, transcoder=self)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
@@ -875,6 +886,9 @@ class TranscoderDialog(QuickDialog):
             self.restoreGeometry(geometry)
             if self.isFullScreen():
                 self.setWindowState(self.windowState() & ~Qt.WindowState.WindowFullScreen)
+        # A preset reopens at its size now, which a plugin update may have changed since the window was closed.
+        if settings.value(self.size_name_key, "") in ("small", "standard", "large"):
+            self.resize(self._preset_size(settings.value(self.size_name_key)))
         self._sync_window_state()
 
     # Sizes a plugin can ask for with setWindowSize, besides "maximized" and "fullScreen". "large" is a share of the
@@ -901,6 +915,10 @@ class TranscoderDialog(QuickDialog):
         """Resize the window to one of WINDOW_SIZES, centred on its screen for the fixed sizes."""
         if name not in self.WINDOW_SIZES:
             return
+        window = hyprland.client(self.windowTitle())
+        if window is not None:
+            self._size_on_hyprland(name, window)
+            return
         if name == "fullScreen":
             self.showFullScreen()
             return
@@ -915,10 +933,26 @@ class TranscoderDialog(QuickDialog):
         self.setGeometry(rect)
         self._sync_window_state()
 
+    def _size_on_hyprland(self, name, window):
+        if name == "fullScreen":
+            self.showFullScreen()
+        elif name == "maximized":
+            hyprland.maximize(window)
+        else:
+            size = self._preset_size(name)
+            hyprland.resize(window, size.width(), size.height())
+        self._queue_window_state()
+
     def _window_size_name(self):
-        if self.isFullScreen():
+        window = hyprland.client(self.windowTitle())
+        if window is not None:
+            # Qt reports every Hyprland window as maximized, so ask Hyprland.
+            fullscreen = hyprland.state(window)
+            if fullscreen != hyprland.NORMAL:
+                return "fullScreen" if fullscreen == hyprland.FULL_SCREEN else "maximized"
+        elif self.isFullScreen():
             return "fullScreen"
-        if self.isMaximized():
+        elif self.isMaximized():
             return "maximized"
         for name in ("small", "standard", "large"):
             if self.size() == self._preset_size(name):
@@ -927,7 +961,20 @@ class TranscoderDialog(QuickDialog):
 
     def _sync_window_state(self):
         if getattr(self, "view", None) is not None:
-            self.set_state(fullScreen=self.isFullScreen(), maximized=self.isMaximized(), windowSize=self._window_size_name())
+            name = self._window_size_name()
+            self.set_state(fullScreen=name == "fullScreen", maximized=name == "maximized", windowSize=name)
+
+    def _queue_window_state(self):
+        """Sync the window state now, or shortly on Hyprland: asking it takes a hyprctl call, and it applies sizes
+        after the dispatch returns."""
+        if not hyprland.available():
+            self._sync_window_state()
+            return
+        timer = getattr(self, "_window_state_timer", None)
+        if timer is None:
+            timer = self._window_state_timer = QTimer(self, singleShot=True, interval=150)
+            timer.timeout.connect(self._sync_window_state)
+        timer.start()
 
     def set_destination_name(self, name):
         self.set_state(destinationName=name)
@@ -944,6 +991,182 @@ class TranscoderDialog(QuickDialog):
         self.set_state(destinationOptions=dict(options), status=tr("Destination settings saved."), statusLevel="ready")
         return True
 
+    def set_upload_selected(self, identifier):
+        self.set_state(uploadSelected=self.plugin.upload is not None and identifier == self.plugin.identifier)
+
+    @Slot(str, str, result=bool)
+    def saveSecret(self, name, value):
+        """Keep a password or passphrase in the system keyring, or forget it when `value` is empty."""
+        try:
+            saved = keystore.save_secret(self.plugin.identifier, name, value)
+        except ValueError as error:
+            self.set_state(status=str(error), statusLevel="error")
+            return False
+        if not saved:
+            self.set_state(status=tr("No system keyring is available, so the secret was not saved."), statusLevel="error")
+        return saved
+
+    @Slot(str, result=bool)
+    def hasSecret(self, name):
+        try:
+            return bool(keystore.load_secret(self.plugin.identifier, name))
+        except ValueError:
+            return False
+
+    @Slot(str)
+    def setActivity(self, text):
+        """What the plugin is doing in the background, such as "Uploading 3 files", or "" when it is done. While set,
+        quitting MediaFlo asks before it stops the work."""
+        text = text.strip()[:200] if isinstance(text, str) else ""
+        if text != self.state.get("pluginActivity", ""):
+            self.set_state(pluginActivity=text)
+
+    def work_in_progress(self):
+        """Short descriptions of the work quitting MediaFlo would stop, or [] when the plugin is idle."""
+        work = []
+        if self.state.get("encoding"):
+            work.append(tr("encoding videos"))
+        elif self.state.get("scanning") or self.scan is not None:
+            work.append(tr("reading video files"))
+        if self.destination_worker is not None:
+            work.append(tr("sending an encode to {v0}").format(v0=self.state.get("destinationName") or tr("its destination")))
+        if self.upload_worker is not None and not self.state.get("pluginActivity"):
+            work.append(tr("talking to its server"))
+        if self.state.get("pluginActivity"):
+            work.append(self.state["pluginActivity"])
+        if not work and self.state.get("busy"):
+            work.append((self.state.get("status") or tr("working"))[:120])
+        return work
+
+    def abandon_work(self):
+        """Stop everything at once because MediaFlo is quitting: the encode, a scan, and any transfer."""
+        if self.scan is not None:
+            self.scan.cancel()
+        self.cancelled = True
+        for worker in (self.destination_worker, self.upload_worker):
+            if worker is not None:
+                worker.cancel()
+        if self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.kill()
+            self.process.waitForFinished(3000)
+
+    @Slot(str, str, result=str)
+    def chooseFile(self, title, start):
+        """A file the user picks, such as an SSH key, or "" when they cancel. `start` is a folder or file to begin in;
+        "~" means the home folder."""
+        start = os.path.expanduser(start or "~")
+        return pickers.file(title.strip()[:100] or tr("Choose a file"), start) or ""
+
+    @Slot(bool, result=str)
+    def defaultFolder(self, ask):
+        """MediaFlo's default folder, the one Settings scans on start, such as for files a plugin downloads. When none
+        is set, or it is gone, and `ask` is true, the user picks one, which then becomes that folder. "" when there is
+        none."""
+        folder = self.settings.value("session/scan_folder", "", type=str).strip()
+        if folder and Path(folder).is_dir():
+            return folder
+        if not ask:
+            return ""
+        chosen = pickers.folder(tr("Choose MediaFlo's default folder"), str(Path.home()))
+        if not chosen:
+            return ""
+        self.settings.setValue("session/scan_folder", chosen)
+        self.settings.sync()
+        self.set_state(status=tr("{v0} is now MediaFlo's default folder, scanned each time MediaFlo opens. Change it in "
+                                 "Settings → File list.").format(v0=chosen), statusLevel="ready")
+        return chosen
+
+    @Slot(result=str)
+    def automationFolder(self):
+        """The first folder Automation watches and applies files from, or "" when Automation is off or watches none.
+        Files a plugin puts there are applied, and uploaded, without anyone adding them."""
+        chosen = automation.options(self.settings)
+        if not chosen.enabled:
+            return ""
+        return next((folder for folder in chosen.folders if Path(folder).is_dir()), "")
+
+    @Slot("QVariantList", result=bool)
+    def addFiles(self, paths):
+        """Add files or folders on this computer to MediaFlo's file list, as dropping them on the main window does.
+        False when none exist or MediaFlo is busy."""
+        found = [str(path) for path in paths if isinstance(path, str) and os.path.isabs(path) and os.path.exists(path)]
+        add = getattr(self.owner, "add_paths", None)
+        if not found or not callable(add) or getattr(self.owner, "busy", False):
+            return False
+        add(found)
+        return True
+
+    def _input_start(self):
+        """Where pickers for videos open: MediaFlo's default folder, else the main window's last folder."""
+        start = getattr(self.owner, "input_directory", None)
+        return self.defaultFolder(False) or (start() if callable(start) else str(Path.home()))
+
+    @Slot(str, "QVariantMap", result=bool)
+    def runUploadAction(self, name, options):
+        """Run the upload adapter's action(name, options, host), such as testing a connection, on a worker thread.
+        Its result appears in state.uploadAction."""
+        if self.plugin.upload is None or self.upload_worker is not None:
+            return False
+        try:
+            module = plugin_upload.load_upload(self.plugin)
+            if not callable(getattr(module, "action", None)):
+                raise ValueError(tr("{v0} has no actions.").format(v0=self.plugin.name))
+        except ValueError as error:
+            self.set_state(uploadAction={"name": name, "running": False, "ok": False, "text": str(error)})
+            return False
+        self.upload_prompts = plugin_upload.Prompts(self)
+        cancelled = threading.Event()
+
+        def report(status, _fraction, _speed):
+            self.upload_worker.signals.detail.emit({"status": status})
+
+        host = plugin_upload.UploadHost(self.plugin, report, cancelled, self.upload_prompts, background=True)
+        options = dict(options)
+
+        def run():
+            result = module.action(name, options, host)
+            return "" if result is None else str(result)
+
+        worker = self.upload_worker = Worker(run)
+        worker.control.cancel_event = cancelled
+        worker.signals.detail.connect(lambda detail: self.set_state(
+            uploadAction={"name": name, "running": True, "ok": True, "text": detail.get("status", "")}))
+        worker.signals.finished.connect(lambda text: self._upload_action_done(name, True, text))
+        worker.signals.failed.connect(lambda text: self._upload_action_done(name, False, text))
+        self.set_state(uploadAction={"name": name, "running": True, "ok": True, "text": ""})
+        worker.start()
+        return True
+
+    @Slot(str, "QVariantMap", result=str)
+    def queryUpload(self, name, options):
+        """The answer of the upload adapter's query(name, options, host), run at once on this thread, for what must be
+        quick, such as the state of transfers the plugin runs in the background or pausing one. "" when it has no
+        query() or it fails."""
+        if self.plugin.upload is None:
+            return ""
+        try:
+            query = getattr(plugin_upload.cached_upload(self.plugin), "query", None)
+            if not callable(query):
+                return ""
+            result = query(name, dict(options), plugin_upload.UploadHost(self.plugin, background=True))
+        except Exception as error:
+            self.set_state(status=tr("{v0}: {v1}").format(v0=self.plugin.name, v1=error), statusLevel="error")
+            return ""
+        return "" if result is None else str(result)
+
+    def request_menu(self, identifier):
+        """Tell the plugin's QML which of its header button menu entries opened it; serial changes on each request."""
+        self.set_state(menuRequest={"id": identifier, "serial": self.state["menuRequest"]["serial"] + 1})
+
+    @Slot()
+    def cancelUploadAction(self):
+        if self.upload_worker is not None:
+            self.upload_worker.cancel()
+
+    def _upload_action_done(self, name, ok, text):
+        self.upload_worker = None
+        self.set_state(uploadAction={"name": name, "running": False, "ok": ok, "text": text})
+
     @Slot("QVariantMap", result=bool)
     def savePluginSettings(self, options):
         self.settings.setValue(self.plugin_settings_key, dict(options))
@@ -952,6 +1175,7 @@ class TranscoderDialog(QuickDialog):
             self.set_state(status=tr("Could not save plugin settings."), statusLevel="error")
             return False
         self.set_state(pluginSettings=dict(options))
+        self.pluginSettingsSaved.emit()
         return True
 
     @Slot(str, str, result=bool)
@@ -977,16 +1201,17 @@ class TranscoderDialog(QuickDialog):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
-            self._sync_window_state()
+            self._queue_window_state()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._sync_window_state()
+        self._queue_window_state()
 
     def hideEvent(self, event):
         # Full screen is not reopened; the size before it is kept instead.
         if not self.isFullScreen():
             self.settings.setValue(self.geometry_key, self.saveGeometry())
+            self.settings.setValue(self.size_name_key, self._window_size_name())
         super().hideEvent(event)
 
     def keyPressEvent(self, event):
@@ -1133,21 +1358,54 @@ class TranscoderDialog(QuickDialog):
     @Slot()
     def pickFiles(self):
         filters = " ".join(f"*{suffix}" for suffix in sorted(SOURCE_SUFFIXES))
-        self._scan(pickers.files(tr("Add videos"), filters=f"{tr('Videos')} ({filters})"))
+        self._scan(pickers.files(tr("Add videos"), self._input_start(), filters=f"{tr('Videos')} ({filters})"))
 
     @Slot()
     def pickFolder(self):
-        folder = pickers.folder(tr("Scan a folder for videos"))
+        folder = pickers.folder(tr("Scan a folder for videos"), self._input_start())
         if folder:
             self._scan([folder])
 
     @Slot()
     def chooseOutput(self):
+        """Pick the output folder, starting in an Automation watched folder. A folder Automation does not watch yet
+        can be added to it, which turns Automation on."""
         if self.state["busy"]:
             return
-        folder = pickers.folder(tr("Choose an Automation watched folder"), self.state["output"])
-        if folder:
-            self.set_state(output=folder, status="", statusLevel="ready")
+        chosen = automation.options(self.settings)
+        start = self.state["output"] or next(iter(chosen.folders), "") or self._input_start()
+        folder = pickers.folder(tr("Choose an Automation watched folder"), start)
+        if not folder:
+            return
+        if not self._watched(Path(folder)) and not self._watch(folder):
+            return
+        self.set_state(output=folder, status="", statusLevel="ready")
+
+    def _watch(self, folder):
+        """Offer to have Automation watch `folder`, so encodes written there are picked up. True when it now is."""
+        save_directory = self.settings.value("output/directory", "", type=str).strip()
+        if not save_directory or save_location_problem(save_directory):
+            self.set_state(status=tr("Set a save location in Settings → Saving files first; Automation moves the "
+                                     "finished files there."), statusLevel="warning")
+            return False
+        chosen = automation.options(self.settings)
+        if QMessageBox.question(self, tr("Watch this folder?"), tr(
+                "Automation doesn't watch {v0} yet, so finished encodes there would stay put. Add it to Automation's "
+                "watched folders{v1}?").format(v0=folder, v1="" if chosen.enabled else tr(" and turn Automation on")),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
+            return False
+        folders = chosen.folders if any(Path(known) == Path(folder) for known in chosen.folders) else (*chosen.folders, folder)
+        automation.save_options(self.settings, replace(chosen, enabled=True, folders=folders))
+        self.settings.sync()
+        schedule = getattr(self.owner, "schedule_automation", None)
+        if callable(schedule):
+            schedule()
+        if self._watched(Path(folder)):
+            return True
+        self.set_state(status=tr("{v0} can't be watched because the save location is in it. Choose another folder.").format(
+            v0=folder), statusLevel="warning")
+        return False
 
     def _scan(self, paths):
         # A running encode accepts more videos; anything else busy, including another scan, does not.
@@ -1928,7 +2186,7 @@ class TranscoderDialog(QuickDialog):
             return
         self.stdout = b""
         self.stderr = b""
-        self.done = 0.0
+        self.file_progress = 0.0
         self.chapter_input = b""
         if self.encoding.keep_chapters and self.row.get("chaptersEdited") and self.row["chapters"]:
             self.chapter_input = chapter_metadata(self.row["chapters"])
@@ -2027,7 +2285,7 @@ class TranscoderDialog(QuickDialog):
             if key == b"frame" and value.isdigit():
                 self.frames = int(value)
             elif key == b"out_time_us" and value.isdigit() and self.row["duration"] > 0:
-                self.done = min(1.0, int(value) / 1_000_000 / self.row["duration"])
+                self.file_progress = min(1.0, int(value) / 1_000_000 / self.row["duration"])
             elif key == b"progress" and not self.state["paused"]:
                 self._report_progress()
 
@@ -2037,7 +2295,7 @@ class TranscoderDialog(QuickDialog):
 
     def _report_progress(self):
         elapsed = self._encode_time()
-        done = self.done if self.row["duration"] > 0 else None
+        done = self.file_progress if self.row["duration"] > 0 else None
         # Rates come from active time, as FFmpeg's own fps and speed keep counting while it is paused.
         remaining = elapsed * (1 - done) / done if done and done >= 0.01 and elapsed >= 2 else -1.0
         fps = self.frames / elapsed if self.frames and elapsed >= 1 else -1.0
@@ -2234,12 +2492,18 @@ class TranscoderDialog(QuickDialog):
             self.stopEncoding()
 
     def reject(self):
-        if self.owner is not None and (self.state["busy"] or self.state["inputs"]):
+        working = self.state["busy"] or bool(self.work_in_progress())
+        if self.owner is not None and (working or self.state["inputs"]):
             self.hide()
             return
-        if not self.state["busy"]:
+        if not working:
             self.close_for_shutdown()
 
     def close_for_shutdown(self):
         self._clear_previews()
+        if self.upload_worker is not None:
+            self.upload_worker.cancel()
+            for signal in (self.upload_worker.signals.detail, self.upload_worker.signals.finished, self.upload_worker.signals.failed):
+                signal.disconnect()
+            self.upload_worker = None
         super().reject()

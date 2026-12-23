@@ -1,5 +1,6 @@
 """Keep the metadata API keys in the operating system keyring when one is available."""
 
+import re
 import sys
 
 from .i18n import tr
@@ -112,3 +113,42 @@ def save_key(settings, key, source="tmdb"):
         except Exception:
             pass
     settings.setValue(legacy_setting, key)
+
+
+def secrets_available():
+    """Whether plugin secrets can be kept. Unlike the metadata keys, they are never written to plain settings."""
+    return _keyring() is not None
+
+
+def plugin_account(identifier, name):
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", identifier or "") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", name or ""):
+        raise ValueError(tr("Plugin secret names must be short and use only letters, digits, hyphens, or underscores."))
+    return f"plugin-{identifier}-{name}"
+
+
+def load_secret(identifier, name):
+    """A secret a plugin saved, or "" when there is none or the keyring cannot be read."""
+    account = plugin_account(identifier, name)
+    keyring = _keyring()
+    if keyring is None:
+        return ""
+    try:
+        return keyring.get_password(SERVICE, account) or ""
+    except Exception:
+        return ""
+
+
+def save_secret(identifier, name, value):
+    """Keep a plugin's secret in the keyring, or forget it when `value` is empty. Returns False when it could not."""
+    account = plugin_account(identifier, name)
+    keyring = _keyring()
+    if keyring is None:
+        return False
+    try:
+        if value:
+            keyring.set_password(SERVICE, account, value)
+        elif keyring.get_password(SERVICE, account):
+            keyring.delete_password(SERVICE, account)
+        return True
+    except Exception:
+        return False

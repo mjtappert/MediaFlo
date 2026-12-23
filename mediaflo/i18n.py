@@ -2330,6 +2330,15 @@ FRENCH.update({
     "Add plugins": "Ajouter des extensions",
     "Open plugin settings. Enabled plugins will appear here.": "Ouvrir les réglages des extensions. Les extensions activées apparaîtront ici.",
     "Plugin work is in progress": "Une extension est en cours de traitement",
+    "More plugins ▾": "Autres extensions ▾",
+    "Encoding": "Encodage",
+    "Working": "En cours",
+    "Move {v0} up, so its button comes earlier on the main window":
+        "Monter {v0}, pour que son bouton apparaisse plus tôt dans la fenêtre principale",
+    "Move {v0} down, so its button comes later on the main window":
+        "Descendre {v0}, pour que son bouton apparaisse plus tard dans la fenêtre principale",
+    "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share a More plugins menu.":
+        "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent un menu Autres extensions.",
     "Wait for plugin work to finish or cancel it before closing MediaFlo.":
         "Attendez la fin du traitement de l’extension ou annulez-le avant de fermer MediaFlo.",
     "No video stream found.": "Aucun flux vidéo trouvé.",
@@ -2351,4 +2360,101 @@ FRENCH.update({
     "Choose an Automation watched folder before saving it as a default.": "Choisissez un dossier surveillé par l’automatisation avant de l’enregistrer par défaut.",
     "Could not save encoding defaults.": "Impossible d’enregistrer les réglages d’encodage par défaut.",
     "Defaults saved.": "Réglages par défaut enregistrés.",
+})
+
+FRENCH.update({
+    "the upload plugin chosen in Settings → Saving files is not available.": "le module d’envoi choisi dans Réglages → Enregistrement des fichiers n’est pas disponible.",
+    "Not uploaded: {v0}": "Non envoyé : {v0}",
+    "Send applied files to": "Envoyer les fichiers appliqués vers",
+    "This computer": "Cet ordinateur",
+    "With an upload plugin, Apply and Automation write files as usual, then the plugin copies them to its server in the same folders and collections. The switch beside Apply chooses this too. Undo changes only the files on this computer.": "Avec un module d’envoi, Appliquer et l’automatisation écrivent les fichiers comme d’habitude, puis le module les copie sur son serveur dans les mêmes dossiers et collections. Le bouton à côté d’Appliquer permet aussi ce choix. Annuler ne modifie que les fichiers de cet ordinateur.",
+    "The copies uploaded to {v0} stay there; Undo changes only the files on this computer": "Les copies envoyées vers {v0} y restent ; Annuler ne modifie que les fichiers de cet ordinateur",
+    "Plugin secret names must be short and use only letters, digits, hyphens, or underscores.": "Les noms des secrets de module doivent être courts et n’utiliser que des lettres, chiffres, tirets ou tirets bas.",
+    "Remote": "Distant",
+    "{v0} does not upload files.": "{v0} n’envoie pas de fichiers.",
+    "Could not load the upload adapter for {v0}.": "Impossible de charger l’adaptateur d’envoi de {v0}.",
+    "The upload adapter for {v0} must define upload().": "L’adaptateur d’envoi de {v0} doit définir upload().",
+    "{v0} is not set up": "{v0} n’est pas configuré",
+    "Not uploaded to {v0}: {v1}": "Non envoyé vers {v0} : {v1}",
+    "cancelled": "annulé",
+    "it was not uploaded": "il n’a pas été envoyé",
+    "Could not start the upload adapter for {v0}: {v1}": "Impossible de démarrer l’adaptateur d’envoi de {v0} : {v1}",
+    "Not uploaded to {v0}: {v1}: {v2}": "Non envoyé vers {v0} : {v1} : {v2}",
+    "The upload worked, but the local copy could not be removed: {v0}: {v1}": "L’envoi a réussi, mais la copie locale n’a pas pu être supprimée : {v0} : {v1}",
+    "The plugin upload adapter must name a Python file inside the plugin folder.": "L’adaptateur d’envoi du module doit désigner un fichier Python dans le dossier du module.",
+    "{v0}% uploaded": "{v0} % envoyé",
+    "No system keyring is available, so the secret was not saved.": "Aucun trousseau système n’est disponible : le secret n’a pas été enregistré.",
+    "{v0} has no actions.": "{v0} n’a aucune action.",
+    "Apply and upload selected files": "Appliquer et envoyer les fichiers sélectionnés",
+    "Apply and upload {v0} file": "Appliquer et envoyer {v0} fichier",
+    "Apply and upload {v0} files": "Appliquer et envoyer {v0} fichiers",
+    "Change the save location": "Changer l’emplacement d’enregistrement",
+    "Upload to": "Envoyer vers",
+    "in a temporary folder, removed once uploaded": "dans un dossier temporaire, supprimé une fois l’envoi terminé",
+    "Local": "Local",
+    "This computer: no save location set": "Cet ordinateur : aucun emplacement d’enregistrement défini",
+    "Not uploaded: the upload plugin chosen in Settings → Saving files is not available.": "Non envoyé : le module d’envoi choisi dans Réglages → Enregistrement des fichiers n’est pas disponible.",
+    "Move to": "Déplacer vers",
+    "Choose where applied files go.": "Choisissez où vont les fichiers appliqués.",
+    "No save location set": "Aucun emplacement d’enregistrement défini",
+    "No save location is set. Click to choose where applied files go.": "Aucun emplacement d’enregistrement n’est défini. Cliquez pour choisir où vont les fichiers appliqués.",
+    "⇪ Upload to {v0} server: {v1} (through {v2})": "⇪ Envoi vers le serveur {v0} : {v1} (via {v2})",
+    "Written first to a temporary folder, removed once uploaded": "Écrit d’abord dans un dossier temporaire, supprimé une fois l’envoi terminé",
+    "in {v0}": "dans {v0}",
+    "Apply writes the selected files {v0}{v1}, then {v2} uploads them over {v3} to {v4}. Uncheck to tag and rename files in their current folders. Undo changes only the files on this computer.": "Appliquer écrit les fichiers sélectionnés {v0}{v1}, puis {v2} les envoie par {v3} vers {v4}. Décochez pour baliser et renommer les fichiers dans leurs dossiers actuels. Annuler ne modifie que les fichiers de cet ordinateur.",
+    "Files go to a server over {v0} through {v1}, not to a folder on this computer. Click to choose where applied files go.": "Les fichiers vont sur un serveur par {v0} via {v1}, et non dans un dossier de cet ordinateur. Cliquez pour choisir où vont les fichiers appliqués.",
+    "This computer: {v0}": "Cet ordinateur : {v0}",
+    "Applied files will be uploaded over {v0} to {v1}.": "Les fichiers appliqués seront envoyés par {v0} vers {v1}.",
+    "Applied files will be moved to {v0}.": "Les fichiers appliqués seront déplacés vers {v0}.",
+    "Set up {v0}": "Configurer {v0}",
+    "{v0} is chosen to upload applied files, but it is not set up yet. Set it up, or choose This computer beside the Upload to switch.": "{v0} est choisi pour envoyer les fichiers appliqués, mais il n’est pas encore configuré. Configurez-le, ou choisissez Cet ordinateur à côté du bouton Envoyer vers.",
+    "Copies uploaded to {v0} stay there. Undo changes only the files on this computer.": "Les copies envoyées vers {v0} y restent. Annuler ne modifie que les fichiers de cet ordinateur.",
+    "Files go to {v0} on this computer. Click to choose where applied files go.": "Les fichiers vont dans {v0} sur cet ordinateur. Cliquez pour choisir où vont les fichiers appliqués.",
+    "Written first to {v0}": "Écrit d’abord dans {v0}",
+    "{v0} server: {v1}": "Serveur {v0} : {v1}",
+})
+
+FRENCH.update({
+    "Choose a file": "Choisir un fichier",
+    "Close and stop it": "Fermer et l’arrêter",
+    "Closing MediaFlo now stops this work before it finishes:\n\n{v0}\n\nWhat is not finished is lost and has to be started again.":
+        "Fermer MediaFlo maintenant arrête ce travail avant la fin :\n\n{v0}\n\nCe qui n’est pas terminé est perdu et doit être recommencé.",
+    "Files are being uploaded": "Des fichiers sont en cours d’envoi",
+    "Keep working": "Continuer",
+    "Plugins are still working": "Des modules travaillent encore",
+    "The plugin tray field must be true or false.": "Le champ tray du module doit valoir true ou false.",
+    "encoding videos": "encodage de vidéos",
+    "its destination": "sa destination",
+    "reading video files": "lecture de fichiers vidéo",
+    "sending an encode to {v0}": "envoi d’un encodage vers {v0}",
+    "talking to its server": "échange avec son serveur",
+    "working": "au travail",
+    "{v0} is uploading applied files. Closing MediaFlo stops the upload; files not uploaded yet stay on this computer, and you can upload them again later.":
+        "{v0} envoie les fichiers appliqués. Fermer MediaFlo arrête l’envoi ; les fichiers pas encore envoyés restent sur cet ordinateur et vous pourrez les envoyer plus tard.",
+    "{v0} turned on Keep MediaFlo running in the system tray, so it can keep working with the window closed. Turn it off in Settings → General.":
+        "{v0} a activé « Garder MediaFlo dans la zone de notification » pour continuer à travailler fenêtre fermée. Désactivez-le dans Paramètres → Général.",
+    "The plugin color must be written as #rrggbb.": "La couleur de l’extension doit s’écrire #rrggbb.",
+    "The plugin menu must list up to four entries, each with an id, text, and optionally an icon and when.":
+        "Le menu de l’extension doit lister au plus quatre entrées, chacune avec un id, un texte et, en option, une icône et une condition when.",
+    "The plugin symbol must name an SVG file inside the plugin folder that draws in currentColor.":
+        "Le symbole de l’extension doit désigner un fichier SVG situé dans son dossier et dessiné en currentColor.",
+    "Choose MediaFlo's default folder": "Choisir le dossier par défaut de MediaFlo",
+    "Watch this folder?": "Surveiller ce dossier ?",
+    "Set a save location in Settings → Saving files first; Automation moves the finished files there.":
+        "Choisissez d’abord un emplacement d’enregistrement dans Paramètres → Enregistrement ; l’automatisation y déplace les fichiers terminés.",
+    "{v0} is now MediaFlo's default folder, scanned each time MediaFlo opens. Change it in Settings → File list.":
+        "{v0} est désormais le dossier par défaut de MediaFlo, analysé à chaque ouverture. Modifiez-le dans Paramètres → Liste des fichiers.",
+    "Automation doesn't watch {v0} yet, so finished encodes there would stay put. Add it to Automation's watched folders{v1}?":
+        "L’automatisation ne surveille pas encore {v0} : les encodages terminés y resteraient. L’ajouter aux dossiers surveillés{v1} ?",
+    "{v0} can't be watched because the save location is in it. Choose another folder.":
+        "{v0} ne peut pas être surveillé, car l’emplacement d’enregistrement s’y trouve. Choisissez un autre dossier.",
+    " and turn Automation on": " et activer l’automatisation",
+    "ALPHA": "ALPHA",
+    "BETA": "BÊTA",
+    "{v0} is an early alpha: expect missing pieces and rough edges.":
+        "{v0} est une première version alpha : attendez-vous à des manques et à des imperfections.",
+    "{v0} is in beta, early in its development: keep copies of anything important until you trust it.":
+        "{v0} est en bêta, au début de son développement : gardez des copies de ce qui compte tant que vous ne lui faites pas confiance.",
+    "The plugin stage must be alpha or beta, or left out once the plugin is stable.":
+        "Le stade de l’extension doit être alpha ou beta, ou être omis une fois l’extension stable.",
 })

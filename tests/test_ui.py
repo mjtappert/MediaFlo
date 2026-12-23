@@ -1,4 +1,5 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import json
 import os
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, Q
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from mediaflo import __version__, appsettings, ui_review
+from mediaflo import __version__, appsettings, plugin_upload, tray, ui_review
 from mediaflo.core import (DEFAULT_LABELS, DEFAULT_TAG_DELIMITERS, MEDIA_FIELDS, ORGANIZED_TV_FOLDERS, TMDB, Candidate, FolderLayout, Item, SubtitleEntry, SubtitleOptions, episode_title_query, guess,
                            set_tag_delimiters, subtitle_plan)
 from mediaflo.subtitle_cleanup import DEFAULT_FIXES, clean
@@ -2197,7 +2198,7 @@ class BatchWorkflowTests(unittest.TestCase):
 
     def test_plugin_slot_prompts_for_setup_then_launches_the_enabled_plugin(self):
         window = self.window
-        button = window.quick_window.findChild(QQuickItem, "pluginButton")
+        button = scene_item(window, "pluginButton")
         self.assertTrue(button.isVisible())
         self.assertEqual(button.property("text"), "Add plugins")
         self.assertEqual(button.property("iconName"), "add")
@@ -2291,12 +2292,8 @@ class BatchWorkflowTests(unittest.TestCase):
         plugin = window.footer_view.bridge.state["plugins"][0]
         self.assertEqual((plugin["value"], plugin["detail"]), (0.5, "File 2 of 3 · Encoding Film"))
         self.assertEqual(window.footer_view.bridge.state["automationProgress"]["value"], 0.5)
-        badge = window.quick_window.findChild(QQuickItem, "pluginActivityDot")
-        self.assertTrue(badge.isVisible())
-        ring = window.quick_window.findChild(QQuickItem, "pluginActivityRing")
-        window.settings.setValue("plugins/activity_indicator", "ring")
-        window.shell.bridge.schedule()
-        QTest.qWait(30)
+        badge = scene_item(window, "pluginActivityDot")
+        ring = scene_item(window, "pluginActivityRing")
         self.assertEqual((ring.isVisible(), badge.isVisible()), (True, False))
         window.settings.setValue("plugins/activity_indicator", "dot")
         window.shell.bridge.schedule()
@@ -2335,8 +2332,9 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch.object(window, "show_plugins") as controls:
             QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
         controls.assert_called_once()
-        with patch.object(QMessageBox, "information"):
+        with patch("mediaflo.ui.confirm_stop", return_value=False) as asked:
             self.assertFalse(window.close_requested())
+        asked.assert_called_once()
 
         dialog.set_state(busy=False, progress=-1)
         QTest.qWait(30)
@@ -2375,6 +2373,46 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(window.plugin_dialogs, {})
         self.assertTrue(source.exists())
 
+    def test_plugin_activity_asks_before_quitting_and_stops_the_work(self):
+        entry = self.folder / "Example.qml"
+        entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "plugin.json").write_text(
+            '{"api": 1, "id": "sender", "name": "Sender", "entry": "Example.qml"}', encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        window.open_plugin(window.plugins[0])
+        dialog = window.plugin_dialogs[entry.parent.resolve()]
+        dialog.setActivity("Uploading 3 files")
+
+        dialog.close()
+        self.assertEqual(list(window.plugin_dialogs.values()), [dialog])
+        self.assertEqual([row["detail"] for row in window.plugin_activity()], ["Uploading 3 files"])
+        with patch("mediaflo.ui.confirm_stop", return_value=False) as asked:
+            self.assertFalse(window.close_requested())
+        self.assertIn("Sender: Uploading 3 files", asked.call_args.args[1])
+        with patch("mediaflo.ui.confirm_stop", return_value=True), patch.object(dialog, "abandon_work") as abandon:
+            self.assertTrue(window.close_requested())
+        abandon.assert_called_once()
+
+    def test_plugin_that_asks_for_the_tray_turns_it_on_once_per_install_or_update(self):
+        (self.folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        manifest = '{"api": 1, "id": "sender", "name": "Sender", "entry": "Example.qml", "tray": true, "version": "%s"}'
+        (self.folder / "plugin.json").write_text(manifest % "1.0.0", encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        self.assertTrue(window.plugins[0].tray)
+        self.assertTrue(window.settings.value(tray.SETTING, False, type=bool))
+        window.settings.setValue(tray.SETTING, False)
+        window.load_configured_plugin()
+        self.assertFalse(window.settings.value(tray.SETTING, False, type=bool))
+        (self.folder / "plugin.json").write_text(manifest % "1.1.0", encoding="utf-8")
+        window.load_configured_plugin()
+        self.assertTrue(window.settings.value(tray.SETTING, False, type=bool))
+
     def test_plugin_launcher_controls_an_encode_while_its_window_is_hidden(self):
         entry = self.folder / "Example.qml"
         entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
@@ -2392,8 +2430,9 @@ class BatchWorkflowTests(unittest.TestCase):
         position = window.quick_window.position()
         window.show_plugins(position)
         actions = {action.text(): action for action in window.plugin_menu.actions()}
-        self.assertIn("Open Video Example", actions)
+        self.assertIn("Open Video Example\tEncoding", actions)
         icons = {entry["text"]: entry["icon"] for entry in window.plugin_menu.entries() if entry["kind"] == "action"}
+        self.assertEqual(window.plugin_menu.entries()[0]["shortcut"], "Encoding")
         self.assertEqual((icons["Open Video Example"], icons["Pause encoding"], icons["Stop encoding"]),
                          ("video", "pause", "stop"))
         with patch.object(dialog, "pauseEncoding") as pause:
@@ -2412,9 +2451,86 @@ class BatchWorkflowTests(unittest.TestCase):
             actions["Stop encoding"].trigger()
             resume.assert_called_once_with()
             stop.assert_called_once_with()
-        actions["Open Video Example"].trigger()
+        actions["Open Video Example\tPaused"].trigger()
         self.assertTrue(dialog.isVisible())
         window.plugin_menu.hide()
+
+    def test_plugin_menu_entries_show_while_their_condition_holds_and_reach_the_plugin(self):
+        (self.folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (self.folder / "upload.py").write_text(
+            "def upload(files, options, host):\n    return None\n"
+            "def target(options):\n    return {'kind': 'SFTP', 'label': 'me@nas:/media', 'ready': bool(options.get('host'))}\n",
+            encoding="utf-8")
+        (self.folder / "plugin.json").write_text(json.dumps({
+            "api": 1, "id": "sender", "name": "Sender", "entry": "Example.qml", "upload": "upload.py",
+            "menu": [{"id": "browse", "text": "Browse the server", "icon": "folder", "when": "uploadReady"},
+                     {"id": "help", "text": "Help"}]}), encoding="utf-8")
+        window = self.window
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        plugin = window.plugins[0]
+        self.assertEqual(window.plugin_menu_entries(plugin), [("help", "Help", "")])
+        window.settings.setValue(plugin_upload.SETTING, "sender")
+        window.settings.setValue("plugins/sender/settings", {"host": "nas"})
+        self.assertEqual([entry[0] for entry in window.plugin_menu_entries(plugin)], ["browse", "help"])
+        self.assertEqual(window.plugin_buttons()[0]["text"], "Sender ▾")
+        window.open_plugin_button("sender", window.quick_window.position())
+        self.assertEqual([entry["text"] for entry in window.plugin_menu.entries()],
+                         ["Open Sender", "Browse the server", "Help"])
+        window.plugin_menu.hide()
+        window.open_plugin(plugin, "browse")
+        dialog = window.plugin_dialogs[self.folder.resolve()]
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.state["menuRequest"], {"id": "browse", "serial": 1})
+        window.open_plugin(plugin, "browse")
+        self.assertEqual(dialog.state["menuRequest"]["serial"], 2)
+
+    def test_plugin_buttons_follow_the_chosen_order_and_gather_extra_plugins_in_a_menu(self):
+        window = self.window
+        for identifier, name in (("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma")):
+            folder = self.folder / identifier
+            folder.mkdir()
+            (folder / "Main.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (folder / "plugin.json").write_text(
+                f'{{"api": 1, "id": "{identifier}", "name": "{name}", "entry": "Main.qml"'
+                + (', "color": "#1fb85a", "stage": "beta"' if identifier == "gamma" else "") + "}", encoding="utf-8")
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.settings.setValue("plugins/order", "gamma,alpha")
+        window.load_configured_plugin()
+        self.assertEqual([plugin.identifier for plugin in window.plugins], ["gamma", "alpha", "beta"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Gamma", "More plugins ▾"])
+        # A plugin with its own color gets a soft wash of it instead of the accent fill.
+        window.shell.bridge.sync()
+        QTest.qWait(20)
+        button = scene_item(window, "pluginButton")
+        self.assertEqual(button.property("tint"), "#1fb85a")
+        self.assertFalse(button.property("primary"))
+        with patch.object(window, "open_plugin") as launch:
+            window.open_plugin_button("gamma", window.quick_window.position())
+        launch.assert_called_once_with(window.plugins[0])
+        window.open_plugin_button("*more", window.quick_window.position())
+        self.assertEqual([entry["text"] for entry in window.plugin_menu.entries()], ["Alpha", "Beta"])
+        window.plugin_menu.hide()
+
+        dialog = SettingsDialog(window.settings, "system", window.subtitle_options(), window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.plugin_order, ["gamma", "alpha", "beta"])
+        dialog.move_plugin("beta", -1)
+        dialog.move_plugin("gamma", -1)
+        self.assertEqual(dialog.plugin_order, ["gamma", "beta", "alpha"])
+        rows = [row["plugin"] for row in dialog.plugins_card.rows if "plugin" in row]
+        self.assertEqual(rows, ["gamma", "beta", "alpha"])
+        # A plugin early in development is marked with a badge beside its name.
+        self.assertEqual([row["label_badge"] for row in dialog.plugins_card.rows if "plugin" in row], ["BETA", "", ""])
+        up = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")["controls"][1]
+        self.assertFalse(up.isEnabled())
+
+        window.settings.setValue("plugins/order", "beta")
+        window.load_configured_plugin()
+        window.plugins = window.plugins[:2]
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Beta", "Alpha"])
 
     def test_qml_tooltips_use_the_mediaflo_style(self):
         from PySide6.QtQml import QQmlComponent

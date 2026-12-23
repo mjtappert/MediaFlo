@@ -386,7 +386,68 @@ class PromptRuleTests(unittest.TestCase):
             card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
             row = next(row for row in card["rows"] if row["label"] == "Example")
             self.assertEqual(row["labelImage"], (plugin_folder / "logo.svg").as_uri())
+            self.assertEqual(row["labelIcon"], "")
             self.assertEqual(dialog.transcode_destination.itemData(dialog.transcode_destination.findData("example")), "example")
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            QApplication.processEvents()
+
+    def test_settings_shows_the_new_version_once_an_offered_plugin_update_installs(self):
+        import json
+        self.window.settings.setValue("plugins/enabled", True)
+        self.window.settings.setValue("plugins/folder", "")
+        plugin_folder = self.window.installed_plugins_root() / "example"
+        self.addCleanup(shutil.rmtree, plugin_folder, True)
+        plugin_folder.mkdir(parents=True)
+        (plugin_folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+
+        def manifest(version):
+            (plugin_folder / "plugin.json").write_text(json.dumps({
+                "api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "version": version,
+                "updates": "someone/example"}), encoding="utf-8")
+
+        manifest("0.1.0")
+        self.window.load_configured_plugin()
+        found = [{"id": "example", "name": "Example", "current": "0.1.0", "version": "0.1.1", "page": "",
+                  "repository": "someone/example", "folder": str(plugin_folder)}]
+
+        def install(_repository, done):
+            manifest("0.1.1")
+            self.window.load_configured_plugin()
+            done(load_plugin(plugin_folder), "")
+
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        try:
+            with patch.object(QMessageBox, "exec", lambda box: 0), \
+                 patch.object(QMessageBox, "clickedButton",
+                              lambda box: next(button for button in box.buttons() if button.text() == "Install update")), \
+                 patch.object(self.window, "install_plugin_release", side_effect=install):
+                dialog.plugins_checked(found, [])
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
+            card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
+            self.assertIn("Example 0.1.1", [row["label"] for row in card["rows"]])
+            self.assertEqual(dialog.plugin_check_status.text(), "Example 0.1.1 is installed.")
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            QApplication.processEvents()
+
+    def test_installed_plugin_without_a_logo_shows_its_icon(self):
+        import json
+        plugin_folder = self.window.installed_plugins_root() / "plain"
+        self.addCleanup(shutil.rmtree, plugin_folder, True)
+        plugin_folder.mkdir(parents=True)
+        (plugin_folder / "Plain.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (plugin_folder / "plugin.json").write_text(json.dumps({
+            "api": 1, "id": "plain", "name": "Plain", "entry": "Plain.qml", "icon": "video"}), encoding="utf-8")
+        self.window.plugins = [load_plugin(plugin_folder)]
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        try:
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
+            card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
+            row = next(row for row in card["rows"] if row["label"] == "Plain")
+            self.assertEqual((row["labelImage"], row["labelIcon"]), ("", "video"))
         finally:
             dialog.close()
             dialog.deleteLater()

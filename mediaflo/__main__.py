@@ -54,6 +54,13 @@ def smoke_test(report):
         found["keyring_backend"] = f"{backend.__module__}.{backend.__name__}"
     except Exception as error:
         found["keyring"] = f"error: {error}"
+    # Plugins that upload over SSH use the bundled paramiko.
+    try:
+        import paramiko
+        found["sftp"] = paramiko.__version__
+    except Exception as error:
+        found["sftp"] = None
+        found["sftp_error"] = str(error)
     # Programs started while MediaFlo loads, which the build log shows; none opens a console window.
     found["programs_started"] = list(programs_started)
     # Subtitle spellchecking needs the word lists bundled with the spellchecker.
@@ -65,7 +72,7 @@ def smoke_test(report):
     window.close()
     with open(report, "w", encoding="utf-8") as output:
         json.dump(found, output, indent=1)
-    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and not found["qml_errors"] else 1
+    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and not found["qml_errors"] else 1
 
 
 def main():

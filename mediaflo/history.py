@@ -65,6 +65,8 @@ class History:
                             "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file,
                             "tracks": {str(index): fields for index, fields in (log.get("tracks") or {}).items()},
                             "track_order": list(log.get("track_order") or [])})
+            if log.get("uploaded"):
+                entries[-1]["uploaded"] = log["uploaded"]
         batches = self.batches()
         batch = {"id": uuid.uuid4().hex, "time": datetime.now().isoformat(timespec="seconds"),
                  "description": description, "entries": entries}
@@ -207,6 +209,8 @@ def undo_steps(entry):
     # Files this change replaced were deleted for good, so Undo says it cannot bring them back.
     steps += [(tr("The earlier {v0} that this change replaced was deleted permanently and cannot be put back").format(v0=Path(path).name), True)
               for path in entry.get("deleted", [])]
+    if entry.get("uploaded"):
+        steps.append((tr("The copies uploaded to {v0} stay there; Undo changes only the files on this computer").format(v0=entry["uploaded"]), True))
     return steps or [(tr("Nothing to put back"), False)]
 
 

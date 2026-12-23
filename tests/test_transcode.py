@@ -1,3 +1,5 @@
+from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+
 import json
 import os
 import subprocess
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from mediaflo import automation
 from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
+from mediaflo.icons import ICONS
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
 from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
@@ -237,6 +240,56 @@ class PluginTests(unittest.TestCase):
                 reopened.deleteLater()
                 app.processEvents()
 
+    def test_a_window_closed_at_a_preset_reopens_at_that_presets_current_size(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { implicitWidth: 500; implicitHeight: 400 }", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+            dialog.show()
+            app.processEvents()
+            dialog.close_for_shutdown()
+            dialog.deleteLater()
+            app.processEvents()
+            entry.write_text("import QtQuick\nItem { implicitWidth: 540; implicitHeight: 420 }", encoding="utf-8")
+            updated = TranscoderDialog(Plugin("Video Example", entry), settings)
+            try:
+                self.assertEqual(updated.state["windowSize"], "standard")
+                self.assertEqual(updated.size(), updated._preset_size("standard"))
+            finally:
+                updated.close_for_shutdown()
+                updated.deleteLater()
+                app.processEvents()
+
+    def test_plugin_window_sizes_are_asked_of_hyprland_which_ignores_app_geometry(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { implicitWidth: 500; implicitHeight: 400 }", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+            window = {"address": "0x1", "floating": False, "fullscreen": 0}
+            try:
+                with patch("mediaflo.transcode.hyprland.client", return_value=window), \
+                        patch("mediaflo.transcode.hyprland.resize") as resize, \
+                        patch("mediaflo.transcode.hyprland.maximize") as maximize:
+                    dialog.setWindowSize("small")
+                    size = dialog._preset_size("small")
+                    resize.assert_called_once_with(window, size.width(), size.height())
+                    dialog.setWindowSize("maximized")
+                    maximize.assert_called_once_with(window)
+                    window["fullscreen"] = 1
+                    dialog._sync_window_state()
+                    self.assertEqual(dialog.state["windowSize"], "maximized")
+                    self.assertTrue(dialog.state["maximized"])
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_preview_frames_are_reused_per_queued_file(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:
@@ -451,9 +504,28 @@ class PluginTests(unittest.TestCase):
             logo.touch()
             config.write_text(json.dumps({**manifest, "logo": logo.name}), encoding="utf-8")
             self.assertEqual(load_plugin(plugin).logo, logo.resolve())
+            (plugin / "symbol.svg").write_text('<svg viewBox="0 0 16 16" stroke="currentColor"><path d="M2 2h12"/></svg>',
+                                               encoding="utf-8")
+            config.write_text(json.dumps({**manifest, "icon": "video", "symbol": "symbol.svg"}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).icon, "plugin-video-example")
+            self.assertIn('stroke="COLOR"', ICONS["plugin-video-example"])
+            config.write_text(json.dumps({**manifest, "color": "#1FB85A"}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).color, "#1fb85a")
+            config.write_text(json.dumps({**manifest, "menu": [{"id": "browse", "text": " Browse ", "icon": "folder",
+                                                                 "when": "uploadReady"}]}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).menu, (("browse", "Browse", "folder", "uploadReady"),))
+            config.write_text(json.dumps({**manifest, "stage": "beta"}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).stage, "beta")
+            logo.write_text('<svg viewBox="0 0 16 16" stroke="#000"/>', encoding="utf-8")
             for change in (dict(entry="../Outside.qml"), dict(api=2), dict(icon="unknown-icon"), dict(icon=[]),
                            dict(updates="https://github.com/someone/example-plugin"), dict(updates=1),
-                           dict(logo="../Outside.qml"), dict(logo="missing.png")):
+                           dict(logo="../Outside.qml"), dict(logo="missing.png"), dict(tray="yes"), dict(upload="../outside.py"),
+                           dict(symbol="../Outside.qml"), dict(symbol="logo.svg"), dict(symbol=1),
+                           dict(color="green"), dict(color="#1fb85"), dict(color=1),
+                           dict(menu={}), dict(menu=[{"id": "Browse", "text": "x"}]), dict(menu=[{"id": "a", "text": ""}]),
+                           dict(menu=[{"id": "a", "text": "x", "when": "always"}]), dict(menu=[{"id": "a", "text": "x", "icon": "nope"}]),
+                           dict(menu=[{"id": "a", "text": "x"}] * 2), dict(menu=[{"id": f"a{n}", "text": "x"} for n in range(5)]),
+                           dict(stage="stable"), dict(stage="Beta"), dict(stage=1)):
                 config.write_text(json.dumps({**manifest, **change}), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     load_plugin(plugin)
@@ -888,7 +960,7 @@ class PluginTests(unittest.TestCase):
 
             try:
                 self.assertEqual(dialog.state["encodeStats"]["elapsed"], -1)
-                dialog.row, dialog.stdout, dialog.done = {"name": "Film.mkv", "duration": 100}, b"", 0.0
+                dialog.row, dialog.stdout, dialog.file_progress = {"name": "Film.mkv", "duration": 100}, b"", 0.0
                 dialog.active_time, dialog.resumed_at = 0.0, 1000.0
                 dialog.process = Process()
                 dialog.set_state(paused=False)
@@ -901,6 +973,11 @@ class PluginTests(unittest.TestCase):
                 dialog.active_time, dialog.resumed_at = 10.0, 1040.0
                 stats = report(1050, 480, 50)
                 self.assertEqual((stats["elapsed"], stats["remaining"], stats["fps"]), (20, 20, 24))
+                # Progress bookkeeping must not shadow QDialog.done(), or the window can no longer close.
+                dialog.process = QProcess(dialog)
+                dialog.show()
+                dialog.close_for_shutdown()
+                self.assertFalse(dialog.isVisible())
             finally:
                 dialog.process = QProcess(dialog)
                 dialog.deleteLater()

@@ -50,6 +50,49 @@ icon](../../mediaflo/icons.py) for the single-plugin launcher.
 An optional `logo` string names a PNG, JPEG, WebP, or SVG image inside the
 plugin folder. It appears beside the plugin in **Settings → Plugins**; paths
 outside the plugin folder are rejected.
+An optional `symbol` string names an SVG file inside the plugin folder: a
+16×16 line drawing that strokes or fills in `currentColor`. MediaFlo draws it in
+the theme's text color in place of `icon` on the plugin's button, in menus, and
+in the tray menu. Keep a shared `icon` too, because older MediaFlo versions
+ignore `symbol` but reject icon names they do not know.
+An optional `color` string gives the plugin's brand color as `#rrggbb`. MediaFlo
+draws the plugin's header button with a soft wash of it (about 14% on light
+themes and 22% on dark ones) and an outline in it, instead of the accent fill.
+Text and symbol stay in the theme's text color, so they read on every theme,
+including Omarchy themes, whose colors change with the desktop. To configure it
+properly:
+- Use the main color of the plugin's logo, so the button, the logo in
+  **Settings → Plugins**, and the plugin's own window header match.
+- Pick a mid-tone with real saturation, such as `#1fb85a` or `#7e47d8`. Very
+  light or very dark colors, grays, and near-black vanish as a wash on one of
+  the themes.
+- Avoid red, orange, and the theme's accent blue, which MediaFlo uses for errors,
+  warnings, and its own actions.
+- Do not draw the color into the plugin's `symbol`; the symbol must stay
+  `currentColor` so MediaFlo can draw it in the theme's text color.
+An optional `menu` list adds up to four entries to the plugin's header button,
+such as `{"id": "browse", "text": "Browse the server", "icon": "folder",
+"when": "uploadReady"}`. Leave `when` out to always show an entry; use
+`"uploadReady"` for entries that need the plugin's server. Choosing an entry
+opens the plugin's window and sets `transcoder.state.menuRequest` to `{id,
+serial}`. Handle it when `serial` grows, both on load and when the state
+changes, since the state object is replaced on every update:
+```qml
+property int handledRequest: 0
+readonly property var menuRequest: transcoder.state.menuRequest || ({ id: "", serial: 0 })
+onMenuRequestChanged: handleMenu()
+Component.onCompleted: handleMenu()
+function handleMenu() {
+    if (menuRequest.serial <= handledRequest)
+        return
+    handledRequest = menuRequest.serial
+    // act on menuRequest.id
+}
+```
+An optional `stage` string, `"alpha"` or `"beta"`, marks a plugin that is early
+in development. MediaFlo shows a small ALPHA or BETA badge beside its name in
+**Settings → Plugins**. Leave it out once the plugin is stable. The plugin may
+show the same badge in its own window header.
 An optional `updates` string names a public GitHub repository as
 `"owner/name"`. When MediaFlo checks for its own updates, it also reads that
 repository's latest release and offers it when the release tag, such as
@@ -104,6 +147,95 @@ Button {
 The provider's `transfer()` receives `{"server": ...}` in `options`. Use an OS
 credential store for passwords or tokens rather than saving them in these
 ordinary QSettings values.
+
+### Upload adapter
+
+MediaFlo 1.13.4 adds an optional `"upload": "upload.py"` manifest field for
+plugins that copy the files Apply and Automation write somewhere else, such as
+an SFTP server. The module defines:
+
+```python
+def upload(files, options, host):        # required, worker thread
+    ...
+def target(options):                     # optional, main thread, no network
+    return {"kind": "SFTP", "label": "me@host:/media", "ready": True}
+def action(name, options, host):         # optional, worker thread
+    ...
+```
+
+`files` is a list of `{"path", "relative", "group", "source", "root",
+"staged"}`:
+- `path`: the local file.
+- `relative`: its path under the remote folder.
+- `group`: the applied change it belongs to.
+- `source`: where it was before the change, or `""` when the change wrote it.
+- `root`: the save location it is under.
+- `staged`: true for a copy made only to be uploaded.
+
+Return `{"uploaded": [paths], "errors": {path: message}, "removeLocal": ...}` or
+`None` when everything uploaded. `removeLocal` is a bool for every change, or a
+list of uploaded paths for only the changes holding them. The host deletes
+local copies only for changes whose files all uploaded, and always deletes
+staged ones. `host` provides `report(status, fraction, speed)`, `cancelled`,
+`interactive`, `ask(title, text, secret=False)`, `choose(title, text,
+choices)`, `secret(name)`, `data_folder`, `memory` (one dict per plugin, shared
+by every call while MediaFlo runs), `background`, and `activity(text)`. When
+`host.interactive` is false (Automation), never wait for an answer: fail with a
+clear message instead.
+
+When `host.background` is true, MediaFlo keeps running after the call, so
+`upload` may return `{"queued": [paths]}` and send the files from its own
+threads. Queued files count as uploaded and the host never deletes them, so the
+plugin removes them after sending, as `staged` and its settings say. When
+`host.background` is false (a one-off command-line run), upload before
+returning. Report background work with `host.activity("Uploading 3 files")`
+from any thread and `host.activity("")` when done. The plugin button then shows
+it is working, and quitting asks first.
+
+Two more optional functions support a queue:
+- `resume(options, host)` runs once at start, off the main thread. Pick up
+  work saved in `host.data_folder` and return quickly.
+- `query(name, options, host)` runs on the main thread for quick questions,
+  such as queue state, or pause, resume, and cancel. Never touch the network
+  in it. QML calls `transcoder.queryUpload(name, options)` and gets the result
+  as text, or `""` when it failed.
+
+From QML, check `transcoder.state.canUpload`, then use
+`transcoder.saveSecret(name, value)`, `transcoder.hasSecret(name)`,
+`transcoder.chooseFile(title, start)`, and
+`transcoder.runUploadAction(name, options)`, whose result is in
+`transcoder.state.uploadAction` (`{name, running, ok, text}`). Actions get a
+background host, so they may queue work too, such as downloads.
+Saving with `transcoder.savePluginSettings(...)` refreshes the footer target
+shown in the main window.
+
+Plugins that bring files to this computer can call:
+- `transcoder.defaultFolder(ask)`: MediaFlo's default scan folder. When none is
+  set and `ask` is true, the user chooses one.
+- `transcoder.automationFolder()`: the first watched Automation folder, or
+  `""`. Files placed there are applied and uploaded automatically.
+- `transcoder.addFiles(paths)`: adds files to the main window's list, as a drop
+  does. It returns false when none exist or MediaFlo is busy.
+
+These need MediaFlo 1.13.4; check `typeof transcoder.addFiles === "function"`.
+
+### Background work and the tray
+
+Add `"tray": true` to the manifest when the plugin works in the background.
+MediaFlo then turns on **Keep MediaFlo running in the system tray** when the
+plugin is installed and again with each new `version`; a user who turns it off
+keeps it off until the plugin's next update.
+
+While the plugin does work of its own, such as a transfer started from its
+window, call `transcoder.setActivity("Uploading 3 files")`, and
+`transcoder.setActivity("")` when done (check
+`transcoder.state.canReportActivity` first). The activity shows in the footer,
+closing the plugin window hides it instead of stopping it, and quitting
+MediaFlo asks the user to confirm before stopping the work. Encodes, scans,
+destination transfers, and upload actions count as work automatically. Work an
+upload adapter runs on its own threads is reported with `host.activity(text)`
+instead (see the upload adapter section). Save it so `resume()` can continue it
+after a restart.
 
 ### Publish a release users can install
 

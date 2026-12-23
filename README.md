@@ -47,7 +47,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Manage and update plugins
 
-**Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name.
+**Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
 [![Settings → Plugins with the plugin folder, Install a plugin from GitHub or a .zip file, and Installed plugins with repositories, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
@@ -58,11 +58,11 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Use plugins
 
-Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one plugin, the button opens it. With several, a **Plugins** menu lists them. While a plugin is working, the same menu can reopen its window, or pause, resume, or stop its work. The example below shows a generic encoder plugin.
+Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. Use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** to choose the order. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. The example below shows a generic encoder plugin.
 
 [![Example Encoder menu in the MediaFlo header, with Open, Pause, and Stop actions](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
-A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls. The plugin button marks busy work with a dot by default; choose a gentle pulsing ring or underline instead under **Settings → Plugins → Busy indicator**.
+A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
 
 [![Example Encoder progress at the bottom left of the MediaFlo window, opposite Automation](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
 
@@ -72,9 +72,11 @@ Hover over the pill to see a card with the plugin's icon, the current file, its 
 
 MediaFlo asks you to wait for plugin work to finish, or cancel it, before closing.
 
+Plugins can also upload the files you apply to a server. Pick the server from the switch beside **Move to** in the footer. A plugin can queue those uploads and send them in the background, show their progress on its button, and pick up unfinished transfers the next time MediaFlo starts.
+
 ### Write a plugin
 
-A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon, a settings-list logo, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, deliver encodes to a destination, and upload applied files with a small Python adapter that can queue transfers in the background. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
 
 ## Install and run
 

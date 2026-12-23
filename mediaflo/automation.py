@@ -22,9 +22,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import appsettings
+from . import appsettings, plugin_upload
 from .core import apply_item, collect, guess, parse_labels, path_key, proposed_filename, read_existing, save_location_problem
 from .i18n import plural, tr
+from .plugins import configured_plugins
 from .subtitle_cleanup import clean_applied
 
 # Folders used when Settings → Saving files has no folder templates, so movies and TV are kept apart. A {collection}
@@ -253,8 +254,34 @@ def candidates(chosen, destination, skip, memory, now, *, bypass_settle=None):
     return ready, others
 
 
+def upload_applied(settings, items, destination, out=lambda text: None, background=False):
+    """Upload what was just applied through the plugin chosen in Settings → Saving files, with no one to answer its
+    questions. `background` is true when MediaFlo keeps running, so the plugin may queue the files. Returns each item's
+    warnings."""
+    if not settings.value(plugin_upload.SETTING, "", type=str):
+        return [[] for _ in items]
+    try:
+        plugin = plugin_upload.selected_plugin(settings, configured_plugins(settings, appsettings.state_root() / "plugins"))
+        if plugin is None:
+            raise ValueError(tr("the upload plugin chosen in Settings → Saving files is not available."))
+        module = plugin_upload.load_upload(plugin)
+    except (OSError, ValueError, RuntimeError) as error:
+        return [[tr("Not uploaded: {v0}").format(v0=error)] for _ in items]
+
+    said = [""]
+
+    def report(status, _fraction, _speed):
+        if status != said[0]:
+            said[0] = status
+            out(status)
+
+    host = plugin_upload.UploadHost(plugin, report, background=background)
+    return plugin_upload.upload_applied(plugin, module, plugin_upload.plugin_options(settings, plugin),
+                                        [item.undo_log for item in items], destination, host)
+
+
 def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None,
-             report=lambda path, state, why="": None, *, bypass_settle=None):
+             report=lambda path, state, why="": None, *, bypass_settle=None, background=False):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
     touch, such as the ones in the window's list; `chosen` replaces the options in Settings. `report(path, state, why)`
     is told as each file moves through the pass: "settling" (still being written), "listed", "set_aside", "queued",
@@ -387,7 +414,13 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
                                                 appsettings.language_settings(settings), {}, posters, kinds, appsettings.art_names(settings))
             result.applied = [(old, new, warnings + art_warnings.get(id(item), []))
                               for (old, new, warnings), item in zip(result.applied, applied_items)]
-        library.record_applied(destination, [new for _, new, _ in result.applied])
-        history(settings).record(plural(len(logs), "Automatically applied {v0} file", "Automatically applied {v0} files").format(v0=len(logs)), logs)
+        upload_warnings = upload_applied(settings, applied_items, destination, out, background)
+        result.applied = [(old, new, warnings + extra) for (old, new, warnings), extra in zip(result.applied, upload_warnings)]
+        # Files whose local copies were removed after they were uploaded have nothing left here to undo or list.
+        kept = [not item.undo_log.get("local_removed") for item in applied_items]
+        logs = [log for log, keep in zip(logs, kept) if keep]
+        library.record_applied(destination, [new for (_, new, _), keep in zip(result.applied, kept) if keep])
+        if logs:
+            history(settings).record(plural(len(logs), "Automatically applied {v0} file", "Automatically applied {v0} files").format(v0=len(logs)), logs)
     memory.save()
     return result

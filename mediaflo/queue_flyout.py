@@ -171,11 +171,11 @@ class QueueFlyout(ScenePart):
             state["fileVisible"] = bool(name)
             state["file"] = name
             state["fileTooltip"] = name
-            state["fileCount"] = tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1,
-                                                                  v1=detail.get("count", 1))
+            state["fileCount"] = detail.get("uploading") or tr("File {v0} of {v1}").format(v0=detail.get("index", 0) + 1,
+                                                                                          v1=detail.get("count", 1))
             percent = detail.get("percent")
-            state["fileState"] = ("" if percent is None else tr("Checking the copy") if percent == 99
-                                  else tr("{v0}% copied").format(v0=percent))
+            state["fileState"] = ("" if percent is None else tr("{v0}% uploaded").format(v0=percent) if detail.get("uploading")
+                                  else tr("Checking the copy") if percent == 99 else tr("{v0}% copied").format(v0=percent))
             words = transfer_words(detail) if detail.get("size") else ""
             state["transferVisible"] = bool(name and words)
             state["transfer"] = words

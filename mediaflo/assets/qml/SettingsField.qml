@@ -5,6 +5,8 @@ Item {
     property var field: ({})
     property var bridge
     property bool showLabel: false
+    // A dropdown fills the field's width instead of fitting its choices, so dropdowns in a column line up.
+    property bool fill: false
     implicitWidth: Math.max(labelText.implicitWidth, loader.implicitWidth)
     implicitHeight: content.implicitHeight
 
@@ -24,7 +26,7 @@ Item {
         Loader {
             id: loader
             // A Loader with a width forces it on its item, so a dropdown's fitted width is applied here.
-            width: root.field.type === "select" && item ? Math.min(parent.width, item.implicitWidth) : parent.width
+            width: root.field.type === "select" && item && !root.fill ? Math.min(parent.width, item.implicitWidth) : parent.width
             height: item ? item.implicitHeight : 0
             sourceComponent: root.field.type === "switch" ? switchField
                              : root.field.type === "select" ? selectField
@@ -119,6 +121,7 @@ Item {
         InspectorButton {
             label: root.field.label
             iconName: root.field.icon || ""
+            tip: root.field.label ? "" : root.field.tooltip || ""
             enabled: root.field.enabled
             onClicked: root.bridge.click(root.field.key)
         }
