@@ -246,7 +246,9 @@ inputs, output, busy status, and progress. While encoding, `transcoder.state.enc
 holds the current `file`, `elapsed` and `remaining` seconds, and `fps`; `elapsed`,
 `remaining`, and `fps` are measured from time spent encoding, excluding pauses,
 and are `-1` when unknown. Older hosts omit it, so hide stats when it is
-undefined. Scans accept MKV, MP4, M4V, and MPEG transport streams (`.m2ts`,
+undefined. The scan's input `summary` can be displayed as-is; it includes the
+source file size in the user's preferred units and runtime as `hh:mm:ss` when
+available. Scans accept MKV, MP4, M4V, and MPEG transport streams (`.m2ts`,
 `.mts`, `.ts`). A Blu-ray folder (`BDMV/STREAM`) adds its main clips, those at
 least 40% the size of its largest. Their `disc` is the disc folder's name and
 `stem`, the default output name, is a best-effort title from it with the clip
@@ -330,6 +332,12 @@ given indices together in their queue order. Both return `true` on success;
 during an encode only waiting videos move, and they are encoded in their new
 order. Check `typeof transcoder.moveInputs === "function"` before offering
 group reordering.
+On newer hosts, `nameSelectedEpisodes(showTitle, season, firstEpisode, paths)`
+numbers only the given source paths, in queue order, without changing the
+other output names. During an encode, only selected waiting files are numbered.
+Check `typeof transcoder.nameSelectedEpisodes === "function"` before offering
+this action; `nameEpisodes(showTitle, season, firstEpisode)` still applies to
+the whole editable queue.
 While a batch is encoding, `canEditInput(index)` is true for waiting videos
 whose audio or subtitle tracks can still be changed. Those edits update the
 pending job; the video currently being encoded cannot be changed.

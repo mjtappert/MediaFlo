@@ -596,6 +596,23 @@ class PluginTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not valid for this codec"):
             Encoding("mkv", "h264", 25, 0, "copy-best", False, "software", level="5.3")
 
+    def test_scan_summary_shows_input_size_and_clock_runtime_when_available(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "Source.mkv"
+            source.write_bytes(b"\0" * 1_500_000)
+            metadata = {"format": {"duration": "3723.8", "size": "1000"},
+                        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "codec_name": "h264"}]}
+            with patch("mediaflo.transcode.probe_media", return_value=metadata):
+                control = TaskControl(WorkerSignals())
+                rows, errors = scan_inputs([source], control, "decimal")
+                self.assertEqual(errors, [])
+                self.assertEqual(rows[0]["summary"], "1920 × 1080 · h264 · 1.5 MB · 01:02:03")
+                self.assertEqual(rows[0]["duration"], 3723.8)
+                metadata["format"]["duration"] = "N/A"
+                rows, errors = scan_inputs([source], control)
+                self.assertEqual(errors, [])
+                self.assertEqual(rows[0]["summary"], "1920 × 1080 · h264 · 1.4 MiB")
+
     @unittest.skipUnless(ffmpeg_executable() and ffprobe_executable(), "FFmpeg and FFprobe are required")
     def test_previews_back_off_when_audio_outlasts_the_video(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1077,6 +1094,10 @@ class PluginTests(unittest.TestCase):
                     self.assertNotIn("outputStem", dialog.state["inputs"][0])
                     self.assertEqual([job[1].name for job in dialog.pending], ["Show - S01E01.mkv", "Show - S01E02.mkv"])
                     self.assertEqual(dialog.nameMovie(0, "Active", ""), "This file is no longer available for editing.")
+                    dialog.nameSelectedEpisodes("Selected", 3, 5, [str(first), str(third)])
+                    self.assertNotIn("outputStem", dialog.state["inputs"][0])
+                    self.assertEqual([job[1].name for job in dialog.pending],
+                                     ["Show - S01E01.mkv", "Selected - S03E05.mkv"])
                     dialog.resetNames()
                     self.assertEqual([job[1].name for job in dialog.pending], [second.name, third.name])
 
@@ -1122,6 +1143,32 @@ class PluginTests(unittest.TestCase):
             finally:
                 dialog.cancel()
                 dialog.process.waitForFinished(3000)
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_episode_names_apply_only_to_selected_files_in_queue_order(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Example.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            dialog = TranscoderDialog(
+                Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            rows = [{"path": str(root / f"{name}.mkv"), "name": f"{name}.mkv", "outputStem": f"Keep {name}"}
+                    for name in "ABCD"]
+            try:
+                dialog.set_state(inputs=rows)
+                dialog.nameSelectedEpisodes("Show", 2, 4, [rows[3]["path"], rows[1]["path"], rows[3]["path"]])
+                self.assertEqual([row["outputStem"] for row in dialog.state["inputs"]],
+                                 ["Keep A", "Show - S02E04", "Keep C", "Show - S02E05"])
+                for paths in ([], [str(root / "Removed.mkv")]):
+                    with self.subTest(paths=paths):
+                        dialog.nameSelectedEpisodes("Other", 1, 1, paths)
+                        self.assertEqual(dialog.state["statusLevel"], "error")
+                        self.assertEqual([row["outputStem"] for row in dialog.state["inputs"]],
+                                         ["Keep A", "Show - S02E04", "Keep C", "Show - S02E05"])
+            finally:
+                dialog.close_for_shutdown()
                 dialog.deleteLater()
                 app.processEvents()
 

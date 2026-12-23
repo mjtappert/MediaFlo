@@ -18,14 +18,15 @@ from PySide6.QtGui import QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import automation, pickers
+from . import appsettings, automation, pickers
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
 from .frames import ffmpeg_executable, grab_frame
 from .health import bibliographic
 from .i18n import plural, tr
-from .properties import language_code, probe_media
+from .properties import duration_text as format_duration
+from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
@@ -261,7 +262,7 @@ def transcode_sources(paths):
     return [(path, disc) for path, disc, _ in sorted(sources, key=lambda source: natural_filename_key(str(source[2])))]
 
 
-def scan_inputs(paths, control):
+def scan_inputs(paths, control, size_units="binary"):
     rows, failures = [], []
     for path, disc in transcode_sources(paths):
         if control.cancelled:
@@ -296,12 +297,15 @@ def scan_inputs(paths, control):
             for track in subtitle_tracks:
                 track["languageLabel"] = language_label(language_code(track).lower())
             best = best_audio(audio_tracks)
-            summary = (f'{stream.get("width", "?")} × {stream.get("height", "?")} · '
-                       f'{stream.get("codec_name", "?")} · {duration:.0f} s')
+            runtime = format_duration(duration_text)
+            details = [f'{stream.get("width", "?")} × {stream.get("height", "?")}',
+                       stream.get("codec_name", "?"), file_size_text(path, size_units),
+                       runtime.zfill(8) if runtime != "Unknown" else ""]
             if best is not None:
                 audio_name = best.get("profile") or best.get("codec_long_name") or best.get("codec_name")
                 if audio_name:
-                    summary += f" · {audio_name}"
+                    details.append(audio_name)
+            summary = " · ".join(filter(None, details))
             row = dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
                        duration=duration, summary=summary, chapters=chapters,
                        subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks))
@@ -1132,7 +1136,8 @@ class TranscoderDialog(QuickDialog):
             self.set_state(scanning=True)
         else:
             self.set_state(busy=True, scanning=True, status=tr("Scanning videos…"), statusLevel="active", progress=-1)
-        self.scan = Worker(lambda control: scan_inputs(paths, control), reports_progress=True)
+        size_units = appsettings.size_units(self.settings)
+        self.scan = Worker(lambda control: scan_inputs(paths, control, size_units), reports_progress=True)
         self.scan.signals.finished.connect(self._scanned)
         self.scan.signals.failed.connect(self._scan_failed)
         self.scan.start()
@@ -1643,7 +1648,15 @@ class TranscoderDialog(QuickDialog):
 
     @Slot(str, int, int)
     def nameEpisodes(self, show_title, season, first_episode):
+        self._name_episodes(show_title, season, first_episode, None)
+
+    @Slot(str, int, int, "QVariantList")
+    def nameSelectedEpisodes(self, show_title, season, first_episode, paths):
+        self._name_episodes(show_title, season, first_episode, set(paths))
+
+    def _name_episodes(self, show_title, season, first_episode, paths):
         if not self._can_edit_queue():
+            self.set_state(status=tr("This file is no longer available for editing."), statusLevel="error")
             return
         try:
             title = safe_component(show_title)
@@ -1654,10 +1667,14 @@ class TranscoderDialog(QuickDialog):
             return
         # A running encode numbers only its waiting files; the file being encoded keeps its name.
         rows = list(self.state["inputs"])
-        editable = [index for index in range(len(rows)) if self._can_edit_input(index)]
+        editable = [index for index, row in enumerate(rows)
+                    if (paths is None or row["path"] in paths) and self._can_edit_input(index)]
+        if not editable:
+            self.set_state(status=tr("This file is no longer available for editing."), statusLevel="error")
+            return
         for episode, index in enumerate(editable, first_episode):
             rows[index] = {**rows[index], "outputStem": f"{title} - S{season:02d}E{episode:02d}"}
-        if editable and self._set_inputs(rows):
+        if self._set_inputs(rows):
             self.set_state(status=tr("Episode names assigned to outputs only. The source files will not be renamed."),
                            statusLevel="ready")
 
