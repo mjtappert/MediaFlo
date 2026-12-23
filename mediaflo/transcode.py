@@ -1,6 +1,7 @@
 """Local media capabilities exposed to API v1 transcoder plugins."""
 
 import json
+import logging
 import os
 import re
 import stat
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QEvent, Property, QProcess, QRect, QSettings, QSize, Qt, QTimer, QUrl,
                             QStandardPaths, Signal, Slot)
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QIcon, QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -35,6 +36,8 @@ from .plugin_destination import load_destination
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
 from .workers import Worker
+
+logger = logging.getLogger(__name__)
 
 
 def chapter_time_label(micros):
@@ -1122,6 +1125,9 @@ class TranscoderDialog(QuickDialog):
         # Its own taskbar button on Windows, with its own progress, rather than one shared with the main window.
         if sys.platform == "win32":
             self.setProperty(pickers.STANDALONE, True)
+        if plugin.logo is not None:
+            self.setWindowIcon(QIcon(str(plugin.logo)))
+        self.taskbar_identity = False
         self.taskbar = None
         self.presets_key = f"plugins/{plugin.identifier}/transcode_presets"
         self.scan = None
@@ -1433,7 +1439,24 @@ class TranscoderDialog(QuickDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._claim_taskbar_identity()
         QTimer.singleShot(0, self, lambda: self.update_taskbar(force=True))
+
+    def _claim_taskbar_identity(self):
+        """On Windows, a plugin that can be an app gets a taskbar button of its own, with its own icon, instead of
+        being stacked under MediaFlo's; pinning it opens the plugin."""
+        if sys.platform != "win32" or not self.plugin.app or self.taskbar_identity:
+            return
+        from . import windows_identity
+
+        self.taskbar_identity = True
+        try:
+            icon = plugin_apps.save_icon(self.plugin, ".ico")
+            windows_identity.set_window(self.winId(), windows_identity.app_id(self.plugin), self.plugin.name,
+                                        subprocess.list2cmdline(plugin_apps.command(self.plugin.identifier)),
+                                        str(icon) if icon else "")
+        except OSError as error:
+            logger.warning("Could not give %s its own taskbar button: %s", self.plugin.name, error)
 
     def work_in_progress(self):
         """Short descriptions of the work quitting MediaFlo would stop, or [] when the plugin is idle."""

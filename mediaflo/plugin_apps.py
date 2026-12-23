@@ -94,6 +94,9 @@ def set_added(plugin, on, system=None):
         if on:
             path.parent.mkdir(parents=True, exist_ok=True)
             windows_shortcut(path, command(plugin.identifier), save_icon(plugin, ".ico"))
+            from . import windows_identity
+
+            windows_identity.set_shortcut(path, windows_identity.app_id(plugin))
         else:
             path.unlink(missing_ok=True)
         return

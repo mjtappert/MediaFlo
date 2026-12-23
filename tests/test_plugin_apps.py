@@ -76,8 +76,24 @@ class PluginAppTests(unittest.TestCase):
             shortcut = self.folder / "roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Encoder.lnk"
             self.assertTrue(shortcut.is_file() and plugin_apps.added(plugin))
             self.assertTrue((self.folder / "state" / "app-icons" / "encoder.ico").is_file())
+            from mediaflo import windows_identity
+
+            self.assertEqual(windows_identity.shortcut_app_id(shortcut), "MediaFlo.Plugin.encoder")
             plugin_apps.set_added(plugin, False)
             self.assertFalse(shortcut.exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows taskbar")
+    def test_a_window_can_have_its_own_taskbar_identity(self):
+        from PySide6.QtWidgets import QWidget
+        from mediaflo import windows_identity
+
+        window = QWidget()
+        self.addCleanup(window.close)
+        window.show()
+        windows_identity.set_window(window.winId(), "MediaFlo.Plugin.encoder", "Encoder", "mediaflo --plugin encoder")
+        self.assertEqual(windows_identity.window_app_id(window.winId()), "MediaFlo.Plugin.encoder")
+        windows_identity.set_window(window.winId(), "")
+        self.assertEqual(windows_identity.window_app_id(window.winId()), "")
 
     def test_an_app_entry_mediaflo_did_not_write_is_left_alone(self):
         plugin = make_plugin(self.folder / "plugin", tray=True, app=True)
