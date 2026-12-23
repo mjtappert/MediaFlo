@@ -31,6 +31,13 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 Plugins add their own windows and tools to MediaFlo, such as an encoder that works through a queue of files. They are written in Qt Quick (QML), use MediaFlo's theme, and open from the main window or the tray. Plugins run inside MediaFlo and are not sandboxed, so only add plugins you trust.
 
+### Available plugins
+
+- **[AnimeMatch](https://github.com/mjtappert/AnimeMatch)**: Find the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.
+- **[Courier](https://github.com/mjtappert/Courier)**: Uploads the files you apply to your own servers over SFTP, with saved connections and background transfers.
+
+Install either one from **Settings → Plugins** by entering its repository, such as `mjtappert/AnimeMatch`.
+
 ### Add and install plugins
 
 Click **Add plugins** in the top-right corner, or open **Settings → Plugins**, to get started.
@@ -73,6 +80,8 @@ Hover over the pill to see a card with the plugin's icon, the current file, its 
 MediaFlo asks you to wait for plugin work to finish, or cancel it, before closing.
 
 Plugins can also upload the files you apply to a server. Pick the server from the switch beside **Move to** in the footer. A plugin can queue those uploads and send them in the background, show their progress on its button, and pick up unfinished transfers the next time MediaFlo starts.
+
+Plugins can also supply metadata. A metadata plugin adds its sources beside TMDB, TheTVDB, and TVmaze: **Find matches**, **Match all**, and the Match window search them; their artwork appears in the Artwork tab; and they can add fields of their own to the Metadata tab, which MediaFlo embeds in the video and the .nfo file. Choose a plugin's source as the preferred source in **Settings → Matching & metadata**.
 
 ### Write a plugin
 
