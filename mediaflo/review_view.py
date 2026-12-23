@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QDesktopServices
-from . import appsettings
+from . import appsettings, custom_fields
 from .core import FIELDS, SOURCE_NAMES, sidecar_kind
 from .credits import MOVIE_INFO_FIELDS
 from .i18n import tr
@@ -75,6 +75,7 @@ class ReviewBridge(QObject):
                 "reset": w.reset_buttons[key].isEnabled(),
                 "locked": w.locks[key].isChecked(), "lockEnabled": w.locks[key].isEnabled(),
             })
+        fields += self.plugin_fields(item)
 
         # QLabel.pixmap() gives a copy scaled to the screen, so QML is given the sharper thumbnail kept beside it.
         artwork = getattr(w, "artwork_sharp", None)
@@ -213,8 +214,37 @@ class ReviewBridge(QObject):
         self.window.refresh_subtitles()
         self.sync()
 
+    def plugin_fields(self, item):
+        """Rows for the fields metadata plugins add: those of the source that matched the file, and any the file has."""
+        rows = []
+        editable = self.window.editors["title"].isEnabled()
+        own = custom_fields.key(item.match_source or "", "")
+        for key, field in custom_fields.registered().items():
+            if not (key.startswith(own) or item.values.get(key) or item.existing.get(key)):
+                continue
+            value, existing = item.values.get(key, ""), item.existing.get(key, "")
+            locked = key in item.locks
+            rows.append({
+                "key": key, "label": field.label, "group": "more", "value": existing if locked else value,
+                "enabled": editable and not locked, "multiline": False, "changed": not locked and value != existing,
+                "note": tr("In the file now: {v0}").format(v0=existing) if existing and existing != value and not locked else "",
+                "noteLink": "", "reset": editable and not locked and item.matched and value != item.proposed.get(key, ""),
+                "locked": locked, "lockEnabled": editable,
+            })
+        return rows
+
+    def plugin_field(self, key):
+        item = self.window.current
+        if item is None or key not in custom_fields.registered() or self.window.jobs.locked(item):
+            return None
+        return item
+
     @Slot(str, str)
     def setField(self, key, value):
+        if item := self.plugin_field(key):
+            item.values[key] = value.strip()
+            self.sync()
+            return
         editor = self.window.editors.get(key)
         if editor is None:
             return
@@ -227,6 +257,10 @@ class ReviewBridge(QObject):
 
     @Slot(str, bool)
     def setLocked(self, key, checked):
+        if item := self.plugin_field(key):
+            item.locks = (item.locks | {key}) if checked else (item.locks - {key})
+            self.sync()
+            return
         lock = self.window.locks.get(key)
         if lock is not None:
             lock.setChecked(checked)
@@ -238,11 +272,19 @@ class ReviewBridge(QObject):
         for lock in self.window.locks.values():
             if lock.isEnabled():
                 lock.setChecked(checked)
+        item = self.window.current
+        if item is not None and not self.window.jobs.locked(item):
+            plugin = {row["key"] for row in self.plugin_fields(item) if row["lockEnabled"]}
+            item.locks = (item.locks | plugin) if checked else (item.locks - plugin)
         self.window.update_field_states()
         self.sync()
 
     @Slot(str)
     def resetField(self, key):
+        if item := self.plugin_field(key):
+            item.values[key] = item.proposed.get(key, "")
+            self.sync()
+            return
         self.window.reset_field(key)
         self.sync()
 
@@ -251,6 +293,11 @@ class ReviewBridge(QObject):
         for key, button in self.window.reset_buttons.items():
             if button.isEnabled():
                 self.window.reset_field(key)
+        item = self.window.current
+        if item is not None:
+            for row in self.plugin_fields(item):
+                if row["reset"]:
+                    item.values[row["key"]] = item.proposed.get(row["key"], "")
         self.window.update_field_states()
         self.sync()
 

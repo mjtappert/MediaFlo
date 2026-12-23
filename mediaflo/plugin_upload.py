@@ -14,6 +14,7 @@ from . import appsettings, keystore
 from .i18n import tr
 
 SETTING = "plugins/upload"
+TARGET_SETTING = "plugins/uploadTarget"
 # What each upload plugin keeps while MediaFlo runs, such as servers trusted for this session only.
 _MEMORY = {}
 # What each upload plugin is doing in the background, by identifier: (name, text), set with UploadHost.activity().
@@ -104,6 +105,26 @@ def selected_plugin(settings, plugins):
 def plugin_options(settings, plugin):
     options = settings.value(f"plugins/{plugin.identifier}/settings", {})
     return dict(options) if isinstance(options, dict) else {}
+
+
+def target_options(plugin, options):
+    """Named destinations keyed by stable ID; legacy adapters have just the empty ID."""
+    targets = getattr(cached_upload(plugin), "targets", None)
+    if not callable(targets):
+        return {"": options}
+    found = targets(dict(options))
+    if not isinstance(found, dict) or any(not isinstance(key, str) or not isinstance(value, dict)
+                                          for key, value in found.items()):
+        raise ValueError(tr("{v0} returned invalid upload destinations.").format(v0=plugin.name))
+    return found
+
+
+def selected_options(settings, plugin):
+    selected = settings.value(TARGET_SETTING, "", type=str)
+    options = target_options(plugin, plugin_options(settings, plugin))
+    if selected not in options:
+        raise ValueError(tr("Choose an available upload destination beside Move to."))
+    return options[selected]
 
 
 class Prompts(QObject):

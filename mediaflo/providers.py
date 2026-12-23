@@ -18,14 +18,31 @@ TVDB_COUNTRIES = {"US": "usa", "GB": "gbr", "FR": "fra", "DE": "deu", "CA": "can
                   "JP": "jpn", "KR": "kor", "CN": "chn"}
 
 
+def needs_key(source):
+    """Whether the source needs an API key from Settings → Matching & metadata. TVmaze and plugin sources do not."""
+    return source in ("tmdb", "tvdb")
+
+
+def source_key(settings, source):
+    """The saved API key for a source that needs one, or ""."""
+    from . import keystore
+
+    return keystore.load_key(settings, source) if needs_key(source) else ""
+
+
 def make_client(source, key="", language="en", artwork_language="en", country="US"):
     """A client for one source. `language` is the metadata language, `artwork_language` the preferred artwork
-    language, and `country` the region TMDB uses for release dates and search results."""
+    language, and `country` the region TMDB uses for release dates and search results. Any other source is a plugin's,
+    which raises ValueError when that plugin is not installed and turned on."""
     if source == "tvmaze":
         return TVMaze(artwork_language)
     if source == "tvdb":
         return TVDB(key, language, artwork_language, country)
-    return TMDB(key, language, artwork_language, country)
+    if source == "tmdb":
+        return TMDB(key, language, artwork_language, country)
+    from . import plugin_metadata
+
+    return plugin_metadata.make_client(source, language, artwork_language, country)
 
 
 def download_image(session, url):

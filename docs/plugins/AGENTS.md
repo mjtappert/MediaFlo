@@ -159,9 +159,18 @@ def upload(files, options, host):        # required, worker thread
     ...
 def target(options):                     # optional, main thread, no network
     return {"kind": "SFTP", "label": "me@host:/media", "ready": True}
+def targets(options):                    # optional, main thread, no network
+    return {"library": {"host": "nas", "folder": "/media"}}
 def action(name, options, host):         # optional, worker thread
     ...
 ```
+
+`targets` lists the destinations users can choose beside **Move to**, by stable
+ID. The host passes the chosen option map to `target` and `upload`. Use the
+empty ID to preserve a legacy selection. When a selected ID is no longer
+listed, Apply and Automation will not select another destination. Detect host
+support with `transcoder.state.uploadTargets`; `uploadTarget` holds the
+selected destination ID.
 
 `files` is a list of `{"path", "relative", "group", "source", "root",
 "staged"}`:
@@ -218,6 +227,106 @@ Plugins that bring files to this computer can call:
   does. It returns false when none exist or MediaFlo is busy.
 
 These need MediaFlo 1.13.4; check `typeof transcoder.addFiles === "function"`.
+
+### Metadata source adapter
+
+Name a Python file in the manifest's `metadata` field to supply titles,
+details, and artwork beside TMDB, TheTVDB, and TVmaze (MediaFlo 1.14.0 or
+later). The plugin `id` is the source ID and cannot be `tmdb`, `tvdb`, or
+`tvmaze`. A metadata plugin still needs its QML `entry`, which holds its
+settings.
+
+Required, and checked in review:
+- The plugin window **must** have an **Information** (or **About**) button
+  that opens a page crediting the provider in the words it requires, linking
+  to its site and terms, showing its logo wherever the provider requires it,
+  and saying the plugin and MediaFlo are not endorsed by the provider unless
+  they are.
+- The adapter **must** set `ATTRIBUTION`, the provider's required credit (plain
+  text, at most 500 characters). MediaFlo will not load it without one.
+- The plugin **must** follow all of the provider's other terms: rate limits
+  (use `host.wait(seconds)`), caching rules (use `host.data_folder`), client
+  registration, user agreements, and logo rules. Omit `LOGO` when the
+  provider's brand rules do not allow its logo in MediaFlo.
+
+```python
+NAME = "AniBase"                      # optional, at most 24 characters
+KINDS = ("tv",)                       # optional: ("movie", "tv") by default
+SITE = "https://anibase.example"      # optional
+ATTRIBUTION = "Data from AniBase. Not endorsed by AniBase."  # required
+LOGO = "provider.svg"                 # optional: SVG or PNG in the plugin folder
+LOGO_DARK = "provider-dark.svg"       # optional
+
+
+def title_url(kind, identifier):      # optional
+    return f"https://anibase.example/anime/{identifier}"
+
+
+class Client:
+    def __init__(self, host):
+        self.host = host
+
+    def search(self, kind, query):
+        self.host.wait(2)
+        return [{"id": 7, "name": "Cowboy Bebop", "first_air_date": "1998-04-03",
+                 "poster_path": "https://anibase.example/7.jpg"}]
+
+    def details(self, item, result):
+        values = {"series": result["name"], "year": 1998, "season": item.season,
+                  "episode": item.episode, "title": "Asteroid Blues"}
+        return values, result.get("poster_path")
+
+
+def client(host):
+    return Client(host)
+```
+
+MediaFlo's **Settings → Matching & metadata** lists the source with an
+**Open settings** button that opens the plugin window, so put the provider's
+options and keys there (`transcoder.saveSecret`, then `host.secret` in the
+adapter). To let the user make the source MediaFlo's default provider, add a
+switch bound to `transcoder.state.preferredSource` that calls
+`transcoder.setPreferredSource(checked)`; check
+`transcoder.state.canSupplyMetadata` first. Never change it without the user
+asking.
+
+The provider logo (`LOGO`, `LOGO_DARK`) is shown in the Match window,
+**Match all ▾**, **Settings → Matching & metadata**, and **Settings → About**.
+Without `LOGO`, the manifest `logo` is used.
+
+Optional attributes: `FIELDS` declares custom metadata fields, e.g.
+`FIELDS = {"anibase_id": {"label": "AniBase ID", "mkv": "ANIBASE_ID", "mp4":
+"ANIBASE_ID", "nfo": "anibaseid"}, "score": "AniBase score"}`. Return them from
+`details` under the same names; MediaFlo shows them in the Metadata tab, embeds
+them (MKV global tag, MP4 freeform `----:com.apple.iTunes:<mp4>`), writes them
+in .nfo files, and undoes them. Names match `[a-z][a-z0-9_]{0,31}`, labels are
+at most 40 characters, at most 20 fields, and no field may reuse a tag MediaFlo
+writes (`TITLE`, `RATING`, `plot`, `uniqueid`, …). `UNIQUE_ID = "anibase"` sets
+the .nfo `<uniqueid type>` (defaults to the plugin `id`). See
+[Custom fields](../plugins.md#custom-fields).
+
+Several sources: set `SOURCES = {"key": spec, ...}` (up to 8, keys
+`[a-z][a-z0-9-]{0,23}`), where each spec is a dict or object with the
+single-source attributes plus its own `client(host)`. Source IDs are
+`<plugin id>.<key>`; never rename a key once released. Options, secrets,
+`data_folder`, and `memory` are shared by the plugin (use
+`host.data_folder / host.key`); `wait` is per source. QML gets
+`transcoder.state.metadataSources` (`[{id, key, name}]`) and
+`transcoder.state.preferredSourceKey`, and calls
+`transcoder.preferSource(key)` (`""` hands it back to TMDB). Raise
+`LookupError` from `details` for a missing episode. See
+[Several sources in one plugin](../plugins.md#several-sources-in-one-plugin).
+
+Optional client methods: `episode_by_title(item, include_folder)`,
+`episode_orders(id)`, `order_position(id, order_id, season, episode)`,
+`aired_episode(id, item)`, `art_options(media, id, key)`,
+`poster_options(series_id, season)`, `artwork_options(kind, id, season,
+episode)`, `artwork(url)`, and `redact(text)`; see
+[Metadata sources](../plugins.md#metadata-sources) for their formats.
+`host` offers `language`, `artwork_language`, `country`, `options`,
+`secret(name)`, `session`, `memory`, `data_folder`, and `wait(seconds)`. The
+client runs on worker threads; raise an exception with a short message on
+failure.
 
 ### Background work and the tray
 

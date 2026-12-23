@@ -113,10 +113,12 @@ def match_items(items, settings, args, out, starting=lambda item: None):
     keys = appsettings.source_keys(settings)
     if args.source:
         if args.source not in keys:
-            raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Matching & metadata first.")
+            if args.source in ("tmdb", "tvdb"):
+                raise Stop(f"Add your {SOURCE_NAMES[args.source]} API key in MediaFlo's Settings → Matching & metadata first.")
+            raise Stop(f"Unknown source {args.source}. Use tmdb, tvdb, tvmaze, or the ID of an installed plugin that supplies metadata.")
         keys = {args.source: keys[args.source]}
     languages = appsettings.language_settings(settings)
-    clients, tvmaze = make_clients(keys, languages), make_client("tvmaze", "", *languages)
+    clients, tvmaze = make_clients(keys, languages), appsettings.tvmaze_stills(settings, languages)
     by_title, naming = appsettings.match_episodes_by_title(settings), appsettings.naming(settings)
     asking = interactive() and not args.auto and not args.json
     matched = []
@@ -553,7 +555,7 @@ def parser():
     match.add_argument("paths", nargs="+", help="files or folders; folders are searched with their subfolders")
     match.add_argument("--auto", action="store_true", help="take each file's top result instead of asking")
     match.add_argument("--accept-weak", action="store_true", help="with --auto, also take a top result whose title differs")
-    match.add_argument("--source", choices=sorted(SOURCE_NAMES), help="search only this source")
+    match.add_argument("--source", help="search only this source: tmdb, tvdb, tvmaze, or a metadata plugin's ID")
     match.add_argument("--dry-run", action="store_true", help="only show what would change")
     match.add_argument("--yes", action="store_true", help="apply every file that can be applied, without asking")
     match.add_argument("--here", action="store_true", help="keep files in their folders instead of moving them to the save location")

@@ -10,7 +10,7 @@ from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, keystore, pickers
+from . import appsettings, pickers, plugin_metadata
 from .core import (FIELDS, ORDER_KINDS, SOURCE_NAMES, Candidate, fetch_candidate, order_key, order_kind_words, order_of_kind,
                    output_path, sidecar_kind, subtitle_entries, tvmaze_still_option)
 from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_streams, move_to_trash, reorder_mkv_tracks,
@@ -18,7 +18,7 @@ from .audio_tracks import (Cancelled, audio_tracks, edit_tracks, mkv_track_strea
 from .dialogs import (ArtworkPicker, AudioLanguagesDialog, AudioTracksDialog, SubtitleTracksDialog, TrackNamesDialog, TrackOrderDialog,
                       MediaPropertiesDialog, PosterSetDialog, ResultsDialog, TrackComparisonDialog, FrameGrabDialog)
 from .properties import file_size_text, probe_media, read_media_details, read_track_languages
-from .providers import make_client
+from .providers import make_client, needs_key, source_key
 from .frames import grab_frame, timestamp, video_info
 from .art_tiles import ReplaceArtworkDialog
 from .artwork import ART, ART_KINDS, art_choice_key, art_options, art_place, fetch_previews, naming_title, square_from, square_source
@@ -26,7 +26,7 @@ from .crop_dialog import SquareCropDialog
 from .posters import existing_posters, poster_options, show_folder
 from .poster_sets import poster_set_key, poster_set_place, read_poster_set, write_poster_set
 from .cards import set_banner
-from .source_logos import FOLDER as LOGO_FOLDER, LOGOS
+from .source_logos import logo_files
 from .cleanup_dialog import SubtitleCleanupDialog
 from .subtitle_cleanup import FIXES, clean, encoded
 from .subtitle_convert import CONVERTIBLE, convert_to_srt
@@ -422,7 +422,7 @@ class ReviewTabs:
             self.edit_square(item, poster)
             return
         source = item.match_source or self.metadata_source()
-        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
+        key = source_key(self.settings, source)
         languages, media, identifier = self.language_settings(), item.kind, item.tmdb_id
         self.run_worker(lambda: square_source(make_client(source, key, *languages), media, identifier),
                         lambda data: self.edit_square(item, data) if data else QMessageBox.information(
@@ -441,8 +441,8 @@ class ReviewTabs:
         """Find the best image of each kind in `keys` in the background, so the tiles can show it."""
         source = item.match_source or self.metadata_source()
         keys = [key for key in keys if self.preview_key(item, key) not in self.art_loading]
-        api_key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
-        if not keys or (source != "tvmaze" and not api_key):
+        api_key = source_key(self.settings, source)
+        if not keys or (needs_key(source) and not api_key):
             return
         for key in keys:
             self.art_loading.add(self.preview_key(item, key))
@@ -602,8 +602,8 @@ class ReviewTabs:
         if item is None or self.busy or not item.matched or item.tmdb_id is None:
             return
         source = self.poster_key(item, which)[0]
-        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
-        if source != "tvmaze" and not key:
+        key = source_key(self.settings, source)
+        if needs_key(source) and not key:
             self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source]), "metadata")
             return
         languages = self.language_settings()
@@ -878,8 +878,8 @@ class ReviewTabs:
         if show is None or show[0] in self.show_orders or show[0] in self.show_orders_loading:
             return
         key, _, source = show
-        secret = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
-        if source != "tvmaze" and not secret:
+        secret = source_key(self.settings, source)
+        if needs_key(source) and not secret:
             self.show_orders[key] = []
             return
         identifier = self.target_items()[0].tmdb_id
@@ -896,6 +896,24 @@ class ReviewTabs:
         menu = self.open_order_menu
         if menu is not None and shiboken6.isValid(menu) and menu.isVisible():
             self.fill_episode_order_menu(menu)
+
+    def fill_match_all_menu(self, menu):
+        """Match all's sources, including any a plugin supplies, then the episode order to start from."""
+        menu.clear()
+        menu.addAction(tr("All sources"), lambda: self.match_all(None)).setProperty("menuIcon", "search")
+        plugin_metadata.sync(self.settings)
+        for source in appsettings.enabled_sources(self.settings):
+            action = menu.addAction(SOURCE_NAMES[source], lambda name=source: self.match_all(name))
+            logos = logo_files(source)
+            if logos:
+                action.setProperty("menuLogo", [QUrl.fromLocalFile(str(logo)).toString() for logo in logos])
+            else:
+                action.setProperty("menuIcon", "search")
+            action.setToolTip(tr("Match every unmatched file using only {v0}.").format(v0=SOURCE_NAMES[source]))
+        menu.addSeparator()
+        order_menu = menu.addMenu(tr("TV episode order"))
+        order_menu.menuAction().setProperty("menuIcon", "tv")
+        order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
 
     def fill_match_order_menu(self, menu):
         """The kind of episode order Match all and Match selected start from, with the one in use ticked."""
@@ -922,11 +940,11 @@ class ReviewTabs:
         shows = {}
         for item in items:
             shows.setdefault((item.match_source or "tmdb", item.tmdb_id), []).append(item)
-        secrets = {source: "" if source == "tvmaze" else keystore.load_key(self.settings, source) for source, _ in shows}
+        secrets = {source: source_key(self.settings, source) for source, _ in shows}
         languages = self.language_settings()
 
         def refetch(control):
-            tvmaze = make_client("tvmaze", "", *languages)
+            tvmaze = appsettings.tvmaze_stills(self.settings, languages)
             outcomes, done = [], 0
             for (source, identifier), files in shows.items():
                 client = make_client(source, secrets[source], *languages)
@@ -1357,16 +1375,9 @@ class ReviewTabs:
         self.search_button.role = "emphasis"
         self.search_button.clicked.connect(self.find_matches)
         match_all_menu = Menu(self)
-        match_all_menu.addAction(tr("All sources"), lambda: self.match_all(None)).setProperty("menuIcon", "search")
-        for source in ("tmdb", "tvdb", "tvmaze"):
-            action = match_all_menu.addAction(SOURCE_NAMES[source], lambda _checked=False, name=source: self.match_all(name))
-            action.setProperty("menuLogo", [QUrl.fromLocalFile(str(LOGO_FOLDER / logo)).toString() for logo in LOGOS[source]])
-            action.setToolTip(tr("Match every unmatched file using only {v0}.").format(v0=SOURCE_NAMES[source]))
         match_all_menu.setToolTipsVisible(True)
-        match_all_menu.addSeparator()
-        order_menu = match_all_menu.addMenu(tr("TV episode order"))
-        order_menu.menuAction().setProperty("menuIcon", "tv")
-        order_menu.aboutToShow.connect(lambda: self.fill_match_order_menu(order_menu))
+        match_all_menu.aboutToShow.connect(lambda: self.fill_match_all_menu(match_all_menu))
+        self.fill_match_all_menu(match_all_menu)
         self.match_all_button = Button(tr("Match all ▾"), tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."),
                                        "search", parent=self)
         self.match_all_button.setMenu(match_all_menu)
@@ -1482,8 +1493,8 @@ class ReviewTabs:
         if item is None or item.lock_artwork or not item.matched or item.tmdb_id is None:
             return
         source = item.match_source or self.metadata_source()
-        key = "" if source == "tvmaze" else keystore.load_key(self.settings, source)
-        if source != "tvmaze" and not key:
+        key = source_key(self.settings, source)
+        if needs_key(source) and not key:
             self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source]), "metadata")
             return
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
@@ -1495,8 +1506,9 @@ class ReviewTabs:
             # Stills are found by the episode's usual numbers, which differ from the file's in another episode order.
             aired = client.aired_episode(item.tmdb_id, item) if signature[0] == "tv" else signature[2:]
             options = client.artwork_options(signature[0], signature[1], *(aired or signature[2:]))
-            if signature[0] == "tv" and source != "tvmaze" and aired is not None:
-                still = tvmaze_still_option(make_client("tvmaze", "", *languages), series, *aired)
+            tvmaze = appsettings.tvmaze_stills(self.settings, languages)
+            if signature[0] == "tv" and source != "tvmaze" and aired is not None and tvmaze is not None:
+                still = tvmaze_still_option(tvmaze, series, *aired)
                 options = [*options, still] if still else options
             return options
 

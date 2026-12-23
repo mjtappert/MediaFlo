@@ -11,7 +11,7 @@ from mutagen.mp4 import MP4, MP4FreeForm
 
 from datetime import datetime, timedelta
 
-from mediaflo.core import RATING_ATOM, VIEWER_SCORE_ATOM, apply_item, guess, read_existing
+from mediaflo.core import RATING_ATOM, VIEWER_SCORE_ATOM, apply_item, describe_apply, guess, plan_apply, read_existing
 from mediaflo.credits import MOVIE_INFO_ATOM
 from mediaflo.history import History, Retention, blocked_by, undo_steps
 
@@ -321,3 +321,31 @@ class RetentionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+class PluginFieldUndoTests(unittest.TestCase):
+    setUp, make_video, undo_latest = UndoTests.setUp, UndoTests.make_video, UndoTests.undo_latest
+
+    def test_plugin_fields_are_embedded_read_back_and_undone(self):
+        from mediaflo import custom_fields
+
+        custom_fields.update("anibase", custom_fields.parse("AniBase", {"anibase_id": "AniBase ID"}))
+        self.addCleanup(custom_fields.keep_sources, set())
+        video = self.make_video("bebop.mp4", "Old title")
+        item = guess(video)
+        read_existing(item)
+        item.values = {**item.existing, "title": "Asteroid Blues", "plugin:anibase:anibase_id": "23"}
+        item.matched = True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        item.filename = video.name
+        self.assertIn("AniBase ID", "".join(describe_apply(item, plan_apply(item))))
+        apply_item(item)
+        self.assertEqual(bytes(MP4(video).tags["----:com.apple.iTunes:ANIBASE_ID"][0]), b"23")
+        again = guess(video)
+        read_existing(again)
+        self.assertEqual(again.existing["plugin:anibase:anibase_id"], "23")
+        self.history.record("Applied 1 file(s)", [item.undo_log])
+        custom_fields.keep_sources(set())
+        self.assertEqual(self.undo_latest()[1], [])
+        self.assertNotIn("----:com.apple.iTunes:ANIBASE_ID", MP4(video).tags)

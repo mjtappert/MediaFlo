@@ -12,7 +12,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 
 ## Local plugins
 
-- **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open the [active encoder menu](screenshots/plugins-controls.png), follow [plugin progress in the footer](screenshots/plugins-progress.png), and hover it for the [progress card](screenshots/plugins-progress-card.png).
+- **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open a [busy plugin's menu](screenshots/plugins-controls.png), follow [plugin progress in the footer](screenshots/plugins-progress.png), and hover it for the [progress card](screenshots/plugins-progress-card.png).
 - **Settings → Plugins:** [Install plugins from GitHub or a .zip file, set update repositories, order the plugin buttons, check for plugin updates, and remove plugins](screenshots/plugins-settings.png).
 
 ## Subtitles and tracks

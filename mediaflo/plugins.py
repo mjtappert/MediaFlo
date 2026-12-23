@@ -31,6 +31,12 @@ class Plugin:
     menu: tuple = ()
     # "alpha" or "beta" while the plugin is early in development, shown as a badge beside its name; "" when stable.
     stage: str = ""
+    # A Python adapter that supplies titles, details, and artwork as a metadata source beside the built-in ones.
+    metadata: Path | None = None
+
+
+# The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
+BUILT_IN_SOURCES = ("tmdb", "tvdb", "tvmaze")
 
 
 def adapter_path(root, manifest, field, message):
@@ -95,6 +101,10 @@ def load_plugin(folder):
     destination_path = adapter_path(root, manifest, "destination",
                                     tr("The plugin destination must name a Python file inside the plugin folder."))
     upload_path = adapter_path(root, manifest, "upload", tr("The plugin upload adapter must name a Python file inside the plugin folder."))
+    metadata_path = adapter_path(root, manifest, "metadata",
+                                 tr("The plugin metadata adapter must name a Python file inside the plugin folder."))
+    if metadata_path is not None and manifest["id"] in BUILT_IN_SOURCES:
+        raise ValueError(tr("A plugin that supplies metadata cannot use the ID of a built-in source: tmdb, tvdb, or tvmaze."))
     tray = manifest.get("tray", False)
     if not isinstance(tray, bool):
         raise ValueError(tr("The plugin tray field must be true or false."))
@@ -106,7 +116,7 @@ def load_plugin(folder):
         raise ValueError(tr("The plugin stage must be alpha or beta, or left out once the plugin is stable."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage)
+                  stage, metadata_path)
 
 
 MENU_CONDITIONS = ("", "uploadReady")

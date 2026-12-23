@@ -9,6 +9,7 @@ from pathlib import Path
 
 from mutagen.mp4 import MP4Cover, MP4FreeForm
 
+from . import custom_fields
 from .core import FIELDS, RATING_ATOM, VIEWER_SCORE_ATOM, rating_tag
 from .credits import MOVIE_INFO_ATOM, MOVIE_INFO_FIELDS
 from .i18n import tr
@@ -187,7 +188,9 @@ def undo_steps(entry):
     steps = [(tr("Delete {v0}, which this change created").format(v0=Path(path).name), False) for path in entry.get("created", [])]
     steps += [(tr("Put back the earlier {v0}").format(v0=Path(old["path"]).name), False) for old in entry.get("replaced", [])]
     if entry.get("tags") is not None:
+        custom = custom_fields.from_snapshot(entry["tags"].get("custom_fields"))
         values = [f"{tr(FIELDS[name][0])}: {value}" for name, value in entry["tags"].items() if name in FIELDS]
+        values += [f"{custom[name].label}: {value}" for name, value in entry["tags"].items() if name in custom]
         steps.append((tr("Put back its earlier tags: {v0}").format(v0="; ".join(values)) if values else tr("Clear the tags this change wrote"), False))
         steps.append((tr("Put back its earlier cover art") if entry.get("had_artwork") else tr("Remove its cover art, as it had none before"), False))
     if entry.get("tracks"):
@@ -272,7 +275,8 @@ def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
 
         artwork = Path(entry["artwork_file"]).read_bytes() if entry.get("artwork_file") and Path(entry["artwork_file"]).exists() else None
         locks = () if entry["tags"].get("credits_snapshot") else (*MOVIE_INFO_FIELDS, "viewer_score")
-        restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork, locks=locks)
+        restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork, locks=locks,
+                    custom=custom_fields.from_snapshot(entry["tags"].get("custom_fields")))
         return
 
     def change(tags):
@@ -290,6 +294,11 @@ def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
                     tags.tags[atom] = [int(value) if atom in NUMERIC_ATOMS else value]
             elif atom != VIEWER_SCORE_ATOM or "movie_info_tag" in entry["tags"]:
                 tags.tags.pop(atom, None)
+        for name, field in custom_fields.from_snapshot(entry["tags"].get("custom_fields")).items():
+            if entry["tags"].get(name):
+                tags.tags[field.mp4_atom] = [MP4FreeForm(entry["tags"][name].encode("utf-8"))]
+            else:
+                tags.tags.pop(field.mp4_atom, None)
         if "movie_info_tag" in entry["tags"]:
             previous = entry["tags"]["movie_info_tag"]
             if previous:

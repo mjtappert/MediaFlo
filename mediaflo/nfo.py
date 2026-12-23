@@ -4,6 +4,7 @@ import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from . import custom_fields
 from .credits import split_names
 from .i18n import tr
 
@@ -36,8 +37,11 @@ def _common(root, item):
         rating = ET.SubElement(ratings, "rating", name="viewer", max="10", default="true")
         _text(rating, "value", score)
     if item.tmdb_id:
-        unique = ET.SubElement(root, "uniqueid", type=item.match_source or "tmdb", default="true")
+        unique = ET.SubElement(root, "uniqueid", type=custom_fields.unique_id(item.match_source or "tmdb"), default="true")
         unique.text = str(item.tmdb_id)
+    for key, field in custom_fields.registered().items():
+        if key not in item.locks:
+            _text(root, field.nfo, effective_value(key).strip())
 
 
 def movie_nfo(item):

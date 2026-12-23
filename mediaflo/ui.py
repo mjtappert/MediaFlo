@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, keystore, library, pickers, plugin_upload, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_metadata, plugin_upload, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -31,7 +31,7 @@ from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
 from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
-from .transcode import TranscoderDialog
+from .transcode import TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
 from .plugin_flyout import PluginFlyout
@@ -926,8 +926,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
         try:
             self._configure_dialog(dialog, page, previous_theme)
+            requested = dialog.open_plugin_after
         finally:
             dialog.deleteLater()
+        if requested is not None:
+            entry = next((plugin for plugin in self.plugins if plugin.identifier == requested.identifier), None)
+            if entry is not None:
+                self.open_plugin(entry)
 
     def load_configured_plugin(self):
         self.plugins = []
@@ -936,6 +941,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.plugins = configured_plugins(self.settings, self.installed_plugins_root())
             except (OSError, ValueError, RuntimeError) as error:
                 self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0=error), 20_000)
+        self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
         if hasattr(self, "shell"):
             # Plugin symbols join the icons as plugins load, after the main window's QML was given them.
@@ -944,6 +950,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.tray.plugins_changed(self.plugins)
         if hasattr(self, "move_files"):
             self.refresh_targets()
+
+    def sync_metadata_plugins(self):
+        """Offer the metadata sources plugins supply, with the options each plugin last saved."""
+        errors = plugin_metadata.sync(self.settings, self.plugins)
+        if errors:
+            self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0="; ".join(errors.values())), 20_000)
 
     def resume_plugin_uploads(self):
         plugins, prompts = list(self.plugins), plugin_upload.Prompts(dialog_parent(self))
@@ -1014,8 +1026,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("plugins/folder", "")
         if self.settings.value("plugins/destination", "", type=str) == plugin.identifier:
             self.settings.remove("plugins/destination")
-        if self.settings.value("plugins/upload", "", type=str) == plugin.identifier:
-            self.settings.remove("plugins/upload")
+        if self.settings.value(plugin_upload.SETTING, "", type=str) == plugin.identifier:
+            self.settings.remove(plugin_upload.SETTING)
+            self.settings.remove(plugin_upload.TARGET_SETTING)
         self.settings.remove(update_key(plugin.identifier))
         self.settings.remove(f"plugins/last_offered/{plugin.identifier}")
         # Plugin settings share the plugins/ group with MediaFlo's own plugin settings, which are never removed here.
@@ -1239,6 +1252,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.plugin_dialogs[folder] = dialog
         dialog.changed.connect(self.sync_plugin_activity)
         dialog.pluginSettingsSaved.connect(self.refresh_targets)
+        dialog.pluginSettingsSaved.connect(self.sync_metadata_plugins)
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
         dialog.show()
         if request:
@@ -1328,6 +1342,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             previous = self.naming()
             keystore.save_key(self.settings, dialog.tmdb_key.text().strip())
             keystore.save_key(self.settings, dialog.tvdb_key.text().strip(), "tvdb")
+            self.settings.setValue(appsettings.DISABLED_SOURCES, ",".join(dialog.disabled_built_in()))
             self.settings.setValue("metadata/source", dialog.metadata_source.currentData())
             self.settings.setValue("metadata/match_episodes", dialog.match_episodes.currentData())
             self.settings.setValue("metadata/episode_order", dialog.episode_order_kind.currentData())
@@ -1344,7 +1359,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.sidecar.setChecked(dialog.save_sidecar.isChecked())
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
-            self.settings.setValue("plugins/upload", dialog.upload_plugin.currentData() or "")
+            uploader = dialog.upload_plugin.currentData() or ""
+            if uploader != self.settings.value(plugin_upload.SETTING, "", type=str):
+                self.settings.remove(plugin_upload.TARGET_SETTING)
+            self.settings.setValue(plugin_upload.SETTING, uploader)
             layout = dialog.folder_layout()
             self.settings.setValue("output/movie_folders", layout.movie)
             self.settings.setValue("output/tv_folders", layout.tv)
@@ -1391,6 +1409,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             destination_name = destination.name if destination is not None else ""
             for plugin_dialog in self.plugin_dialogs.values():
                 plugin_dialog.set_destination_name(destination_name)
+                plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
@@ -2082,7 +2101,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             item.values["content_rating_country"] = appsettings.language_settings(self.settings)[2]
         elif item.proposed.get("content_rating_country"):
             item.values["content_rating_country"] = item.proposed["content_rating_country"]
-        item.locks = {name for name, lock in self.locks.items() if lock.isChecked()}
+        # Plugin fields are kept or not in the Metadata tab itself, without a lock here.
+        item.locks = {name for name, lock in self.locks.items() if lock.isChecked()} | {
+            name for name in item.locks if name.startswith(custom_fields.PREFIX)}
         item.lock_artwork = self.artwork_lock.isChecked()
         if item.matched and item.match_signature != (item.kind, item.query, item.season, item.episode):
             item.matched = False

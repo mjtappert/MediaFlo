@@ -1,5 +1,18 @@
 # Change notes
 
+## 1.14.0
+
+- **Plugins can now supply metadata.** A plugin can add its own metadata source beside TMDB, TheTVDB, and TVmaze, for example a database for a kind of show the built-in sources cover poorly. Its titles, details, and artwork are searched with the others in Find matches and Match all.
+- Plugin metadata sources appear in Match all ▾, the Match window, and Settings → About with their provider's logo, link to each title on the provider's site, and credit the provider as it requires.
+- Settings → Matching & metadata lists each plugin source with an Open settings button for its own options and keys, and any plugin source can be chosen as the preferred source. A plugin can also offer to become the default provider when you ask it to.
+- Each built-in provider (TMDB, TheTVDB, TVmaze) can be turned off in Settings → Matching & metadata, so it is never searched and no longer shows up in Match all, the Match window, or the preferred-source list. Pair it with a metadata plugin to use only the sources you want.
+- When the preferred source is turned off or its plugin is removed, the first source still on is used instead; a missing source is never quietly searched as TMDB.
+- One plugin can supply several metadata sources, each listed, credited, and chosen on its own, so a plugin can grow to cover more databases.
+- Metadata plugins can add their own fields, such as the provider's ID or rating. They appear in the Metadata tab, are embedded in MP4 and MKV tags, are written to .nfo files, and are put back by Undo like MediaFlo's own fields.
+- A plugin's artwork shows in the Artwork tab, the artwork picker, and sidecar posters, the same as the built-in providers'.
+- Move to can offer more than one upload destination from a plugin, so you can choose which server applied files go to.
+- The plugin developer guide documents metadata sources, including the required provider credit and Information button.
+
 ## 1.13.6
 
 - Improved plugin support.

@@ -75,7 +75,7 @@ class Matching:
 
         def fetch_chosen(control):
             clients = make_clients(keys, languages)
-            tvmaze = make_client("tvmaze", "", *languages)
+            tvmaze = appsettings.tvmaze_stills(self.settings, languages)
             outcomes = []
             for index, (item, candidate) in enumerate(chosen):
                 if control.cancelled:
@@ -119,7 +119,7 @@ class Matching:
 
         def match_everything(control):
             clients = make_clients(keys, languages)
-            tvmaze = make_client("tvmaze", "", *languages)
+            tvmaze = appsettings.tvmaze_stills(self.settings, languages)
             outcomes = []
             for index, item in enumerate(items):
                 if control.cancelled:

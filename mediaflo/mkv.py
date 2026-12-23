@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from . import custom_fields
 from .i18n import tr
 from .tools import find_installed
 from .properties import probe_media
@@ -87,6 +88,10 @@ def read_mkv(path):
         field = "title" if key == "title" else names.get(key.upper()) or READ_ALIASES.get(key.upper())
         if field and value and field not in values:
             values[field] = value
+    upper = {key.upper(): value for key, value in raw.items()}
+    for key, field in custom_fields.registered().items():
+        if upper.get(field.mkv):
+            values[key] = upper[field.mkv]
     covers = cover_attachments(data)
     cover = None
     extract = tool("mkvextract")
@@ -108,22 +113,26 @@ def tags_xml(tags):
             f"<Tags><Tag><Targets><TargetTypeValue>50</TargetTypeValue></Targets>{simple}</Tag></Tags>\n")
 
 
-def merged_tags(raw, values, locks, clear_missing=False):
+def merged_tags(raw, values, locks, clear_missing=False, custom=None):
     """The global tags to write: the file's existing tags, with each reviewed, unlocked, non-empty field replaced.
-    With `clear_missing`, fields without a value are removed, which puts back a file's earlier tags exactly."""
+    With `clear_missing`, fields without a value are removed, which puts back a file's earlier tags exactly.
+    `custom` is {value key: custom_fields.Field} for plugin fields, by default those the loaded plugins offer."""
     tags = {key: value for key, value in raw.items() if key != "title"}
-    for field, name in MKV_TAGS.items():
+    names = [(field, name, READ_ALIASES) for field, name in MKV_TAGS.items()]
+    names += [(key, field.mkv, {}) for key, field in (custom_fields.registered() if custom is None else custom).items()]
+    for field, name, aliases in names:
         value = (values.get(field) or "").strip()
         if field in locks or not (value or clear_missing):
             continue
-        for key in [key for key in tags if key.upper() == name or READ_ALIASES.get(key.upper()) == field]:
+        for key in [key for key in tags if key.upper() == name or aliases.get(key.upper()) == field]:
             del tags[key]
         if value:
             tags[name] = value
     return tags
 
 
-def write_mkv(path, values, locks=(), artwork=None, artwork_type="", remove_artwork=False, lock_artwork=False, clear_missing=False):
+def write_mkv(path, values, locks=(), artwork=None, artwork_type="", remove_artwork=False, lock_artwork=False, clear_missing=False,
+              custom=None):
     """Write tags, the segment title, and cover art into an MKV in place with mkvpropedit."""
     executable = tool("mkvpropedit")
     if executable is None:
@@ -132,7 +141,7 @@ def write_mkv(path, values, locks=(), artwork=None, artwork_type="", remove_artw
     raw = {key: str(value) for key, value in ((data.get("format") or {}).get("tags") or {}).items()}
     with tempfile.TemporaryDirectory() as folder:
         xml = Path(folder) / "tags.xml"
-        xml.write_text(tags_xml(merged_tags(raw, values, set(locks), clear_missing)), encoding="utf-8")
+        xml.write_text(tags_xml(merged_tags(raw, values, set(locks), clear_missing, custom)), encoding="utf-8")
         command = [executable, str(path), "--tags", f"global:{xml}"]
         title = (values.get("title") or "").strip()
         if title and "title" not in locks:
@@ -154,10 +163,10 @@ def image_type(data):
     return "png" if data and data.startswith(b"\x89PNG") else "jpeg"
 
 
-def restore_mkv(path, values, had_artwork, artwork, locks=()):
+def restore_mkv(path, values, had_artwork, artwork, locks=(), custom=None):
     """Put back an MKV's earlier tags and cover. A cover that could not be read before is left as it is."""
     write_mkv(path, values, locks=locks, artwork=artwork, artwork_type=image_type(artwork), remove_artwork=not had_artwork,
-              lock_artwork=had_artwork and not artwork, clear_missing=True)
+              lock_artwork=had_artwork and not artwork, clear_missing=True, custom=custom)
 
 
 class MkvTagBackup:

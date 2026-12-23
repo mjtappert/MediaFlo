@@ -13,6 +13,7 @@ from pathlib import Path
 from string import Formatter
 
 import requests
+from . import custom_fields
 from .credits import MOVIE_INFO_ATOM, is_producer, joined_names, read_movie_info, write_movie_info
 from .i18n import plural, tr
 from .nfo import write_nfo
@@ -21,7 +22,15 @@ from .inplace import MP4_SUFFIXES, DoesNotFit, fast_start as is_fast_start, rese
 from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
 
-SOURCE_NAMES = {"tmdb": "TMDB", "tvmaze": "TVmaze", "tvdb": "TheTVDB"}
+class SourceNames(dict):
+    """Each metadata source's name by ID. Plugin sources join while their plugin is installed; a source no longer
+    offered is called by its ID."""
+
+    def __missing__(self, key):
+        return key
+
+
+SOURCE_NAMES = SourceNames({"tmdb": "TMDB", "tvmaze": "TVmaze", "tvdb": "TheTVDB"})
 LANGUAGES = [("en", "English"), ("fr", "French"), ("de", "German"), ("es", "Spanish"), ("it", "Italian"),
              ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese")]
 
@@ -582,6 +591,9 @@ def read_existing(item):
     if tags.get(RATING_ATOM):
         # Kept whole so Undo puts back the rating system and code too.
         item.existing["content_rating_tag"] = bytes(tags[RATING_ATOM][0]).decode("utf-8", "replace")
+    for key, field in custom_fields.registered().items():
+        if tags.get(field.mp4_atom):
+            item.existing[key] = bytes(tags[field.mp4_atom][0]).decode("utf-8", "replace")
     item.existing.update(read_movie_info(tags, item.path))
     item.movie_info_tag = tuple((bytes(value).hex(), int(value.dataformat)) for value in tags.get(MOVIE_INFO_ATOM, []))
     covers = tags.get("covr") or []
@@ -632,7 +644,8 @@ def id_values(source, identifier):
     values = dict.fromkeys(ID_FIELDS, "")
     if identifier in (None, "") or source not in SOURCE_NAMES:
         return values
-    values[f"{source}_id"] = str(identifier)
+    if f"{source}_id" in values:
+        values[f"{source}_id"] = str(identifier)
     values["match_id"] = f"{source}-{identifier}"
     if source in ("tmdb", "tvdb"):
         values["plex_id"] = f" {{{source}-{identifier}}}"
@@ -1906,6 +1919,7 @@ def apply_steps(item, plan, nfo=False):
     if not sidecar_kind(item.path):
         fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
                   and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
+        fields += [field.label for _, field in custom_fields.changed(item.values, item.existing, item.locks)]
         if fields:
             steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
         if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
@@ -1973,6 +1987,10 @@ def tag_changer(item):
                 audio.tags[atom] = [MP4FreeForm(value.encode("utf-8"))]
                 continue
             audio.tags[atom] = [int(value) if name in NUMERIC_FIELDS else value]
+        for name, field in custom_fields.registered().items():
+            value = (item.values.get(name) or "").strip()
+            if value and name not in item.locks:
+                audio.tags[field.mp4_atom] = [MP4FreeForm(value.encode("utf-8"))]
         write_movie_info(audio.tags, item.values, item.locks)
         if not item.lock_artwork:
             if item.artwork_choice == "remove":
@@ -2216,6 +2234,9 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             original["tags"]["credits_snapshot"] = True
         elif item.movie_info_tag is not None:
             original["tags"]["movie_info_tag"] = item.movie_info_tag
+        # Undo puts back plugin fields by these names even if the plugin is later removed.
+        if fields := custom_fields.registered():
+            original["tags"]["custom_fields"] = custom_fields.snapshot(fields)
     plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
                                     fast_start=fast_start), replace)
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}

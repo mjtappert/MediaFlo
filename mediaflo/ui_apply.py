@@ -71,7 +71,11 @@ class Applying:
         plugin = plugin_upload.selected_plugin(self.settings, getattr(self, "plugins", []))
         if plugin is None:
             return None, None
-        return plugin, plugin_upload.describe(plugin, plugin_upload.plugin_options(self.settings, plugin))
+        try:
+            options = plugin_upload.selected_options(self.settings, plugin)
+        except (OSError, ValueError, RuntimeError) as error:
+            return plugin, {"kind": tr("Remote"), "label": str(error), "ready": False}
+        return plugin, plugin_upload.describe(plugin, options)
 
     def uploading(self):
         """Whether Apply now sends the files to an upload plugin's server."""
@@ -120,6 +124,7 @@ class Applying:
         menu.clear()
         destination = self.settings.value("output/directory", "", type=str)
         chosen = self.settings.value(plugin_upload.SETTING, "", type=str)
+        chosen_target = self.settings.value(plugin_upload.TARGET_SETTING, "", type=str)
         plugins = self.upload_plugins()
         local = menu.addAction(tr("This computer: {v0}").format(v0=destination) if destination else tr("This computer: no save location set"))
         local.setProperty("menuIcon", "folder")
@@ -128,14 +133,21 @@ class Applying:
         local.setEnabled(bool(destination) and not self.busy)
         local.triggered.connect(lambda _checked: self.set_upload_target(""))
         for plugin in plugins:
-            target = plugin_upload.describe(plugin, plugin_upload.plugin_options(self.settings, plugin))
-            action = menu.addAction(tr("{v0} server: {v1}").format(v0=target["kind"], v1=target["label"]).replace("&", "&&")
-                                    + "\t" + plugin.name)
-            action.setProperty("menuIcon", "server")
-            action.setCheckable(True)
-            action.setChecked(plugin.identifier == chosen)
-            action.setEnabled(not self.busy)
-            action.triggered.connect(lambda _checked, plugin=plugin: self.set_upload_target(plugin.identifier))
+            try:
+                options = plugin_upload.target_options(plugin, plugin_upload.plugin_options(self.settings, plugin))
+            except (OSError, ValueError, RuntimeError) as error:
+                menu.addAction(f"{plugin.name}: {error}".replace("&", "&&")).setEnabled(False)
+                continue
+            for identifier, values in options.items():
+                target = plugin_upload.describe(plugin, values)
+                action = menu.addAction(tr("{v0} server: {v1}").format(v0=target["kind"], v1=target["label"]).replace("&", "&&")
+                                        + "\t" + plugin.name)
+                action.setProperty("menuIcon", "server")
+                action.setCheckable(True)
+                action.setChecked(plugin.identifier == chosen and identifier == chosen_target)
+                action.setEnabled(not self.busy)
+                action.triggered.connect(lambda _checked, plugin=plugin, identifier=identifier:
+                                         self.set_upload_target(plugin.identifier, identifier))
         menu.addSeparator()
         for plugin in plugins:
             menu.addAction(tr("Set up {v0}").format(v0=plugin.name), lambda plugin=plugin: self.open_plugin(plugin)) \
@@ -151,10 +163,11 @@ class Applying:
             if hasattr(dialog, "set_upload_selected"):
                 dialog.set_upload_selected(selected)
 
-    def set_upload_target(self, identifier):
+    def set_upload_target(self, identifier, target=""):
         if self.busy:
             return
         self.settings.setValue(plugin_upload.SETTING, identifier)
+        self.settings.setValue(plugin_upload.TARGET_SETTING, target)
         if identifier and not self.move_files.isChecked():
             self.move_files.setChecked(True)
         self.refresh_targets()
@@ -538,11 +551,12 @@ class Applying:
         if plugin is None:
             return None, tr("Not uploaded: the upload plugin chosen in Settings → Saving files is not available.")
         try:
+            options = plugin_upload.selected_options(self.settings, plugin)
             module = plugin_upload.load_upload(plugin)
-        except ValueError as error:
+        except (OSError, ValueError, RuntimeError) as error:
             return None, tr("Not uploaded: {v0}").format(v0=error)
         self.upload_prompts = plugin_upload.Prompts(dialog_parent(self))
-        return (plugin, module, plugin_upload.plugin_options(self.settings, plugin), self.upload_prompts), ""
+        return (plugin, module, options, self.upload_prompts), ""
 
     def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file, and ask again before deleting files already at the
