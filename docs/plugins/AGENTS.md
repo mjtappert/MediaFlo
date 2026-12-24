@@ -266,7 +266,9 @@ To hand files to another plugin (MediaFlo 1.15.0; check
   on, call `transcoder.askToConnectPlugins()`; MediaFlo asks and returns true
   once allowed.
 - `transcoder.receivers()`: `[{id, name}]`, the enabled plugins the user lets
-  take files. Offer them in a setting that is off by default.
+  take files. Offer them in a setting that is off by default. Tell the user
+  that a plugin is listed only once its own accept setting is on, and call
+  `receivers()` again when the choice is opened.
 - `transcoder.sendFiles(id, paths)`: sends existing local paths; false when
   that plugin does not accept files.
 - A plugin that takes files sets `"receives": true` in `plugin.json` and
