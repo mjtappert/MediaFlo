@@ -1,6 +1,6 @@
 # Change notes
 
-## 1.15.0
+## 1.14.7
 
 - Plugins can do their own work on files, such as reading or converting them, in the background without becoming a place to send files. Their progress shows in the plugin's window, and quitting MediaFlo asks first while they work.
 - Plugins that make subtitles can open them in **Clean up subtitles**, with the fixes that suit them already ticked, so you can review and correct them there, with Undo.

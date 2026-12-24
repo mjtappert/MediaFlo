@@ -248,7 +248,7 @@ These need MediaFlo 1.13.4; check `typeof transcoder.addFiles === "function"`.
 ### Worker adapter
 
 For work on files that is not an upload, such as reading subtitles from a
-video, name a Python file in the manifest's `"worker"` field (MediaFlo 1.15.0
+video, name a Python file in the manifest's `"worker"` field (MediaFlo 1.14.7
 or later). It may define `action(name, options, host)` (worker thread),
 `query(name, options, host)` (main thread, quick), and `resume(options, host)`,
 with the same `host` as the upload adapter. The plugin does not become an
@@ -258,13 +258,13 @@ From QML, call `transcoder.runAction(name, options)`, read
 `transcoder.state.uploadAction` (`{name, running, ok, text, progress}`), ask
 quick questions with `transcoder.queryAction(name, options)`, and stop with
 `transcoder.cancelAction()`. Report progress with `host.report(text, fraction)`
-and check `host.cancelled.is_set()` often. Set `"mediaflo": "1.15.0"` in the
+and check `host.cancelled.is_set()` often. Set `"mediaflo": "1.14.7"` in the
 manifest, or check `typeof transcoder.runAction === "function"`.
 
 To review SRT files the plugin wrote, call `transcoder.fixSubtitles(paths,
 fixes)`, which opens MediaFlo's **Clean up subtitles** window on them with
 fixes such as `"ocr"` and `"spelling"` ticked, and records the result with
-Undo. Reuse it rather than building a subtitle editor (MediaFlo 1.15.0).
+Undo. Reuse it rather than building a subtitle editor (MediaFlo 1.14.7).
 
 ### Metadata source adapter
 
