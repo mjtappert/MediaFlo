@@ -21,7 +21,7 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ### The file queue and match review
 
-[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AnimeMatch and Courier plugin buttons in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
+[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AniMatch and Courier plugin buttons in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
 
 [Open the full-size light screenshot](docs/screenshots/main-window-light.png) · [Open the full-size dark screenshot](docs/screenshots/main-window-dark.png)
 
@@ -33,10 +33,10 @@ Plugins add their own windows and tools to MediaFlo, such as an encoder that wor
 
 ### Available plugins
 
-- **[AnimeMatch](https://github.com/mjtappert/AnimeMatch)**: Find the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.
+- **[AniMatch](https://github.com/mjtappert/AniMatch)**: Find the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.
 - **[Courier](https://github.com/mjtappert/Courier)**: Uploads the files you apply to your own servers over SFTP, with saved connections and background transfers.
 
-Install either one from **Settings → Plugins** by entering its repository, such as `mjtappert/AnimeMatch`.
+Install either one from **Settings → Plugins** by entering its repository, such as `mjtappert/AniMatch`.
 
 ### Add and install plugins
 
@@ -56,10 +56,10 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 **Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
-[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins listing AnimeMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins listing AniMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
-- **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open, close and reopen it to use the new version.
+- **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open and idle, its window reloads with the new version right away; if it is working or has files queued, it switches once that work and its queue are done.
 - **Repositories:** A plugin names its update repository in its manifest. You can set or change it in the plugin's field and click **Save**. Private repositories can't be checked, so MediaFlo skips them.
 - **Remove:** **Remove** deletes the plugin's files after you confirm. If the plugin folder is a Git repository, MediaFlo warns that unpushed work will be lost.
 
@@ -67,7 +67,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. Use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** to choose the order. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, Courier is uploading in the background, and its menu has its own Transfers entry.
 
-[![AnimeMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
+[![AniMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
 A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
 

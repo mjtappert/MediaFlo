@@ -1600,8 +1600,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertLessEqual(interval_control.width(), 200)
         collection_key = next(key for key, widget in bridge.controls.items() if widget is dialog.automation_movie_collection)
         collection_control = find_item(find_item(root, collection_key), "settingsSelectControl")
-        # Short choices such as "The usual one" get a dropdown about as wide as the words, not a fixed wide box.
-        self.assertLess(collection_control.width(), 260)
+        # Short choices share one width so drop-downs line up down the page, rather than stretching across the slot.
+        self.assertEqual(collection_control.width(), 260)
 
         undo_page = next(index for index, page in enumerate(pages) if page["title"] == "Undo history")
         bridge.selectPage(undo_page)
@@ -2680,8 +2680,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(rows, ["gamma", "beta", "alpha"])
         # A plugin early in development is marked with a badge beside its name.
         self.assertEqual([row["label_badge"] for row in dialog.plugins_card.rows if "plugin" in row], ["BETA", "", ""])
-        up = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")["controls"][1]
+        gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")
+        # The repository field fills its own line; Remove and the arrows sit at the end of the name's line, arrows last.
+        self.assertEqual(len(gamma["controls"]), 1)
+        remove, up, down = gamma["actions"]
+        self.assertEqual(remove.text(), "Remove")
         self.assertFalse(up.isEnabled())
+        self.assertTrue(down.isEnabled())
 
         window.settings.setValue("plugins/order", "beta")
         window.load_configured_plugin()

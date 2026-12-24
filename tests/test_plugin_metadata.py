@@ -164,6 +164,26 @@ class MetadataPluginTests(unittest.TestCase):
         self.assertEqual([state["preferredSource"] for state in states], [True, False])
         self.assertEqual(states[0]["metadataSources"], [{"id": "anibase", "key": "", "name": "AniBase"}])
 
+    def test_the_plugin_window_can_ask_its_adapter_quick_questions(self):
+        from mediaflo.transcode import TranscoderDialog
+
+        plugin = self.plugin(adapter=ADAPTER + '''
+
+def query(name, options, host):
+    if name == "fail":
+        raise RuntimeError("no")
+    return f"{name}:{options['n']}:{host.identifier}"
+''')
+        plugin_metadata.sync(self.settings, [plugin])
+        states = []
+        bridge = plugin_bridge(plugin, self.settings, states)
+        bridge.state = {"pluginSettings": {}}
+        ask = TranscoderDialog.queryMetadata
+        self.assertEqual(ask(bridge, "size", {"n": 2}), "size:2:anibase")
+        self.assertEqual(ask(bridge, "fail", {}), "")
+        self.assertIn("no", states[-1]["status"])
+        self.assertEqual(ask(plugin_bridge(self.plugin("plain"), self.settings, []), "size", {"n": 1}), "")
+
     def test_wait_spaces_requests_from_one_plugin(self):
         plugin_metadata.sync(self.settings, [self.plugin()])
         host = plugin_metadata.MetadataHost(plugin_metadata.source("anibase"))

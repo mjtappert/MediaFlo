@@ -49,6 +49,7 @@ Manifest fields:
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `badge` | No | Short text, at most 12 characters, such as the plugin's name. The main window's file list shows it in the plugin's `color` beside each file the plugin made, with "Made by" and the plugin's name in its tooltip. The badge stays with the file when Apply renames or moves it. MediaFlo 1.14.1 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
+| `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
 
 MediaFlo can install plugins from a public GitHub release or a ZIP archive.
@@ -56,6 +57,13 @@ Developers can also load a local plugin folder from **Settings → Plugins**.
 Installed plugins can be updated, have their update repository changed, and be
 removed there. A plugin's logo is optional; without one, the installed list
 shows its name and version.
+
+When an update installs while the plugin's window is open, MediaFlo reloads the
+window from the new version without a restart. It waits while the plugin is
+working, has files queued, or reports background activity, and reloads once it
+is idle. A reload makes a new QML window and loads the adapter again, so keep
+anything that must survive it in saved settings or in the host's memory rather
+than in QML properties; `host.memory` is kept.
 
 ## The QML window
 
@@ -155,6 +163,26 @@ depends on the selected FFmpeg build, encoder, and filters.
 - `transcoder.notify(title, message, sound)` to request a desktop notification;
   notifications fall back to the app status line when the desktop has no
   notification-capable system tray.
+- `transcoder.showMessage(text, level, milliseconds)` shows a short note at the
+  bottom of the plugin's window, with a dot in the `level`'s colour (`info`,
+  `good`, `warning`, or `bad`), and fades it after `milliseconds` (4000 by
+  default). While the window is hidden, the note shows in MediaFlo's status
+  line instead. Use it for results such as "Uploaded 3 files." instead of a
+  message box or a status line of your own, and keep desktop notifications for
+  work that finishes while nobody is watching. If the window has a footer bar,
+  set `property int messageInset` on its root item to the bar's height so the
+  note floats just above it. Needs MediaFlo 1.14.5 or later;
+  check `typeof transcoder.showMessage === "function"` first.
+- `transcoder.windowGeometry()` returns `{x, y, width, height, availableWidth,
+  availableHeight, minimumWidth, minimumHeight, state}`, where `state` is the
+  size name, as in `state.windowSize`. `transcoder.resizeWindow(width, height)`
+  sets an exact size, fitted to the screen, leaving full screen or maximized
+  first and moving the window only as far as it takes to stay on screen; for
+  example, a plugin that opens a second pane can widen its window by the pane's
+  width, and narrow it again when the pane closes. `transcoder.setMinimumWindowSize(width,
+  height)` keeps the window at least that big. Prefer the `setWindowSize`
+  presets for anything the user picks. These need MediaFlo 1.14.5 or later;
+  check `typeof transcoder.resizeWindow === "function"` first.
 - `transcoder.state.pluginSettings` and
   `transcoder.savePluginSettings(options)` for plugin-specific persistent
   options.
@@ -163,6 +191,46 @@ Put the plugin's own preferences, such as notifications and automation, in a
 **Settings** card opened from a gear button in the window's header, not on the
 main screen. Keep the main screen for the work itself: the queue, its
 destination, and the main action.
+
+Show the plugin's version in its **About** (**i**) popup, for example as the
+popup's title "About Example 1.2.0", using `transcoder.state.pluginVersion`.
+Do not put the version beside the plugin's name in the window header; keep the
+header to the name, an optional ALPHA or BETA badge, and the header buttons.
+
+`AboutButton` from the shared controls below does this for you: its popup is
+titled with the plugin's name and version, shows what you place inside it, such
+as a disclaimer, then your `license` text and the repository named by
+`updates` in `plugin.json`, and offers an update when MediaFlo has found one
+(`transcoder.state.pluginUpdate`, `{}` when there is none).
+
+### Shared controls
+
+`import MediaFlo.PluginControls 1.0` gives plugins the controls MediaFlo
+itself is drawn with, so every plugin looks and behaves the same and picks up
+MediaFlo's fixes and theme changes without its own copies:
+
+| Control | What it is |
+| --- | --- |
+| `ActionButton` | A button. `primary` fills it with the accent, `danger` draws it in the bad colour, `iconName` adds an icon; with an icon and no `text`, it is a square icon button named by `tip`. |
+| `FormTextField`, `FormSelect`, `FormSwitch` | A text field, a drop-down (a list of strings, or of objects shown by `textRole`), and an on/off switch. |
+| `Card`, `Labeled`, `Hint` | A Settings card with a `title` and `description`; a muted label over its control; a short muted note. |
+| `Glyph` | One of MediaFlo's line icons by `iconName`, drawn in `ink`. |
+| `StatusDot`, `StatusPill` | A status dot, or a dot and `label` on a faint wash, in a `level`'s colour; `pulse` breathes the dot while work runs. |
+| `EmptyState` | What an empty list shows: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. |
+| `HistoryList` | A history grouped by day, newest first, like MediaFlo's Automation history: each day is a heading that opens and closes, and only the newest starts open. `entries` holds objects with a time under `timeRole` (default `time`), and by default a `title`, `details`, `status`, and `level`. A `delegate` Component draws rows itself from its `entry` and `entryIndex` properties, using `timeText(entry)` for the time. Keep `expandedDays` in plugin settings from `onDayToggled` to remember which days are open. |
+| `SplitPane` | Two items, `first` and `second`, side by side with a handle to drag between them, as between MediaFlo's file list and details. `fraction` is the first's share; save it from `onMoved` and set it again on open. `stackWidth` stacks them in a narrower window, and `showSecond: false` hides the second. |
+| `AboutButton` | The header's (i) button and its About popup, described above. |
+| `MediaProgressBar`, `MediaScrollBar`, `FastWheel` | A progress bar, a scroll bar, and faster wheel scrolling for a `Flickable`. |
+
+Status colours have one set of names everywhere, in `theme` and in every
+`level`: `good` (done, connected), `warning` (needs a look, paused), `bad`
+(failed), `info` (working, news), `remote` (anything leaving this computer),
+and `muted` (idle). Use them instead of your own colours.
+
+All of these need MediaFlo 1.14.5 or later, except `MediaProgressBar`,
+`MediaScrollBar`, and `FastWheel`. A plugin that also supports older hosts can
+create them with `Qt.createQmlObject("import MediaFlo.PluginControls 1.0; SplitPane {}", parent)`
+inside `try`, and fall back to its own when that fails.
 
 Plugins may request notifications with a title, message, and optional chime.
 Keep notification text short and useful; `title` is limited to 100 characters
@@ -180,6 +248,113 @@ that pending job without affecting the file currently encoding. When
 as TV episodes, and given new chapters, and `setWaitingVideo({path: fields})`
 changes their video settings. `state.activePath` and `state.queuedPaths` name
 the file being encoded and the files waiting, so a plugin can mark each row.
+
+### Dropping files
+
+Plugin windows accept drops like any Qt Quick window: put a `DropArea` where
+files should land. On MediaFlo 1.14.5 and later the host service has two
+helpers for it; check `typeof transcoder.queueFiles === "function"` first.
+
+- `transcoder.queueFiles(urls)` adds the dropped files and folders to the
+  plugin's queue, exactly as `pickFiles()` and `pickFolder()` do: folders are
+  scanned for videos, files already queued are skipped, and during an encode
+  they join the batch when `state.addWhileEncoding` is true. It takes a drop's
+  `drop.urls` or absolute paths, and returns false when none are files on this
+  computer or the window is busy with something else.
+- `transcoder.localPaths(urls)` returns the local paths among `drop.urls`, for
+  a plugin that handles dropped files itself, such as one that uploads them.
+  Web links and files that no longer exist are left out, and Windows paths come
+  back in their usual form.
+
+```qml
+DropArea {
+    anchors.fill: parent
+    enabled: typeof transcoder.queueFiles === "function"
+    onEntered: drag => drag.accepted = drag.hasUrls
+    onDropped: drop => {
+        if (transcoder.queueFiles(drop.urls))
+            drop.acceptProposedAction()
+    }
+}
+```
+
+Show where a drop will land while one hovers, as MediaFlo's file list does,
+for example with an accent outline bound to `containsDrag`.
+
+### Context menus
+
+A plugin can give its rows and other items a right-click menu with the
+standard `Menu`, `MenuItem`, and `MenuSeparator` from `QtQuick.Controls`; no
+host method is needed. MediaFlo loads plugin windows under its own MediaFlo
+style, so these controls are drawn exactly like MediaFlo's own menus: a
+rounded card in the theme's colors that follows light, dark, and custom
+themes, with themed hover, check marks, separators, disabled entries, and
+submenus. Leave the menu's `background`, `contentItem`, and `delegate` alone so
+it keeps that look; set them only if the menu must look different.
+
+On MediaFlo 1.12.0 and later, the themed `MenuItem` also takes:
+
+| Property | Meaning |
+| --- | --- |
+| `shortcutText` | A key shown at the right of the entry, such as `"Del"`. It only shows the key; handle the key on the item. |
+| `tip` | A longer description, shown as a tooltip while the pointer rests on the entry. |
+| `iconName` | One of the `icons` map's keys, drawn before the text in the entry's text color. Set `leadWidth: 22` on every entry of the menu so their text lines up. |
+| `logoLight`, `logoDark` | A logo before the text for light and dark themes, in place of `iconName`. |
+
+```qml
+import QtQuick
+import QtQuick.Controls
+
+Item {
+    id: root
+    readonly property var service: typeof transcoder === "undefined" ? null : transcoder
+    property int menuIndex: -1
+
+    ListView {
+        id: queue
+        anchors.fill: parent
+        model: service ? service.state.inputs : []
+        delegate: ItemDelegate {
+            required property int index
+            required property var modelData
+            width: ListView.view.width
+            text: modelData.name
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: {
+                    root.menuIndex = index
+                    rowMenu.popup()
+                }
+            }
+        }
+    }
+
+    Menu {
+        id: rowMenu
+        MenuItem { text: qsTr("Move to top"); onTriggered: root.service.moveInput(root.menuIndex, 0) }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Remove from queue")
+            shortcutText: qsTr("Del")
+            tip: qsTr("The file itself is not deleted.")
+            onTriggered: root.service.remove(root.menuIndex)
+        }
+    }
+}
+```
+
+`popup()` opens the menu at the pointer and keeps it inside the window. Choose
+the row under the pointer before it opens, keeping a multi-file selection when
+the row is part of it, so the entries act on what the user sees selected. Open
+the same menu from the keyboard with the Menu key and Shift+F10, with
+`popup(item, x, y)` at the current row. Disable entries that don't apply, such
+as editing the file being encoded, rather than hiding them, so the menu keeps
+its shape, and ask before anything that discards the user's work.
+
+For a custom `Popup`, use the `theme` colors so it matches: `theme.raised` for
+its fill, `theme.border` for its outline, `theme.text` and `theme.muted` for
+text, and `theme.selected` for the highlighted entry, with corners scaled by
+`theme.corner`.
 
 Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`
@@ -417,6 +592,21 @@ MediaFlo runs), `data_folder`, and `wait(seconds)`, which spaces this plugin's
 requests at least that far apart across every thread. Raise an exception with
 a short message when something fails; MediaFlo shows it beside the other
 sources' results.
+
+The adapter may also define `query(name, options, host)` for quick questions
+from the plugin window, such as how full its cache is or clearing it (MediaFlo
+1.14.5 or later). QML calls `transcoder.queryMetadata(name, options)` and gets
+the result as text, `""` when the adapter has no `query` or it fails. It runs at
+once on the window's thread, so it must not search or fetch; `host` is the one
+the adapter's first source gets.
+
+```python
+def query(name, options, host):
+    if name == "cacheSize":
+        folder = Path(host.data_folder)
+        return json.dumps({"bytes": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())})
+    return ""
+```
 
 ### Several sources in one plugin
 

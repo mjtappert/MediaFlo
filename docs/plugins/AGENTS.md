@@ -89,6 +89,11 @@ function handleMenu() {
     // act on menuRequest.id
 }
 ```
+An optional `mediaflo` string names the oldest MediaFlo version the plugin
+works with, such as `"1.14.5"`. Older MediaFlo refuses to install or update it
+and says which version it needs. Set it when the plugin uses a feature that
+version added, instead of checking for the feature (MediaFlo 1.14.5 and later
+honour it; older versions ignore it).
 An optional `stage` string, `"alpha"` or `"beta"`, marks a plugin that is early
 in development. MediaFlo shows a small ALPHA or BETA badge beside its name in
 **Settings → Plugins**. Leave it out once the plugin is stable. The plugin may
@@ -302,6 +307,12 @@ switch bound to `transcoder.state.preferredSource` that calls
 `transcoder.state.canSupplyMetadata` first. Never change it without the user
 asking.
 
+For quick questions from the window, such as the cache size or clearing the
+cache, define `query(name, options, host)` in the adapter and call
+`transcoder.queryMetadata(name, options)` from QML (MediaFlo 1.14.5 or later).
+It returns the answer as text, `""` without `query` or on failure, and runs on
+the window's thread, so keep it fast and never search or fetch there.
+
 The provider logo (`LOGO`, `LOGO_DARK`) is shown in the Match window,
 **Match all ▾**, **Settings → Matching & metadata**, and **Settings → About**.
 Without `LOGO`, the manifest `logo` is used.
@@ -415,6 +426,8 @@ file follows the same rules, so attach the same file to each release.
 | Layout | Start with about 16 px outer margins, 12–16 px card padding, and 8 px between related controls. Use `ColumnLayout`, `RowLayout`, or `GridLayout` and allow labels and paths to wrap or elide. Prefer one column at narrow widths. Set the entry item's `implicitWidth` and `implicitHeight` to request an initial window size; the host caps it to available screen space. |
 | Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
 | Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
+| Menus | Use the stock `Menu`, `MenuItem`, `MenuSeparator`, and nested `Menu { title: … }` for right-click and button menus. The host's MediaFlo style draws them like MediaFlo's own menus in the live theme, so don't restyle them. The themed `MenuItem` adds `shortcutText`, `tip`, and `iconName` (with `leadWidth: 22` on every entry) on MediaFlo 1.12.0 and later. See [Context menus](../plugins.md#context-menus). |
+| Drops | Accept dropped files with a `DropArea` over the queue or the window, and outline it in `theme.accent` while `containsDrag`. On MediaFlo 1.14.5 and later, `transcoder.queueFiles(drop.urls)` adds them to the queue as the Add buttons do, and `transcoder.localPaths(drop.urls)` returns their local paths for other uses; check `typeof transcoder.queueFiles === "function"`. See [Dropping files](../plugins.md#dropping-files). |
 | Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
 | Workflow | Keep the main action, cancel button, and job status easy to find. Separate dense tasks with tabs or cards. Label settings as per-file or queue-wide. Show previews where useful and make destructive or irreversible actions explicit. |
 
@@ -457,6 +470,26 @@ semantics over manually drawn controls.
   notifications and automation, in a **Settings** card opened from a header
   button with the `settings` (gear) icon. Do not spend main-screen space on
   them, and do not use the gear for anything else, such as presets.
+- Give the window an **About** button with the `info` (**i**) icon, and show
+  the plugin's version (`transcoder.state.pluginVersion`) in the popup it opens, for
+  example in its title: "About Example 1.2.0". Do not show the version beside
+  the plugin's name in the header. On MediaFlo 1.14.5 or later, use
+  `AboutButton` from `MediaFlo.PluginControls 1.0`, which does this and offers
+  updates.
+- Build the window from the shared controls in `MediaFlo.PluginControls 1.0`
+  (`ActionButton`, `FormTextField`, `FormSelect`, `FormSwitch`, `Card`,
+  `Labeled`, `Hint`, `Glyph`, `StatusDot`, `StatusPill`, `EmptyState`,
+  `HistoryList`, `SplitPane`, `AboutButton`) rather than copies of your own, so the plugin
+  matches MediaFlo and gets its fixes. Colour states only with the status
+  names `good`, `warning`, `bad`, `info`, `remote`, and `muted`.
+- Show short results with `transcoder.showMessage(text, level)`, not message
+  boxes or a status line of your own; with a footer bar, set `messageInset` on
+  the root item to its height. Give empty lists an `EmptyState` with a
+  title, a one-line hint, and the button that fills them.
+- Show past work (finished jobs, transfers) in a `HistoryList`, which groups it
+  by day like MediaFlo's Automation history.
+- For a list beside its details, use `SplitPane`, and save its `fraction` from
+  `onMoved` so it reopens where the user left it.
 - Label settings **Entire queue** or **Selected file** next to the controls.
   Make inherited options explicit (for example **Use queue codec**) and say
   what the save-defaults action does not save. Do not copy track selections
@@ -465,6 +498,13 @@ semantics over manually drawn controls.
   with a short, centered 3 px accent, and leave a 14 px leading gutter before
   the text. For bulk edits, show the selection count and offer **Select all**;
   do not apply edits to unselected rows.
+- Give queue rows a right-click menu, as MediaFlo's file list has, with
+  the plugin's own actions for the selection: per-file edits first, then
+  reordering, then **Show in folder**, then **Remove from queue**. Right-clicking
+  a row outside the selection selects it first; right-clicking inside the
+  selection keeps it. Open the same menu with the Menu key and Shift+F10, show
+  each action's key with `shortcutText`, and disable entries that don't apply,
+  such as edits to the file being encoded.
 
 ## Minimal panel
 
@@ -650,6 +690,13 @@ current one, or `custom` after the user resizes, alongside `state.maximized`
 and `state.fullScreen`. Older hosts lack the slot; fall back to
 `showNormal()`, `showMaximized()`, and `showFullScreen()` there.
 
+On MediaFlo 1.14.5 or later, `transcoder.windowGeometry()` reports the
+window's place, size, screen room, smallest size, and size name;
+`transcoder.resizeWindow(width, height)` sets an exact size that stays on
+screen; and `transcoder.setMinimumWindowSize(width, height)` sets the smallest
+size. Use them for sizes the plugin's layout needs, such as widening the window
+for a second pane, and keep `setWindowSize` for the sizes the user picks.
+
 Plugin dialogs are modeless so users can keep working in MediaFlo. The main
 window automatically shows host-managed scan and encode progress in a
 compact pill at the left of the footer status line, opposite Automation,
@@ -672,6 +719,8 @@ Stop discards the partial output but keeps completed outputs and the unfinished
 queue. When `transcoder.state.addWhileEncoding` is true, `pickFiles()` and
 `pickFolder()` also work during an encode: `state.scanning` is true while the
 new videos are read, and they join the running batch with its settings.
+`queueFiles(drop.urls)` does the same for files dropped on the window, on
+MediaFlo 1.14.5 and later.
 `remove(index)` takes out any waiting video, but not the one being encoded.
 `moveInput(from, to)` reorders one video; `moveInputs(indices, to)` moves the
 given indices together in their queue order. Both return `true` on success;

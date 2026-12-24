@@ -7,13 +7,14 @@ import sys
 import tempfile
 import unittest
 from dataclasses import asdict, replace
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QProcess, QSettings, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QMimeData, QPointF, QProcess, QSettings, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -69,6 +70,52 @@ class PluginTests(unittest.TestCase):
                     ("Plugin event", "Transfer finished", True),
                     ("Example queue complete", "All queued transcodes have finished.", True),
                 ])
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_files_dropped_on_a_plugin_window_join_its_queue(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            video = root / "Dropped.mkv"
+            video.write_bytes(b"video")
+            entry = root / "Plugin.qml"
+            entry.write_text(
+                "import QtQuick\n"
+                "Item {\n"
+                "    objectName: 'dropPlugin'\n"
+                "    property bool queued: false\n"
+                "    DropArea {\n"
+                "        anchors.fill: parent\n"
+                "        onDropped: drop => { parent.queued = transcoder.queueFiles(drop.urls); drop.acceptProposedAction() }\n"
+                "    }\n"
+                "}\n", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry, "example"),
+                                      QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            scanned = []
+            dialog._scan = lambda paths: (scanned.append(paths), setattr(dialog, "scan", object()))
+            try:
+                dialog.resize(400, 300)
+                dialog.show()
+                app.processEvents()
+                data = QMimeData()
+                data.setUrls([QUrl.fromLocalFile(str(video)), QUrl("https://example.com/remote.mkv"),
+                              QUrl.fromLocalFile(str(root / "missing.mkv"))])
+                point = QPointF(dialog.view.width() / 2, dialog.view.height() / 2)
+                buttons, modifiers = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+                enter = QDragEnterEvent(point.toPoint(), Qt.DropAction.CopyAction, data, buttons, modifiers)
+                QApplication.sendEvent(dialog.view, enter)
+                QApplication.sendEvent(dialog.view, QDragMoveEvent(point.toPoint(), Qt.DropAction.CopyAction, data,
+                                                                   buttons, modifiers))
+                QApplication.sendEvent(dialog.view, QDropEvent(point, Qt.DropAction.CopyAction, data, buttons, modifiers))
+                app.processEvents()
+                self.assertTrue(dialog.view.rootObject().property("queued"))
+                self.assertEqual(scanned, [[str(video)]])
+                self.assertEqual(dialog.localPaths([str(video), str(root / "missing.mkv"), "relative.mkv"]),
+                                 [str(video)])
+                self.assertFalse(dialog.queueFiles([str(video)]), "a scan is already running")
             finally:
                 dialog.close_for_shutdown()
                 dialog.deleteLater()
@@ -240,6 +287,110 @@ class PluginTests(unittest.TestCase):
             finally:
                 reopened.close_for_shutdown()
                 reopened.deleteLater()
+                app.processEvents()
+
+    def test_plugins_get_mediaflos_controls_about_popup_and_messages(self):
+        app = QApplication.instance() or QApplication([])
+        from PySide6.QtQuick import QQuickItem
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("""import QtQuick
+import QtQuick.Layouts
+import MediaFlo.PluginControls 1.0
+Item {
+    implicitWidth: 600; implicitHeight: 400
+    property int messageInset: 40
+    ColumnLayout {
+        anchors.fill: parent
+        AboutButton { objectName: "about"; license: "MIT." }
+        StatusPill { label: "Ready"; level: "good" }
+        HistoryList {
+            objectName: "history"
+            Layout.fillWidth: true; Layout.preferredHeight: 200
+            entries: [{ time: new Date().toISOString(), title: "Today", level: "bad" },
+                      { time: new Date(Date.now() - 3 * 86400000).toISOString(), title: "Earlier" },
+                      { time: new Date(Date.now() - 60000).toISOString(), title: "Also today" }]
+        }
+        SplitPane {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            first: Card { title: "One"; FormTextField {} FormSelect { model: ["a", "b"] } FormSwitch {} Hint { text: "x" } }
+            second: EmptyState { title: "Nothing yet"; ActionButton { text: "Add" } StatusDot { level: "bad" } }
+        }
+    }
+}
+""", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry, identifier="example", version="1.2.0",
+                                             updates="owner/example"), settings)
+            offered = []
+            dialog.owner = type("Owner", (), {"offer_plugin_updates": lambda _self, found: offered.extend(found)})()
+            try:
+                self.assertEqual([error.toString() for error in dialog.view.errors()], [])
+                dialog.show()
+                app.processEvents()
+                popup = dialog.view.root.findChild(QQuickItem, "about")
+                self.assertIsNotNone(popup)
+                self.assertEqual(dialog.state["pluginRepository"], "https://github.com/owner/example")
+                dialog.set_state(pluginUpdate={"id": "example", "version": "1.3.0"})
+                dialog.offerPluginUpdate()
+                self.assertEqual(offered, [{"id": "example", "version": "1.3.0"}])
+                history = dialog.view.root.findChild(QQuickItem, "history")
+                rows = history.findChild(QQuickItem, "historyListView")
+                # Today opens with its two entries; the older day stays a collapsed heading.
+                self.assertEqual((history.property("dayCount"), rows.property("count")), (2, 4))
+                earlier = (date.today() - timedelta(days=3)).isoformat()
+                history.setProperty("expandedDays", {earlier: True})
+                app.processEvents()
+                self.assertEqual(rows.property("count"), 5)
+                dialog.showMessage("Uploaded   3 files.", "nonsense")
+                QTest.qWait(250)
+                toast = dialog.view.root.findChild(QQuickItem, "pluginMessage")
+                self.assertEqual(dialog.state["message"]["text"], "Uploaded 3 files.")
+                self.assertEqual(dialog.state["message"]["level"], "info")
+                self.assertTrue(toast.property("visible"))
+                # The note floats above the plugin's 40-pixel footer bar.
+                self.assertEqual(dialog.view.root.height() - toast.y() - toast.height(), 58)
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_a_plugin_can_resize_its_window_and_set_its_smallest_size(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { implicitWidth: 500; implicitHeight: 400 }", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+            try:
+                dialog.show()
+                app.processEvents()
+                available = dialog.screen().availableGeometry()
+                dialog.setWindowSize("fullScreen")
+                app.processEvents()
+                dialog.resizeWindow(640, 420)
+                app.processEvents()
+                geometry = dialog.windowGeometry()
+                self.assertFalse(dialog.isFullScreen())
+                self.assertEqual((geometry["width"], geometry["height"], geometry["state"]), (640, 420, "custom"))
+                self.assertEqual(geometry["availableWidth"], available.width())
+                dialog.resizeWindow(available.width() * 3, 420)
+                app.processEvents()
+                self.assertEqual(dialog.width(), available.width())
+                self.assertTrue(available.contains(dialog.geometry()))
+                dialog.resizeWindow(500, 400)
+                dialog.setMinimumWindowSize(600, 450)
+                app.processEvents()
+                geometry = dialog.windowGeometry()
+                self.assertEqual((geometry["minimumWidth"], geometry["minimumHeight"]), (600, 450))
+                self.assertEqual((dialog.width(), dialog.height()), (600, 450))
+                dialog.resizeWindow(300, 300)
+                self.assertEqual((dialog.width(), dialog.height()), (600, 450))
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
                 app.processEvents()
 
     def test_a_window_closed_at_a_preset_reopens_at_that_presets_current_size(self):
@@ -480,6 +631,20 @@ class PluginTests(unittest.TestCase):
                 dialog.close_for_shutdown()
                 dialog.deleteLater()
                 app.processEvents()
+
+    def test_a_plugin_that_needs_a_newer_mediaflo_is_refused_and_left_out_of_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for identifier, requires in (("current", "1.0"), ("future", "999.0.0")):
+                (root / identifier).mkdir()
+                (root / identifier / "Plugin.qml").touch()
+                (root / identifier / "plugin.json").write_text(json.dumps(dict(
+                    api=1, id=identifier, name=identifier.title(), entry="Plugin.qml", version="2.0", mediaflo=requires)),
+                    encoding="utf-8")
+            self.assertEqual(load_plugin(root / "current").requires, "1.0")
+            with self.assertRaisesRegex(ValueError, "Future 2.0 needs MediaFlo 999.0.0 or later"):
+                load_plugin(root / "future")
+            self.assertEqual([item.identifier for item in load_plugins(root)], ["current"])
 
     def test_manifest_loads_only_an_entry_inside_the_plugin_folder(self):
         with tempfile.TemporaryDirectory() as folder:

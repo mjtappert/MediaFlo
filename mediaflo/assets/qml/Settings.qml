@@ -328,6 +328,17 @@ Item {
                             Layout.rightMargin: 18
                             implicitHeight: cardContent.implicitHeight + 30
                             radius: 14 * theme.corner
+                            // The widest heading line with its actions labeled; narrower than that, every row's
+                            // actions show only icons, so they stay lined up.
+                            readonly property real headerNeed: {
+                                let need = 0
+                                for (let index = 0; index < cardRows.count; ++index) {
+                                    const item = cardRows.itemAt(index)
+                                    if (item)
+                                        need = Math.max(need, item.headerNeed)
+                                }
+                                return need
+                            }
                             color: theme.panel
                             border.color: index === root.highlightedCard ? theme.accent : theme.border
                             onYChanged: if (root.revealPending && index === root.highlightedCard) Qt.callLater(root.revealCard)
@@ -357,20 +368,38 @@ Item {
                                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 }
                                 Repeater {
+                                    id: cardRows
                                     model: card.modelData.rows.length
                                     delegate: Column {
                                         id: row
                                         required property int index
                                         readonly property var modelData: card.modelData.rows[index]
+                                        readonly property real headerNeed: headerLine.actions.length > 0
+                                            ? headerLine.leadingWidth + headerLine.fullActionsWidth : 0
                                         Layout.fillWidth: true
                                         spacing: 0
 
+                                        FontMetrics {
+                                            id: actionFont
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                        }
                                         RowLayout {
+                                            id: headerLine
                                             width: parent.width
                                             height: visible ? implicitHeight + (modelData.labelHeading ? 8 : 6) : 0
                                             spacing: 8
                                             visible: modelData.label !== "" && !modelData.pair && !nameGrid.hasToggles
+                                            readonly property var actions: modelData.labelActions || []
+                                            // As InspectorButton sizes them, with their labels.
+                                            readonly property real fullActionsWidth: actions.reduce((total, action) => total + spacing
+                                                + (action.label ? Math.max(72, actionFont.advanceWidth(action.label) + (action.icon ? 22 : 0) + 26) : 22), 0)
+                                            readonly property real leadingWidth: [rowImage, rowIcon, rowLabel, rowDetail, rowBadge]
+                                                .reduce((total, item) => total + (item.visible ? (item === rowImage ? item.Layout.preferredWidth : item.implicitWidth) + spacing : 0), 0)
+                                            // Too narrow for the labels: the actions show only their icons, with their tips.
+                                            readonly property bool compactActions: actions.length > 0 && width < card.headerNeed
                                             Image {
+                                                id: rowImage
                                                 visible: modelData.labelImage !== ""
                                                 source: modelData.labelImage || ""
                                                 sourceSize.height: 48
@@ -383,6 +412,7 @@ Item {
                                                 Layout.preferredHeight: visible ? 24 : 0
                                             }
                                             ButtonIcon {
+                                                id: rowIcon
                                                 objectName: "settingsRowIcon"
                                                 name: modelData.labelImage ? "" : modelData.labelIcon || ""
                                                 color: theme.text
@@ -393,9 +423,12 @@ Item {
                                                 Layout.preferredHeight: visible ? 20 : 0
                                             }
                                             Text {
+                                                id: rowLabel
                                                 objectName: "settingsRowLabel"
-                                                Layout.fillWidth: !modelData.labelBadge
-                                                Layout.maximumWidth: modelData.labelBadge ? implicitWidth : -1
+                                                readonly property bool trailing: !!modelData.labelBadge || !!modelData.labelDetail
+                                                    || (modelData.labelActions || []).length > 0
+                                                Layout.fillWidth: !trailing
+                                                Layout.maximumWidth: trailing ? implicitWidth : -1
                                                 visible: modelData.label !== ""
                                                 text: modelData.label
                                                 color: modelData.labelHeading ? theme.text : theme.muted
@@ -403,7 +436,17 @@ Item {
                                                 font.weight: modelData.labelHeading ? Font.DemiBold : Font.Normal
                                                 wrapMode: Text.WordWrap
                                             }
+                                            Text {
+                                                id: rowDetail
+                                                objectName: "settingsRowDetail"
+                                                visible: !!modelData.labelDetail
+                                                text: modelData.labelDetail || ""
+                                                color: theme.muted
+                                                font.pixelSize: 13
+                                                Layout.alignment: Qt.AlignBaseline
+                                            }
                                             Rectangle {
+                                                id: rowBadge
                                                 objectName: "settingsRowBadge"
                                                 visible: !!modelData.labelBadge
                                                 Layout.alignment: Qt.AlignVCenter
@@ -429,7 +472,23 @@ Item {
                                                 }
                                                 MouseArea { id: rowBadgeMouse; anchors.fill: parent; hoverEnabled: true }
                                             }
-                                            Item { Layout.fillWidth: true; visible: !!modelData.labelBadge }
+                                            Item {
+                                                Layout.fillWidth: true
+                                                visible: !!modelData.labelBadge || !!modelData.labelDetail || (modelData.labelActions || []).length > 0
+                                            }
+                                            Repeater {
+                                                model: modelData.labelActions || []
+                                                delegate: SettingsField {
+                                                    required property var modelData
+                                                    objectName: modelData.key
+                                                    field: headerLine.compactActions && modelData.icon
+                                                        ? Object.assign({}, modelData, { label: "", tooltip: modelData.tooltip || modelData.label })
+                                                        : modelData
+                                                    bridge: settings
+                                                    showLabel: false
+                                                    Layout.preferredWidth: implicitWidth
+                                                }
+                                            }
                                         }
 
                                         Repeater {
@@ -740,7 +799,9 @@ Item {
                                                                 : fields.selectAndButton ? Math.min(360, Math.max(240, implicitWidth)) : 360)
                                                             : modelData.type === "number" ? Math.min(parent.width, fields.selectAndNumber ? 144 : 200)
                                                             : index === 0 && fields.textAndButtons
-                                                                ? Math.min(parent.width, Math.max(150, Math.min(420, fields.width - fields.buttonsWidth)))
+                                                                ? Math.max(150, fields.width - fields.buttonsWidth)
+                                                            : row.modelData.labelHeading && modelData.type === "text"
+                                                                ? parent.width
                                                             : Math.min(parent.width, 420)
                                                     field: modelData
                                                     bridge: settings

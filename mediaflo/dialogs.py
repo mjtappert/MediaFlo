@@ -2230,7 +2230,8 @@ class SettingsDialog(QDialog):
         folder = plugin.entry.parent
         where = tr("Installed by MediaFlo.") if folder.parent == installed_root else str(folder)
         picture = Picture("file", str(plugin.logo), 72, 24) if plugin.logo else None
-        controls = [field]
+        # The arrows come last so they, Remove, and Add as app keep their places in every plugin's line.
+        order_controls, app_controls = [], []
         if len(self.plugin_order) > 1:
             position = self.plugin_order.index(plugin.identifier) if plugin.identifier in self.plugin_order else -1
             up = Button("", tr("Move {v0} up, so its button comes earlier on the main window").format(v0=plugin.name),
@@ -2241,7 +2242,7 @@ class SettingsDialog(QDialog):
             down.setEnabled(0 <= position < len(self.plugin_order) - 1)
             up.clicked.connect(lambda identifier=plugin.identifier: self.move_plugin(identifier, -1))
             down.clicked.connect(lambda identifier=plugin.identifier: self.move_plugin(identifier, 1))
-            controls += [up, down]
+            order_controls = [up, down]
         badge, tip = {"alpha": (tr("ALPHA"), tr("{v0} is an early alpha: expect missing pieces and rough edges.")),
                       "beta": (tr("BETA"), tr("{v0} is in beta, early in its development: keep copies of anything "
                                               "important until you trust it."))}.get(plugin.stage, ("", ""))
@@ -2249,10 +2250,10 @@ class SettingsDialog(QDialog):
             app = Button("", "", icon="apps")
             self._label_app_button(app, plugin)
             app.clicked.connect(lambda plugin=plugin, app=app: self.toggle_plugin_app(plugin, app))
-            controls.append(app)
-        self.plugins_card.add_row(f"{plugin.name} {plugin.version}".strip(), *controls, remove, note=where, heading=True,
-                                  label_picture=picture, label_icon=plugin.icon, label_badge=badge,
-                                  badge_tip=tip.format(v0=plugin.name))
+            app_controls = [app]
+        self.plugins_card.add_row(plugin.name, field, note=where, heading=True, label_picture=picture,
+                                  label_icon=plugin.icon, label_badge=badge, badge_tip=tip.format(v0=plugin.name),
+                                  label_detail=plugin.version, actions=(*app_controls, remove, *order_controls))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
@@ -2377,8 +2378,10 @@ class SettingsDialog(QDialog):
             # A plugin with the same ID in the chosen plugin folder comes first.
             message = tr("Installed {v0} {v1}, but the copy in your plugin folder ({v2}) is used instead. Clear the plugin "
                          "folder above to use the installed one.").format(v0=plugin.name, v1=plugin.version, v2=loaded.entry.parent)
-        elif plugin.entry.parent in getattr(self.owner, "plugin_dialogs", {}):
-            message += " " + tr("Close and reopen {v0} to use it.").format(v0=plugin.name)
+        elif hasattr(self.owner, "plugin_reload_note"):
+            note = self.owner.plugin_reload_note(plugin)
+            if note:
+                message += " " + note
         self.plugin_install_status.setText(message)
 
     def remove_plugin(self, plugin):
@@ -2439,7 +2442,9 @@ class SettingsDialog(QDialog):
             self.plugin_check_status.setText(tr("The plugin could not be updated: {v0}").format(v0=problem))
             return
         self.refresh_installed_plugins()
-        self.plugin_check_status.setText(tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version))
+        message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
+        note = self.owner.plugin_reload_note(plugin) if hasattr(self.owner, "plugin_reload_note") else ""
+        self.plugin_check_status.setText(f"{message} {note}" if note else message)
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())

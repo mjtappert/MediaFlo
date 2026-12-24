@@ -46,13 +46,15 @@ class SettingsCard:
         self.rows.append({"label": "", "note": "", "controls": (), "static": (), **row})
 
     def add_row(self, label, *controls, note="", static=(), heading=False, label_picture=None, label_icon="",
-                label_badge="", badge_tip=""):
+                label_badge="", badge_tip="", label_detail="", actions=()):
         """Controls, with the row's label shown beside a single control, and static text after them. A `heading`
         label names the thing the row is about, such as a plugin, so it stands out like a title. A `label_icon`, one of
         MediaFlo's line icons, is drawn in the theme's text color before a label with no picture. A `label_badge`, such
-        as BETA, is a small pill after the label, explained by `badge_tip`."""
+        as BETA, is a small pill after the label, explained by `badge_tip`. `label_detail`, such as a version, follows
+        the label in muted text, and `actions` are buttons at the right end of the label's line."""
         self._add(kind="controls", label=label, controls=controls, static=tuple(static), note=note, heading=heading,
-                  label_picture=label_picture, label_icon=label_icon, label_badge=label_badge, badge_tip=badge_tip)
+                  label_picture=label_picture, label_icon=label_icon, label_badge=label_badge, badge_tip=badge_tip,
+                  label_detail=label_detail, actions=tuple(actions))
 
     def add_text(self, *static, label="", note="", label_picture=None):
         """Text or pictures with no control, such as a hint, an example, or a tool's status."""
@@ -84,6 +86,7 @@ class SettingsCard:
 
     def controls(self):
         for row in self.rows:
+            yield from row.get("actions", ())
             yield from row["controls"]
             yield from (item for item in row["static"] if isinstance(item, Control))
             for entry in row.get("entries", ()) if row["kind"] == "grid" else ():
@@ -288,6 +291,8 @@ class SettingsBridge(QObject):
         result = {"label": row["label"], "labelImage": label_image, "labelIcon": "" if label_image else row.get("label_icon", ""),
                   "labelHeading": bool(row.get("heading")),
                   "labelBadge": row.get("label_badge", ""), "badgeTip": row.get("badge_tip", ""),
+                  "labelDetail": row.get("label_detail", ""),
+                  "labelActions": [self._control(control) for control in row.get("actions", ())],
                   "controls": [], "static": static, "gridRows": [],
                   "staticFirst": False, "staticFlow": False, "staticHeader": False, "pair": False}
         if row["note"]:

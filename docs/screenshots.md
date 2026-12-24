@@ -6,7 +6,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 
 ## Matching and review
 
-- **Main window:** See proposed filenames, file status, and subtitle badges alongside the selected match, with installed plugins such as AnimeMatch and Courier in the header. [Main window in light mode](screenshots/main-window-light.png) · [Main window in dark mode](screenshots/main-window-dark.png)
+- **Main window:** See proposed filenames, file status, and subtitle badges alongside the selected match, with installed plugins such as AniMatch and Courier in the header. [Main window in light mode](screenshots/main-window-light.png) · [Main window in dark mode](screenshots/main-window-dark.png)
 - **Match review:** Compare posters, descriptions, and title matches from each provider. [Match review in light mode](screenshots/match-review-light.png) · [Match review in dark mode](screenshots/match-review-dark.png)
 - **Episode order:** Match DVD or absolute numbering using the orders available for each show. [Episode order in light mode](screenshots/episode-order-light.png) · [Episode order in dark mode](screenshots/episode-order-dark.png)
 
