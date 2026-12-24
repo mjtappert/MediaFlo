@@ -352,13 +352,25 @@ out the `DropArea`, so dropping on the window does nothing.
 
 ### Sending files to another plugin
 
-A plugin can hand files it made to another plugin to work on next. Both sides
-need the user's say-so, and both are off by default:
+A plugin can hand files it made to another plugin to work on next. MediaFlo
+keeps plugins apart until the user allows it, and both sides also need the
+user's say-so, all off by default:
+
+- **Settings → Plugins → Keep plugins from sending files to each other** is on
+  by default, shown in `transcoder.state.pluginsIsolated`. While it is on,
+  `receivers()` is empty and `sendFiles` refuses. When the user turns on a
+  sending or accepting setting in a plugin while this is on, call
+  `transcoder.askToConnectPlugins()`: MediaFlo asks the user in its own words
+  and returns true once they allow it. A plugin cannot turn it off itself.
 
 - The receiving plugin sets `"receives": true` in its manifest, and offers a
   setting that calls `transcoder.setAcceptsFiles(on)`. MediaFlo keeps the
   choice, shows it in `transcoder.state.acceptsFiles`, and checks it on every
   send, so nothing reaches a plugin the user has not let take files.
+  Only plugins that work on files the user picks, such as tools that convert,
+  read or upload them, should set it. Metadata sources and other plugins that
+  never take files from the user should leave `receives` out, so they never
+  show the setting or appear as a place to send files.
 - The sending plugin offers a setting to choose where to send its files.
   `transcoder.receivers()` lists the enabled plugins that accept files, as
   `[{id, name}]`, and `transcoder.sendFiles(id, paths)` sends them. It returns

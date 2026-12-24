@@ -3,6 +3,7 @@
 ## 1.15.0
 
 - Plugins can send files they finish to another plugin, such as handing finished files on to be worked on next. Both sides are off until you turn them on: the sending plugin needs a place chosen to send to, and the receiving plugin must be set to accept files from other plugins. The status line says what was sent where.
+- A new switch in Settings → Plugins, **Keep plugins from sending files to each other**, on by default. While it is on, no plugin can hand files to another. A plugin that works with others asks before it is turned off, in MediaFlo's own words, and can't turn it off itself.
 
 ## 1.14.9
 

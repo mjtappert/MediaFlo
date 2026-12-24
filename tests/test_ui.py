@@ -1455,6 +1455,10 @@ class BatchWorkflowTests(unittest.TestCase):
             return next(filter(None, (shown(name, child) for child in item.childItems())), None)
 
         field = shown(keys[id(dialog.plugin_repository)])
+        scroll = find_quick_item(view.root, "settingsScroll")
+        scroll.setProperty("contentY", min(scroll.property("contentY") + field.mapToItem(scroll, QPointF()).y(),
+                                           scroll.property("contentHeight") - scroll.height()))
+        self.app.processEvents()
         next(item for item in field.findChildren(QQuickItem)
              if item.metaObject().className().startswith("QQuickTextInput")).forceActiveFocus()
         QTest.keyClicks(view, "mjtappert/Courier")

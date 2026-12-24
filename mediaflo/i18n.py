@@ -2611,6 +2611,12 @@ FRENCH.update({
     "Add {v0} as an app": "Ajouter {v0} comme application",
     "{v0} is adding new videos from {v1}: {v2}": "{v0} ajoute les nouvelles vidéos de {v1} : {v2}",
     "{v0} sent {v1} to {v2}.": "{v0} a envoyé {v1} à {v2}.",
+    "Let plugins share files?": "Laisser les extensions partager des fichiers ?",
+    "{v0} asks to let plugins send files to each other.": "{v0} demande à laisser les extensions s’envoyer des fichiers.",
+    "Plugins are kept apart until you allow this. Each plugin still needs its own setting turned on, and you can keep them apart again in Settings → Plugins.": "Les extensions restent séparées tant que vous ne l’autorisez pas. Chaque extension doit toujours activer son propre réglage, et vous pouvez les séparer de nouveau dans Paramètres → Extensions.",
+    "Allow": "Autoriser",
+    "Keep plugins from sending files to each other": "Empêcher les extensions de s’envoyer des fichiers",
+    "While this is on, no plugin can hand files to another. A plugin that works with others asks before this is turned off, and each plugin still needs its own setting turned on.": "Tant que ce réglage est activé, aucune extension ne peut transmettre de fichiers à une autre. Une extension qui travaille avec d’autres demande avant de le désactiver, et chaque extension doit toujours activer son propre réglage.",
     "The plugin receives field must be true or false.": "Le champ receives de l'extension doit valoir true ou false.",
     "{v0} is not installed, or plugins are turned off in Settings → Plugins.":
         "{v0} n'est pas installé, ou les extensions sont désactivées dans Paramètres → Extensions.",

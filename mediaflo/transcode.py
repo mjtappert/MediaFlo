@@ -34,7 +34,7 @@ from .properties import duration_text as format_duration
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress
 from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
-from .plugins import accepts_files
+from .plugins import accepts_files, plugins_isolated
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
 from .window_sizes import WindowSizes
@@ -1239,7 +1239,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        canReportActivity=True, pluginActivity="", activityProgress=-1, menuRequest={"id": "", "serial": 0},
                        watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
-                       canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin),
+                       canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
@@ -1579,6 +1579,15 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         paths = self.localPaths(items)
         send = getattr(self.owner, "send_plugin_files", None)
         return bool(paths) and callable(send) and send(self.plugin, identifier, paths)
+
+    @Slot(result=bool)
+    def askToConnectPlugins(self):
+        """Ask the user, in MediaFlo's own words, to let plugins send each other files. True when they are allowed,
+        already or now; the plugin cannot allow it itself."""
+        if not plugins_isolated(self.settings):
+            return True
+        ask = getattr(self.owner, "ask_connect_plugins", None)
+        return bool(ask(self.plugin)) if callable(ask) else False
 
     @Slot(bool, result=bool)
     def setAcceptsFiles(self, accept):

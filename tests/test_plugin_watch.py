@@ -107,13 +107,27 @@ class SendFilesTests(unittest.TestCase):
                                     statusBar=lambda: SimpleNamespace(showMessage=lambda text, _ms: messages.append(text)))
             owner.plugin_receivers = lambda sender: MainWindow.plugin_receivers(owner, sender)
             owner.send_plugin_files = lambda *args: MainWindow.send_plugin_files(owner, *args)
+            owner.plugin_dialogs = {}
+            answers = []
+            owner.ask_connect_plugins = lambda _plugin: answers.pop(0) and (MainWindow.set_plugins_isolated(owner, False) or True)
             sending = TranscoderDialog(ripper, settings)
             sending.owner = owner
+            owner.plugin_dialogs = {"ripper": sending, "encoder": receiving}
 
             self.assertEqual(sending.receivers(), [])
             self.assertFalse(sending.sendFiles("encoder", [str(rip)]))
             self.assertFalse(TranscoderDialog(reader, settings).setAcceptsFiles(True))
             self.assertTrue(receiving.setAcceptsFiles(True))
+            # Plugins are kept apart until the user allows it, which a plugin can only ask for.
+            self.assertTrue(sending.state["pluginsIsolated"])
+            self.assertEqual(sending.receivers(), [])
+            self.assertFalse(sending.sendFiles("encoder", [str(rip)]))
+            answers.append(False)
+            self.assertFalse(sending.askToConnectPlugins())
+            self.assertTrue(sending.state["pluginsIsolated"])
+            answers.append(True)
+            self.assertTrue(sending.askToConnectPlugins())
+            self.assertFalse(receiving.state["pluginsIsolated"])
             self.assertEqual(sending.receivers(), [{"id": "encoder", "name": "Encoder"}])
             self.assertFalse(sending.sendFiles("reader", [str(rip)]))
             self.assertFalse(sending.sendFiles("encoder", [str(root / "Missing.mkv"), "https://example.com/a.mkv"]))

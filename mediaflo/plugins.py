@@ -47,6 +47,15 @@ class Plugin:
     receives: bool = False
 
 
+ISOLATE_KEY = "plugins/isolated"
+
+
+def plugins_isolated(settings):
+    """Whether plugins are kept from sending each other files: on until the user turns it off, in Settings or when a
+    plugin asks."""
+    return settings.value(ISOLATE_KEY, True, type=bool)
+
+
 def accepts_files(settings, plugin):
     """Whether the user lets other plugins send `plugin` files: it must take them, and they must have said yes in it."""
     return plugin.receives and settings.value(f"plugins/{plugin.identifier}/accepts_files", False, type=bool)
