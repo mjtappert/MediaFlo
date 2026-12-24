@@ -61,8 +61,15 @@ def load_upload(plugin):
     """The plugin's upload module, which must define upload() and may define action()."""
     if plugin.upload is None:
         raise ValueError(tr("{v0} does not upload files.").format(v0=plugin.name))
-    name = f"mediaflo_upload_{re.sub(r'[^a-zA-Z0-9_]', '_', plugin.identifier)}"
-    spec = importlib.util.spec_from_file_location(name, plugin.upload)
+    module = _load_module(plugin, plugin.upload, "upload")
+    if not callable(getattr(module, "upload", None)):
+        raise ValueError(tr("The upload adapter for {v0} must define upload().").format(v0=plugin.name))
+    return module
+
+
+def _load_module(plugin, path, kind):
+    name = f"mediaflo_{kind}_{re.sub(r'[^a-zA-Z0-9_]', '_', plugin.identifier)}"
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ValueError(tr("Could not load the upload adapter for {v0}.").format(v0=plugin.name))
     module = importlib.util.module_from_spec(spec)
@@ -72,20 +79,34 @@ def load_upload(plugin):
     except Exception as error:
         sys.modules.pop(name, None)
         raise ValueError(tr("Could not start the upload adapter for {v0}: {v1}").format(v0=plugin.name, v1=error)) from error
-    if not callable(getattr(module, "upload", None)):
-        raise ValueError(tr("The upload adapter for {v0} must define upload().").format(v0=plugin.name))
     return module
+
+
+def action_path(plugin):
+    """The Python file whose action(), query(), and resume() the plugin window can run: its upload adapter or its
+    worker, or None when it has neither."""
+    return plugin.upload if plugin.upload is not None else getattr(plugin, "worker", None)
+
+
+def load_actions(plugin):
+    """The module behind action_path(): the upload adapter, or the worker, which needs no upload()."""
+    if plugin.upload is not None:
+        return load_upload(plugin)
+    if action_path(plugin) is None:
+        raise ValueError(tr("{v0} has no actions.").format(v0=plugin.name))
+    return _load_module(plugin, plugin.worker, "worker")
 
 
 _LOADED = {}
 
 
 def cached_upload(plugin):
-    """load_upload(), loaded again only when the adapter file changes, for the quick questions the window asks often."""
-    stamp = plugin.upload.stat().st_mtime_ns if plugin.upload is not None else 0
-    key = (plugin.identifier, str(plugin.upload))
+    """load_actions(), loaded again only when the adapter file changes, for the quick questions the window asks often."""
+    path = action_path(plugin)
+    stamp = path.stat().st_mtime_ns if path is not None else 0
+    key = (plugin.identifier, str(path))
     if key not in _LOADED or _LOADED[key][0] != stamp:
-        _LOADED[key] = (stamp, load_upload(plugin))
+        _LOADED[key] = (stamp, load_actions(plugin))
     return _LOADED[key][1]
 
 
@@ -370,10 +391,10 @@ def resume_uploads(plugins, settings, prompts=None):
     unfinished when MediaFlo last quit. Called once at start, off the main thread; resume() should return quickly and
     do the work on its own threads."""
     for plugin in plugins:
-        if plugin.upload is None:
+        if action_path(plugin) is None:
             continue
         try:
-            resume = getattr(load_upload(plugin), "resume", None)
+            resume = getattr(load_actions(plugin), "resume", None)
             if callable(resume):
                 resume(plugin_options(settings, plugin), UploadHost(plugin, prompts=prompts, background=True))
         except Exception as error:

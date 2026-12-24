@@ -2951,6 +2951,33 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(undo_entry(batch["entries"][0]), [])
         self.assertEqual(subtitle.read_bytes(), original)
 
+    def test_a_plugin_opens_the_cleanup_window_on_its_own_subtitles(self):
+        from mediaflo.cleanup_dialog import SubtitleCleanupDialog
+        from mediaflo.transcode import TranscoderDialog
+        subtitle = self.folder / "Movie.en.srt"
+        subtitle.write_bytes(b"1\r\n00:00:01,000 --> 00:00:02,000\r\nlt's late.\r\n")
+        entry = self.folder / "Plugin.qml"
+        entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+        dialog = TranscoderDialog(Plugin("Reader", entry, "reader"), self.window.settings, self.window)
+        self.addCleanup(dialog.close_for_shutdown)
+        opened = []
+
+        def review(window):
+            opened.append((window.files, set(window.ticked)))
+            deadline = time.monotonic() + 10
+            while not window.results and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(SubtitleCleanupDialog, "exec", review):
+            self.assertFalse(dialog.fixSubtitles([str(self.folder / "missing.srt")], ["ocr"]))
+            self.assertTrue(dialog.fixSubtitles([str(subtitle)], ["ocr", "nope"]))
+            self.wait_for_worker()
+        self.assertEqual(opened, [([(subtitle, "en")], {"ocr"})])
+        self.assertEqual(subtitle.read_bytes(), b"1\r\n00:00:01,000 --> 00:00:02,000\r\nIt's late.\r\n")
+        self.assertEqual(self.window.history.batches()[-1]["description"], "Cleaned up 1 subtitle file")
+
     def test_the_correction_window_keeps_line_breaks_and_can_be_cancelled(self):
         from mediaflo.cleanup_dialog import CorrectionDialog
         window = CorrectionDialog(3, "lt's late", "It's late,\nisn't it?", self.window)

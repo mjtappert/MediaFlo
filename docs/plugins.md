@@ -44,6 +44,7 @@ Manifest fields:
 | `updates` | No | Public GitHub repository (`owner/name`) for update checks. |
 | `destination` | No | Python adapter file that receives verified transcodes when selected in **Settings → Saving files**. |
 | `upload` | No | Python adapter file that uploads the files Apply and Automation write, such as to a server. MediaFlo 1.13.4 or later. |
+| `worker` | No | Python adapter file whose `action()`, `query()`, and `resume()` do the plugin's own work, such as reading or converting files, without making it an upload target. A plugin names `upload` or `worker`, not both. MediaFlo 1.15.0 or later. See [Worker adapters](#worker-adapters). |
 | `metadata` | No | Python adapter file that supplies titles, details, and artwork as a metadata source beside TMDB, TheTVDB, and TVmaze. MediaFlo 1.14.0 or later. See [Metadata sources](#metadata-sources). |
 | `menu` | No | Up to four extra entries for the plugin's header button, each `{"id", "text", "icon", "when"}`. `id` is lowercase letters, digits, and dashes; `text` is up to 40 characters; `icon` is an optional shared icon name; `when` is `""` (always) or `"uploadReady"` (while the plugin is the chosen upload target and its `target()` is ready). When an entry shows, the button gets a ▾ and opens a menu with **Open** and the entries. Choosing one opens the plugin's window and sets `transcoder.state.menuRequest` to `{id, serial}`; `serial` grows with each choice. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
@@ -491,6 +492,45 @@ target, and `state.secretsAvailable` whether a keyring is available.
 secrets out of the plugin's settings, and `transcoder.chooseFile(title,
 start)` asks for a file such as an SSH key. Never put secrets in options,
 status text, or logs.
+
+## Worker adapters
+
+A plugin that works on files itself, rather than sending them somewhere, names a
+Python file in the manifest's `worker` field (MediaFlo 1.15.0 or later):
+
+```python
+def action(name, options, host):         # optional, worker thread
+    host.report("Reading subtitles", 0.4)
+    return "Done"
+def query(name, options, host):          # optional, main thread, quick
+    return "{}"
+def resume(options, host):               # optional, once at start, off the main thread
+    ...
+```
+
+These work exactly like the upload adapter's functions of the same names, with
+the same `host`, but the plugin never appears under **Move to** or in
+**Settings → Saving files**. QML calls `transcoder.runAction(name, options)`
+and reads the result from `transcoder.state.uploadAction` (`{name, running,
+ok, text, progress}`, where `progress` is the last fraction passed to
+`host.report`, or -1); `transcoder.queryAction(name, options)` answers at once
+and `transcoder.cancelAction()` sets `host.cancelled`. One action runs at a
+time; `runAction` returns false while another is running.
+`transcoder.state.canRunActions` is true when the plugin has a worker or an
+upload adapter. Check `typeof transcoder.runAction === "function"` or set
+`"mediaflo": "1.15.0"` in the manifest.
+
+### Reviewing subtitles a plugin made
+
+A plugin that writes SRT subtitles, such as by reading picture subtitles, can
+hand them to MediaFlo's **Clean up subtitles** window instead of building its
+own review: `transcoder.fixSubtitles(paths, fixes)` opens it on those `.srt`
+files with the named fixes ticked (`"ocr"`, `"spelling"`, `"spaces"`,
+`"extra_spaces"`, `"line_breaks"`, `"empty"`, and the others it lists), or with
+the user's usual fixes when `fixes` is empty. The user sees each change, can
+correct lines, and applies; the changes go into MediaFlo's history with Undo. It
+returns false when no file exists, MediaFlo is busy, or the user cancels.
+MediaFlo 1.15.0 or later; check `typeof transcoder.fixSubtitles === "function"`.
 
 ## Metadata sources
 

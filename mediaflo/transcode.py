@@ -1232,7 +1232,8 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        secretsAvailable=(plugin.upload is not None or plugin.metadata is not None) and keystore.secrets_available(),
                        canSupplyMetadata=plugin.metadata is not None,
                        **metadata_state(plugin, settings),
-                       uploadAction={"name": "", "running": False, "ok": True, "text": ""},
+                       uploadAction={"name": "", "running": False, "ok": True, "text": "", "progress": -1},
+                       canRunActions=plugin_upload.action_path(plugin) is not None,
                        canReportActivity=True, pluginActivity="", activityProgress=-1, menuRequest={"id": "", "serial": 0},
                        watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state())
@@ -1401,7 +1402,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         if self.destination_worker is not None:
             work.append(tr("sending an encode to {v0}").format(v0=self.state.get("destinationName") or tr("its destination")))
         if self.upload_worker is not None and not self.state.get("pluginActivity"):
-            work.append(tr("talking to its server"))
+            work.append(tr("talking to its server") if self.plugin.upload is not None else tr("working"))
         if self.state.get("pluginActivity"):
             work.append(self.state["pluginActivity"])
         if not work and self.state.get("busy"):
@@ -1594,22 +1595,22 @@ class TranscoderDialog(WindowSizes, QuickDialog):
 
     @Slot(str, "QVariantMap", result=bool)
     def runUploadAction(self, name, options):
-        """Run the upload adapter's action(name, options, host), such as testing a connection, on a worker thread.
-        Its result appears in state.uploadAction."""
-        if self.plugin.upload is None or self.upload_worker is not None:
+        """Run the upload adapter's or worker's action(name, options, host), such as testing a connection, on a worker
+        thread. Its result appears in state.uploadAction."""
+        if plugin_upload.action_path(self.plugin) is None or self.upload_worker is not None:
             return False
         try:
-            module = plugin_upload.load_upload(self.plugin)
+            module = plugin_upload.load_actions(self.plugin)
             if not callable(getattr(module, "action", None)):
                 raise ValueError(tr("{v0} has no actions.").format(v0=self.plugin.name))
         except ValueError as error:
-            self.set_state(uploadAction={"name": name, "running": False, "ok": False, "text": str(error)})
+            self.set_state(uploadAction={"name": name, "running": False, "ok": False, "text": str(error), "progress": -1})
             return False
         self.upload_prompts = plugin_upload.Prompts(self)
         cancelled = threading.Event()
 
-        def report(status, _fraction, _speed):
-            self.upload_worker.signals.detail.emit({"status": status})
+        def report(status, fraction, _speed):
+            self.upload_worker.signals.detail.emit({"status": status, "progress": -1 if fraction is None else fraction})
 
         host = plugin_upload.UploadHost(self.plugin, report, cancelled, self.upload_prompts, background=True)
         options = dict(options)
@@ -1620,20 +1621,25 @@ class TranscoderDialog(WindowSizes, QuickDialog):
 
         worker = self.upload_worker = Worker(run)
         worker.control.cancel_event = cancelled
-        worker.signals.detail.connect(lambda detail: self.set_state(
-            uploadAction={"name": name, "running": True, "ok": True, "text": detail.get("status", "")}))
+        worker.signals.detail.connect(lambda detail: self.set_state(uploadAction={
+            "name": name, "running": True, "ok": True, "text": detail.get("status", ""), "progress": detail.get("progress", -1)}))
         worker.signals.finished.connect(lambda text: self._upload_action_done(name, True, text))
         worker.signals.failed.connect(lambda text: self._upload_action_done(name, False, text))
-        self.set_state(uploadAction={"name": name, "running": True, "ok": True, "text": ""})
+        self.set_state(uploadAction={"name": name, "running": True, "ok": True, "text": "", "progress": -1})
         worker.start()
         return True
 
+    @Slot(str, "QVariantMap", result=bool)
+    def runAction(self, name, options):
+        """runUploadAction() under the name a worker plugin, which uploads nothing, would look for."""
+        return self.runUploadAction(name, options)
+
     @Slot(str, "QVariantMap", result=str)
     def queryUpload(self, name, options):
-        """The answer of the upload adapter's query(name, options, host), run at once on this thread, for what must be
-        quick, such as the state of transfers the plugin runs in the background or pausing one. "" when it has no
-        query() or it fails."""
-        if self.plugin.upload is None:
+        """The answer of the upload adapter's or worker's query(name, options, host), run at once on this thread, for
+        what must be quick, such as the state of transfers the plugin runs in the background or pausing one. "" when it
+        has no query() or it fails."""
+        if plugin_upload.action_path(self.plugin) is None:
             return ""
         try:
             query = getattr(plugin_upload.cached_upload(self.plugin), "query", None)
@@ -1644,6 +1650,25 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             self.set_state(status=tr("{v0}: {v1}").format(v0=self.plugin.name, v1=error), statusLevel="error")
             return ""
         return "" if result is None else str(result)
+
+    @Slot(str, "QVariantMap", result=str)
+    def queryAction(self, name, options):
+        return self.queryUpload(name, options)
+
+    @Slot("QVariantList", "QVariantList", result=bool)
+    def fixSubtitles(self, paths, fixes):
+        """Open MediaFlo's Clean up subtitles window on the SRT files in `paths`, with the fixes named in `fixes` (keys
+        such as "ocr" and "spelling") ticked, or the user's usual ones when none are. The changes kept are written with
+        Undo, as from the main window. False when there is nothing to open, MediaFlo is busy, or it was cancelled."""
+        from .subtitle_cleanup import FIXES, name_language
+
+        owner = self.owner
+        files = [Path(str(path)) for path in paths or []]
+        files = [(path, name_language(path)) for path in files if path.suffix.lower() == ".srt" and path.is_file()]
+        if not files or not hasattr(owner, "clean_up_subtitles"):
+            return False
+        chosen = {str(key) for key in fixes or [] if str(key) in FIXES} or set(appsettings.cleanup_fixes(self.settings))
+        return bool(owner.clean_up_subtitles(chosen, files=files))
 
     @Slot(str, "QVariantMap", result=str)
     def queryMetadata(self, name, options):
@@ -1678,9 +1703,13 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         if self.upload_worker is not None:
             self.upload_worker.cancel()
 
+    @Slot()
+    def cancelAction(self):
+        self.cancelUploadAction()
+
     def _upload_action_done(self, name, ok, text):
         self.upload_worker = None
-        self.set_state(uploadAction={"name": name, "running": False, "ok": ok, "text": text})
+        self.set_state(uploadAction={"name": name, "running": False, "ok": ok, "text": text, "progress": -1})
 
     @Slot("QVariantMap", result=bool)
     def savePluginSettings(self, options):

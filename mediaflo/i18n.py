@@ -2417,6 +2417,8 @@ FRENCH.update({
     "Turn on at least one metadata source, or install a plugin that supplies one.": "Activez au moins une source de métadonnées, ou installez un module qui en fournit une.",
     "Use {v0}": "Utiliser {v0}",
     "When off, it is never searched and is left out of Match all and the Match window.": "Désactivée, elle n’est jamais interrogée et n’apparaît ni dans Tout associer ni dans la fenêtre d’association.",
+    "The plugin worker must name a Python file inside the plugin folder.": "Le processus de travail du module doit désigner un fichier Python dans le dossier du module.",
+    "A plugin can name an upload adapter or a worker, not both.": "Un module peut désigner un adaptateur d’envoi ou un processus de travail, mais pas les deux.",
     "A plugin that supplies metadata cannot use the ID of a built-in source: tmdb, tvdb, or tvmaze.": "Un module qui fournit des métadonnées ne peut pas utiliser l’identifiant d’une source intégrée : tmdb, tvdb ou tvmaze.",
     "All sources with a key are searched, plus TVmaze and sources from plugins. The preferred one is listed first and wins ties.": "Toutes les sources dotées d’une clé sont interrogées, ainsi que TVmaze et les sources des modules. La source préférée est listée en premier et l’emporte en cas d’égalité.",
     "Could not load the metadata adapter for {v0}.": "Impossible de charger l’adaptateur de métadonnées de {v0}.",
