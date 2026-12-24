@@ -57,6 +57,13 @@ Installed plugins can be updated, have their update repository changed, and be
 removed there. A plugin's logo is optional; without one, the installed list
 shows its name and version.
 
+When an update installs while the plugin's window is open, MediaFlo reloads the
+window from the new version without a restart. It waits while the plugin is
+working, has files queued, or reports background activity, and reloads once it
+is idle. A reload makes a new QML window and loads the adapter again, so keep
+anything that must survive it in saved settings or in the host's memory rather
+than in QML properties; `host.memory` is kept.
+
 ## The QML window
 
 MediaFlo loads the manifest's `entry` as a QML component. The host supplies

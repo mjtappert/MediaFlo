@@ -108,6 +108,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.shown_once = False
         self.settings = QSettings()
         self.plugin_dialogs = {}
+        self.settings_dialog = None
+        self.pending_plugin_reloads = set()
+        self.plugin_reloads = {}
         self.load_configured_plugin()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
         self.theme = ThemeController.shared(QApplication.instance(), self.settings)
@@ -544,9 +547,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QMessageBox.warning(None, tr("Plugin update failed"), tr("The plugin could not be updated: {v0}").format(v0=problem))
             return
         message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
-        if plugin.entry.parent in self.plugin_dialogs:
-            message += " " + tr("Close and reopen {v0} to use it.").format(v0=plugin.name)
-        self.statusBar().showMessage(message, 20_000)
+        note = self.plugin_reload_note(plugin)
+        self.statusBar().showMessage(f"{message} {note}" if note else message, 20_000)
+        if self.settings_dialog is not None:
+            # An update offered by a check from Settings → About still shows on the Plugins page.
+            self.settings_dialog.refresh_installed_plugins()
 
     def offer_update(self, latest):
         box = QMessageBox()
@@ -927,10 +932,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def configure(self, _checked=False, page=""):
         previous_theme = self.theme.mode
         dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
+        self.settings_dialog = dialog
         try:
             self._configure_dialog(dialog, page, previous_theme)
             requested = dialog.open_plugin_after
         finally:
+            self.settings_dialog = None
             dialog.deleteLater()
         if requested is not None:
             entry = next((plugin for plugin in self.plugins if plugin.identifier == requested.identifier), None)
@@ -1090,6 +1097,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.settings.setValue(update_key(plugin.identifier), repository)
             self.settings.setValue("plugins/enabled", True)
             self.load_configured_plugin()
+            self.plugin_reloads[plugin.entry.parent] = self.reload_updated_plugin(plugin.entry.parent)
             self.shell.bridge.schedule()
             done(plugin, "")
 
@@ -1351,6 +1359,60 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
         return dialog
 
+    def plugin_window_busy(self, dialog):
+        """Whether reloading the plugin's window now would lose something: work running, files queued, or work its
+        adapter is doing in the background."""
+        return bool(dialog.state.get("busy") or dialog.state.get("inputs") or dialog.work_in_progress()
+                    or dialog.plugin.identifier in plugin_upload.background_activity())
+
+    def reload_updated_plugin(self, folder):
+        """Swap the open window of a plugin that was just updated for one made from the new version, so the update is
+        used without restarting MediaFlo. An idle window is swapped at once and stays shown or hidden as it was; one
+        that is busy is swapped once its work and queue are done. Returns "reloaded", "waiting", "failed", or "" when
+        the plugin's window is not open."""
+        dialog = self.plugin_dialogs.get(folder)
+        if dialog is None:
+            self.pending_plugin_reloads.discard(folder)
+            return ""
+        if self.plugin_window_busy(dialog):
+            self.pending_plugin_reloads.add(folder)
+            return "waiting"
+        self.pending_plugin_reloads.discard(folder)
+        shown = dialog.isVisible()
+        dialog.close_for_shutdown()
+        if self.plugin_dialogs.get(folder) is dialog:
+            self.plugin_closed(folder)
+        try:
+            dialog = self.plugin_window(folder)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.statusBar().showMessage(tr("Could not reopen the updated plugin: {v0}").format(v0=error), 20_000)
+            return "failed"
+        if shown:
+            dialog.show()
+        return "reloaded"
+
+    def plugin_reload_note(self, plugin):
+        """What happened to the plugin's open window after its update installed, to add to the "is installed" message."""
+        result = self.plugin_reloads.get(plugin.entry.parent, "")
+        if result == "reloaded":
+            return tr("Its open window now uses the new version.")
+        if result == "waiting":
+            return tr("{v0} switches to the new version once its current work and queue are done, or when MediaFlo "
+                      "restarts.").format(v0=plugin.name)
+        if result == "failed":
+            return tr("Restart MediaFlo to use it.")
+        return ""
+
+    def finish_plugin_reloads(self):
+        for folder in list(self.pending_plugin_reloads):
+            dialog = self.plugin_dialogs.get(folder)
+            if dialog is None:
+                self.pending_plugin_reloads.discard(folder)
+            elif not self.plugin_window_busy(dialog):
+                name = dialog.plugin.name
+                if self.reload_updated_plugin(folder) == "reloaded":
+                    self.statusBar().showMessage(tr("{v0} now uses its new version.").format(v0=name), 20_000)
+
     def check_plugin_watches(self):
         """Hand each plugin the videos that have finished arriving in the folder it watches, opening its window
         hidden when it is closed. Runs with each Automation look."""
@@ -1394,6 +1456,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if self.plugin_flyout.isVisible():
             self.plugin_flyout.refresh()
         self.shell.bridge.schedule()
+        if self.pending_plugin_reloads:
+            # Not while the plugin's own signal that called this is still running.
+            QTimer.singleShot(0, self, self.finish_plugin_reloads)
 
     def notify_plugin(self, title, message, sound=False):
         if sound:

@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtTest import QTest
 
 from mediaflo import __version__
 from mediaflo.dialogs import SettingsDialog
@@ -433,6 +434,47 @@ class PromptRuleTests(unittest.TestCase):
             dialog.deleteLater()
             QApplication.processEvents()
 
+    def test_open_settings_shows_the_new_version_when_an_update_from_the_about_check_installs(self):
+        import json
+        self.window.settings.setValue("plugins/enabled", True)
+        self.window.settings.setValue("plugins/folder", "")
+        plugin_folder = self.window.installed_plugins_root() / "example"
+        self.addCleanup(shutil.rmtree, plugin_folder, True)
+        plugin_folder.mkdir(parents=True)
+        (plugin_folder / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+
+        def manifest(version):
+            (plugin_folder / "plugin.json").write_text(json.dumps({
+                "api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "version": version,
+                "updates": "someone/example"}), encoding="utf-8")
+
+        manifest("0.1.0")
+        self.window.load_configured_plugin()
+        found = [{"id": "example", "name": "Example", "current": "0.1.0", "version": "0.1.1", "page": "",
+                  "repository": "someone/example", "folder": str(plugin_folder)}]
+
+        def install(_repository, done):
+            manifest("0.1.1")
+            self.window.load_configured_plugin()
+            done(load_plugin(plugin_folder), "")
+
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        self.window.settings_dialog = dialog
+        try:
+            with patch.object(QMessageBox, "exec", lambda box: 0), \
+                 patch.object(QMessageBox, "clickedButton",
+                              lambda box: next(button for button in box.buttons() if button.text() == "Install update")), \
+                 patch.object(self.window, "install_plugin_release", side_effect=install):
+                self.window.offer_plugin_updates(found)
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
+            card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
+            self.assertIn("Example 0.1.1", [row["label"] for row in card["rows"]])
+        finally:
+            self.window.settings_dialog = None
+            dialog.close()
+            dialog.deleteLater()
+            QApplication.processEvents()
+
     def test_installed_plugin_without_a_logo_shows_its_icon(self):
         import json
         plugin_folder = self.window.installed_plugins_root() / "plain"
@@ -504,6 +546,48 @@ class PromptRuleTests(unittest.TestCase):
             self.assertFalse(settings.contains(update_key("example")))
             self.assertTrue(settings.contains("plugins/example/transcode_presets"))
             self.assertTrue(settings.value("plugins/enabled", type=bool))
+
+    def test_an_updated_plugin_reloads_its_open_window_once_its_queue_is_empty(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = Path(folder) / "example"
+            plugin.mkdir()
+
+            def version(number):
+                (plugin / "Example.qml").write_text(f'import QtQuick\nItem {{ objectName: "example{number}" }}', encoding="utf-8")
+                (plugin / "plugin.json").write_text(json.dumps({"api": 1, "id": "example", "name": "Example",
+                                                                "entry": "Example.qml", "version": number}), encoding="utf-8")
+
+            version("1")
+            self.window.settings.setValue("plugins/enabled", True)
+            self.window.settings.setValue("plugins/folder", str(plugin))
+            self.window.load_configured_plugin()
+            plugin = self.window.plugins[0].entry.parent
+            old = self.window.plugin_window(plugin)
+            old.state["inputs"] = ["/videos/Heat (1995).mkv"]
+            installed = []
+            self.window.run_plugin_install(lambda: version("2") or load_plugin(plugin), "",
+                                           lambda loaded, problem: installed.append(self.window.plugin_reload_note(loaded)))
+            for _ in range(500):
+                if installed:
+                    break
+                QTest.qWait(10)
+            self.assertIn("once its current work and queue are done", installed[0])
+            self.assertIs(self.window.plugin_dialogs[plugin], old)
+
+            old.state["inputs"] = []
+            self.window.sync_plugin_activity()
+            QApplication.processEvents()
+            new = self.window.plugin_dialogs[plugin]
+            self.assertIsNot(new, old)
+            self.assertEqual(new.plugin.version, "2")
+            self.assertEqual(self.window.pending_plugin_reloads, set())
+            self.assertEqual(self.window.statusBar().currentMessage(), "Example now uses its new version.")
+
+            version("3")
+            self.assertEqual(self.window.reload_updated_plugin(plugin), "reloaded")
+            self.assertEqual(self.window.plugin_dialogs[plugin].plugin.version, "3")
+            self.window.plugin_dialogs[plugin].close_for_shutdown()
 
 
 if __name__ == "__main__":

@@ -2377,8 +2377,10 @@ class SettingsDialog(QDialog):
             # A plugin with the same ID in the chosen plugin folder comes first.
             message = tr("Installed {v0} {v1}, but the copy in your plugin folder ({v2}) is used instead. Clear the plugin "
                          "folder above to use the installed one.").format(v0=plugin.name, v1=plugin.version, v2=loaded.entry.parent)
-        elif plugin.entry.parent in getattr(self.owner, "plugin_dialogs", {}):
-            message += " " + tr("Close and reopen {v0} to use it.").format(v0=plugin.name)
+        elif hasattr(self.owner, "plugin_reload_note"):
+            note = self.owner.plugin_reload_note(plugin)
+            if note:
+                message += " " + note
         self.plugin_install_status.setText(message)
 
     def remove_plugin(self, plugin):
@@ -2439,7 +2441,9 @@ class SettingsDialog(QDialog):
             self.plugin_check_status.setText(tr("The plugin could not be updated: {v0}").format(v0=problem))
             return
         self.refresh_installed_plugins()
-        self.plugin_check_status.setText(tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version))
+        message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
+        note = self.owner.plugin_reload_note(plugin) if hasattr(self.owner, "plugin_reload_note") else ""
+        self.plugin_check_status.setText(f"{message} {note}" if note else message)
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())

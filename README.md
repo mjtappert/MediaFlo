@@ -59,7 +59,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 [![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins listing AnimeMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
-- **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open, close and reopen it to use the new version.
+- **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open and idle, its window reloads with the new version right away; if it is working or has files queued, it switches once that work and its queue are done.
 - **Repositories:** A plugin names its update repository in its manifest. You can set or change it in the plugin's field and click **Save**. Private repositories can't be checked, so MediaFlo skips them.
 - **Remove:** **Remove** deletes the plugin's files after you confirm. If the plugin folder is a Git repository, MediaFlo warns that unpushed work will be lost.
 
