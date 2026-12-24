@@ -291,6 +291,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         # Every dialog opened while this window is up stays over it.
         pickers.keep_dialogs_over_window()
 
+    def toast(self, text, level="good", milliseconds=6000):
+        """Shows the outcome of something done, such as files added or applied, in a note that floats over the bottom
+        of the window and fades away, rather than in the status line. `level` is good, warning, bad, or info."""
+        self.shell.bridge.show_toast(text, level, milliseconds)
+
     def shell_state(self):
         """What Main.qml shows, from the window's controls: see shell.ShellBridge."""
         def button(key, control):
@@ -572,7 +577,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.show_plugin_update(plugin.identifier)
         message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
         note = self.plugin_reload_note(plugin)
-        self.statusBar().showMessage(f"{message} {note}" if note else message, 20_000)
+        self.toast(f"{message} {note}" if note else message)
         if self.settings_dialog is not None:
             # An update offered by a check from Settings → About still shows on the Plugins page.
             self.settings_dialog.refresh_installed_plugins()
@@ -765,7 +770,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def pause_automation(self, paused):
         self.automation_paused = paused
         self.schedule_automation()
-        self.statusBar().showMessage(tr("Automation is paused.") if paused else tr("Automation is on again."), 8000)
+        self.toast(tr("Automation is paused.") if paused else tr("Automation is on again."), "info")
 
     def quit_from_tray(self):
         """Quit for real, asking about unwritten changes as closing the window otherwise would."""
@@ -823,7 +828,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.automation_worker = None
         if look is not None:
             self.automation_log.finish(look, result)
-        self.statusBar().showMessage(result.summary(), 20_000)
+        self.toast(result.summary())
         hidden = self.tray is not None and not self.isVisible()
         if hidden and (result.applied or result.left or result.failed or result.problem or manual):
             self.tray.notify(result.summary())
@@ -837,7 +842,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.automation_log.fail(look, message)
         if self.tray is not None and not self.isVisible():
             self.tray.notify(tr("Automation stopped: {v0}").format(v0=message))
-        self.statusBar().showMessage(tr("Automation stopped: {v0}").format(v0=message), 20_000)
+        self.toast(tr("Automation stopped: {v0}").format(v0=message), "bad", 10_000)
 
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
@@ -974,7 +979,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             try:
                 self.plugins = configured_plugins(self.settings, self.installed_plugins_root())
             except (OSError, ValueError, RuntimeError) as error:
-                self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0=error), 20_000)
+                self.toast(tr("Could not load plugin: {v0}").format(v0=error), "bad", 10_000)
         self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
         if getattr(self, "automate", False):
@@ -997,7 +1002,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         """Offer the metadata sources plugins supply, with the options each plugin last saved."""
         errors = plugin_metadata.sync(self.settings, self.plugins)
         if errors:
-            self.statusBar().showMessage(tr("Could not load plugin: {v0}").format(v0="; ".join(errors.values())), 20_000)
+            self.toast(tr("Could not load plugin: {v0}").format(v0="; ".join(errors.values())), "bad", 10_000)
 
     def resume_plugin_uploads(self):
         plugins, prompts = list(self.plugins), plugin_upload.Prompts(dialog_parent(self))
@@ -1416,7 +1421,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         try:
             dialog = self.plugin_window(folder)
         except (OSError, ValueError, RuntimeError) as error:
-            self.statusBar().showMessage(tr("Could not reopen the updated plugin: {v0}").format(v0=error), 20_000)
+            self.toast(tr("Could not reopen the updated plugin: {v0}").format(v0=error), "bad", 10_000)
             return "failed"
         if shown:
             dialog.show()
@@ -1442,7 +1447,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             elif not self.plugin_window_busy(dialog):
                 name = dialog.plugin.name
                 if self.reload_updated_plugin(folder) == "reloaded":
-                    self.statusBar().showMessage(tr("{v0} now uses its new version.").format(v0=name), 20_000)
+                    self.toast(tr("{v0} now uses its new version.").format(v0=name))
 
     def check_plugin_watches(self):
         """Hand each plugin the videos that have finished arriving in the folder it watches, opening its window
@@ -1463,7 +1468,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             try:
                 dialog = self.plugin_window(plugin.entry.parent)
             except (OSError, ValueError, RuntimeError) as error:
-                self.statusBar().showMessage(tr("Could not open plugin: {v0}").format(v0=error), 20_000)
+                self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
                 continue
             if not dialog.receive_watched([entry for entry, _ in found], watch["minMinutes"] * 60):
                 continue
@@ -1478,7 +1483,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             try:
                 memory.save()
             except OSError as error:
-                self.statusBar().showMessage(tr("Could not save what plugin watch folders handed over: {v0}").format(v0=error), 20_000)
+                self.toast(tr("Could not save what plugin watch folders handed over: {v0}").format(v0=error), "bad", 10_000)
 
     def sync_plugin_activity(self):
         self.update_taskbar_progress()
@@ -1504,7 +1509,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.plugin_notification_icon.showMessage(title, message, self.windowIcon(), 10_000)
             self.plugin_notification_timer.start(11_000)
         else:
-            self.statusBar().showMessage(f"{title}: {message}", 10_000)
+            self.toast(f"{title}: {message}", "info")
         return True
 
     def hide_plugin_notification_icon(self):
@@ -1815,14 +1820,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QMessageBox.warning(None, tr("Could not read some files"), "\n".join(errors))
         folders = [Path(path).name for path in paths if Path(path).is_dir()]
         if not found and folders and startup:
-            self.statusBar().showMessage(tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]), 8000)
+            self.toast(tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]), "warning")
             return
         if not found and folders:
             QMessageBox.information(None, tr("No videos found"), tr("No videos, subtitles, or episode thumbnails were found in {v0} or its subfolders.").format(v0=folders[0]))
         if self.last_cancelled:
-            self.statusBar().showMessage(plural(len(added), "Scan cancelled. Added {v0} file.", "Scan cancelled. Added {v0} files.").format(v0=len(added)), 8000)
+            self.toast(plural(len(added), "Scan cancelled. Added {v0} file.", "Scan cancelled. Added {v0} files.").format(v0=len(added)), "warning")
         else:
-            self.statusBar().showMessage(plural(len(added), "Added {v0} file.", "Added {v0} files.").format(v0=len(added)), 8000)
+            self.toast(plural(len(added), "Added {v0} file.", "Added {v0} files.").format(v0=len(added)))
 
     def plugin_badges(self):
         """{path key: (badge, colour, plugin name)} for the files in the list that a plugin with a badge made."""
@@ -2219,7 +2224,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 item.locks.discard(name)
         self.refresh()
         self.load_current()
-        self.statusBar().showMessage(plural(len(items), "Updated fields in {v0} file.", "Updated fields in {v0} files.").format(v0=len(items)), 8000)
+        self.toast(plural(len(items), "Updated fields in {v0} file.", "Updated fields in {v0} files.").format(v0=len(items)))
 
     @staticmethod
     def tag_number(item, name, fallback):
@@ -2510,7 +2515,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.refresh()
         self.update_lock_state()
         if waiting:
-            self.statusBar().showMessage(tr("Added “{v0}” to the write queue.").format(v0=description), 8000)
+            self.toast(tr("Added “{v0}” to the write queue.").format(v0=description))
 
     def finish_job(self, items):
         """After a write: keep any edits in progress, show what changed, and reload the file being reviewed only if the
@@ -2682,7 +2687,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if missing:
             message += " " + plural(len(missing), "{v0} file was moved or deleted and was left out.", "{v0} files were moved or deleted and were left out.").format(v0=len(missing))
         if restored or missing:
-            self.statusBar().showMessage(message, 10000)
+            self.toast(message, "info")
         self.scan_startup_folder()
 
     def scan_startup_folder(self):
@@ -2691,7 +2696,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if not folder:
             return
         if not Path(folder).is_dir():
-            self.statusBar().showMessage(tr("{v0} could not be found, so it was not scanned.").format(v0=folder), 10000)
+            self.toast(tr("{v0} could not be found, so it was not scanned.").format(v0=folder), "warning")
             return
         self.add_paths([folder], startup=True)
 

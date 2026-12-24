@@ -223,13 +223,13 @@ class PromptRuleTests(unittest.TestCase):
             self.window = MainWindow()
         self.addCleanup(self.close_window)
 
-    def test_plugin_notifications_fall_back_to_the_status_line_and_beep(self):
+    def test_plugin_notifications_fall_back_to_a_note_and_beep(self):
         with patch("mediaflo.ui.tray.available", return_value=False), \
              patch("mediaflo.ui.QSystemTrayIcon.supportsMessages", return_value=False), \
              patch("mediaflo.ui.QApplication.beep") as beep:
             self.assertTrue(self.window.notify_plugin("Task complete", "The transfer finished.", True))
         beep.assert_called_once_with()
-        self.assertEqual(self.window.statusBar().currentMessage(), "Task complete: The transfer finished.")
+        self.assertEqual(self.window.shell.bridge.toast["text"], "Task complete: The transfer finished.")
 
     def test_a_plugin_is_offered_only_an_update_newer_than_the_installed_version(self):
         self.window.remember_plugin_updates([{"id": "example", "version": "1.3.0"}])
@@ -589,7 +589,7 @@ class PromptRuleTests(unittest.TestCase):
             self.assertIsNot(new, old)
             self.assertEqual(new.plugin.version, "2")
             self.assertEqual(self.window.pending_plugin_reloads, set())
-            self.assertEqual(self.window.statusBar().currentMessage(), "Example now uses its new version.")
+            self.assertEqual(self.window.shell.bridge.toast["text"], "Example now uses its new version.")
 
             version("3")
             self.assertEqual(self.window.reload_updated_plugin(plugin), "reloaded")

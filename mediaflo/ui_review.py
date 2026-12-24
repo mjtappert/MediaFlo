@@ -1181,7 +1181,7 @@ class ReviewTabs:
 
     def report_artwork_batch(self, count):
         if count > 1:
-            self.statusBar().showMessage(plural(count, "Changed the artwork of {v0} file.", "Changed the artwork of {v0} files.").format(v0=count), 6000)
+            self.toast(plural(count, "Changed the artwork of {v0} file.", "Changed the artwork of {v0} files.").format(v0=count))
 
     def update_artwork_scope(self):
         selected = len(self.target_items())
@@ -1355,7 +1355,7 @@ class ReviewTabs:
         if problems:
             ResultsDialog("Grab frames", summary, problems, self).exec()
         else:
-            self.statusBar().showMessage(summary, 8000)
+            self.toast(summary)
 
     def build_match_page(self):
         self.match_banner = Label(role="banner")
@@ -1672,7 +1672,7 @@ class ReviewTabs:
         else:
             self.refresh()
             self.refresh_subtitles()
-        self.statusBar().showMessage(tr("Moved {v0} to the trash.").format(v0=entry.path.name), 10000)
+        self.toast(tr("Moved {v0} to the trash.").format(v0=entry.path.name))
 
     @staticmethod
     def set_subtitle_override(item, entry, changes):
@@ -2006,4 +2006,4 @@ class ReviewTabs:
         if len(rows) > 1 or done != len(rows):
             self.show_results(title, summary, rows)
         else:
-            self.statusBar().showMessage(summary, 8000)
+            self.toast(summary)

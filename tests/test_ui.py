@@ -2133,7 +2133,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.window.review_bridge.trashSubtitle(0)
         self.assertFalse(subtitle.exists())
         self.assertEqual(self.window.subtitle_list.cards, [])
-        self.assertIn("Moved Movie.en.srt to the trash", self.window.statusBar().currentMessage())
+        self.assertIn("Moved Movie.en.srt to the trash", self.window.shell.bridge.toast["text"])
 
     def test_subtitle_trash_failure_keeps_the_card_and_reports_the_error(self):
         video = self.folder / "Movie.mp4"
@@ -2207,7 +2207,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual((item.values.get("series"), item.values.get("genre")), ("Show", "Drama"))
             self.assertNotIn("genre", item.locks)
         self.assertNotIn("series", self.window.items[rows["Other.mp4"]].values)
-        self.assertIn("Updated fields in 2 files", self.window.statusBar().currentMessage())
+        self.assertIn("Updated fields in 2 files", self.window.shell.bridge.toast["text"])
 
     def test_renumber_episodes_numbers_the_selected_tags_in_list_order_and_keeps_the_match(self):
         videos = [self.folder / "Show - S02E07.mp4", self.folder / "Show - S02E03.mp4", self.folder / "Other.mp4"]
@@ -2778,7 +2778,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(self.window.collection_button.text(), "Into Additional ▾")
         self.assertEqual([item.collection for item in self.window.items], ["Additional", "Additional"])
         self.assertTrue(self.window.table.item(0, 2).data(DETAIL_ROLE).startswith("Additional · "))
-        self.assertIn("Put 2 files in Additional", self.window.statusBar().currentMessage())
+        self.assertIn("Put 2 files in Additional", self.window.shell.bridge.toast["text"])
         self.window.table.selectRow(0)
         self.window.fill_collection_menu(menu)
         self.assertTrue(next(action for action in menu.actions() if action.text() == "Additional").isChecked())
@@ -2860,7 +2860,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.wait_for_worker()
         self.assertEqual((firefly[0].episode_order, firefly[0].values["title"]), ("2", "Streaming premiere 1"))
         self.assertEqual(appsettings.episode_orders(self.window.settings)["tvmaze-180"], ("2", "Streaming premiere"))
-        self.assertIn("now uses Streaming premiere", self.window.statusBar().currentMessage())
+        self.assertIn("now uses Streaming premiere", self.window.shell.bridge.toast["text"])
 
     def test_files_can_be_renumbered_into_another_episode_order(self):
         serenity = self.tv_episode("Firefly", 11)
@@ -2893,7 +2893,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.wait_for_worker()
         self.assertEqual((serenity.season, serenity.episode, serenity.episode_order), (1, 1, "1"))
         self.assertEqual(serenity.filename, "Firefly - S01E01 - Serenity.mp4")
-        self.assertIn("renumbered into DVD order", self.window.statusBar().currentMessage())
+        self.assertIn("renumbered into DVD order", self.window.shell.bridge.toast["text"])
 
     def test_the_match_window_starts_each_show_from_the_kind_and_keeps_a_shows_own_pick(self):
         episode = self.tv_episode("Firefly", 1)
@@ -3193,7 +3193,7 @@ class BatchWorkflowTests(unittest.TestCase):
         for item in self.window.items:
             self.assertEqual((item.custom_artwork, item.artwork_choice), (b"\x89PNG frame", "custom"))
             self.assertEqual(item.custom_artwork_source, "Frame at 00:59")
-        self.assertIn("Took frames from 2 files", self.window.statusBar().currentMessage())
+        self.assertIn("Took frames from 2 files", self.window.shell.bridge.toast["text"])
 
     def test_save_location_settings_validate_and_persist(self):
         self.window.settings.setValue("output/organize_tv", True)
@@ -3986,7 +3986,7 @@ class BatchWorkflowTests(unittest.TestCase):
                          ["First (2020)[H265][HDR10].mp4", "Second (2020)[H265][HDR10].mp4", "Third (2020).mp4"])
         self.assertEqual(self.window.filename.text(), "First (2020)[H265][HDR10].mp4")
         self.assertEqual(self.window.table.item(1, 2).text(), "Second (2020)[H265][HDR10].mp4")
-        self.assertIn("Added [H265] to 2 files.", self.window.statusBar().currentMessage())
+        self.assertIn("Added [H265] to 2 files.", self.window.shell.bridge.toast["text"])
         self.assertTrue(self.label_actions()["[H265]"].isChecked())
         self.window.table.selectRow(2)
         self.assertFalse(self.label_actions()["[H265]"].isChecked())
@@ -4005,7 +4005,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.label_actions("1080p")["1080p"].trigger()
         self.assertEqual((edited.filename, unmatched.filename), ("My own name.mp4", "Later.mp4"))
         self.assertEqual((edited.labels, unmatched.labels), (("1080p",), ("1080p",)))
-        self.assertIn("2 files without a match, or named by hand, keep their names", self.window.statusBar().currentMessage())
+        self.assertIn("2 files without a match, or named by hand, keep their names", self.window.shell.bridge.toast["text"])
         self.window.set_match(unmatched, ({"title": "Later", "date": "2020"}, None, "", "", 43))
         self.assertEqual(unmatched.filename, "Later (2020).1080p.mp4")
 
@@ -4055,7 +4055,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual([item.filename for item in (film, older, unread)],
                              ["Film (2020)[H265][2160p][HDR10].mp4", "Older (2020)[H264][720p].mp4", "Unread (2020).mp4"])
             self.assertEqual(self.window.table.item(1, 2).text(), "Older (2020)[H264][720p].mp4")
-            message = self.window.statusBar().currentMessage()
+            message = self.window.shell.bridge.toast["text"]
             self.assertIn("Added [{codec}][{resolution}][{hdr}] to 3 files.", message)
             self.assertIn("The video details of 1 file could not be read", message)
             self.label_actions()["{quality}"].trigger()
@@ -4152,7 +4152,7 @@ class BatchWorkflowTests(unittest.TestCase):
                 self.app.processEvents()
         self.assertEqual(movie.filename, "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
         self.assertEqual(self.window.filename.text(), "Movie (2020) [1080p DTS-HD MA 7.1].mp4")
-        self.assertIn("Matched 1 of 1 files", self.window.statusBar().currentMessage())
+        self.assertIn("Matched 1 of 1 files", self.window.shell.bridge.toast["text"])
 
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
@@ -4601,7 +4601,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual([item.artwork_choice for item in (first, second, third)], ["keep", "keep", "auto"])
         self.window.artwork_lock.click()
         self.assertEqual([item.lock_artwork for item in (first, second, third)], [True, True, False])
-        self.assertIn("2 files", self.window.statusBar().currentMessage())
+        self.assertIn("2 files", self.window.shell.bridge.toast["text"])
         self.window.artwork_lock.click()
         image = self.folder / "cover.png"
         picture = QImage(20, 30, QImage.Format.Format_RGB32)
@@ -5272,7 +5272,7 @@ class SessionRestoreTests(unittest.TestCase):
         self.assertEqual([item.path for item in reopened.items], [video])
         self.assertEqual(reopened.items[0].values.get("title"), "Pilot")
         self.assertEqual(reopened.items[0].filename, "Show - S01E01 - Pilot.mp4")
-        self.assertIn("Restored 1 file", reopened.statusBar().currentMessage())
+        self.assertIn("Restored 1 file", reopened.shell.bridge.toast["text"])
 
     def test_turning_restore_off_clears_the_saved_list(self):
         video = self.folder / "Movie.mp4"
@@ -5304,7 +5304,7 @@ class SessionRestoreTests(unittest.TestCase):
         self.assertEqual(sorted(item.path for item in window.items), sorted([restored, found]))
         self.settings.setValue("session/scan_folder", str(self.folder / "Unplugged"))
         window.scan_startup_folder()
-        self.assertIn("could not be found", window.statusBar().currentMessage())
+        self.assertIn("could not be found", window.shell.bridge.toast["text"])
 
 
 class LinkedSubtitleLabelTests(unittest.TestCase):

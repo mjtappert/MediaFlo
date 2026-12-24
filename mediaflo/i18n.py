@@ -1811,7 +1811,8 @@ FRENCH.update({
     "Re-read video details": "Relire les détails de la vidéo",
     "Read details again for selected videos whose details could not be read.": "Relire les détails des vidéos sélectionnées qui n'ont pas pu être lus.",
     "No selected videos have unreadable details to re-read.": "Aucune vidéo sélectionnée n'a de détails illisibles à relire.",
-    "Re-reading video details…": "Relecture des détails de la vidéo…",
+    "Re-read the details of {v0} video.": "Détails de {v0} vidéo relus.",
+    "Re-read the details of {v0} videos.": "Détails de {v0} vidéos relus.",
     "Look for files that are not fast start, audio with no language, no single default audio track, or duplicates, and fix them in one go.":
         "Repérer les fichiers non optimisés pour la lecture rapide, l'audio sans langue, l'absence d'une seule piste audio par défaut ou les doublons, et les corriger d'un coup.",
     "Subtitle tracks…": "Pistes de sous-titres…",

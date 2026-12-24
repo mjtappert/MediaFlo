@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "plugin"
 
 // The main window, all of it: the header, the key notice, the file list and the details with the edge between them,
 // and the footer. Python (ui.MainWindow) keeps the state and the logic; `shell` is how this window reaches it.
@@ -214,8 +215,19 @@ ApplicationWindow {
         }
 
         AppFooter {
+            id: footer
             objectName: "appFooter"
             Layout.fillWidth: true
+        }
+    }
+
+    // Notes on what just happened, such as files added or applied, float above the footer and fade away.
+    Item {
+        anchors.fill: parent
+        readonly property int messageInset: footer.height + 6
+        MessageToast {
+            objectName: "appMessage"
+            message: shell.toast
         }
     }
 
