@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 // The host draws this over every plugin window to show transcoder.showMessage(): a short note at the bottom, with a
 // dot in its status colour, that fades away on its own.
+// A plugin with a footer bar sets `messageInset` on its root item to that bar's height, so the note floats above it.
 Rectangle {
     id: toast
     objectName: "pluginMessage"
@@ -11,7 +12,7 @@ Rectangle {
     z: 100000
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
     anchors.bottom: parent ? parent.bottom : undefined
-    anchors.bottomMargin: 18
+    anchors.bottomMargin: 18 + (parent && typeof parent.messageInset === "number" ? Math.max(0, parent.messageInset) : 0)
     width: Math.min(row.implicitWidth + 28, (parent ? parent.width : 480) - 40)
     height: row.implicitHeight + 18
     radius: 10 * theme.corner

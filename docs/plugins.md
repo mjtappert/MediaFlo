@@ -169,7 +169,9 @@ depends on the selected FFmpeg build, encoder, and filters.
   default). While the window is hidden, the note shows in MediaFlo's status
   line instead. Use it for results such as "Uploaded 3 files." instead of a
   message box or a status line of your own, and keep desktop notifications for
-  work that finishes while nobody is watching. Needs MediaFlo 1.14.5 or later;
+  work that finishes while nobody is watching. If the window has a footer bar,
+  set `property int messageInset` on its root item to the bar's height so the
+  note floats just above it. Needs MediaFlo 1.14.5 or later;
   check `typeof transcoder.showMessage === "function"` first.
 - `transcoder.windowGeometry()` returns `{x, y, width, height, availableWidth,
   availableHeight, minimumWidth, minimumHeight, state}`, where `state` is the

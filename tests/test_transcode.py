@@ -301,6 +301,7 @@ import QtQuick.Layouts
 import MediaFlo.PluginControls 1.0
 Item {
     implicitWidth: 600; implicitHeight: 400
+    property int messageInset: 40
     ColumnLayout {
         anchors.fill: parent
         AboutButton { objectName: "about"; license: "MIT." }
@@ -348,6 +349,8 @@ Item {
                 self.assertEqual(dialog.state["message"]["text"], "Uploaded 3 files.")
                 self.assertEqual(dialog.state["message"]["level"], "info")
                 self.assertTrue(toast.property("visible"))
+                # The note floats above the plugin's 40-pixel footer bar.
+                self.assertEqual(dialog.view.root.height() - toast.y() - toast.height(), 58)
             finally:
                 dialog.close_for_shutdown()
                 dialog.deleteLater()

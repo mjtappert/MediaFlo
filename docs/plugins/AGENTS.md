@@ -483,7 +483,8 @@ semantics over manually drawn controls.
   matches MediaFlo and gets its fixes. Colour states only with the status
   names `good`, `warning`, `bad`, `info`, `remote`, and `muted`.
 - Show short results with `transcoder.showMessage(text, level)`, not message
-  boxes or a status line of your own. Give empty lists an `EmptyState` with a
+  boxes or a status line of your own; with a footer bar, set `messageInset` on
+  the root item to its height. Give empty lists an `EmptyState` with a
   title, a one-line hint, and the button that fills them.
 - Show past work (finished jobs, transfers) in a `HistoryList`, which groups it
   by day like MediaFlo's Automation history.
