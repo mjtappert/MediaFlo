@@ -476,7 +476,9 @@ choices)` for questions such as a one-time code or trusting a new server,
 `secret(name)` for passwords kept in the system keyring, `data_folder` for the
 plugin's own files, and `memory`, a dict kept while MediaFlo runs and shared by
 every call to the plugin, which is where a transfer queue can live. It also
-offers `background`, described above, and `activity(text, progress=None)`.
+offers `background`, described above, `activity(text, progress=None)`, and
+`tool(name)`, the path of the `"ffmpeg"` or `"ffprobe"` MediaFlo uses (its own
+copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
 Call `activity(text)` from any thread with what the plugin is doing in the
 background, such as `"Uploading 3 files · 42 MB/s"`, and with `""` when it is
 done. While it is set, the plugin's button shows it is working, the status line

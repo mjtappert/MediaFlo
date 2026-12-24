@@ -241,6 +241,14 @@ class UploadHost:
         if _HUB:
             _HUB[0].changed.emit()
 
+    def tool(self, name):
+        """The path of the FFmpeg or FFprobe MediaFlo uses, its own copy or an installed one, or "" when there is
+        none."""
+        if name not in ("ffmpeg", "ffprobe"):
+            return ""
+        from .tools import bundled_or_installed
+        return bundled_or_installed(name) or ""
+
     @property
     def interactive(self):
         """Whether someone can answer ask() and choose(). Automation uploads unattended."""

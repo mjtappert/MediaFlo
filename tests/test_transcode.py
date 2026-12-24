@@ -23,6 +23,7 @@ from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.icons import ICONS
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
+from mediaflo.tools import bundled_or_installed
 from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
 from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, crop_detector, disc_chapters, encode_args,
@@ -57,7 +58,7 @@ class PluginTests(unittest.TestCase):
                 "    host.report('Reading', 0.5)\n"
                 "    return name + ':' + options['file']\n"
                 "def query(name, options, host):\n"
-                "    return 'idle'\n",
+                "    return host.tool('ffprobe') + '|' + host.tool('sh') if name == 'tools' else 'idle'\n",
                 encoding="utf-8")
             (root / "upload.py").write_text("def upload(files, options, host):\n    return None\n", encoding="utf-8")
             manifest = {"api": 1, "id": "reader", "name": "Reader", "entry": "Example.qml", "worker": "worker.py"}
@@ -74,6 +75,7 @@ class PluginTests(unittest.TestCase):
                 self.assertFalse(dialog.state["canUpload"])
                 self.assertTrue(dialog.state["canRunActions"])
                 self.assertEqual(dialog.queryAction("state", {}), "idle")
+                self.assertEqual(dialog.queryAction("tools", {}), (bundled_or_installed("ffprobe") or "") + "|")
                 self.assertTrue(dialog.runAction("read", {"file": "a.sup"}))
                 for _ in range(300):
                     app.processEvents()

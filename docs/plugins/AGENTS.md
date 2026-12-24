@@ -202,7 +202,8 @@ local copies only for changes whose files all uploaded, and always deletes
 staged ones. `host` provides `report(status, fraction, speed)`, `cancelled`,
 `interactive`, `ask(title, text, secret=False)`, `choose(title, text,
 choices)`, `secret(name)`, `data_folder`, `memory` (one dict per plugin, shared
-by every call while MediaFlo runs), `background`, and `activity(text)`. When
+by every call while MediaFlo runs), `background`, `activity(text)`, and
+`tool(name)` (MediaFlo's `"ffmpeg"` or `"ffprobe"` path, or `""`; 1.14.7+). When
 `host.interactive` is false (Automation), never wait for an answer: fail with a
 clear message instead.
 
