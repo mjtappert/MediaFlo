@@ -18,7 +18,7 @@ These instructions apply to MediaFlo builds that include **Settings → Plugins*
   the plugin; do not reference absolute paths into a MediaFlo checkout.
 - API 1 loads QML and does not discover Python entry points or give plugins
   arbitrary new backend capabilities, except for the documented optional
-  output-destination adapter. If a feature needs another host operation
+  adapters: output destination, upload, metadata source, and worker. If a feature needs another host operation
   that isn't exposed, propose a host API addition rather than depending on
   private Python or QML internals.
 - Plugins are trusted local code and are not sandboxed. Document any local
@@ -202,7 +202,8 @@ local copies only for changes whose files all uploaded, and always deletes
 staged ones. `host` provides `report(status, fraction, speed)`, `cancelled`,
 `interactive`, `ask(title, text, secret=False)`, `choose(title, text,
 choices)`, `secret(name)`, `data_folder`, `memory` (one dict per plugin, shared
-by every call while MediaFlo runs), `background`, and `activity(text)`. When
+by every call while MediaFlo runs), `background`, `activity(text)`, and
+`tool(name)` (MediaFlo's `"ffmpeg"` or `"ffprobe"` path, or `""`; 1.14.7+). When
 `host.interactive` is false (Automation), never wait for an answer: fail with a
 clear message instead.
 
@@ -244,6 +245,27 @@ Plugins that bring files to this computer can call:
   does. It returns false when none exist or MediaFlo is busy.
 
 These need MediaFlo 1.13.4; check `typeof transcoder.addFiles === "function"`.
+
+### Worker adapter
+
+For work on files that is not an upload, such as reading subtitles from a
+video, name a Python file in the manifest's `"worker"` field (MediaFlo 1.14.7
+or later). It may define `action(name, options, host)` (worker thread),
+`query(name, options, host)` (main thread, quick), and `resume(options, host)`,
+with the same `host` as the upload adapter. The plugin does not become an
+upload target. A manifest names `upload` or `worker`, not both.
+
+From QML, call `transcoder.runAction(name, options)`, read
+`transcoder.state.uploadAction` (`{name, running, ok, text, progress}`), ask
+quick questions with `transcoder.queryAction(name, options)`, and stop with
+`transcoder.cancelAction()`. Report progress with `host.report(text, fraction)`
+and check `host.cancelled.is_set()` often. Set `"mediaflo": "1.14.7"` in the
+manifest, or check `typeof transcoder.runAction === "function"`.
+
+To review SRT files the plugin wrote, call `transcoder.fixSubtitles(paths,
+fixes)`, which opens MediaFlo's **Clean up subtitles** window on them with
+fixes such as `"ocr"` and `"spelling"` ticked, and records the result with
+Undo. Reuse it rather than building a subtitle editor (MediaFlo 1.14.7).
 
 ### Metadata source adapter
 

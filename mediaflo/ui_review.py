@@ -773,20 +773,21 @@ class ReviewTabs:
                     targets.setdefault(entry.path, entry.language or entry.detected_language)
         return list(targets.items())
 
-    def clean_up_subtitles(self, fixes, remember=False):
-        """Preview the chosen fixes on the selected files' subtitles, then write the changes that were kept. With
-        `remember`, the fixes used become the ones Fix common errors starts with next time."""
+    def clean_up_subtitles(self, fixes, remember=False, files=None):
+        """Preview the chosen fixes on the selected files' subtitles, or on `files`, [(path, language)], then write the
+        changes that were kept. With `remember`, the fixes used become the ones Fix common errors starts with next
+        time. False when nothing was opened or the window was cancelled."""
         if self.busy:
-            return
+            return False
         self.save_current()
-        files = self.cleanup_targets()
+        files = self.cleanup_targets() if files is None else files
         if not files:
             QMessageBox.information(None, tr("Clean up subtitles"), tr("Select videos with subtitles, or subtitle files, first."))
-            return
+            return False
         dialog = SubtitleCleanupDialog(files, fixes, self, appsettings.cleanup_options(self.settings),
                                        lambda word: appsettings.ignore_word(self.settings, word))
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+            return False
         if remember:
             self.settings.setValue("subtitles/cleanup_fixes", sorted(dialog.chosen_fixes()))
         chosen = dialog.chosen()
@@ -814,6 +815,7 @@ class ReviewTabs:
             return logs, problems
 
         self.run_worker(write, self.subtitles_cleaned, message="Cleaning up subtitles…", progress=True)
+        return True
 
     def subtitles_cleaned(self, result):
         logs, problems = result

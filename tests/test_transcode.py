@@ -23,6 +23,7 @@ from mediaflo.core import guess
 from mediaflo.frames import ffmpeg_executable
 from mediaflo.icons import ICONS
 from mediaflo.plugins import Plugin, load_plugin, load_plugins
+from mediaflo.tools import bundled_or_installed
 from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
 from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, crop_detector, disc_chapters, encode_args,
@@ -46,6 +47,48 @@ class PluginTests(unittest.TestCase):
                                             "destination": "../outside.py"}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_plugin(root)
+
+    def test_worker_plugin_runs_actions_and_queries_without_becoming_an_upload_target(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Example.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (root / "worker.py").write_text(
+                "def action(name, options, host):\n"
+                "    host.report('Reading', 0.5)\n"
+                "    return name + ':' + options['file']\n"
+                "def query(name, options, host):\n"
+                "    return host.tool('ffprobe') + '|' + host.tool('sh') if name == 'tools' else 'idle'\n",
+                encoding="utf-8")
+            (root / "upload.py").write_text("def upload(files, options, host):\n    return None\n", encoding="utf-8")
+            manifest = {"api": 1, "id": "reader", "name": "Reader", "entry": "Example.qml", "worker": "worker.py"}
+            (root / "plugin.json").write_text(json.dumps({**manifest, "upload": "upload.py"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_plugin(root)
+            (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+            plugin = load_plugin(root)
+            self.assertEqual(plugin.worker, (root / "worker.py").resolve())
+            dialog = TranscoderDialog(plugin, QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            progress = []
+            dialog.changed.connect(lambda: progress.append(dialog.state["uploadAction"]["progress"]))
+            try:
+                self.assertFalse(dialog.state["canUpload"])
+                self.assertTrue(dialog.state["canRunActions"])
+                self.assertEqual(dialog.queryAction("state", {}), "idle")
+                self.assertEqual(dialog.queryAction("tools", {}), (bundled_or_installed("ffprobe") or "") + "|")
+                self.assertTrue(dialog.runAction("read", {"file": "a.sup"}))
+                for _ in range(300):
+                    app.processEvents()
+                    if not dialog.state["uploadAction"]["running"]:
+                        break
+                    QTest.qWait(10)
+                self.assertEqual(dialog.state["uploadAction"]["text"], "read:a.sup")
+                self.assertTrue(dialog.state["uploadAction"]["ok"])
+                self.assertIn(0.5, progress)
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
 
     def test_plugin_notifications_and_settings_are_exposed_to_the_host(self):
         app = QApplication.instance() or QApplication([])

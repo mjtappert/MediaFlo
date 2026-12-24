@@ -40,6 +40,9 @@ class Plugin:
     app: bool = False
     # The oldest MediaFlo version the plugin works with, such as "1.14.5"; "" for any.
     requires: str = ""
+    # A Python adapter whose action() and query() do the plugin's own work, such as reading files, on a worker thread,
+    # without making it a destination or a source.
+    worker: Path | None = None
 
 
 # The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
@@ -121,6 +124,9 @@ def load_plugin(folder):
     upload_path = adapter_path(root, manifest, "upload", tr("The plugin upload adapter must name a Python file inside the plugin folder."))
     metadata_path = adapter_path(root, manifest, "metadata",
                                  tr("The plugin metadata adapter must name a Python file inside the plugin folder."))
+    worker_path = adapter_path(root, manifest, "worker", tr("The plugin worker must name a Python file inside the plugin folder."))
+    if worker_path is not None and upload_path is not None:
+        raise ValueError(tr("A plugin can name an upload adapter or a worker, not both."))
     if metadata_path is not None and manifest["id"] in BUILT_IN_SOURCES:
         raise ValueError(tr("A plugin that supplies metadata cannot use the ID of a built-in source: tmdb, tvdb, or tvmaze."))
     tray = manifest.get("tray", False)
@@ -140,7 +146,7 @@ def load_plugin(folder):
         raise ValueError(tr("The plugin app field must be true or false, and an app plugin must also set tray to true."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip(), app, requires)
+                  stage, metadata_path, badge.strip(), app, requires, worker_path)
 
 
 MENU_CONDITIONS = ("", "uploadReady")
