@@ -1645,6 +1645,30 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             return ""
         return "" if result is None else str(result)
 
+    @Slot(str, "QVariantMap", result=str)
+    def queryMetadata(self, name, options):
+        """The answer of the metadata adapter's query(name, options, host), run at once on this thread, for what must
+        be quick, such as how full its cache is or clearing it. The host is the one its sources get. "" when it has no
+        query() or it fails."""
+        if self.plugin.metadata is None:
+            return ""
+        from . import plugin_metadata
+
+        try:
+            module = plugin_metadata.cached_metadata(self.plugin)
+            query = getattr(module, "query", None)
+            if not callable(query):
+                return ""
+            offered = plugin_metadata.plugin_sources(self.plugin.identifier) or plugin_metadata.describe_all(
+                self.plugin, module, self.state.get("pluginSettings") or {})
+            if not offered:
+                return ""
+            result = query(name, dict(options), plugin_metadata.MetadataHost(offered[0]))
+        except Exception as error:
+            self.set_state(status=tr("{v0}: {v1}").format(v0=self.plugin.name, v1=error), statusLevel="error")
+            return ""
+        return "" if result is None else str(result)
+
     def request_menu(self, identifier):
         """Tell the plugin's QML which of its header button menu entries opened it; serial changes on each request."""
         self.set_state(menuRequest={"id": identifier, "serial": self.state["menuRequest"]["serial"] + 1})

@@ -591,6 +591,21 @@ requests at least that far apart across every thread. Raise an exception with
 a short message when something fails; MediaFlo shows it beside the other
 sources' results.
 
+The adapter may also define `query(name, options, host)` for quick questions
+from the plugin window, such as how full its cache is or clearing it (MediaFlo
+1.14.5 or later). QML calls `transcoder.queryMetadata(name, options)` and gets
+the result as text, `""` when the adapter has no `query` or it fails. It runs at
+once on the window's thread, so it must not search or fetch; `host` is the one
+the adapter's first source gets.
+
+```python
+def query(name, options, host):
+    if name == "cacheSize":
+        folder = Path(host.data_folder)
+        return json.dumps({"bytes": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())})
+    return ""
+```
+
 ### Several sources in one plugin
 
 A plugin can offer more than one source, such as two databases for the same

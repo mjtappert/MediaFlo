@@ -10,6 +10,7 @@
 - Status colours have one set of names for MediaFlo and plugins: good, warning, bad, info, remote, and muted.
 - A plugin's About (i) button can come from MediaFlo, titled with the plugin's name and version, linking its repository, and offering its update when one is available.
 - Plugins can show short notes at the bottom of their window, which fade on their own, or show in the status line while the window is hidden.
+- Metadata plugins can answer quick questions from their window, such as how much they have cached, or clear their cache.
 - Plugins can name the oldest MediaFlo version they work with. An older MediaFlo then refuses to install or update them and says which version they need, instead of opening a broken window.
 - Plugins can size their windows exactly, for example widening them for a second pane, and set their smallest size.
 

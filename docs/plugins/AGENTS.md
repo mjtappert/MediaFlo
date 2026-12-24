@@ -307,6 +307,12 @@ switch bound to `transcoder.state.preferredSource` that calls
 `transcoder.state.canSupplyMetadata` first. Never change it without the user
 asking.
 
+For quick questions from the window, such as the cache size or clearing the
+cache, define `query(name, options, host)` in the adapter and call
+`transcoder.queryMetadata(name, options)` from QML (MediaFlo 1.14.5 or later).
+It returns the answer as text, `""` without `query` or on failure, and runs on
+the window's thread, so keep it fast and never search or fetch there.
+
 The provider logo (`LOGO`, `LOGO_DARK`) is shown in the Match window,
 **Match all ▾**, **Settings → Matching & metadata**, and **Settings → About**.
 Without `LOGO`, the manifest `logo` is used.
