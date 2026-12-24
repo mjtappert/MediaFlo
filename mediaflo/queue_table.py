@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtGui import QFontMetrics, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QApplication, QHeaderView
 
-from .i18n import register, tr
+from .i18n import tr
 
 
 class QueueHeader(QObject):
@@ -170,29 +170,6 @@ def bolt_pixmap(level, size=20, ratio=1.0):
     return pixmap
 
 
-WELCOME_HTML = (
-    "<div style='font-size:34px; margin-bottom:4px'>⇣</div>"
-    "<div style='font-size:18px; font-weight:600; margin-bottom:4px'>Drop videos or folders here</div>"
-    "<div style='margin-bottom:14px'>or press Ctrl+O to add files, Ctrl+Shift+O to scan a folder</div>"
-    "<div>1 &nbsp; Add videos, subtitles, or folders</div>"
-    "<div>2 &nbsp; Match each file with its metadata sources</div>"
-    "<div>3 &nbsp; Review its metadata, artwork, and subtitles</div>"
-    "<div>4 &nbsp; Apply to write the changes</div>"
-    "<div style='margin-top:10px'>Ctrl+M match &nbsp;·&nbsp; Ctrl+Return apply &nbsp;·&nbsp; Ctrl+K all commands</div>"
-)
-
-
-FRENCH_WELCOME_HTML = (
-    "<div style='font-size:34px; margin-bottom:4px'>⇣</div>"
-    "<div style='font-size:18px; font-weight:600; margin-bottom:4px'>Déposez ici des vidéos ou des dossiers</div>"
-    "<div style='margin-bottom:14px'>ou appuyez sur Ctrl+O pour ajouter des fichiers, Ctrl+Maj+O pour parcourir un dossier</div>"
-    "<div>1 &nbsp; Ajoutez des vidéos, des sous-titres ou des dossiers</div>"
-    "<div>2 &nbsp; Associez chaque fichier à ses sources de métadonnées</div>"
-    "<div>3 &nbsp; Vérifiez ses métadonnées, ses images et ses sous-titres</div>"
-    "<div>4 &nbsp; Appliquez pour écrire les modifications</div>"
-    "<div style='margin-top:10px'>Ctrl+M associer &nbsp;·&nbsp; Ctrl+Entrée appliquer &nbsp;·&nbsp; Ctrl+K toutes les commandes</div>"
-)
-register(WELCOME_HTML, FRENCH_WELCOME_HTML)
 
 class DropTable(QObject):
     """Queue rows, selection, and column preferences for QueueList.qml."""

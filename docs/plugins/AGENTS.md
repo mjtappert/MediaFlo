@@ -485,7 +485,9 @@ semantics over manually drawn controls.
 - Show short results with `transcoder.showMessage(text, level)`, not message
   boxes or a status line of your own; with a footer bar, set `messageInset` on
   the root item to its height. Give empty lists an `EmptyState` with a
-  title, a one-line hint, and the button that fills them.
+  title, a one-line hint, and the button that fills them. If the list takes
+  dropped files, set `dropTarget` and bind `dropping` to the `DropArea`, so
+  the empty list itself is where files go (MediaFlo 1.14.6 or later).
 - Show past work (finished jobs, transfers) in a `HistoryList`, which groups it
   by day like MediaFlo's Automation history.
 - For a list beside its details, use `SplitPane`, and save its `fraction` from

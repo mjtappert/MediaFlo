@@ -6,8 +6,8 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QImage, QKeySequence, QPixmap, QTextDocument
+from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
@@ -33,6 +33,9 @@ from .plugins import load_plugins, order_plugins, repository
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
+
+
+AVAILABLE_PLUGINS_URL = "https://github.com/mjtappert/MediaFlo#available-plugins"
 
 
 def close_only(dialog):
@@ -1469,9 +1472,18 @@ class SettingsDialog(QDialog):
             settings.value("plugins/activity_indicator", "ring", type=str))))
         plugins.add_row(tr("Busy indicator"), self.plugin_indicator,
                         note=tr("How the plugin button shows that a plugin is working."))
+        self.plugin_suggest = Switch(tr("Suggest plugins while none are installed"),
+                                     settings.value("plugins/suggest", True, type=bool))
+        plugins.add_row("", self.plugin_suggest,
+                        note=tr("Shows an Add plugins button at the top of the window and a link under the empty file list."))
         install = SettingsCard(tr("Install a plugin"),
                                tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
                                   "newer version of a plugin replaces the old one."))
+        self.browse_plugins_button = Button(tr("Browse plugins"), tr("See the plugins available for MediaFlo, with the repository to enter for each."),
+                                            icon="search")
+        self.browse_plugins_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(AVAILABLE_PLUGINS_URL)))
+        install.add_row(tr("Find plugins"), self.browse_plugins_button,
+                        note=tr("Opens the list of available plugins on GitHub. Enter one's repository below to install it."))
         self.plugin_repository = LineEdit("", tr("owner/name or github.com link"))
         self.install_plugin_button = Button(tr("Install"), icon="import")
         self.install_plugin_button.clicked.connect(self.install_plugin)

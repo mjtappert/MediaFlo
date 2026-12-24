@@ -7,7 +7,7 @@ from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QIte
 from PySide6.QtGui import QBrush, QColor
 
 from .i18n import tr
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, WELCOME_HTML, bolt_pixmap
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, bolt_pixmap
 from .shell import ScenePart
 
 ROLES = ("status", "statusLevel", "statusTip", "name", "detail", "nameBold", "nameTip", "fastStartLevel", "pluginBadge", "pluginBadgeColor", "artworkCount",
@@ -132,12 +132,17 @@ class QueueBridge(QObject):
 
     columnsChanged = Signal()
     currentRowChanged = Signal(int)
+    addFilesRequested = Signal()
+    scanFolderRequested = Signal()
+    pluginsRequested = Signal()
+    pluginHintChanged = Signal()
 
     def __init__(self, table, panel_getter, parent=None):
         super().__init__(parent)
         self.table = table
         self.panel = panel_getter
         self.anchor = -1
+        self._plugin_hint = False
         header = table.horizontalHeader()
         header.sectionMoved.connect(lambda *_args: self.columnsChanged.emit())
         header.sectionResized.connect(lambda *_args: self.columnsChanged.emit())
@@ -158,13 +163,54 @@ class QueueBridge(QObject):
     columns = Property("QVariantList", get_columns, notify=columnsChanged)
 
     @Property(str, constant=True)
-    def welcome(self):
-        return tr(WELCOME_HTML)
+    def welcomeTitle(self):
+        return tr("Drop videos or folders here")
 
     @Property(str, constant=True)
-    def welcomeShort(self):
-        """The welcome without its numbered steps and shortcuts, for a list too short for them."""
-        return tr(WELCOME_HTML).split("<div>")[0]
+    def welcomeHint(self):
+        return tr("Videos, subtitles, and thumbnails, or whole folders of them.")
+
+    @Property(str, constant=True)
+    def welcomeDropTitle(self):
+        return tr("Drop to add to the list")
+
+    @Property(str, constant=True)
+    def addFilesText(self):
+        return tr("Add files…")
+
+    @Property(str, constant=True)
+    def addFilesTip(self):
+        return tr("Add videos and subtitles (Ctrl+O)")
+
+    @Property(str, constant=True)
+    def scanFolderText(self):
+        return tr("Scan folder…")
+
+    @Property(str, constant=True)
+    def scanFolderTip(self):
+        return tr("Scan a folder (Ctrl+Shift+O)")
+
+    @Slot()
+    def addFiles(self):
+        self.addFilesRequested.emit()
+
+    @Slot()
+    def scanFolder(self):
+        self.scanFolderRequested.emit()
+
+    def set_plugin_hint(self, shown):
+        """Offer plugins under the empty list while none are installed."""
+        if shown != self._plugin_hint:
+            self._plugin_hint = shown
+            self.pluginHintChanged.emit()
+
+    @Property(str, notify=pluginHintChanged)
+    def pluginHint(self):
+        return tr("Do more with plugins →") if self._plugin_hint else ""
+
+    @Slot()
+    def openPlugins(self):
+        self.pluginsRequested.emit()
 
     @Property(str, constant=True)
     def headerTip(self):

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "plugin"
 
 // The file list. `files` holds a row per file (see queue_view.py); `queue` carries clicks, keys, drops, and column
 // changes back to Python, and gives the columns in their order with their widths.
@@ -167,6 +168,8 @@ FocusScope {
             width: parent.width
             height: root.headerHeight
             z: 2
+            // An empty list shows its welcome in place of the column headings.
+            visible: list.count > 0
             Text {
                 objectName: "compactQueueHeading"
                 visible: root.compact
@@ -533,63 +536,35 @@ FocusScope {
             }
         }
 
-        // The empty list: a dashed outline around how to start, which lights up while files are dragged over it.
-        Item {
+        // The empty list: how to start, in a dashed outline that lights up while files are dragged over it.
+        EmptyState {
             id: empty
+            objectName: "queueEmpty"
             anchors.fill: parent
-            anchors.topMargin: root.headerHeight
-            clip: true
+            anchors.margins: 14
             visible: list.count === 0
-            opacity: visible ? 1 : 0
-            Canvas {
-                id: outline
-                anchors.fill: parent
-                anchors.margins: 18
-                property color stroke: root.dropping ? theme.rename : theme.muted
-                property real corner: 14 * theme.corner
-                onStrokeChanged: requestPaint()
-                onCornerChanged: requestPaint()
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-                onPaint: {
-                    var ctx = getContext("2d")
-                    ctx.reset()
-                    ctx.lineWidth = 2
-                    ctx.setLineDash([5, 4])
-                    ctx.strokeStyle = stroke
-                    if (root.dropping)
-                        ctx.fillStyle = Qt.rgba(stroke.r, stroke.g, stroke.b, 0.12)
-                    var r = corner, w = width - 2, h = height - 2
-                    ctx.beginPath()
-                    ctx.roundedRect(1, 1, w, h, r, r)
-                    if (root.dropping)
-                        ctx.fill()
-                    ctx.stroke()
-                }
-                Connections {
-                    target: root
-                    function onDroppingChanged() { outline.requestPaint() }
-                }
+            iconName: "import"
+            title: queue.welcomeTitle
+            hint: queue.welcomeHint
+            dropTitle: queue.welcomeDropTitle
+            dropTarget: true
+            dropping: root.dropping
+            dropColor: theme.rename
+            linkText: queue.pluginHint
+            onLinkClicked: queue.openPlugins()
+            DialogButton {
+                objectName: "queueAddFiles"
+                text: queue.addFilesText
+                iconName: "add"
+                tip: queue.addFilesTip
+                onClicked: queue.addFiles()
             }
-            // The whole welcome, measured to see whether it fits inside the outline.
-            Text {
-                id: fullWelcome
-                visible: false
-                width: parent.width - 60
-                textFormat: Text.RichText
-                wrapMode: Text.WordWrap
-                text: queue.welcome
-            }
-            Text {
-                anchors.centerIn: parent
-                width: parent.width - 60
-                horizontalAlignment: Text.AlignHCenter
-                textFormat: Text.RichText
-                wrapMode: Text.WordWrap
-                text: fullWelcome.implicitHeight <= empty.height - 56 ? queue.welcome : queue.welcomeShort
-                color: root.dropping ? theme.text : theme.muted
-                scale: root.dropping ? 1.04 : 1
-                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+            DialogButton {
+                objectName: "queueScanFolder"
+                text: queue.scanFolderText
+                iconName: "folder"
+                tip: queue.scanFolderTip
+                onClicked: queue.scanFolder()
             }
         }
 

@@ -40,9 +40,9 @@ Install either one from **Settings → Plugins** by entering its repository, suc
 
 ### Add and install plugins
 
-Click **Add plugins** in the top-right corner, or open **Settings → Plugins**, to get started.
+Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Browse plugins** there opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
 
-[![MediaFlo header with the Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
+[![MediaFlo header with the outlined Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
 There are three ways to add a plugin:
 
@@ -56,7 +56,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 **Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
-[![Settings → Plugins with the plugin folder and busy indicator, Install a plugin from GitHub or a .zip file, and Installed plugins listing AniMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+[![Settings → Plugins with the plugin folder, busy indicator, and plugin suggestions switch, Install a plugin with Browse plugins, from GitHub, or from a .zip file, and Installed plugins listing AniMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
 - **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open and idle, its window reloads with the new version right away; if it is working or has files queued, it switches once that work and its queue are done.

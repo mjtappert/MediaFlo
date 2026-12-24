@@ -7,13 +7,14 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 ## Matching and review
 
 - **Main window:** See proposed filenames, file status, and subtitle badges alongside the selected match, with installed plugins such as AniMatch and Courier in the header. [Main window in light mode](screenshots/main-window-light.png) · [Main window in dark mode](screenshots/main-window-dark.png)
+- **Empty file list:** Drop videos or folders anywhere in the outlined list, or use Add files and Scan folder; with no plugins installed, a link under them leads to plugins. [Empty file list in light mode](screenshots/empty-list-light.png) · [Empty file list in dark mode](screenshots/empty-list-dark.png)
 - **Match review:** Compare posters, descriptions, and title matches from each provider. [Match review in light mode](screenshots/match-review-light.png) · [Match review in dark mode](screenshots/match-review-dark.png)
 - **Episode order:** Match DVD or absolute numbering using the orders available for each show. [Episode order in light mode](screenshots/episode-order-light.png) · [Episode order in dark mode](screenshots/episode-order-dark.png)
 
 ## Local plugins
 
 - **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open a [busy plugin's menu](screenshots/plugins-controls.png), follow [plugin progress in the footer](screenshots/plugins-progress.png), and hover it for the [progress card](screenshots/plugins-progress-card.png).
-- **Settings → Plugins:** [Install plugins from GitHub or a .zip file, set update repositories, order the plugin buttons, check for plugin updates, and remove plugins](screenshots/plugins-settings.png).
+- **Settings → Plugins:** [Browse available plugins, install them from GitHub or a .zip file, set update repositories, order the plugin buttons, check for plugin updates, and remove plugins](screenshots/plugins-settings.png).
 
 ## Subtitles and tracks
 

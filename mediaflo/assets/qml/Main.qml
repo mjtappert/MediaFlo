@@ -46,19 +46,21 @@ ApplicationWindow {
 
                 Repeater {
                     id: pluginButtons
-                    // One button per plugin, or the first plugin and a menu of the rest; "Add plugins" with none. A
-                    // count, so the buttons, and their activity animations, last while the state refreshes.
+                    // One button per plugin, or the first plugin and a menu of the rest; "Add plugins" with none,
+                    // unless plugin suggestions are off. A count, so the buttons, and their activity animations, last
+                    // while the state refreshes.
                     readonly property var buttons: window.s.pluginButtons || []
-                    model: Math.max(1, buttons.length)
+                    model: buttons.length || (window.s.pluginSuggest === false ? 0 : 1)
                     delegate: DialogButton {
                         id: pluginButton
                         required property int index
                         readonly property var modelData: pluginButtons.buttons.length ? pluginButtons.buttons[index] || ({})
                             : ({key: "", text: window.s.pluginSetupLabel || "", icon: "add", tip: window.s.pluginSetupTip || "",
-                                primary: true, active: false, setup: true})
+                                emphasis: true, active: false, setup: true})
                         objectName: index === 0 ? "pluginButton" : "pluginButton" + index
                         readonly property bool pluginActive: !!modelData.active
                         primary: !!modelData.primary
+                        emphasis: !!modelData.emphasis
                         tint: modelData.color || ""
                         enabled: !modelData.setup || !window.busy
                         text: modelData.text || ""
