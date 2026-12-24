@@ -23,6 +23,17 @@ for settings_format in (QSettings.Format.NativeFormat, QSettings.Format.IniForma
     QSettings.setPath(settings_format, QSettings.Scope.UserScope, os.path.join(SCRATCH, "config"))
 
 
+
+# The real keyring would lend tests the person's own API keys, and take the test ones. Tests that need a keyring
+# patch keystore._keyring.
+try:
+    import keyring  # noqa: E402
+    from keyring.backends.fail import Keyring as _NoKeyring  # noqa: E402
+except ImportError:
+    pass
+else:
+    keyring.set_keyring(_NoKeyring())
+
 from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 
