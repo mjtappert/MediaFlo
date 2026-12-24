@@ -459,6 +459,10 @@ semantics over manually drawn controls.
   notifications and automation, in a **Settings** card opened from a header
   button with the `settings` (gear) icon. Do not spend main-screen space on
   them, and do not use the gear for anything else, such as presets.
+- Give the window an **About** button with the `info` (**i**) icon, and show
+  the plugin's version (`transcoder.state.pluginVersion`) in the popup it opens, for
+  example in its title: "About Example 1.2.0". Do not show the version beside
+  the plugin's name in the header.
 - Label settings **Entire queue** or **Selected file** next to the controls.
   Make inherited options explicit (for example **Use queue codec**) and say
   what the save-defaults action does not save. Do not copy track selections

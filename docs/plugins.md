@@ -164,6 +164,11 @@ Put the plugin's own preferences, such as notifications and automation, in a
 main screen. Keep the main screen for the work itself: the queue, its
 destination, and the main action.
 
+Show the plugin's version in its **About** (**i**) popup, for example as the
+popup's title "About Example 1.2.0", using `transcoder.state.pluginVersion`.
+Do not put the version beside the plugin's name in the window header; keep the
+header to the name, an optional ALPHA or BETA badge, and the header buttons.
+
 Plugins may request notifications with a title, message, and optional chime.
 Keep notification text short and useful; `title` is limited to 100 characters
 and `message` to 500. The chime uses the platform alert sound and may be
