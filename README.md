@@ -97,7 +97,7 @@ Only one MediaFlo runs at a time, so opening a plugin's app while MediaFlo is al
 
 ### Write a plugin
 
-A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, deliver encodes to a destination, and upload applied files with a small Python adapter that can queue transfers in the background. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, and small Python adapters let them deliver encodes to a destination, upload applied files with transfers queued in the background, add a metadata source, or do their own work on files, such as making subtitles that follow MediaFlo's naming. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
 
 ## Install and run
 

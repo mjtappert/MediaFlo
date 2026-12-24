@@ -14,7 +14,7 @@ example-plugin/
 ├── plugin.json
 ├── Example.qml
 ├── logo.svg
-└── destination.py
+└── worker.py        (optional Python adapter)
 ```
 
 The smallest manifest is:
@@ -52,6 +52,26 @@ Manifest fields:
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
 | `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
+
+### Python adapters
+
+The QML window is all a plugin needs. To do more than its window can, a plugin
+names a Python file in its manifest for each kind of work it takes on:
+
+| Field | Kind | What it does | Must define | MediaFlo | Section |
+| --- | --- | --- | --- | --- | --- |
+| `destination` | Destination | Receives finished encodes, such as to send them to a server, when chosen in **Settings → Saving files**. | `transfer(...)` | 1.13.0 | [Destination adapters](#destination-adapters) |
+| `upload` | Upload | Uploads the files Apply and Automation write, and appears under **Move to** in the main window's footer. | `upload(files, options, host)` | 1.13.4 | [Upload adapters](#upload-adapters) |
+| `worker` | Worker | Does the plugin's own work on files in the background, such as reading or converting them, without becoming a place to send files. | nothing; `action`, `query`, and `resume` are each optional | 1.14.7 | [Worker adapters](#worker-adapters) |
+| `metadata` | Metadata source | Supplies titles, details, and artwork beside MediaFlo's built-in sources, in the app and on the command line. | `client(host)` and `ATTRIBUTION` | 1.14.0 | [Metadata sources](#metadata-sources) |
+
+A plugin may name several of these, except `upload` and `worker` together: an
+upload adapter already offers `action`, `query`, and `resume`. Upload and
+worker adapters share the same `host` object, with progress, questions,
+secrets, a data folder, MediaFlo's FFmpeg and FFprobe, and its subtitle rules.
+Adapters run as trusted code with the user's permissions, and older MediaFlo
+versions ignore the fields they do not know, so set `mediaflo` in the manifest
+when the plugin can't work without one.
 
 MediaFlo can install plugins from a public GitHub release or a ZIP archive.
 Developers can also load a local plugin folder from **Settings → Plugins**.
@@ -162,8 +182,9 @@ depends on the selected FFmpeg build, encoder, and filters.
   or later; check `transcoder.state.app` first. See
   [Plugins as apps](#plugins-as-apps).
 - `transcoder.notify(title, message, sound)` to request a desktop notification;
-  notifications fall back to the app status line when the desktop has no
-  notification-capable system tray.
+  when the desktop has no notification-capable system tray, MediaFlo shows the
+  title and message in a short note over its main window instead (before
+  MediaFlo 1.14.8, in its status line).
 - `transcoder.showMessage(text, level, milliseconds)` shows a short note at the
   bottom of the plugin's window, with a dot in the `level`'s colour (`info`,
   `good`, `warning`, or `bad`), and fades it after `milliseconds` (4000 by
@@ -191,7 +212,8 @@ depends on the selected FFmpeg build, encoder, and filters.
   a plugin that makes subtitles can follow: `defaultLanguage` (a language code,
   or `""`), `renameStandard` and `renameCaptions` (whether MediaFlo renames
   regular and CC/SDH subtitles). It updates when the plugin's window is shown
-  or comes to the front, and needs MediaFlo 1.14.8 or later.
+  or comes to the front, and needs MediaFlo 1.14.8 or later. See
+  [Plugins that make subtitles](#plugins-that-make-subtitles).
 
 Put the plugin's own preferences, such as notifications and automation, in a
 **Settings** card opened from a gear button in the window's header, not on the
@@ -213,7 +235,46 @@ as a disclaimer, then your `license` text and the repository named by
 
 `import MediaFlo.PluginControls 1.0` gives plugins the controls MediaFlo
 itself is drawn with, so every plugin looks and behaves the same and picks up
-MediaFlo's fixes and theme changes without its own copies:
+MediaFlo's fixes and theme changes without its own copies.
+
+#### Catalog
+
+What a plugin's QML can use:
+
+| Module or object | Purpose |
+| --- | --- |
+| `MediaFlo.PluginControls 1.0` | MediaFlo's shared controls, listed below. |
+| `QtQuick.Controls` | Qt's controls, drawn in MediaFlo's style: menus, menu items, separators, and tooltips match the app without extra work. |
+| `transcoder` | The host: state, settings, queue, actions, notes, notifications, and window size. See [The QML window](#the-qml-window). |
+| `theme` | MediaFlo's colours, including the status colours, for the current light, dark, or Omarchy theme. |
+| `icons` | MediaFlo's line icons, by name, for `iconName`. |
+
+The shared controls:
+
+| Control | Purpose |
+| --- | --- |
+| `ActionButton` | A button: plain, primary, danger, or icon-only. |
+| `FormTextField` | A text field. |
+| `FormSelect` | A drop-down. |
+| `FormSwitch` | An on/off switch. |
+| `Card` | A Settings card with a title and description. |
+| `Labeled` | A muted label over its control. |
+| `Hint` | A short muted note, with links if needed. |
+| `Glyph` | One of MediaFlo's line icons. |
+| `StatusDot` | A dot in a status colour. |
+| `StatusPill` | A status dot and label on a faint wash. |
+| `EmptyState` | What an empty list shows, and where files are dropped. |
+| `HistoryList` | A history grouped by day, newest first. |
+| `SplitPane` | Two panes side by side with a handle between them. |
+| `AboutButton` | The header's (i) button and its About popup. |
+| `MediaProgressBar` | A progress bar. |
+| `MediaScrollBar` | A scroll bar. |
+| `FastWheel` | Faster mouse-wheel scrolling for a `Flickable`. |
+
+The short notes at the bottom of a plugin's window come from
+`transcoder.showMessage()`; MediaFlo draws them, so they need no control.
+
+#### Properties and behaviour
 
 | Control | What it is |
 | --- | --- |
@@ -222,7 +283,7 @@ MediaFlo's fixes and theme changes without its own copies:
 | `Card`, `Labeled`, `Hint` | A Settings card with a `title` and `description`; a muted label over its control; a short muted note. |
 | `Glyph` | One of MediaFlo's line icons by `iconName`, drawn in `ink`. |
 | `StatusDot`, `StatusPill` | A status dot, or a dot and `label` on a faint wash, in a `level`'s colour; `pulse` breathes the dot while work runs. |
-| `EmptyState` | What an empty list shows, centered in the space it fills: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. For a list that takes dropped files, `dropTarget` draws a dashed outline around it, as around MediaFlo's empty file list; bind `dropping` to your `DropArea`'s `containsDrag` to light it up in `dropColor` (the accent by default) with `dropTitle` in place of the title, and hide your window-wide drop highlight while the empty list shows. `linkText` adds a small link under the buttons, which emits `linkClicked`. The drop and link properties need MediaFlo 1.14.6 or later; on older hosts, creating an `EmptyState` that sets them fails, so a plugin can try it with `Qt.createQmlObject` and keep its own otherwise. |
+| `EmptyState` | What an empty list shows, centered in the space it fills: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. `dropTarget` draws a dashed outline for a list that takes drops, `dropping` lights it in `dropColor` with `dropTitle`, and `linkText` adds a small link that emits `linkClicked` (these need MediaFlo 1.14.6). See [Drop targets](#drop-targets) and [Empty states](#empty-states). |
 | `HistoryList` | A history grouped by day, newest first, like MediaFlo's Automation history: each day is a heading that opens and closes, and only the newest starts open. `entries` holds objects with a time under `timeRole` (default `time`), and by default a `title`, `details`, `status`, and `level`. A `delegate` Component draws rows itself from its `entry` and `entryIndex` properties, using `timeText(entry)` for the time. Keep `expandedDays` in plugin settings from `onDayToggled` to remember which days are open. |
 | `SplitPane` | Two items, `first` and `second`, side by side with a handle to drag between them, as between MediaFlo's file list and details. `fraction` is the first's share; save it from `onMoved` and set it again on open. `stackWidth` stacks them in a narrower window, and `showSecond: false` hides the second. |
 | `AboutButton` | The header's (i) button and its About popup, described above. |
@@ -243,49 +304,125 @@ Keep notification text short and useful; `title` is limited to 100 characters
 and `message` to 500. The chime uses the platform alert sound and may be
 unavailable or overridden by desktop settings.
 
-The queue supports removal and reordering through `remove(index)`,
-`moveInput(from, to)`, and, on newer hosts, `moveInputs(indices, to)` for moving
-selected files together. When `state.addWhileEncoding` is true, files can join
-a running batch. `state.scanning` reports when those new files are being read.
-On hosts that support it, `canEditInput(index)` reports whether a waiting
-file's audio or subtitle track selections can still be changed; changes update
-that pending job without affecting the file currently encoding. When
-`state.editWhileEncoding` is also true, waiting files can be renamed, numbered
-as TV episodes, and given new chapters, and `setWaitingVideo({path: fields})`
-changes their video settings. `state.activePath` and `state.queuedPaths` name
-the file being encoded and the files waiting, so a plugin can mark each row.
+### Taking files
 
-### Dropping files
+A plugin takes files in one of two ways, or not at all. Pick one per list.
 
-Plugin windows accept drops like any Qt Quick window: put a `DropArea` where
-files should land. On MediaFlo 1.14.5 and later the host service has two
-helpers for it; check `typeof transcoder.queueFiles === "function"` first.
+**MediaFlo's file queue**, for plugins that work through a list of videos, such
+as an encoder or a subtitle reader. The host reads each video and keeps the
+list in `transcoder.state.inputs`. Nothing is encoded unless the plugin starts
+an encode, so a worker plugin can use the queue just to hold its videos.
 
-- `transcoder.queueFiles(urls)` adds the dropped files and folders to the
-  plugin's queue, exactly as `pickFiles()` and `pickFolder()` do: folders are
-  scanned for videos, files already queued are skipped, and during an encode
-  they join the batch when `state.addWhileEncoding` is true. It takes a drop's
-  `drop.urls` or absolute paths, and returns false when none are files on this
-  computer or the window is busy with something else.
-- `transcoder.localPaths(urls)` returns the local paths among `drop.urls`, for
-  a plugin that handles dropped files itself, such as one that uploads them.
-  Web links and files that no longer exist are left out, and Windows paths come
-  back in their usual form.
+- Add with `transcoder.pickFiles()` and `transcoder.pickFolder()`, the usual
+  **Add videos** and **Add folder** buttons, and with
+  `transcoder.queueFiles(urls)` for drops (MediaFlo 1.14.5). Folders are
+  searched for videos, disc folders and transport streams such as `.m2ts`
+  included, and files already in the list are skipped. `queueFiles` returns
+  false when nothing it was given is on this computer, or the window is busy
+  with something other than encoding.
+- `state.scanning` is true while new files are being read.
+- Each row in `state.inputs` has `path`, `name`, `duration`, `summary`,
+  `video`, `audio`, `subtitleTracks`, and `chapters` (FFprobe's streams, with a
+  `languageLabel` on each track); a row from a disc also has `disc`.
+- Remove one with `remove(index)`, and reorder with `moveInput(from, to)` or,
+  on newer hosts, `moveInputs(indices, to)`. `clearQueue()` asks before
+  emptying the list and speaks of the encode queue, so a plugin that does not
+  encode should offer its own **Clear** that calls `remove` from the last row
+  to the first.
+- For encoders: when `state.addWhileEncoding` is true, files can join a
+  running batch. On hosts that support it, `canEditInput(index)` reports
+  whether a waiting file's audio or subtitle track selections can still be
+  changed; changes update that pending job without affecting the file
+  currently encoding. When `state.editWhileEncoding` is also true, waiting
+  files can be renamed, numbered as TV episodes, and given new chapters, and
+  `setWaitingVideo({path: fields})` changes their video settings.
+  `state.activePath` and `state.queuedPaths` name the file being encoded and
+  the files waiting, so a plugin can mark each row.
+
+**A list of its own**, for plugins whose files are not videos to work through,
+such as one that uploads any file to a folder it is browsing. Turn drops into
+paths with `transcoder.localPaths(urls)` (MediaFlo 1.14.5), which keeps the
+files and folders on this computer and leaves out web links and missing files,
+and keep the list in the plugin's settings or `host.memory`. Do not call
+`queueFiles`; `state.inputs` then stays empty.
+
+**No files**, for plugins such as metadata sources or settings panels. Leave
+out the `DropArea`, so dropping on the window does nothing.
+
+### Drop targets
+
+When a list takes files, the whole window should take them, with exactly one
+highlight showing where they will land:
+
+- Put one `DropArea` over the whole window, above everything else. Enable it
+  only while the plugin can take files: not while its settings are open, and
+  not while it is busy with work that can't take more.
+- Accept a drag in `onEntered` only when it carries files, so the pointer
+  shows that a drop is not possible otherwise, and accept the drop only when
+  the files were taken.
+- While the list is empty, its `EmptyState` is the highlight: set
+  `dropTarget: true` and bind `dropping` to the `DropArea`'s `containsDrag`.
+  It lights up with `dropTitle`, such as "Drop to add".
+- While the list has files, outline the list, or the window, in `theme.accent`
+  while `containsDrag`.
+- Never show both at once: hide the outline while the empty state shows.
 
 ```qml
 DropArea {
+    id: dropArea
     anchors.fill: parent
-    enabled: typeof transcoder.queueFiles === "function"
+    z: 1000
+    enabled: !root.showSettings && !root.busy
     onEntered: drag => drag.accepted = drag.hasUrls
     onDropped: drop => {
+        // A list of its own: root.addPaths(transcoder.localPaths(drop.urls))
         if (transcoder.queueFiles(drop.urls))
             drop.acceptProposedAction()
     }
 }
+
+EmptyState {
+    visible: transcoder.state.inputs.length === 0
+    anchors.fill: parent
+    iconName: "video"
+    busy: transcoder.state.scanning
+    title: busy ? qsTr("Reading videos…") : qsTr("No videos yet")
+    hint: qsTr("Add videos or a folder, or drop them here.")
+    dropTarget: true
+    dropping: dropArea.containsDrag
+    dropTitle: qsTr("Drop to add")
+    ActionButton { text: qsTr("Add videos"); iconName: "add"; primary: true; onClicked: transcoder.pickFiles() }
+    ActionButton { text: qsTr("Add folder"); iconName: "folder"; onClicked: transcoder.pickFolder() }
+}
+
+Rectangle {          // over the list while it has files
+    anchors.fill: list
+    visible: dropArea.containsDrag && transcoder.state.inputs.length > 0
+    color: "transparent"
+    border.width: 2
+    border.color: theme.accent
+    radius: 10 * theme.corner
+}
 ```
 
-Show where a drop will land while one hovers, as MediaFlo's file list does,
-for example with an accent outline bound to `containsDrag`.
+### Empty states
+
+Use an `EmptyState` wherever a list is empty or the plugin can't work yet, so
+the window never shows a blank area:
+
+- **An empty list**: say what is missing in `title`, how to add it in `hint`,
+  and put the actions inside as `ActionButton`s, the main one `primary`. Set
+  `busy` while files are being read, with a title such as "Reading videos…".
+- **Can't work yet**, such as a tool that isn't installed, a server not set up,
+  or a MediaFlo that is too old: a `warning` icon, what is wrong, and a button
+  to fix it, such as one that opens the plugin's settings.
+- **Takes no drops**: leave `dropTarget` false. Only lists that take files are
+  drop targets.
+
+`dropTarget`, `dropping`, `dropTitle`, `dropColor`, and `linkText` need
+MediaFlo 1.14.6 or later. Set `"mediaflo": "1.14.6"` in the manifest, or create
+the `EmptyState` with `Qt.createQmlObject` inside `try` and keep your own
+otherwise.
 
 ### Context menus
 
@@ -370,10 +507,10 @@ arguments out so the same plugin can run on older hosts.
 The [plugin authoring reference](plugins/AGENTS.md) has the complete host
 surface, option ordering, sample UI patterns, and compatibility details.
 
-## Output destinations
+## Destination adapters
 
-A plugin can optionally own the destination for completed transcodes by
-declaring a Python adapter:
+A plugin can optionally own the destination for completed encodes by naming a
+Python adapter in the manifest's `destination` field:
 
 ```json
 {
@@ -484,20 +621,10 @@ every call to the plugin, which is where a transfer queue can live. It also
 offers `background`, described above, `activity(text, progress=None)`, and
 `tool(name)`, the path of the `"ffmpeg"` or `"ffprobe"` MediaFlo uses (its own
 copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
-From MediaFlo 1.14.8, plugins that make subtitles can follow MediaFlo's subtitle
-settings and naming:
+From MediaFlo 1.14.8 it also offers `subtitle_settings()`, `subtitle_kind()`,
+and `subtitle_suffix()`, described in
+[Plugins that make subtitles](#plugins-that-make-subtitles).
 
-- `subtitle_settings()` returns the same map as `state.subtitleSettings`.
-- `subtitle_kind(path="", name="")` tells whether a subtitle is CC/SDH and
-  forced as MediaFlo does: from `name`, such as a file name or a track title
-  like `"English SDH"`, or, when the name says neither, from the text of the
-  SRT at `path`. It returns `{"captions", "forced", "guessed"}`, where
-  `guessed` is true when the flags came from the text.
-- `subtitle_suffix(language, captions=False, forced=False)` returns the end
-  MediaFlo gives a subtitle's name, such as `".en.cc.forced.srt"`, or `""` for
-  a language MediaFlo doesn't know.
-
-Check with `hasattr(host, "subtitle_kind")` on older hosts.
 Call `activity(text)` from any thread with what the plugin is doing in the
 background, such as `"Uploading 3 files · 42 MB/s"`, and with `""` when it is
 done. While it is set, the plugin's button shows it is working, the status line
@@ -540,6 +667,95 @@ time; `runAction` returns false while another is running.
 `transcoder.state.canRunActions` is true when the plugin has a worker or an
 upload adapter. Check `typeof transcoder.runAction === "function"` or set
 `"mediaflo": "1.14.7"` in the manifest.
+
+## Plugins that make subtitles
+
+A plugin that writes subtitles, such as by reading picture subtitles from a
+video or a disc, should name and label them the way MediaFlo does, so
+MediaFlo matches them to their videos and renames them with everything else
+later. MediaFlo gives such plugins its settings, its detection, its naming, and
+its review window, so they need no rules of their own.
+
+### Naming
+
+MediaFlo names a subtitle after its video, followed by the language, then `cc`
+for CC/SDH, then `forced`, each optional except the language:
+
+```text
+Movie (2020).mkv
+Movie (2020).en.srt
+Movie (2020).en.cc.srt
+Movie (2020).fr.forced.srt
+Movie (2020).en.cc.forced.srt
+```
+
+`host.subtitle_suffix(language, captions=False, forced=False)` returns that
+end, such as `".en.cc.srt"`, with the language as MediaFlo writes it. It accepts
+two- or three-letter codes and names, such as `"eng"`, `"fre"`, or `"French"`,
+keeps any other two- or three-letter code as it is, and returns `""` for an
+empty language, `"und"`, or a name MediaFlo doesn't know. Use
+MediaFlo's default subtitle language for those, or ask the user.
+
+### MediaFlo's subtitle settings
+
+`host.subtitle_settings()` in Python, and `transcoder.state.subtitleSettings`
+in QML, return:
+
+| Key | Meaning |
+| --- | --- |
+| `defaultLanguage` | The language MediaFlo gives subtitles whose language it can't tell, as a code, or `""` when none is set. |
+| `renameStandard` | Whether MediaFlo renames regular subtitles with their videos. |
+| `renameCaptions` | Whether MediaFlo renames CC/SDH subtitles with their videos. |
+
+The QML copy updates when the plugin's window is shown or comes to the front.
+Python reads the current settings on every call.
+
+### CC/SDH and forced
+
+`host.subtitle_kind(path="", name="")` says whether a subtitle is CC/SDH and
+whether it is forced, exactly as MediaFlo decides it:
+
+1. From `name`, such as a file name or a track title like `"English SDH"`:
+   `cc`, `sdh`, or `closed captions` mark CC/SDH, and `forced` marks forced.
+2. When the name says neither and `path` is an SRT file, from its text, as a
+   best guess. Text that describes sounds, such as `[door slams]`, or names
+   speakers, such as `JOHN:`, in at least a tenth of its cues is CC/SDH. Text
+   with few cues, on screen for only a small part of the running time, is
+   forced.
+
+It returns `{"captions": bool, "forced": bool, "guessed": bool}`, where
+`guessed` is true when the flags came from the text. Tell the user when a flag
+was guessed, so they can check it. A track's own disposition flags, such as
+FFprobe's `hearing_impaired` and `forced`, are more certain than either, so use
+them first when the source has them.
+
+### A worked example
+
+A worker that reads a track to an SRT, then names it as MediaFlo would:
+
+```python
+def name_for(video, track, srt, host):
+    if not hasattr(host, "subtitle_kind"):           # MediaFlo before 1.14.8
+        return video.with_suffix(f".{track['language'] or 'und'}.srt")
+    kind = host.subtitle_kind(str(srt), track.get("title", ""))
+    captions = track.get("hearing_impaired") or kind["captions"]
+    forced = track.get("forced") or kind["forced"]
+    language = track.get("language") or host.subtitle_settings()["defaultLanguage"]
+    suffix = host.subtitle_suffix(language, captions, forced) or ".und.srt"
+    return video.with_name(video.stem + suffix)
+```
+
+Read video files with `host.tool("ffprobe")` and `host.tool("ffmpeg")`, which
+are MediaFlo's own copies or the installed ones, instead of bundling your own.
+
+### Your own settings, or MediaFlo's
+
+A plugin can offer its own choices, such as whether to add `cc` or `forced` at
+all, and a choice to follow MediaFlo, which uses `subtitle_kind` and
+`subtitle_suffix` as above. Make following MediaFlo the default when
+`transcoder.state.subtitleSettings` exists, and hide that choice when it
+doesn't, on MediaFlo before 1.14.8. Plugin `query()` answers reach QML as text,
+so return JSON when QML needs these answers.
 
 ### Reviewing subtitles a plugin made
 
