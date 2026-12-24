@@ -30,7 +30,7 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
+from .plugins import ISOLATE_KEY, ORDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin, tray_key, update_key
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -1449,6 +1449,54 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 if self.reload_updated_plugin(folder) == "reloaded":
                     self.toast(tr("{v0} now uses its new version.").format(v0=name))
 
+    def plugin_receivers(self, sender):
+        """The enabled plugins other than `sender` that the user lets other plugins send files to; none while plugins
+        are kept apart."""
+        if plugins_isolated(self.settings):
+            return []
+        return [{"id": plugin.identifier, "name": plugin.name} for plugin in self.plugins
+                if plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)]
+
+    def send_plugin_files(self, sender, identifier, paths):
+        """Hand `paths` from the plugin `sender` to the enabled plugin `identifier`, which the user must have let take
+        files, opening its window hidden when it is closed. True once it has them."""
+        target = next((plugin for plugin in self.plugins if plugin.identifier == identifier
+                       and plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)), None)
+        if target is None or not paths or plugins_isolated(self.settings):
+            return False
+        try:
+            dialog = self.plugin_window(target.entry.parent)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
+            return False
+        dialog.receive_files(sender, paths)
+        names = ", ".join(Path(path).name for path in paths[:3]) + ("…" if len(paths) > 3 else "")
+        message = tr("{v0} sent {v1} to {v2}.").format(v0=sender.name, v1=names, v2=target.name)
+        self.statusBar().showMessage(message, 20_000)
+        if self.tray is not None and not self.isVisible():
+            self.tray.notify(message)
+        return True
+
+    def set_plugins_isolated(self, isolated):
+        self.settings.setValue(ISOLATE_KEY, bool(isolated))
+        self.settings.sync()
+        for dialog in self.plugin_dialogs.values():
+            dialog.set_state(pluginsIsolated=bool(isolated))
+
+    def ask_connect_plugins(self, plugin):
+        """Ask whether to let plugins send each other files, for `plugin`, which asked. True when the user allows it."""
+        box = QMessageBox(QMessageBox.Icon.Question, tr("Let plugins share files?"),
+                          tr("{v0} asks to let plugins send files to each other.").format(v0=plugin.name))
+        box.setInformativeText(tr("Plugins are kept apart until you allow this. Each plugin still needs its own setting "
+                                  "turned on, and you can keep them apart again in Settings → Plugins."))
+        allow = box.addButton(tr("Allow"), QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(tr("Not now"), QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is not allow:
+            return False
+        self.set_plugins_isolated(False)
+        return True
+
     def check_plugin_watches(self):
         """Hand each plugin the videos that have finished arriving in the folder it watches, opening its window
         hidden when it is closed. Runs with each Automation look."""
@@ -1642,6 +1690,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
             self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
             self.settings.setValue("plugins/suggest", dialog.plugin_suggest.isChecked())
+            if dialog.plugins_isolated.isChecked() != plugins_isolated(self.settings):
+                self.set_plugins_isolated(dialog.plugins_isolated.isChecked())
             self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()

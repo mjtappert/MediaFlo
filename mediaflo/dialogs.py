@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import load_plugins, order_plugins, repository
+from .plugins import load_plugins, order_plugins, plugins_isolated, repository
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1476,6 +1476,10 @@ class SettingsDialog(QDialog):
                                      settings.value("plugins/suggest", True, type=bool))
         plugins.add_row("", self.plugin_suggest,
                         note=tr("Shows an Add plugins button at the top of the window and a link under the empty file list."))
+        self.plugins_isolated = Switch(tr("Keep plugins from sending files to each other"), plugins_isolated(settings))
+        plugins.add_row("", self.plugins_isolated,
+                        note=tr("While this is on, no plugin can hand files to another. A plugin that works with others "
+                                "asks before this is turned off, and each plugin still needs its own setting turned on."))
         install = SettingsCard(tr("Install a plugin"),
                                tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
                                   "newer version of a plugin replaces the old one."))

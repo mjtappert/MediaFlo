@@ -43,6 +43,22 @@ class Plugin:
     # A Python adapter whose action() and query() do the plugin's own work, such as reading files, on a worker thread,
     # without making it a destination or a source.
     worker: Path | None = None
+    # Whether other plugins may send the plugin files, such as finished rips to an encoder, with sendFiles.
+    receives: bool = False
+
+
+ISOLATE_KEY = "plugins/isolated"
+
+
+def plugins_isolated(settings):
+    """Whether plugins are kept from sending each other files: on until the user turns it off, in Settings or when a
+    plugin asks."""
+    return settings.value(ISOLATE_KEY, True, type=bool)
+
+
+def accepts_files(settings, plugin):
+    """Whether the user lets other plugins send `plugin` files: it must take them, and they must have said yes in it."""
+    return plugin.receives and settings.value(f"plugins/{plugin.identifier}/accepts_files", False, type=bool)
 
 
 # The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
@@ -144,9 +160,12 @@ def load_plugin(folder):
     app = manifest.get("app", False)
     if not isinstance(app, bool) or (app and not tray):
         raise ValueError(tr("The plugin app field must be true or false, and an app plugin must also set tray to true."))
+    receives = manifest.get("receives", False)
+    if not isinstance(receives, bool):
+        raise ValueError(tr("The plugin receives field must be true or false."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip(), app, requires, worker_path)
+                  stage, metadata_path, badge.strip(), app, requires, worker_path, receives)
 
 
 MENU_CONDITIONS = ("", "uploadReady")

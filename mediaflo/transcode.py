@@ -34,6 +34,7 @@ from .properties import duration_text as format_duration
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress
 from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
+from .plugins import accepts_files, plugins_isolated
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
 from .window_sizes import WindowSizes
@@ -1237,7 +1238,9 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        canRunActions=plugin_upload.action_path(plugin) is not None,
                        canReportActivity=True, pluginActivity="", activityProgress=-1, menuRequest={"id": "", "serial": 0},
                        watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
-                       watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state())
+                       watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
+                       canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
+                       receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -1561,6 +1564,46 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             return False
         add(found)
         return True
+
+    @Slot(result="QVariantList")
+    def receivers(self):
+        """The other enabled plugins that take files sent to them, as [{id, name}], for a "Send to" choice."""
+        listed = getattr(self.owner, "plugin_receivers", None)
+        return listed(self.plugin) if callable(listed) else []
+
+    @Slot(str, "QVariantList", result=bool)
+    def sendFiles(self, identifier, items):
+        """Send files or folders on this computer, given as file URLs or absolute paths, to the plugin `identifier`,
+        which must list "receives" in its manifest. Its window opens hidden if it is closed. False when the plugin
+        doesn't take files or nothing given is on this computer."""
+        paths = self.localPaths(items)
+        send = getattr(self.owner, "send_plugin_files", None)
+        return bool(paths) and callable(send) and send(self.plugin, identifier, paths)
+
+    @Slot(result=bool)
+    def askToConnectPlugins(self):
+        """Ask the user, in MediaFlo's own words, to let plugins send each other files. True when they are allowed,
+        already or now; the plugin cannot allow it itself."""
+        if not plugins_isolated(self.settings):
+            return True
+        ask = getattr(self.owner, "ask_connect_plugins", None)
+        return bool(ask(self.plugin)) if callable(ask) else False
+
+    @Slot(bool, result=bool)
+    def setAcceptsFiles(self, accept):
+        """Let other plugins send this one files, or stop them: the user's choice, which MediaFlo keeps and checks on
+        every send. Only a plugin with "receives" in its manifest can accept. Returns the saved choice."""
+        accept = bool(accept) and self.plugin.receives
+        self.settings.setValue(f"plugins/{self.plugin.identifier}/accepts_files", accept)
+        self.settings.sync()
+        self.set_state(acceptsFiles=accept)
+        return accept
+
+    def receive_files(self, sender, paths):
+        """Tell the plugin another plugin sent it `paths`; it decides what to do with them."""
+        previous = self.state["receivedFiles"]
+        self.set_state(receivedFiles={"serial": previous["serial"] + 1, "from": sender.identifier,
+                                      "fromName": sender.name, "paths": list(paths)})
 
     @Slot("QVariantList", result="QVariantList")
     def localPaths(self, items):
