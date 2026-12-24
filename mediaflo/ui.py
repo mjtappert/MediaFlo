@@ -306,6 +306,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             "pluginButtons": self.plugin_buttons(),
             "pluginSetupLabel": tr("Add plugins"),
             "pluginSetupTip": tr("Open plugin settings. Enabled plugins will appear here."),
+            "pluginSuggest": self.settings.value("plugins/suggest", True, type=bool),
             "pluginIndicator": self.settings.value("plugins/activity_indicator", "ring", type=str),
             "words": self.shell_words,
             "toolbar": toolbar,
@@ -466,6 +467,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         table_header.sectionMoved.connect(self.save_queue_header)
         table_header.sectionResized.connect(self.save_queue_header)
         self.queue_view = QueueView(self.shell, self.table)
+        self.queue_view.bridge.addFilesRequested.connect(lambda: self.add_files())
+        self.queue_view.bridge.scanFolderRequested.connect(lambda: self.add_folder())
+        self.queue_view.bridge.pluginsRequested.connect(lambda: self.configure(page="plugins"))
+        self.queue_view.bridge.set_plugin_hint(self.suggest_plugins())
 
     def start_update_check(self, manual=True):
         self.update_manual = manual
@@ -981,6 +986,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.tray.plugins_changed(self.plugins)
         if hasattr(self, "move_files"):
             self.refresh_targets()
+        if hasattr(self, "queue_view"):
+            self.queue_view.bridge.set_plugin_hint(self.suggest_plugins())
+
+    def suggest_plugins(self):
+        """Whether to point to plugins, under the empty file list and in the header, while none are installed."""
+        return not getattr(self, "plugins", []) and self.settings.value("plugins/suggest", True, type=bool)
 
     def sync_metadata_plugins(self):
         """Offer the metadata sources plugins supply, with the options each plugin last saved."""
@@ -1624,6 +1635,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("plugins/enabled", dialog.plugin_enabled.isChecked())
             self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
             self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
+            self.settings.setValue("plugins/suggest", dialog.plugin_suggest.isChecked())
             self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()

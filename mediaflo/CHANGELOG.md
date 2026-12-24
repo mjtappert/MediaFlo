@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.14.6
+
+- An empty file list is simpler: an icon, a title, and Add files and Scan folder buttons, centred in a dashed outline that lights up while files are dragged over it. The column headings wait until there are files.
+- While no plugins are installed, a "Do more with plugins" link under the empty file list opens Settings → Plugins, like the Add plugins button. A new switch there, **Suggest plugins while none are installed**, hides both.
+- The Add plugins button is outlined rather than filled, so it no longer outweighs the buttons for your files.
+- Settings → Plugins has a **Browse plugins** button that opens the list of available plugins, with the repository to enter for each.
+- Plugins' empty-list messages can be drop targets too, drawn and lit up just like MediaFlo's empty file list, and can end with a small link.
+
 ## 1.14.5
 
 - Plugins can take files dropped on their windows. Dropped files and folders join the plugin's queue just as they do when added with its buttons, and plugins that do something else with files, such as uploading them, can use the dropped files directly.

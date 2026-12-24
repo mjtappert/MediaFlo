@@ -366,6 +366,51 @@ class QueueLayoutTests(unittest.TestCase):
             choose.assert_called_once()
             self.assertEqual(activated, ["add"])
 
+    def test_empty_file_list_buttons_add_files_and_scan_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.items = []
+                window.refresh()
+                window.show()
+                QTest.qWait(50)
+                root = window.queue_view.root
+                self.assertTrue(root.findChild(QQuickItem, "queueEmpty").isVisible())
+                with patch.object(window, "add_files") as add_files, patch.object(window, "add_folder") as add_folder:
+                    root.findChild(QQuickItem, "queueAddFiles").clicked.emit()
+                    root.findChild(QQuickItem, "queueScanFolder").clicked.emit()
+                add_files.assert_called_once()
+                add_folder.assert_called_once()
+            finally:
+                window.close()
+
+    def test_plugin_suggestions_follow_their_setting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.items = []
+                window.refresh()
+                window.show()
+                QTest.qWait(50)
+                link = window.queue_view.root.findChild(QQuickItem, "emptyStateLink")
+                self.assertTrue(link.isVisible())
+                self.assertIsNotNone(scene_item(window, "pluginButton"))
+                with patch.object(window, "configure") as configure:
+                    window.queue_view.bridge.openPlugins()
+                configure.assert_called_once_with(page="plugins")
+
+                settings.setValue("plugins/suggest", False)
+                window.load_configured_plugin()
+                QTest.qWait(100)
+                self.assertFalse(link.isVisible())
+                self.assertIsNone(window.shell.item("pluginButton"))
+            finally:
+                window.close()
+
     def test_file_list_shows_multiple_rows_and_scrolls(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
@@ -2294,9 +2339,11 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertTrue(button.isVisible())
         self.assertEqual(button.property("text"), "Add plugins")
         self.assertEqual(button.property("iconName"), "add")
-        add_files = scene_item(window, "toolbar_add")
+        match_selected = scene_item(window, "toolbar_search")
+        self.assertFalse(button.property("primary"))
+        self.assertTrue(button.property("emphasis"))
         self.assertEqual(button.property("background").property("color"),
-                         add_files.property("background").property("color"))
+                         match_selected.property("background").property("color"))
         window.quick_window.resize(480, 600)
         QTest.qWait(20)
         steps = window.quick_window.findChild(QQuickItem, "steps")
