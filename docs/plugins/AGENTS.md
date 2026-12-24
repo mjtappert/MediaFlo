@@ -368,6 +368,17 @@ request to the one already running, so the plugin must not assume the main
 window is open or visible. Older MediaFlo ignores `app`. See
 [Plugins as apps](../plugins.md#plugins-as-apps).
 
+The app entry and the window take their name from `name` and their icon from
+`logo`, so give an app plugin a `logo` that reads well from 16 to 256 pixels.
+On Windows (MediaFlo 1.14.3 or later), the plugin's window gets its own
+taskbar button and progress under the AppUserModelID `MediaFlo.Plugin.<id>`.
+MediaFlo handles the window icon, taskbar identity, and Start menu shortcut:
+do not set them from the plugin, do not write shortcuts, launcher entries, or
+taskbar pins yourself, and do not run shell or PowerShell commands to do so.
+Security software treats programs that rewrite shortcuts or pins as malware.
+Changing the plugin's `id` gives it a new app entry and identity, so keep the
+`id` stable once it has shipped.
+
 While the plugin does work of its own, such as a transfer started from its
 window, call `transcoder.setActivity("Uploading 3 files")`, and
 `transcoder.setActivity("")` when done (check

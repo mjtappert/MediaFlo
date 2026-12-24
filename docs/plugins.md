@@ -548,10 +548,15 @@ menu on Windows) in one click:
 
 The entry has the plugin's name and its `logo`, and runs `mediaflo --plugin
 <id>`, which anyone can also run from a terminal or a shortcut of their own.
-The plugin's window uses its `logo` as its icon. On Windows, the window of a
-plugin with `"app": true` has its own taskbar button, with the plugin's name and
-icon, rather than being stacked under MediaFlo's, and pinning that button
-opens the plugin.
+The plugin's window uses its `logo` as its icon. On Windows (MediaFlo 1.14.3 or
+later), the window of a plugin with `"app": true` has its own taskbar button,
+with the plugin's name and icon, rather than being stacked under MediaFlo's.
+MediaFlo gives the window and the Start menu shortcut the same
+AppUserModelID, `MediaFlo.Plugin.<id>`, so pinning that button, or pinning the
+shortcut, opens the plugin. MediaFlo never changes existing taskbar pins: a pin
+made before 1.14.3 opens a second button until the user pins the plugin again.
+When MediaFlo starts, it updates the app entries of plugins already added if
+the plugin's name or logo, or MediaFlo's location, changed.
 Removing the plugin removes its entry. Only one MediaFlo runs at a time: a
 second start hands its request to the one already running, which shows its
 window or opens the plugin. Adding plugins as apps is not available on macOS
