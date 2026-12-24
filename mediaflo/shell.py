@@ -166,12 +166,14 @@ class ShellBridge(QObject):
     filterCloseRequested = Signal()
     tipRequested = Signal(str, float, float)
     tipHidden = Signal()
+    toastChanged = Signal()
 
     def __init__(self, window, parent=None):
         super().__init__(parent)
         self.window = window
         self.controls = {}
         self._state = {}
+        self._toast = {"text": "", "level": "info", "serial": 0, "milliseconds": 0}
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(0)
@@ -181,6 +183,16 @@ class ShellBridge(QObject):
         return self._state
 
     state = Property("QVariantMap", get_state, notify=stateChanged)
+
+    def get_toast(self):
+        return self._toast
+
+    toast = Property("QVariantMap", get_toast, notify=toastChanged)
+
+    def show_toast(self, text, level="good", milliseconds=6000):
+        """Shows `text` in the note that floats over the bottom of the window, with a dot in its level's colour."""
+        self._toast = {"text": text, "level": level, "serial": self._toast["serial"] + 1, "milliseconds": milliseconds}
+        self.toastChanged.emit()
 
     def watch(self, key, control):
         """Show `control` (a state_controls object) in QML as `key`."""

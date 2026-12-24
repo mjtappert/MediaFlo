@@ -2,12 +2,12 @@ import QtQuick
 import QtQuick.Layouts
 
 // The host draws this over every plugin window to show transcoder.showMessage(): a short note at the bottom, with a
-// dot in its status colour, that fades away on its own.
+// dot in its status colour, that fades away on its own. The main window shows its own notes with it too.
 // A plugin with a footer bar sets `messageInset` on its root item to that bar's height, so the note floats above it.
 Rectangle {
     id: toast
     objectName: "pluginMessage"
-    readonly property var message: transcoder.state.message || ({})
+    property var message: typeof transcoder !== "undefined" && transcoder ? transcoder.state.message || ({}) : ({}) // qmllint disable unqualified
     property int serial: 0
     z: 100000
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined

@@ -3,6 +3,7 @@
 ## 1.14.8
 
 - Plugins that make subtitles can follow MediaFlo's subtitle settings and naming: they can read your default subtitle language and renaming choices, tell whether a subtitle is CC/SDH or forced the way MediaFlo does, from its name or its text, and name subtitles as MediaFlo would.
+- Key results, such as files added, applied or undone, labels or fields changed, or a plugin failing to load, now show in a short note that floats above the footer and fades away, instead of only in the faint status line.
 
 ## 1.14.7
 

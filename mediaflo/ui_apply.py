@@ -228,7 +228,7 @@ class Applying:
         self.refresh()
         self.load_current()
         self.update_collection_button()
-        self.statusBar().showMessage(plural(len(items), "Put {v0} file in {v1}.", "Put {v0} files in {v1}.").format(v0=len(items), v1=collection), 8000)
+        self.toast(plural(len(items), "Put {v0} file in {v1}.", "Put {v0} files in {v1}.").format(v0=len(items), v1=collection))
 
     def output_location(self):
         """(save location, folder layout) for Apply. Both are off when files are to stay in their current folders."""
@@ -285,7 +285,7 @@ class Applying:
             self.finish_job(selected)
             done = sum(1 for _, error in outcomes if error is None)
             failed = [f"{item.path.name}: {error}" for item, error in outcomes if error is not None]
-            self.statusBar().showMessage(plural(done, "Made {v0} file fast start.", "Made {v0} files fast start.").format(v0=done), 8000)
+            self.toast(plural(done, "Made {v0} file fast start.", "Made {v0} files fast start.").format(v0=done))
             if failed:
                 QMessageBox.warning(None, tr("Make fast start"), "\n".join([tr("These files were left as they were:"), *failed[:20]]))
 
@@ -417,7 +417,7 @@ class Applying:
         if any(outcome != tr("Renamed") for _, outcome, _ in rows):
             self.show_results("Batch rename results", summary, rows)
         else:
-            self.statusBar().showMessage(summary, 8000)
+            self.toast(summary)
 
     @staticmethod
     def reread_search(item, old_guess, baseline):
@@ -657,7 +657,7 @@ class Applying:
         if problems:
             QMessageBox.warning(None, tr("Undo finished with problems"), "\n".join(problems))
         else:
-            self.statusBar().showMessage(tr("Undid “{v0}”.").format(v0=description), 8000)
+            self.toast(tr("Undid “{v0}”.").format(v0=description))
 
     def applied(self, selected, outcomes, cancelled=False, written_posters=()):
         for key in written_posters:
@@ -700,7 +700,7 @@ class Applying:
         if rows:
             self.show_results("Apply results", summary, rows)
         else:
-            self.statusBar().showMessage(summary, 8000)
+            self.toast(summary, "warning" if cancelled else "good")
 
     def remove_finished(self, items, gone=()):
         """Take files that were applied without problems out of the list, and those in `gone`, whose local copies no

@@ -93,9 +93,9 @@ class Naming:
             return
         items = [item for item in self.target_items() if not sidecar_kind(item.path) and item.media == {}]
         if not items:
-            self.statusBar().showMessage(tr("No selected videos have unreadable details to re-read."), 8000)
+            self.toast(tr("No selected videos have unreadable details to re-read."), "info")
             return
-        self.read_details_for_names(items, tr("Re-reading video details…"), force=True)
+        self.read_details_for_names(items, plural(len(items), "Re-read the details of {v0} video.", "Re-read the details of {v0} videos.").format(v0=len(items)), force=True)
 
     def read_details_for_names(self, items, message="", force=False):
         """Read the resolution, codec, and other details that a template or label asks for, for the matched files not
@@ -108,7 +108,7 @@ class Naming:
             and (item.media is None or item.media and any(name not in item.media for name in MEDIA_FIELDS)))]
         if not pending or self.busy:
             if message:
-                self.statusBar().showMessage(message, 8000)
+                self.toast(message)
             return
 
         def read_all(control):
@@ -135,7 +135,7 @@ class Naming:
             note = plural(unread, "The video details of {v0} file could not be read, so its name leaves them out.",
                           "The video details of {v0} files could not be read, so their names leave them out.").format(v0=unread) if unread else ""
             if message or note:
-                self.statusBar().showMessage(" ".join(filter(None, (message, note))), 8000)
+                self.toast(" ".join(filter(None, (message, note))), "warning" if unread else "good")
 
         self.run_worker(read_all, details_read, message=tr("Reading video details…"), progress=True)
 
