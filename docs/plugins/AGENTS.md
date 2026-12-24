@@ -415,6 +415,7 @@ file follows the same rules, so attach the same file to each release.
 | Layout | Start with about 16 px outer margins, 12–16 px card padding, and 8 px between related controls. Use `ColumnLayout`, `RowLayout`, or `GridLayout` and allow labels and paths to wrap or elide. Prefer one column at narrow widths. Set the entry item's `implicitWidth` and `implicitHeight` to request an initial window size; the host caps it to available screen space. |
 | Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
 | Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
+| Menus | Use the stock `Menu`, `MenuItem`, `MenuSeparator`, and nested `Menu { title: … }` for right-click and button menus. The host's MediaFlo style draws them like MediaFlo's own menus in the live theme, so don't restyle them. The themed `MenuItem` adds `shortcutText`, `tip`, and `iconName` (with `leadWidth: 22` on every entry) on MediaFlo 1.12.0 and later. See [Context menus](../plugins.md#context-menus). |
 | Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
 | Workflow | Keep the main action, cancel button, and job status easy to find. Separate dense tasks with tabs or cards. Label settings as per-file or queue-wide. Show previews where useful and make destructive or irreversible actions explicit. |
 
@@ -465,6 +466,13 @@ semantics over manually drawn controls.
   with a short, centered 3 px accent, and leave a 14 px leading gutter before
   the text. For bulk edits, show the selection count and offer **Select all**;
   do not apply edits to unselected rows.
+- Give queue rows a right-click menu, as MediaFlo's file list has, with
+  the plugin's own actions for the selection: per-file edits first, then
+  reordering, then **Show in folder**, then **Remove from queue**. Right-clicking
+  a row outside the selection selects it first; right-clicking inside the
+  selection keeps it. Open the same menu with the Menu key and Shift+F10, show
+  each action's key with `shortcutText`, and disable entries that don't apply,
+  such as edits to the file being encoded.
 
 ## Minimal panel
 

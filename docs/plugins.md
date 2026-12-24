@@ -181,6 +181,81 @@ as TV episodes, and given new chapters, and `setWaitingVideo({path: fields})`
 changes their video settings. `state.activePath` and `state.queuedPaths` name
 the file being encoded and the files waiting, so a plugin can mark each row.
 
+### Context menus
+
+A plugin can give its rows and other items a right-click menu with the
+standard `Menu`, `MenuItem`, and `MenuSeparator` from `QtQuick.Controls`; no
+host method is needed. MediaFlo loads plugin windows under its own MediaFlo
+style, so these controls are drawn exactly like MediaFlo's own menus: a
+rounded card in the theme's colors that follows light, dark, and custom
+themes, with themed hover, check marks, separators, disabled entries, and
+submenus. Leave the menu's `background`, `contentItem`, and `delegate` alone so
+it keeps that look; set them only if the menu must look different.
+
+On MediaFlo 1.12.0 and later, the themed `MenuItem` also takes:
+
+| Property | Meaning |
+| --- | --- |
+| `shortcutText` | A key shown at the right of the entry, such as `"Del"`. It only shows the key; handle the key on the item. |
+| `tip` | A longer description, shown as a tooltip while the pointer rests on the entry. |
+| `iconName` | One of the `icons` map's keys, drawn before the text in the entry's text color. Set `leadWidth: 22` on every entry of the menu so their text lines up. |
+| `logoLight`, `logoDark` | A logo before the text for light and dark themes, in place of `iconName`. |
+
+```qml
+import QtQuick
+import QtQuick.Controls
+
+Item {
+    id: root
+    readonly property var service: typeof transcoder === "undefined" ? null : transcoder
+    property int menuIndex: -1
+
+    ListView {
+        id: queue
+        anchors.fill: parent
+        model: service ? service.state.inputs : []
+        delegate: ItemDelegate {
+            required property int index
+            required property var modelData
+            width: ListView.view.width
+            text: modelData.name
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: {
+                    root.menuIndex = index
+                    rowMenu.popup()
+                }
+            }
+        }
+    }
+
+    Menu {
+        id: rowMenu
+        MenuItem { text: qsTr("Move to top"); onTriggered: root.service.moveInput(root.menuIndex, 0) }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Remove from queue")
+            shortcutText: qsTr("Del")
+            tip: qsTr("The file itself is not deleted.")
+            onTriggered: root.service.remove(root.menuIndex)
+        }
+    }
+}
+```
+
+`popup()` opens the menu at the pointer and keeps it inside the window. Choose
+the row under the pointer before it opens, keeping a multi-file selection when
+the row is part of it, so the entries act on what the user sees selected. Open
+the same menu from the keyboard with the Menu key and Shift+F10, with
+`popup(item, x, y)` at the current row. Disable entries that don't apply, such
+as editing the file being encoded, rather than hiding them, so the menu keeps
+its shape, and ask before anything that discards the user's work.
+
+For a custom `Popup`, use the `theme` colors so it matches: `theme.raised` for
+its fill, `theme.border` for its outline, `theme.text` and `theme.muted` for
+text, and `theme.selected` for the highlighted entry, with corners scaled by
+`theme.corner`.
+
 Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`
 before adding their corresponding arguments to `start(...)`. Leave unsupported
