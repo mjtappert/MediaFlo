@@ -20,6 +20,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 
 - **Subtitles tab:** Review each linked subtitle and adjust its language, CC/SDH, or forced flag. [Subtitles tab in light mode](screenshots/subtitles-tab-light.png) · [Subtitles tab in dark mode](screenshots/subtitles-tab-dark.png)
 - **Subtitle cleanup:** Preview edits across files before applying them. [Subtitle cleanup in light mode](screenshots/clean-up-subtitles-light.png) · [Subtitle cleanup in dark mode](screenshots/clean-up-subtitles-dark.png)
+- **Subtitle cleanup with pictures:** Check text read from picture subtitles against the picture each line came from. [Subtitle cleanup with pictures in light mode](screenshots/clean-up-subtitles-pictures-light.png) · [Subtitle cleanup with pictures in dark mode](screenshots/clean-up-subtitles-pictures-dark.png)
 - **Compare tracks:** See which files have missing or extra audio and subtitle tracks. [Compare tracks in light mode](screenshots/compare-tracks-light.png) · [Compare tracks in dark mode](screenshots/compare-tracks-dark.png)
 
 ## Settings and automation
