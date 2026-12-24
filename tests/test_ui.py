@@ -2680,8 +2680,13 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(rows, ["gamma", "beta", "alpha"])
         # A plugin early in development is marked with a badge beside its name.
         self.assertEqual([row["label_badge"] for row in dialog.plugins_card.rows if "plugin" in row], ["BETA", "", ""])
-        up = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")["controls"][1]
+        gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")
+        # The repository field fills its own line; Remove and the arrows sit at the end of the name's line, arrows last.
+        self.assertEqual(len(gamma["controls"]), 1)
+        remove, up, down = gamma["actions"]
+        self.assertEqual(remove.text(), "Remove")
         self.assertFalse(up.isEnabled())
+        self.assertTrue(down.isEnabled())
 
         window.settings.setValue("plugins/order", "beta")
         window.load_configured_plugin()

@@ -427,7 +427,7 @@ class PromptRuleTests(unittest.TestCase):
                 dialog.plugins_checked(found, [])
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
             card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
-            self.assertIn("Example 0.1.1", [row["label"] for row in card["rows"]])
+            self.assertIn(("Example", "0.1.1"), [(row["label"], row["labelDetail"]) for row in card["rows"]])
             self.assertEqual(dialog.plugin_check_status.text(), "Example 0.1.1 is installed.")
         finally:
             dialog.close()
@@ -468,7 +468,7 @@ class PromptRuleTests(unittest.TestCase):
                 self.window.offer_plugin_updates(found)
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Plugins")
             card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
-            self.assertIn("Example 0.1.1", [row["label"] for row in card["rows"]])
+            self.assertIn(("Example", "0.1.1"), [(row["label"], row["labelDetail"]) for row in card["rows"]])
         finally:
             self.window.settings_dialog = None
             dialog.close()
