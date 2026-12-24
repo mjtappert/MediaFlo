@@ -113,11 +113,19 @@ repository's latest release and offers it when the release tag, such as
 `v0.2.0`, is newer than `version`. Private repositories cannot be read without
 signing in to GitHub, so MediaFlo skips them quietly. Users can also set or
 change the repository for each plugin in **Settings → Plugins**.
-An optional `destination` string names a `.py` file inside the plugin folder.
-It registers the plugin as an app-wide transcode destination in
-**Settings → Saving files**. The module must define the transfer function
-described below. Python adapters run as trusted code with the user's
-permissions, just like the plugin's QML.
+Four optional strings each name a Python adapter, a `.py` file inside the
+plugin folder, for work the QML window cannot do alone:
+
+| Field | Adapter | Use it to | MediaFlo |
+| --- | --- | --- | --- |
+| `destination` | [Output destination](#output-destination-adapter) | Receive finished encodes, chosen in **Settings → Saving files**. | 1.13.0 |
+| `upload` | [Upload](#upload-adapter) | Upload the files Apply and Automation write; appears under **Move to**. | 1.13.4 |
+| `worker` | [Worker](#worker-adapter) | Do the plugin's own work on files in the background, such as reading or converting them. | 1.14.7 |
+| `metadata` | [Metadata source](#metadata-source-adapter) | Supply titles, details, and artwork beside the built-in sources. | 1.14.0 |
+
+A plugin may name several, except `upload` and `worker` together. Upload and
+worker adapters share one `host` object. Python adapters run as trusted code
+with the user's permissions, just like the plugin's QML.
 
 ### Output destination adapter
 
@@ -208,7 +216,7 @@ for plugins that make subtitles, `subtitle_settings()`, `subtitle_kind(path="",
 name="")` (`{"captions", "forced", "guessed"}` from a name or title, else the
 SRT's text), and `subtitle_suffix(language, captions, forced)` (1.14.8+; check
 with `hasattr`). Follow MediaFlo's subtitle naming with these rather than your
-own rules. When
+own rules; see [Plugins that make subtitles](../plugins.md#plugins-that-make-subtitles). When
 `host.interactive` is false (Automation), never wait for an answer: fail with a
 clear message instead.
 
@@ -454,7 +462,7 @@ file follows the same rules, so attach the same file to each release.
 | Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
 | Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
 | Menus | Use the stock `Menu`, `MenuItem`, `MenuSeparator`, and nested `Menu { title: … }` for right-click and button menus. The host's MediaFlo style draws them like MediaFlo's own menus in the live theme, so don't restyle them. The themed `MenuItem` adds `shortcutText`, `tip`, and `iconName` (with `leadWidth: 22` on every entry) on MediaFlo 1.12.0 and later. See [Context menus](../plugins.md#context-menus). |
-| Drops | Accept dropped files with a `DropArea` over the queue or the window, and outline it in `theme.accent` while `containsDrag`. On MediaFlo 1.14.5 and later, `transcoder.queueFiles(drop.urls)` adds them to the queue as the Add buttons do, and `transcoder.localPaths(drop.urls)` returns their local paths for other uses; check `typeof transcoder.queueFiles === "function"`. See [Dropping files](../plugins.md#dropping-files). |
+| Drops | One `DropArea` over the whole window, enabled only while the plugin can take files. A plugin that works through videos adds drops to MediaFlo's queue with `transcoder.queueFiles(drop.urls)`; one with a list of its own turns them into paths with `transcoder.localPaths(drop.urls)` (both MediaFlo 1.14.5). A plugin that takes no files has no `DropArea`. Show one highlight: the `EmptyState` (`dropTarget`, `dropping`) while the list is empty, an accent outline over the list otherwise. See [Taking files](../plugins.md#taking-files) and [Drop targets](../plugins.md#drop-targets). |
 | Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
 | Workflow | Keep the main action, cancel button, and job status easy to find. Separate dense tasks with tabs or cards. Label settings as per-file or queue-wide. Show previews where useful and make destructive or irreversible actions explicit. |
 
@@ -512,9 +520,12 @@ semantics over manually drawn controls.
 - Show short results with `transcoder.showMessage(text, level)`, not message
   boxes or a status line of your own; with a footer bar, set `messageInset` on
   the root item to its height. Give empty lists an `EmptyState` with a
-  title, a one-line hint, and the button that fills them. If the list takes
-  dropped files, set `dropTarget` and bind `dropping` to the `DropArea`, so
-  the empty list itself is where files go (MediaFlo 1.14.6 or later).
+  title, a one-line hint, and the button that fills them, and use one, with a
+  `warning` icon and a fix, when the plugin can't work yet. Only a list that
+  takes dropped files is a drop target: set `dropTarget` and bind `dropping`
+  to the `DropArea`, so the empty list itself is where files go, and hide any
+  other drop outline while it shows (MediaFlo 1.14.6 or later). See
+  [Empty states](../plugins.md#empty-states).
 - Show past work (finished jobs, transfers) in a `HistoryList`, which groups it
   by day like MediaFlo's Automation history.
 - For a list beside its details, use `SplitPane`, and save its `fraction` from
@@ -630,8 +641,8 @@ per-plugin persistent settings map. `transcoder.state.subtitleSettings`
 `renameCaptions` subtitle settings. Call `transcoder.notify(title, message,
 sound)` to request a desktop notification; the title is limited to 100
 characters and the message to 500. Notifications use the system tray when the
-desktop supports it, otherwise the host shows the text in MediaFlo's status
-line. The optional `sound` argument requests the platform alert sound; system
+desktop supports it, otherwise the host shows the text in a short note over
+MediaFlo's main window (its status line before 1.14.8). The optional `sound` argument requests the platform alert sound; system
 notification preferences may override it.
 
 On MediaFlo 1.14.1 and later (`state.watchesInputs`), a plugin can watch a
