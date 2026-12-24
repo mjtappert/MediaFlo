@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.14.5
+
+- Plugins can take files dropped on their windows. Dropped files and folders join the plugin's queue just as they do when added with its buttons, and plugins that do something else with files, such as uploading them, can use the dropped files directly.
+
 ## 1.14.4
 
 - On Windows, MediaFlo no longer runs PowerShell or changes your taskbar pins to keep plugin app shortcuts up to date. It writes its Start menu shortcuts itself, and only when they need changing. Windows security flagged that pattern after 1.14.3 and removed MediaFlo. If a plugin pinned to the taskbar opens a second button, unpin it and pin it again from the Start menu.

@@ -416,6 +416,7 @@ file follows the same rules, so attach the same file to each release.
 | Controls | Start with native Qt Quick Controls under the host's MediaFlo style. Keep standard focus, keyboard interaction, and enabled states. Use compact outlined secondary buttons and one accent-filled primary action. If you customize the visuals, keep the underlying `Button`, `ComboBox`, `Switch`, or other control. |
 | Icons | The `icons` context map contains small SVG line icons from [icons.py](../../mediaflo/icons.py). Reuse appropriate keys such as `add`, `folder`, `edit`, `video`, or `check`. The SVG's `COLOR` token is replaced with the foreground color before displaying it. Give icon-only buttons an accessible name. |
 | Menus | Use the stock `Menu`, `MenuItem`, `MenuSeparator`, and nested `Menu { title: … }` for right-click and button menus. The host's MediaFlo style draws them like MediaFlo's own menus in the live theme, so don't restyle them. The themed `MenuItem` adds `shortcutText`, `tip`, and `iconName` (with `leadWidth: 22` on every entry) on MediaFlo 1.12.0 and later. See [Context menus](../plugins.md#context-menus). |
+| Drops | Accept dropped files with a `DropArea` over the queue or the window, and outline it in `theme.accent` while `containsDrag`. On MediaFlo 1.14.5 and later, `transcoder.queueFiles(drop.urls)` adds them to the queue as the Add buttons do, and `transcoder.localPaths(drop.urls)` returns their local paths for other uses; check `typeof transcoder.queueFiles === "function"`. See [Dropping files](../plugins.md#dropping-files). |
 | Scrolling | Import `MediaFlo.PluginControls 1.0`. Use `FastWheel { flickable: view }` inside a vertical `Flickable` or `ListView` and `ScrollBar.vertical: MediaScrollBar {}` for the shared scrollbar. Avoid nested vertical scroll areas unless a list needs its own scroll region. Set `enabled: view.contentHeight > view.height` on the inner `FastWheel` so it does not intercept wheel events when the list fits. |
 | Workflow | Keep the main action, cancel button, and job status easy to find. Separate dense tasks with tabs or cards. Label settings as per-file or queue-wide. Show previews where useful and make destructive or irreversible actions explicit. |
 
@@ -680,6 +681,8 @@ Stop discards the partial output but keeps completed outputs and the unfinished
 queue. When `transcoder.state.addWhileEncoding` is true, `pickFiles()` and
 `pickFolder()` also work during an encode: `state.scanning` is true while the
 new videos are read, and they join the running batch with its settings.
+`queueFiles(drop.urls)` does the same for files dropped on the window, on
+MediaFlo 1.14.5 and later.
 `remove(index)` takes out any waiting video, but not the one being encoded.
 `moveInput(from, to)` reorders one video; `moveInputs(indices, to)` moves the
 given indices together in their queue order. Both return `true` on success;

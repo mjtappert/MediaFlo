@@ -181,6 +181,38 @@ as TV episodes, and given new chapters, and `setWaitingVideo({path: fields})`
 changes their video settings. `state.activePath` and `state.queuedPaths` name
 the file being encoded and the files waiting, so a plugin can mark each row.
 
+### Dropping files
+
+Plugin windows accept drops like any Qt Quick window: put a `DropArea` where
+files should land. On MediaFlo 1.14.5 and later the host service has two
+helpers for it; check `typeof transcoder.queueFiles === "function"` first.
+
+- `transcoder.queueFiles(urls)` adds the dropped files and folders to the
+  plugin's queue, exactly as `pickFiles()` and `pickFolder()` do: folders are
+  scanned for videos, files already queued are skipped, and during an encode
+  they join the batch when `state.addWhileEncoding` is true. It takes a drop's
+  `drop.urls` or absolute paths, and returns false when none are files on this
+  computer or the window is busy with something else.
+- `transcoder.localPaths(urls)` returns the local paths among `drop.urls`, for
+  a plugin that handles dropped files itself, such as one that uploads them.
+  Web links and files that no longer exist are left out, and Windows paths come
+  back in their usual form.
+
+```qml
+DropArea {
+    anchors.fill: parent
+    enabled: typeof transcoder.queueFiles === "function"
+    onEntered: drag => drag.accepted = drag.hasUrls
+    onDropped: drop => {
+        if (transcoder.queueFiles(drop.urls))
+            drop.acceptProposedAction()
+    }
+}
+```
+
+Show where a drop will land while one hovers, as MediaFlo's file list does,
+for example with an accent outline bound to `containsDrag`.
+
 ### Context menus
 
 A plugin can give its rows and other items a right-click menu with the

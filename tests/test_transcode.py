@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QProcess, QSettings, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QMimeData, QPointF, QProcess, QSettings, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -69,6 +69,52 @@ class PluginTests(unittest.TestCase):
                     ("Plugin event", "Transfer finished", True),
                     ("Example queue complete", "All queued transcodes have finished.", True),
                 ])
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_files_dropped_on_a_plugin_window_join_its_queue(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            video = root / "Dropped.mkv"
+            video.write_bytes(b"video")
+            entry = root / "Plugin.qml"
+            entry.write_text(
+                "import QtQuick\n"
+                "Item {\n"
+                "    objectName: 'dropPlugin'\n"
+                "    property bool queued: false\n"
+                "    DropArea {\n"
+                "        anchors.fill: parent\n"
+                "        onDropped: drop => { parent.queued = transcoder.queueFiles(drop.urls); drop.acceptProposedAction() }\n"
+                "    }\n"
+                "}\n", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry, "example"),
+                                      QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            scanned = []
+            dialog._scan = lambda paths: (scanned.append(paths), setattr(dialog, "scan", object()))
+            try:
+                dialog.resize(400, 300)
+                dialog.show()
+                app.processEvents()
+                data = QMimeData()
+                data.setUrls([QUrl.fromLocalFile(str(video)), QUrl("https://example.com/remote.mkv"),
+                              QUrl.fromLocalFile(str(root / "missing.mkv"))])
+                point = QPointF(dialog.view.width() / 2, dialog.view.height() / 2)
+                buttons, modifiers = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+                enter = QDragEnterEvent(point.toPoint(), Qt.DropAction.CopyAction, data, buttons, modifiers)
+                QApplication.sendEvent(dialog.view, enter)
+                QApplication.sendEvent(dialog.view, QDragMoveEvent(point.toPoint(), Qt.DropAction.CopyAction, data,
+                                                                   buttons, modifiers))
+                QApplication.sendEvent(dialog.view, QDropEvent(point, Qt.DropAction.CopyAction, data, buttons, modifiers))
+                app.processEvents()
+                self.assertTrue(dialog.view.rootObject().property("queued"))
+                self.assertEqual(scanned, [[str(video)]])
+                self.assertEqual(dialog.localPaths([str(video), str(root / "missing.mkv"), "relative.mkv"]),
+                                 [str(video)])
+                self.assertFalse(dialog.queueFiles([str(video)]), "a scan is already running")
             finally:
                 dialog.close_for_shutdown()
                 dialog.deleteLater()

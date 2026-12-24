@@ -1542,6 +1542,34 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         add(found)
         return True
 
+    @Slot("QVariantList", result="QVariantList")
+    def localPaths(self, items):
+        """The files and folders on this computer among `items`, which are file URLs, such as a DropArea's
+        drop.urls, or absolute paths. Others, such as web links and missing files, are left out."""
+        found = []
+        for item in items or []:
+            if isinstance(item, QUrl):
+                path = item.toLocalFile() if item.isLocalFile() else ""
+            elif isinstance(item, str):
+                url = QUrl(item)
+                path = url.toLocalFile() if url.isLocalFile() else item
+            else:
+                path = ""
+            if path and os.path.isabs(path) and os.path.exists(path) and path not in found:
+                found.append(path)
+        return found
+
+    @Slot("QVariantList", result=bool)
+    def queueFiles(self, items):
+        """Add files or folders, given as file URLs or absolute paths, to this window's queue as the Add buttons do,
+        for example when they are dropped on it. False when none exist or the window is busy with something other
+        than encoding."""
+        paths = self.localPaths(items)
+        if not paths or self.scan is not None or (self.state["busy"] and not self.state["encoding"]):
+            return False
+        self._scan(paths)
+        return self.scan is not None
+
     def _input_start(self):
         """Where pickers for videos open: MediaFlo's default folder, else the main window's last folder."""
         start = getattr(self.owner, "input_directory", None)
