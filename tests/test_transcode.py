@@ -288,6 +288,92 @@ class PluginTests(unittest.TestCase):
                 reopened.deleteLater()
                 app.processEvents()
 
+    def test_plugins_get_mediaflos_controls_about_popup_and_messages(self):
+        app = QApplication.instance() or QApplication([])
+        from PySide6.QtQuick import QQuickItem
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("""import QtQuick
+import QtQuick.Layouts
+import MediaFlo.PluginControls 1.0
+Item {
+    implicitWidth: 600; implicitHeight: 400
+    ColumnLayout {
+        anchors.fill: parent
+        AboutButton { objectName: "about"; license: "MIT." }
+        StatusPill { label: "Ready"; level: "good" }
+        SplitPane {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            first: Card { title: "One"; FormTextField {} FormSelect { model: ["a", "b"] } FormSwitch {} Hint { text: "x" } }
+            second: EmptyState { title: "Nothing yet"; ActionButton { text: "Add" } StatusDot { level: "bad" } }
+        }
+    }
+}
+""", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry, identifier="example", version="1.2.0",
+                                             updates="owner/example"), settings)
+            offered = []
+            dialog.owner = type("Owner", (), {"offer_plugin_updates": lambda _self, found: offered.extend(found)})()
+            try:
+                self.assertEqual([error.toString() for error in dialog.view.errors()], [])
+                dialog.show()
+                app.processEvents()
+                popup = dialog.view.root.findChild(QQuickItem, "about")
+                self.assertIsNotNone(popup)
+                self.assertEqual(dialog.state["pluginRepository"], "https://github.com/owner/example")
+                dialog.set_state(pluginUpdate={"id": "example", "version": "1.3.0"})
+                dialog.offerPluginUpdate()
+                self.assertEqual(offered, [{"id": "example", "version": "1.3.0"}])
+                dialog.showMessage("Uploaded   3 files.", "nonsense")
+                QTest.qWait(250)
+                toast = dialog.view.root.findChild(QQuickItem, "pluginMessage")
+                self.assertEqual(dialog.state["message"]["text"], "Uploaded 3 files.")
+                self.assertEqual(dialog.state["message"]["level"], "info")
+                self.assertTrue(toast.property("visible"))
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_a_plugin_can_resize_its_window_and_set_its_smallest_size(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { implicitWidth: 500; implicitHeight: 400 }", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+            try:
+                dialog.show()
+                app.processEvents()
+                available = dialog.screen().availableGeometry()
+                dialog.setWindowSize("fullScreen")
+                app.processEvents()
+                dialog.resizeWindow(640, 420)
+                app.processEvents()
+                geometry = dialog.windowGeometry()
+                self.assertFalse(dialog.isFullScreen())
+                self.assertEqual((geometry["width"], geometry["height"], geometry["state"]), (640, 420, "custom"))
+                self.assertEqual(geometry["availableWidth"], available.width())
+                dialog.resizeWindow(available.width() * 3, 420)
+                app.processEvents()
+                self.assertEqual(dialog.width(), available.width())
+                self.assertTrue(available.contains(dialog.geometry()))
+                dialog.resizeWindow(500, 400)
+                dialog.setMinimumWindowSize(600, 450)
+                app.processEvents()
+                geometry = dialog.windowGeometry()
+                self.assertEqual((geometry["minimumWidth"], geometry["minimumHeight"]), (600, 450))
+                self.assertEqual((dialog.width(), dialog.height()), (600, 450))
+                dialog.resizeWindow(300, 300)
+                self.assertEqual((dialog.width(), dialog.height()), (600, 450))
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_a_window_closed_at_a_preset_reopens_at_that_presets_current_size(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:

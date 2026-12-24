@@ -40,12 +40,15 @@ def theme_colors(palette=None):
     colors.update({level: QColor(*rgb) for level, rgb in LEVEL_COLORS.items()})
     # Anything that leaves this computer, such as files uploaded to a server: a color no status or theme accent uses.
     colors["remote"] = QColor(150, 88, 226)
+    # One set of status names for MediaFlo and plugins alike.
+    colors.update({status: QColor(colors[level]) for status, level in STATUS_LEVELS.items()})
     colors["corner"] = CORNERS["scale"]
     return colors
 
 
+STATUS_LEVELS = {"good": "ready", "warning": "orange", "bad": "red", "info": "rename"}
 COLOR_KEYS = ("window", "text", "accent", "accentText", "panel", "raised", "border", "muted", "selected", "sunken",
-              "remote", *LEVEL_COLORS)
+              "remote", *LEVEL_COLORS, *STATUS_LEVELS)
 
 
 def _color(key, notify):
@@ -129,6 +132,10 @@ class Theme(QObject):
     rename = _color("rename", colorsChanged)
     ready = _color("ready", colorsChanged)
     remote = _color("remote", colorsChanged)
+    good = _color("good", colorsChanged)
+    warning = _color("warning", colorsChanged)
+    bad = _color("bad", colorsChanged)
+    info = _color("info", colorsChanged)
 
 
 class ImageStore(QQuickImageProvider):

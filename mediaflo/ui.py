@@ -110,6 +110,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.plugin_dialogs = {}
         self.settings_dialog = None
         self.pending_plugin_reloads = set()
+        # Plugin updates the last check found, by plugin identifier, which each plugin's About popup offers.
+        self.known_plugin_updates = {}
         self.plugin_reloads = {}
         self.load_configured_plugin()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
@@ -504,9 +506,25 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.plugin_update_worker.signals.finished.connect(self.plugin_updates_checked)
         self.plugin_update_worker.start()
 
+    def remember_plugin_updates(self, found):
+        for item in found:
+            self.known_plugin_updates[item["id"]] = item
+            self.show_plugin_update(item["id"])
+
+    def known_plugin_update(self, plugin):
+        """The update found for `plugin`, while it is still newer than the installed version, or {}."""
+        update = self.known_plugin_updates.get(plugin.identifier, {})
+        return update if plugin.version and is_newer(update.get("version", "0"), plugin.version) else {}
+
+    def show_plugin_update(self, identifier):
+        for dialog in self.plugin_dialogs.values():
+            if dialog.plugin.identifier == identifier:
+                dialog.set_state(pluginUpdate=self.known_plugin_update(dialog.plugin))
+
     @Slot(object)
     def plugin_updates_checked(self, found):
         self.plugin_update_worker = None
+        self.remember_plugin_updates(found)
         offered = [item for item in found if self.update_manual
                    or self.settings.value(f"plugins/last_offered/{item['id']}", "", type=str) != item["version"]]
         for item in offered:
@@ -546,6 +564,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if problem:
             QMessageBox.warning(None, tr("Plugin update failed"), tr("The plugin could not be updated: {v0}").format(v0=problem))
             return
+        self.show_plugin_update(plugin.identifier)
         message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
         note = self.plugin_reload_note(plugin)
         self.statusBar().showMessage(f"{message} {note}" if note else message, 20_000)
@@ -1064,6 +1083,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
 
         def finished(found):
             self.plugin_check_worker = None
+            self.remember_plugin_updates(found)
             for item in found:
                 self.settings.setValue(f"plugins/last_offered/{item['id']}", item["version"])
             done(found, unreadable)

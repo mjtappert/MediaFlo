@@ -2617,4 +2617,8 @@ FRENCH.update({
     "{v0} switches to the new version once its current work and queue are done, or when MediaFlo restarts.": "{v0} passera à la nouvelle version une fois son travail en cours et sa file terminés, ou au redémarrage de MediaFlo.",
     "Could not reopen the updated plugin: {v0}": "Impossible de rouvrir l’extension mise à jour : {v0}",
     "{v0} now uses its new version.": "{v0} utilise maintenant sa nouvelle version.",
+    "About %1": "À propos de %1",
+    "About %1 %2": "À propos de %1 %2",
+    "Version %1 is available.": "La version %1 est disponible.",
+    "Update…": "Mettre à jour…",
 })

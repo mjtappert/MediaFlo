@@ -162,6 +162,24 @@ depends on the selected FFmpeg build, encoder, and filters.
 - `transcoder.notify(title, message, sound)` to request a desktop notification;
   notifications fall back to the app status line when the desktop has no
   notification-capable system tray.
+- `transcoder.showMessage(text, level, milliseconds)` shows a short note at the
+  bottom of the plugin's window, with a dot in the `level`'s colour (`info`,
+  `good`, `warning`, or `bad`), and fades it after `milliseconds` (4000 by
+  default). While the window is hidden, the note shows in MediaFlo's status
+  line instead. Use it for results such as "Uploaded 3 files." instead of a
+  message box or a status line of your own, and keep desktop notifications for
+  work that finishes while nobody is watching. Needs MediaFlo 1.14.5 or later;
+  check `typeof transcoder.showMessage === "function"` first.
+- `transcoder.windowGeometry()` returns `{x, y, width, height, availableWidth,
+  availableHeight, minimumWidth, minimumHeight, state}`, where `state` is the
+  size name, as in `state.windowSize`. `transcoder.resizeWindow(width, height)`
+  sets an exact size, fitted to the screen, leaving full screen or maximized
+  first and moving the window only as far as it takes to stay on screen; for
+  example, a plugin that opens a second pane can widen its window by the pane's
+  width, and narrow it again when the pane closes. `transcoder.setMinimumWindowSize(width,
+  height)` keeps the window at least that big. Prefer the `setWindowSize`
+  presets for anything the user picks. These need MediaFlo 1.14.5 or later;
+  check `typeof transcoder.resizeWindow === "function"` first.
 - `transcoder.state.pluginSettings` and
   `transcoder.savePluginSettings(options)` for plugin-specific persistent
   options.
@@ -175,6 +193,40 @@ Show the plugin's version in its **About** (**i**) popup, for example as the
 popup's title "About Example 1.2.0", using `transcoder.state.pluginVersion`.
 Do not put the version beside the plugin's name in the window header; keep the
 header to the name, an optional ALPHA or BETA badge, and the header buttons.
+
+`AboutButton` from the shared controls below does this for you: its popup is
+titled with the plugin's name and version, shows what you place inside it, such
+as a disclaimer, then your `license` text and the repository named by
+`updates` in `plugin.json`, and offers an update when MediaFlo has found one
+(`transcoder.state.pluginUpdate`, `{}` when there is none).
+
+### Shared controls
+
+`import MediaFlo.PluginControls 1.0` gives plugins the controls MediaFlo
+itself is drawn with, so every plugin looks and behaves the same and picks up
+MediaFlo's fixes and theme changes without its own copies:
+
+| Control | What it is |
+| --- | --- |
+| `ActionButton` | A button. `primary` fills it with the accent, `danger` draws it in the bad colour, `iconName` adds an icon; with an icon and no `text`, it is a square icon button named by `tip`. |
+| `FormTextField`, `FormSelect`, `FormSwitch` | A text field, a drop-down (a list of strings, or of objects shown by `textRole`), and an on/off switch. |
+| `Card`, `Labeled`, `Hint` | A Settings card with a `title` and `description`; a muted label over its control; a short muted note. |
+| `Glyph` | One of MediaFlo's line icons by `iconName`, drawn in `ink`. |
+| `StatusDot`, `StatusPill` | A status dot, or a dot and `label` on a faint wash, in a `level`'s colour; `pulse` breathes the dot while work runs. |
+| `EmptyState` | What an empty list shows: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. |
+| `SplitPane` | Two items, `first` and `second`, side by side with a handle to drag between them, as between MediaFlo's file list and details. `fraction` is the first's share; save it from `onMoved` and set it again on open. `stackWidth` stacks them in a narrower window, and `showSecond: false` hides the second. |
+| `AboutButton` | The header's (i) button and its About popup, described above. |
+| `MediaProgressBar`, `MediaScrollBar`, `FastWheel` | A progress bar, a scroll bar, and faster wheel scrolling for a `Flickable`. |
+
+Status colours have one set of names everywhere, in `theme` and in every
+`level`: `good` (done, connected), `warning` (needs a look, paused), `bad`
+(failed), `info` (working, news), `remote` (anything leaving this computer),
+and `muted` (idle). Use them instead of your own colours.
+
+All of these need MediaFlo 1.14.5 or later, except `MediaProgressBar`,
+`MediaScrollBar`, and `FastWheel`. A plugin that also supports older hosts can
+create them with `Qt.createQmlObject("import MediaFlo.PluginControls 1.0; SplitPane {}", parent)`
+inside `try`, and fall back to its own when that fails.
 
 Plugins may request notifications with a title, message, and optional chime.
 Keep notification text short and useful; `title` is limited to 100 characters

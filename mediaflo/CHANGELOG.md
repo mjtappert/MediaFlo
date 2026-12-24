@@ -3,6 +3,14 @@
 ## 1.14.5
 
 - Plugins can take files dropped on their windows. Dropped files and folders join the plugin's queue just as they do when added with its buttons, and plugins that do something else with files, such as uploading them, can use the dropped files directly.
+- Updating a plugin no longer needs a restart. Its open window reloads with the new version once its current work and queue are done; until then it keeps working, and MediaFlo says when the new version takes over.
+- Settings → Plugins is tidier: each plugin's version sits beside its name, its buttons line up at the right of its heading, and they shrink to icons in a narrow window. The page also shows the new version straight away after an update installed from the update check.
+- Drop-downs in Settings share one width, so they line up down each page.
+- Plugins can use MediaFlo's own controls: buttons, fields, drop-downs, switches, cards, status dots and pills, empty-list messages, and the split view between the file list and details, which the main window now uses too. Plugins built with them look and behave like MediaFlo, and get its fixes and theme changes.
+- Status colours have one set of names for MediaFlo and plugins: good, warning, bad, info, remote, and muted.
+- A plugin's About (i) button can come from MediaFlo, titled with the plugin's name and version, linking its repository, and offering its update when one is available.
+- Plugins can show short notes at the bottom of their window, which fade on their own, or show in the status line while the window is hidden.
+- Plugins can size their windows exactly, for example widening them for a second pane, and set their smallest size.
 
 ## 1.14.4
 

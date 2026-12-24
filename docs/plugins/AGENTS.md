@@ -462,7 +462,20 @@ semantics over manually drawn controls.
 - Give the window an **About** button with the `info` (**i**) icon, and show
   the plugin's version (`transcoder.state.pluginVersion`) in the popup it opens, for
   example in its title: "About Example 1.2.0". Do not show the version beside
-  the plugin's name in the header.
+  the plugin's name in the header. On MediaFlo 1.14.5 or later, use
+  `AboutButton` from `MediaFlo.PluginControls 1.0`, which does this and offers
+  updates.
+- Build the window from the shared controls in `MediaFlo.PluginControls 1.0`
+  (`ActionButton`, `FormTextField`, `FormSelect`, `FormSwitch`, `Card`,
+  `Labeled`, `Hint`, `Glyph`, `StatusDot`, `StatusPill`, `EmptyState`,
+  `SplitPane`, `AboutButton`) rather than copies of your own, so the plugin
+  matches MediaFlo and gets its fixes. Colour states only with the status
+  names `good`, `warning`, `bad`, `info`, `remote`, and `muted`.
+- Show short results with `transcoder.showMessage(text, level)`, not message
+  boxes or a status line of your own. Give empty lists an `EmptyState` with a
+  title, a one-line hint, and the button that fills them.
+- For a list beside its details, use `SplitPane`, and save its `fraction` from
+  `onMoved` so it reopens where the user left it.
 - Label settings **Entire queue** or **Selected file** next to the controls.
   Make inherited options explicit (for example **Use queue codec**) and say
   what the save-defaults action does not save. Do not copy track selections
@@ -662,6 +675,13 @@ between sessions. It never reopens full screen. Call
 current one, or `custom` after the user resizes, alongside `state.maximized`
 and `state.fullScreen`. Older hosts lack the slot; fall back to
 `showNormal()`, `showMaximized()`, and `showFullScreen()` there.
+
+On MediaFlo 1.14.5 or later, `transcoder.windowGeometry()` reports the
+window's place, size, screen room, smallest size, and size name;
+`transcoder.resizeWindow(width, height)` sets an exact size that stays on
+screen; and `transcoder.setMinimumWindowSize(width, height)` sets the smallest
+size. Use them for sizes the plugin's layout needs, such as widening the window
+for a second pane, and keep `setWindowSize` for the sizes the user picks.
 
 Plugin dialogs are modeless so users can keep working in MediaFlo. The main
 window automatically shows host-managed scan and encode progress in a

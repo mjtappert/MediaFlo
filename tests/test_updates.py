@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -229,6 +230,12 @@ class PromptRuleTests(unittest.TestCase):
             self.assertTrue(self.window.notify_plugin("Task complete", "The transfer finished.", True))
         beep.assert_called_once_with()
         self.assertEqual(self.window.statusBar().currentMessage(), "Task complete: The transfer finished.")
+
+    def test_a_plugin_is_offered_only_an_update_newer_than_the_installed_version(self):
+        self.window.remember_plugin_updates([{"id": "example", "version": "1.3.0"}])
+        older = Plugin("Example", Path("Plugin.qml"), identifier="example", version="1.2.0")
+        self.assertEqual(self.window.known_plugin_update(older)["version"], "1.3.0")
+        self.assertEqual(self.window.known_plugin_update(replace(older, version="1.3.0")), {})
 
     def close_window(self):
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):

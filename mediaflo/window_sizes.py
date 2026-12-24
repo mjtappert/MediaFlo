@@ -54,6 +54,44 @@ class WindowSizes:
         self.setGeometry(rect)
         self._sync_window_state()
 
+    @Slot(result="QVariantMap")
+    def windowGeometry(self):
+        """Where the window is and how big, the room its screen has, its smallest size, and its size name, which is
+        one of WINDOW_SIZES or "custom"."""
+        geometry, available, minimum = self.geometry(), self.screen().availableGeometry(), self.minimumSize()
+        return {"x": geometry.x(), "y": geometry.y(), "width": geometry.width(), "height": geometry.height(),
+                "availableWidth": available.width(), "availableHeight": available.height(),
+                "minimumWidth": minimum.width(), "minimumHeight": minimum.height(), "state": self._window_size_name()}
+
+    @Slot(int, int)
+    def resizeWindow(self, width, height):
+        """Resize the window to width x height, fitted to its screen, leaving full screen or maximized first. It
+        keeps its place, moved only as far as it takes to stay on screen."""
+        size = self._fitted(QSize(width, height))
+        window = hyprland.client(self.windowTitle())
+        if window is not None:
+            hyprland.resize(window, size.width(), size.height())
+            self._queue_window_state()
+            return
+        if self.isFullScreen() or self.isMaximized():
+            self.showNormal()
+        available = self.screen().availableGeometry()
+        rect = QRect(self.geometry().topLeft(), size)
+        rect.moveRight(min(rect.right(), available.right()))
+        rect.moveBottom(min(rect.bottom(), available.bottom()))
+        rect.moveLeft(max(rect.left(), available.left()))
+        rect.moveTop(max(rect.top(), available.top()))
+        self.setGeometry(rect)
+        self._sync_window_state()
+
+    @Slot(int, int)
+    def setMinimumWindowSize(self, width, height):
+        """Keep the window at least width x height, as far as its screen allows; a smaller window grows to it."""
+        available = self.screen().availableGeometry().size()
+        self.setMinimumSize(max(0, min(width, available.width())), max(0, min(height, available.height())))
+        if self.width() < self.minimumWidth() or self.height() < self.minimumHeight():
+            self.resizeWindow(max(self.width(), self.minimumWidth()), max(self.height(), self.minimumHeight()))
+
     def _size_on_hyprland(self, name, window):
         if name == "fullScreen":
             self.showFullScreen()

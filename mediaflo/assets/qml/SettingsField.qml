@@ -25,8 +25,9 @@ Item {
         }
         Loader {
             id: loader
-            // A Loader with a width forces it on its item, so a dropdown's fitted width is applied here.
-            width: root.field.type === "select" && item && !root.fill ? Math.min(parent.width, item.implicitWidth) : parent.width
+            // A Loader with a width forces it on its item, so a dropdown's fitted width is applied here. Every
+            // dropdown is at least 260 wide, so the dropdowns on a page line up whatever their choices.
+            width: root.field.type === "select" && item && !root.fill ? Math.min(parent.width, Math.max(260, item.implicitWidth)) : parent.width
             height: item ? item.implicitHeight : 0
             sourceComponent: root.field.type === "switch" ? switchField
                              : root.field.type === "select" ? selectField

@@ -185,62 +185,28 @@ ApplicationWindow {
 
         // The file list and the details, side by side, or the details under the list in a narrow window; dragging
         // the edge between them moves it.
-        Item {
+        SplitPane {
             id: split
             objectName: "splitter"
+            handleName: "splitterHandle"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            readonly property bool stacked: shell.stacked
-            readonly property bool reviewShown: shell.reviewVisible
-            readonly property int handleSize: 10
-            readonly property real total: (stacked ? height : width) - (reviewShown ? handleSize : 0)
-            readonly property real minimum: Math.min(260, total / 2)
-            readonly property real first: reviewShown ? Math.max(minimum, Math.min(total - minimum, Math.round(total * shell.fraction))) : total
+            stacked: shell.stacked
+            showSecond: shell.reviewVisible
+            minimum: 260
+            fraction: shell.fraction
+            externalFraction: true
             onTotalChanged: shell.setSplitTotal(total)
             Component.onCompleted: shell.setSplitTotal(total)
+            onDragged: (position, total) => shell.moveSplit(position, total)
 
-            QueuePane {
+            first: QueuePane {
                 objectName: "queuePane"
-                x: 0
-                y: 0
-                width: split.stacked ? split.width : split.first
-                height: split.stacked ? split.first : split.height
                 enabled: !window.busy
             }
-            MouseArea {
-                id: handle
-                objectName: "splitterHandle"
-                visible: split.reviewShown
-                x: split.stacked ? 0 : split.first
-                y: split.stacked ? split.first : 0
-                width: split.stacked ? split.width : split.handleSize
-                height: split.stacked ? split.handleSize : split.height
-                hoverEnabled: true
-                cursorShape: split.stacked ? Qt.SplitVCursor : Qt.SplitHCursor
-                property real grab: 0
-                onPressed: (mouse) => grab = split.stacked ? mouse.y : mouse.x
-                onPositionChanged: (mouse) => {
-                    if (!pressed) return
-                    var p = mapToItem(split, mouse.x, mouse.y)
-                    shell.moveSplit((split.stacked ? p.y : p.x) - grab, split.total)
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: split.stacked ? 36 : 3
-                    height: split.stacked ? 3 : 36
-                    radius: 1.5
-                    color: handle.containsMouse || handle.pressed ? theme.accent : theme.border
-                    opacity: handle.containsMouse || handle.pressed ? 1 : 0.6
-                }
-            }
-            Inspector {
+            second: Inspector {
                 objectName: "inspector"
-                visible: split.reviewShown
                 enabled: !window.busy
-                x: split.stacked ? 0 : split.first + split.handleSize
-                y: split.stacked ? split.first + split.handleSize : 0
-                width: split.stacked ? split.width : split.width - x
-                height: split.stacked ? split.height - y : split.height
                 Accessible.name: (s.words || {}).review || ""
             }
         }

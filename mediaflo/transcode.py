@@ -19,7 +19,8 @@ from pathlib import Path
 from PySide6.QtCore import (QByteArray, QEvent, Property, QProcess, QSettings, QSize, Qt, QTimer, QUrl,
                             QStandardPaths, Signal, Slot)
 from PySide6.QtGui import QIcon, QImage
-from PySide6.QtQml import qmlRegisterType
+from PySide6.QtQml import QQmlComponent, qmlRegisterType
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
@@ -1104,9 +1105,17 @@ def metadata_state(plugin, settings):
     return {"preferredSource": owned, "preferredSourceKey": preferred.partition(".")[2] if owned else "", "metadataSources": offered}
 
 
+# The controls plugins import from MediaFlo.PluginControls 1.0, so every plugin looks and behaves like MediaFlo.
+PLUGIN_CONTROLS = ("FastWheel", "MediaScrollBar", "MediaProgressBar", "SplitPane", "StatusPill",
+                   "plugin/Glyph", "plugin/Hint", "plugin/Labeled", "plugin/Card", "plugin/FormTextField",
+                   "plugin/ActionButton", "plugin/FormSelect", "plugin/FormSwitch", "plugin/StatusDot",
+                   "plugin/EmptyState", "plugin/AboutButton")
+MESSAGE_LEVELS = ("info", "good", "warning", "bad")
+
+
 def register_plugin_controls():
-    for name in ("FastWheel", "MediaScrollBar", "MediaProgressBar"):
-        qmlRegisterType(QUrl.fromLocalFile(str(QML_DIR / f"{name}.qml")), "MediaFlo.PluginControls", 1, 0, name)
+    for path in PLUGIN_CONTROLS:
+        qmlRegisterType(QUrl.fromLocalFile(str(QML_DIR / f"{path}.qml")), "MediaFlo.PluginControls", 1, 0, path.rsplit("/", 1)[-1])
 
 
 class TranscoderDialog(WindowSizes, QuickDialog):
@@ -1206,6 +1215,11 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        status="", statusLevel="ready", progress=-1, defaults=defaults,
                        languages=languages, videoLevels={codec: list(levels) for codec, levels in VIDEO_LEVELS.items()},
                        audioOptions=audio_options, defaultsNotice=notice, previewStatus="", pluginVersion=plugin.version,
+                       pluginName=plugin.name, pluginRepository=f"https://github.com/{plugin.updates}" if plugin.updates else "",
+                       pluginUpdate=getattr(parent, "known_plugin_update", lambda _plugin: {})(plugin),
+                       message={"text": "", "level": "info", "serial": 0, "milliseconds": 0},
+                       hostWords={"about": tr("About %1"), "aboutVersion": tr("About %1 %2"),
+                                  "updateAvailable": tr("Version %1 is available."), "update": tr("Update…")},
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,
@@ -1225,6 +1239,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         if self.taskbar is not None:
             self.changed.connect(self.update_taskbar)
         view = self.show_qml(plugin.entry, transcoder=self)
+        self._add_message_toast(view)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
         self.standard_size = QSize(round(width) if width > 0 else self.width(), round(height) if height > 0 else self.height())
         if width > 0 or height > 0:
@@ -1667,6 +1682,41 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             QApplication.beep()
         self.set_state(status=f"{title}: {message}", statusLevel="ready")
         return True
+
+    @Slot(str)
+    @Slot(str, str)
+    @Slot(str, str, int)
+    def showMessage(self, text, level="info", milliseconds=4000):
+        """Show a short note over the plugin's window, or in MediaFlo's status line while the window is hidden."""
+        text = " ".join(str(text).split())[:300]
+        level = level if level in MESSAGE_LEVELS else "info"
+        serial = self.state["message"]["serial"] + 1
+        self.set_state(message={"text": text, "level": level, "serial": serial,
+                                "milliseconds": max(1500, min(int(milliseconds), 20_000))})
+        if text and not self.isVisible():
+            status_bar = getattr(self.owner, "statusBar", None)
+            if callable(status_bar):
+                status_bar().showMessage(f"{self.plugin.name}: {text}", max(1500, min(int(milliseconds), 20_000)))
+
+    @Slot()
+    def offerPluginUpdate(self):
+        """Offer the update the About popup shows, with the same choices as MediaFlo's own update check."""
+        update = self.state.get("pluginUpdate") or {}
+        offer = getattr(self.owner, "offer_plugin_updates", None)
+        if update.get("version") and callable(offer):
+            offer([update])
+
+    def _add_message_toast(self, view):
+        root = view.root
+        if not isinstance(root, QQuickItem):
+            return
+        component = QQmlComponent(view.engine(), QUrl.fromLocalFile(str(QML_DIR / "plugin" / "MessageToast.qml")))
+        toast = component.create(view.rootContext())
+        if toast is None:
+            return
+        toast.setParent(root)
+        toast.setParentItem(root)
+        self.message_toast = toast
 
     @Slot()
     def toggleFullScreen(self):
