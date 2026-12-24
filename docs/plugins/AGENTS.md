@@ -259,6 +259,18 @@ Plugins that bring files to this computer can call:
 
 These need MediaFlo 1.13.4; check `typeof transcoder.addFiles === "function"`.
 
+To hand files to another plugin (MediaFlo 1.15.0; check
+`typeof transcoder.sendFiles === "function"`):
+- `transcoder.receivers()`: `[{id, name}]`, the enabled plugins the user lets
+  take files. Offer them in a setting that is off by default.
+- `transcoder.sendFiles(id, paths)`: sends existing local paths; false when
+  that plugin does not accept files.
+- A plugin that takes files sets `"receives": true` in `plugin.json` and
+  offers its own setting, off by default, that calls
+  `transcoder.setAcceptsFiles(on)` (saved in `state.acceptsFiles`). Files
+  arrive in `state.receivedFiles` as `{serial, from, fromName, paths}`; queue
+  them, and start work only if the user asked for that in another setting.
+
 ### Worker adapter
 
 For work on files that is not an upload, such as reading subtitles from a

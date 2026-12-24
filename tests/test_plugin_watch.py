@@ -85,5 +85,47 @@ class DialogTests(unittest.TestCase):
             dialog.deleteLater()
 
 
+class SendFilesTests(unittest.TestCase):
+    def test_a_plugin_sends_files_only_to_another_plugin_the_user_lets_take_them(self):
+        from mediaflo.ui import MainWindow
+
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            rip = root / "Disc" / "Disc.mkv"
+            write(rip)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            ripper = Plugin("Ripper", entry, "ripper")
+            encoder = Plugin("Encoder", entry, "encoder", receives=True)
+            reader = Plugin("Reader", entry, "reader")
+            receiving = TranscoderDialog(encoder, settings)
+            messages = []
+            owner = SimpleNamespace(plugins=[ripper, encoder, reader], settings=settings, tray=None, isVisible=lambda: True,
+                                    plugin_window=lambda _folder: receiving, toast=lambda *args: None,
+                                    statusBar=lambda: SimpleNamespace(showMessage=lambda text, _ms: messages.append(text)))
+            owner.plugin_receivers = lambda sender: MainWindow.plugin_receivers(owner, sender)
+            owner.send_plugin_files = lambda *args: MainWindow.send_plugin_files(owner, *args)
+            sending = TranscoderDialog(ripper, settings)
+            sending.owner = owner
+
+            self.assertEqual(sending.receivers(), [])
+            self.assertFalse(sending.sendFiles("encoder", [str(rip)]))
+            self.assertFalse(TranscoderDialog(reader, settings).setAcceptsFiles(True))
+            self.assertTrue(receiving.setAcceptsFiles(True))
+            self.assertEqual(sending.receivers(), [{"id": "encoder", "name": "Encoder"}])
+            self.assertFalse(sending.sendFiles("reader", [str(rip)]))
+            self.assertFalse(sending.sendFiles("encoder", [str(root / "Missing.mkv"), "https://example.com/a.mkv"]))
+            self.assertEqual(receiving.state["receivedFiles"]["serial"], 0)
+
+            self.assertTrue(sending.sendFiles("encoder", [str(rip), str(root / "Missing.mkv")]))
+            self.assertEqual(receiving.state["receivedFiles"],
+                             {"serial": 1, "from": "ripper", "fromName": "Ripper", "paths": [str(rip)]})
+            self.assertEqual(messages, ["Ripper sent Disc.mkv to Encoder."])
+            sending.deleteLater()
+            receiving.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()

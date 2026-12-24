@@ -52,6 +52,7 @@ Manifest fields:
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
 | `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
+| `receives` | No | `true` when other plugins may send the plugin files, such as one plugin handing the files it finishes to another to work on next. The user must also let the plugin take them, in the plugin; see [Sending files to another plugin](#sending-files-to-another-plugin). MediaFlo 1.15.0 or later; older versions ignore it. |
 
 ### Python adapters
 
@@ -348,6 +349,29 @@ and keep the list in the plugin's settings or `host.memory`. Do not call
 
 **No files**, for plugins such as metadata sources or settings panels. Leave
 out the `DropArea`, so dropping on the window does nothing.
+
+### Sending files to another plugin
+
+A plugin can hand files it made to another plugin to work on next. Both sides
+need the user's say-so, and both are off by default:
+
+- The receiving plugin sets `"receives": true` in its manifest, and offers a
+  setting that calls `transcoder.setAcceptsFiles(on)`. MediaFlo keeps the
+  choice, shows it in `transcoder.state.acceptsFiles`, and checks it on every
+  send, so nothing reaches a plugin the user has not let take files.
+- The sending plugin offers a setting to choose where to send its files.
+  `transcoder.receivers()` lists the enabled plugins that accept files, as
+  `[{id, name}]`, and `transcoder.sendFiles(id, paths)` sends them. It returns
+  false when that plugin does not accept files, or none of the paths are
+  local files or folders that exist.
+
+MediaFlo opens the receiving plugin's window hidden if it is closed, and sets
+`transcoder.state.receivedFiles` to `{serial, from, fromName, paths}`; `from`
+is the sending plugin's ID, filled in by MediaFlo. Watch `serial`, and treat the
+paths like files the user added: queue them, and only start work on them if the
+user asked for that in a setting of the plugin's own. These need MediaFlo 1.15.0
+or later; check `typeof transcoder.sendFiles === "function"` before sending and
+`transcoder.state.receivesFiles` before offering to accept.
 
 ### Drop targets
 

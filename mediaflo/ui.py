@@ -30,7 +30,7 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import ORDER_KEY, configured_plugins, load_plugin, tray_key, update_key
+from .plugins import ORDER_KEY, accepts_files, configured_plugins, load_plugin, tray_key, update_key
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -1448,6 +1448,31 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 name = dialog.plugin.name
                 if self.reload_updated_plugin(folder) == "reloaded":
                     self.toast(tr("{v0} now uses its new version.").format(v0=name))
+
+    def plugin_receivers(self, sender):
+        """The enabled plugins other than `sender` that the user lets other plugins send files to."""
+        return [{"id": plugin.identifier, "name": plugin.name} for plugin in self.plugins
+                if plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)]
+
+    def send_plugin_files(self, sender, identifier, paths):
+        """Hand `paths` from the plugin `sender` to the enabled plugin `identifier`, which the user must have let take
+        files, opening its window hidden when it is closed. True once it has them."""
+        target = next((plugin for plugin in self.plugins if plugin.identifier == identifier
+                       and plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)), None)
+        if target is None or not paths:
+            return False
+        try:
+            dialog = self.plugin_window(target.entry.parent)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
+            return False
+        dialog.receive_files(sender, paths)
+        names = ", ".join(Path(path).name for path in paths[:3]) + ("…" if len(paths) > 3 else "")
+        message = tr("{v0} sent {v1} to {v2}.").format(v0=sender.name, v1=names, v2=target.name)
+        self.statusBar().showMessage(message, 20_000)
+        if self.tray is not None and not self.isVisible():
+            self.tray.notify(message)
+        return True
 
     def check_plugin_watches(self):
         """Hand each plugin the videos that have finished arriving in the folder it watches, opening its window

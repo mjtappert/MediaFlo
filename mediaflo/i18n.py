@@ -2610,6 +2610,8 @@ FRENCH.update({
         "Ajoutez-le à votre lanceur d'applications, puis ouvrez {v0} depuis celui-ci. MediaFlo démarre dans la zone de notification quand {v0} en a besoin. Modifiable plus tard dans Paramètres → Extensions.",
     "Add {v0} as an app": "Ajouter {v0} comme application",
     "{v0} is adding new videos from {v1}: {v2}": "{v0} ajoute les nouvelles vidéos de {v1} : {v2}",
+    "{v0} sent {v1} to {v2}.": "{v0} a envoyé {v1} à {v2}.",
+    "The plugin receives field must be true or false.": "Le champ receives de l'extension doit valoir true ou false.",
     "{v0} is not installed, or plugins are turned off in Settings → Plugins.":
         "{v0} n'est pas installé, ou les extensions sont désactivées dans Paramètres → Extensions.",
     "Open plugin": "Ouvrir l'extension",

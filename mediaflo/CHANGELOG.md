@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.15.0
+
+- Plugins can send files they finish to another plugin, such as handing finished files on to be worked on next. Both sides are off until you turn them on: the sending plugin needs a place chosen to send to, and the receiving plugin must be set to accept files from other plugins. The status line says what was sent where.
+
 ## 1.14.9
 
 - A new switch in Settings → Subtitles, **Put matched subtitles and images with their video**, off by default. When it is on, a subtitle or image listed on its own that is matched to the same name as a video beside it, or in the folder just above, leaves the list and goes with that video, keeping the language and flags chosen for it, and is renamed and undone with it.
