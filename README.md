@@ -35,7 +35,7 @@ Plugins add their own windows and tools to MediaFlo, such as an encoder that wor
 
 - **[AniMatch](https://github.com/mjtappert/AniMatch)**: Find the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.
 - **[Courier](https://github.com/mjtappert/Courier)**: Uploads the files you apply to your own servers over SFTP, with saved connections and background transfers.
-- **[Subtext](https://github.com/mjtappert/Subtext)**: Reads the picture subtitles on Blu-rays and DVDs and saves them as SRT text subtitles, with Tesseract OCR. Needs MediaFlo 1.14.7 or later.
+- **[Subtext](https://github.com/mjtappert/Subtext)**: Reads the picture subtitles from discs and saves them as SRT text subtitles, with Tesseract OCR. Needs MediaFlo 1.14.7 or later.
 
 Install any of them from **Settings → Plugins** by entering its repository, such as `mjtappert/AniMatch`.
 
