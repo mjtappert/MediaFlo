@@ -21,7 +21,7 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ### The file queue and match review
 
-[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
+[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AnimeMatch and Courier plugin buttons in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
 
 [Open the full-size light screenshot](docs/screenshots/main-window-light.png) · [Open the full-size dark screenshot](docs/screenshots/main-window-dark.png)
 
