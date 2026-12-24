@@ -468,12 +468,14 @@ semantics over manually drawn controls.
 - Build the window from the shared controls in `MediaFlo.PluginControls 1.0`
   (`ActionButton`, `FormTextField`, `FormSelect`, `FormSwitch`, `Card`,
   `Labeled`, `Hint`, `Glyph`, `StatusDot`, `StatusPill`, `EmptyState`,
-  `SplitPane`, `AboutButton`) rather than copies of your own, so the plugin
+  `HistoryList`, `SplitPane`, `AboutButton`) rather than copies of your own, so the plugin
   matches MediaFlo and gets its fixes. Colour states only with the status
   names `good`, `warning`, `bad`, `info`, `remote`, and `muted`.
 - Show short results with `transcoder.showMessage(text, level)`, not message
   boxes or a status line of your own. Give empty lists an `EmptyState` with a
   title, a one-line hint, and the button that fills them.
+- Show past work (finished jobs, transfers) in a `HistoryList`, which groups it
+  by day like MediaFlo's Automation history.
 - For a list beside its details, use `SplitPane`, and save its `fraction` from
   `onMoved` so it reopens where the user left it.
 - Label settings **Entire queue** or **Selected file** next to the controls.

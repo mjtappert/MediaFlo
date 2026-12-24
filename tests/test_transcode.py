@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import asdict, replace
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -304,6 +305,13 @@ Item {
         anchors.fill: parent
         AboutButton { objectName: "about"; license: "MIT." }
         StatusPill { label: "Ready"; level: "good" }
+        HistoryList {
+            objectName: "history"
+            Layout.fillWidth: true; Layout.preferredHeight: 200
+            entries: [{ time: new Date().toISOString(), title: "Today", level: "bad" },
+                      { time: new Date(Date.now() - 3 * 86400000).toISOString(), title: "Earlier" },
+                      { time: new Date(Date.now() - 60000).toISOString(), title: "Also today" }]
+        }
         SplitPane {
             Layout.fillWidth: true; Layout.fillHeight: true
             first: Card { title: "One"; FormTextField {} FormSelect { model: ["a", "b"] } FormSwitch {} Hint { text: "x" } }
@@ -326,6 +334,14 @@ Item {
                 dialog.set_state(pluginUpdate={"id": "example", "version": "1.3.0"})
                 dialog.offerPluginUpdate()
                 self.assertEqual(offered, [{"id": "example", "version": "1.3.0"}])
+                history = dialog.view.root.findChild(QQuickItem, "history")
+                rows = history.findChild(QQuickItem, "historyListView")
+                # Today opens with its two entries; the older day stays a collapsed heading.
+                self.assertEqual((history.property("dayCount"), rows.property("count")), (2, 4))
+                earlier = (date.today() - timedelta(days=3)).isoformat()
+                history.setProperty("expandedDays", {earlier: True})
+                app.processEvents()
+                self.assertEqual(rows.property("count"), 5)
                 dialog.showMessage("Uploaded   3 files.", "nonsense")
                 QTest.qWait(250)
                 toast = dialog.view.root.findChild(QQuickItem, "pluginMessage")

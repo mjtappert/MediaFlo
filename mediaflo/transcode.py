@@ -1109,7 +1109,7 @@ def metadata_state(plugin, settings):
 PLUGIN_CONTROLS = ("FastWheel", "MediaScrollBar", "MediaProgressBar", "SplitPane", "StatusPill",
                    "plugin/Glyph", "plugin/Hint", "plugin/Labeled", "plugin/Card", "plugin/FormTextField",
                    "plugin/ActionButton", "plugin/FormSelect", "plugin/FormSwitch", "plugin/StatusDot",
-                   "plugin/EmptyState", "plugin/AboutButton")
+                   "plugin/EmptyState", "plugin/AboutButton", "plugin/HistoryList")
 MESSAGE_LEVELS = ("info", "good", "warning", "bad")
 
 
@@ -1219,7 +1219,9 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        pluginUpdate=getattr(parent, "known_plugin_update", lambda _plugin: {})(plugin),
                        message={"text": "", "level": "info", "serial": 0, "milliseconds": 0},
                        hostWords={"about": tr("About %1"), "aboutVersion": tr("About %1 %2"),
-                                  "updateAvailable": tr("Version %1 is available."), "update": tr("Update…")},
+                                  "updateAvailable": tr("Version %1 is available."), "update": tr("Update…"),
+                                  "today": tr("Today"), "yesterday": tr("Yesterday"), "undated": tr("Undated"),
+                                  "expand": tr("Expand"), "collapse": tr("Collapse")},
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,

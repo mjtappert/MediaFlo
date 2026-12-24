@@ -214,6 +214,7 @@ MediaFlo's fixes and theme changes without its own copies:
 | `Glyph` | One of MediaFlo's line icons by `iconName`, drawn in `ink`. |
 | `StatusDot`, `StatusPill` | A status dot, or a dot and `label` on a faint wash, in a `level`'s colour; `pulse` breathes the dot while work runs. |
 | `EmptyState` | What an empty list shows: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. |
+| `HistoryList` | A history grouped by day, newest first, like MediaFlo's Automation history: each day is a heading that opens and closes, and only the newest starts open. `entries` holds objects with a time under `timeRole` (default `time`), and by default a `title`, `details`, `status`, and `level`. A `delegate` Component draws rows itself from its `entry` and `entryIndex` properties, using `timeText(entry)` for the time. Keep `expandedDays` in plugin settings from `onDayToggled` to remember which days are open. |
 | `SplitPane` | Two items, `first` and `second`, side by side with a handle to drag between them, as between MediaFlo's file list and details. `fraction` is the first's share; save it from `onMoved` and set it again on open. `stackWidth` stacks them in a narrower window, and `showSecond: false` hides the second. |
 | `AboutButton` | The header's (i) button and its About popup, described above. |
 | `MediaProgressBar`, `MediaScrollBar`, `FastWheel` | A progress bar, a scroll bar, and faster wheel scrolling for a `Flickable`. |

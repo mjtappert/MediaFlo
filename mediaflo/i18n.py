@@ -2621,4 +2621,9 @@ FRENCH.update({
     "About %1 %2": "À propos de %1 %2",
     "Version %1 is available.": "La version %1 est disponible.",
     "Update…": "Mettre à jour…",
+    "Today": "Aujourd’hui",
+    "Yesterday": "Hier",
+    "Undated": "Sans date",
+    "Expand": "Développer",
+    "Collapse": "Réduire",
 })
