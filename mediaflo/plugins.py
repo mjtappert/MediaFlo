@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import __version__
 from .i18n import tr
 from .icons import DRAWINGS, ICONS
 
@@ -37,10 +38,16 @@ class Plugin:
     badge: str = ""
     # Whether the plugin can be added to the app launcher and opened on its own, with MediaFlo in the system tray.
     app: bool = False
+    # The oldest MediaFlo version the plugin works with, such as "1.14.5"; "" for any.
+    requires: str = ""
 
 
 # The built-in metadata sources' IDs, which a plugin that supplies metadata cannot use.
 BUILT_IN_SOURCES = ("tmdb", "tvdb", "tvmaze")
+
+
+class NeedsNewerMediaFlo(ValueError):
+    """The plugin's manifest asks for a newer MediaFlo than this one."""
 
 
 def adapter_path(root, manifest, field, message):
@@ -81,6 +88,13 @@ def load_plugin(folder):
     version = manifest.get("version", "")
     if not isinstance(version, str) or len(version.strip()) > 32:
         raise ValueError(tr("The plugin version must be text of at most 32 characters."))
+    requires = manifest.get("mediaflo", "")
+    if not isinstance(requires, str) or (requires and not VERSION.fullmatch(requires.strip())):
+        raise ValueError(tr("The plugin mediaflo field must be the oldest MediaFlo version it works with, such as 1.14.5."))
+    requires = requires.strip()
+    if requires and version_numbers(requires) > version_numbers(__version__):
+        raise NeedsNewerMediaFlo(tr("{v0} {v1} needs MediaFlo {v2} or later. Update MediaFlo, then install the plugin again.").format(
+            v0=manifest["name"].strip(), v1=version.strip(), v2=requires).replace("  ", " "))
     icon = manifest.get("icon", "")
     if not isinstance(icon, str) or (icon and icon not in DRAWINGS):
         raise ValueError(tr("The plugin icon must be a supported MediaFlo icon name."))
@@ -126,7 +140,7 @@ def load_plugin(folder):
         raise ValueError(tr("The plugin app field must be true or false, and an app plugin must also set tray to true."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip(), app)
+                  stage, metadata_path, badge.strip(), app, requires)
 
 
 MENU_CONDITIONS = ("", "uploadReady")
@@ -173,6 +187,13 @@ def load_symbol(root, identifier, name):
 
 
 COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+VERSION = re.compile(r"\d+(\.\d+){0,2}")
+
+
+def version_numbers(text):
+    """A version such as 1.14.5 as (1, 14, 5), for comparing versions."""
+    numbers = [int(number) for number in re.findall(r"\d+", text)[:3]]
+    return tuple(numbers + [0] * (3 - len(numbers)))
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 
 
@@ -201,7 +222,11 @@ def load_plugins(folder):
     for child in sorted(root.iterdir()):
         if child.is_symlink() or not child.is_dir() or not (child / "plugin.json").is_file():
             continue
-        plugin = load_plugin(child)
+        try:
+            plugin = load_plugin(child)
+        except NeedsNewerMediaFlo:
+            # Left for a later MediaFlo, such as after going back a version, without hiding the other plugins.
+            continue
         if plugin.identifier in plugins:
             raise ValueError(tr("Duplicate plugin ID: {v0}").format(v0=plugin.identifier))
         plugins[plugin.identifier] = plugin

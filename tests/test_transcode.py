@@ -629,6 +629,20 @@ Item {
                 dialog.deleteLater()
                 app.processEvents()
 
+    def test_a_plugin_that_needs_a_newer_mediaflo_is_refused_and_left_out_of_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for identifier, requires in (("current", "1.0"), ("future", "999.0.0")):
+                (root / identifier).mkdir()
+                (root / identifier / "Plugin.qml").touch()
+                (root / identifier / "plugin.json").write_text(json.dumps(dict(
+                    api=1, id=identifier, name=identifier.title(), entry="Plugin.qml", version="2.0", mediaflo=requires)),
+                    encoding="utf-8")
+            self.assertEqual(load_plugin(root / "current").requires, "1.0")
+            with self.assertRaisesRegex(ValueError, "Future 2.0 needs MediaFlo 999.0.0 or later"):
+                load_plugin(root / "future")
+            self.assertEqual([item.identifier for item in load_plugins(root)], ["current"])
+
     def test_manifest_loads_only_an_entry_inside_the_plugin_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

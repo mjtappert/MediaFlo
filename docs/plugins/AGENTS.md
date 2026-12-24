@@ -89,6 +89,11 @@ function handleMenu() {
     // act on menuRequest.id
 }
 ```
+An optional `mediaflo` string names the oldest MediaFlo version the plugin
+works with, such as `"1.14.5"`. Older MediaFlo refuses to install or update it
+and says which version it needs. Set it when the plugin uses a feature that
+version added, instead of checking for the feature (MediaFlo 1.14.5 and later
+honour it; older versions ignore it).
 An optional `stage` string, `"alpha"` or `"beta"`, marks a plugin that is early
 in development. MediaFlo shows a small ALPHA or BETA badge beside its name in
 **Settings → Plugins**. Leave it out once the plugin is stable. The plugin may

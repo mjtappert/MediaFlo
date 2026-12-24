@@ -49,6 +49,7 @@ Manifest fields:
 | `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
 | `badge` | No | Short text, at most 12 characters, such as the plugin's name. The main window's file list shows it in the plugin's `color` beside each file the plugin made, with "Made by" and the plugin's name in its tooltip. The badge stays with the file when Apply renames or moves it. MediaFlo 1.14.1 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
+| `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
 
 MediaFlo can install plugins from a public GitHub release or a ZIP archive.

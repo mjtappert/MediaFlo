@@ -2621,6 +2621,8 @@ FRENCH.update({
     "About %1 %2": "À propos de %1 %2",
     "Version %1 is available.": "La version %1 est disponible.",
     "Update…": "Mettre à jour…",
+    "The plugin mediaflo field must be the oldest MediaFlo version it works with, such as 1.14.5.": "Le champ mediaflo de l’extension doit indiquer la plus ancienne version de MediaFlo compatible, par exemple 1.14.5.",
+    "{v0} {v1} needs MediaFlo {v2} or later. Update MediaFlo, then install the plugin again.": "{v0} {v1} nécessite MediaFlo {v2} ou une version ultérieure. Mettez MediaFlo à jour, puis réinstallez l’extension.",
     "Today": "Aujourd’hui",
     "Yesterday": "Hier",
     "Undated": "Sans date",
