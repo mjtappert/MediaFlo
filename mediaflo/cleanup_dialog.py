@@ -3,10 +3,11 @@ out. Nothing is written here; MainWindow writes the files once Apply is chosen. 
 (SubtitleCleanup.qml and Correction.qml); the logic stays here."""
 
 import difflib
+import json
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Slot
+from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, QUrl, Slot
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog
 
@@ -14,7 +15,8 @@ from .i18n import plural, tr
 from .menus import Menu
 from .quick import QuickDialog, RowModel
 from .window_sizes import WindowSizes
-from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name
+from .subtitle_check import decode
+from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name, parse
 from .workers import Worker
 
 # Lines of a subtitle as the preview shows them, on one line.
@@ -26,15 +28,23 @@ TOKENS = re.compile(r"\n|[^\S\n]+|\w+|[^\w\s]", re.UNICODE)
 class CorrectionDialog(QuickDialog):
     """The text a subtitle should have, typed by hand, with what it said before for reference."""
 
-    def __init__(self, cue, original, current, parent=None):
-        super().__init__(tr("Correct subtitle #{v0}").format(v0=cue), parent, size=(620, 400), minimum=(440, 320))
+    def __init__(self, cue, original, current, parent=None, pictures=None):
+        pictures = list(pictures or [])
+        super().__init__(tr("Correct subtitle #{v0}").format(v0=cue), parent,
+                         size=(720, 560) if pictures else (620, 400), minimum=(440, 320))
         self.text = current
         words = {"title": tr("Correct subtitle #{v0}").format(v0=cue), "before": tr("As it was"),
+                 "picture": tr("Picture it was read from"), **picture_words(),
                  "original": original or tr("(empty)"), "current": current,
                  "after": tr("What it should say, one line of the subtitle on each line"),
                  "accessible": tr("What the subtitle should say"), "save": tr("Save"), "cancel": tr("Cancel"),
                  "saveTip": tr("Save (Ctrl+Enter)")}
+        self.set_state(pictures=pictures, pictureMode="source")
         self.show_qml("Correction", words)
+
+    @Slot(str)
+    def set_picture_mode(self, mode):
+        self.set_state(pictureMode="read" if mode == "read" else "source")
 
     @Slot(str)
     def set_text(self, text):
@@ -45,6 +55,70 @@ class CorrectionDialog(QuickDialog):
         if self.exec() != QDialog.DialogCode.Accepted:
             return None
         return "\n".join(line.rstrip() for line in self.text.strip("\n").split("\n"))
+
+
+def picture_words():
+    return {"onScreen": tr("On screen"), "asRead": tr("As read"),
+            "onScreenTip": tr("The picture as the video shows it."),
+            "asReadTip": tr("The picture as it was prepared for reading: the letters dark on white."),
+            "pictureOf": tr("Picture {v0} of {v1}"), "previousPicture": tr("Previous picture"),
+            "nextPicture": tr("Next picture")}
+
+
+def load_pictures(index):
+    """The pictures subtitles were read from, from a plugin's pictures.json: [(number, start in ms, [{"source", "read"}
+    as file URLs])]. Only pictures inside the index's own folder are used. [] when it can't be read."""
+    try:
+        index = Path(index)
+        folder = index.parent.resolve()
+        listed = json.loads(index.read_text(encoding="utf-8"))
+        found = []
+        for cue in listed.get("cues", []) if isinstance(listed, dict) else []:
+            pictures = []
+            for picture in cue.get("pictures") or []:
+                files = {}
+                for kind in ("source", "read"):
+                    name = picture.get(kind) if isinstance(picture, dict) else None
+                    path = (folder / str(name)).resolve() if name else None
+                    if path and path.is_relative_to(folder) and path.is_file():
+                        files[kind] = QUrl.fromLocalFile(str(path)).toString()
+                if files:
+                    pictures.append({"source": files.get("source", files.get("read")),
+                                     "read": files.get("read", files.get("source"))})
+            if pictures:
+                found.append((int(cue.get("number", 0)), round(float(cue.get("start", -1)) * 1000), pictures))
+        return found
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def srt_ms(stamp):
+    hours, minutes, rest = stamp.replace(".", ",").split(":")
+    seconds, _, milliseconds = rest.partition(",")
+    return ((int(hours) * 60 + int(minutes)) * 60 + int(seconds)) * 1000 + int((milliseconds or "0").ljust(3, "0")[:3])
+
+
+def match_pictures(data, listed):
+    """{cue number: pictures} for the subtitles in SRT `data`: each cue gets the pictures listed for the cue that
+    started at the same moment, or, failing that, for the cue with its number."""
+    by_start = {start: pictures for _number, start, pictures in listed}
+    by_number = {number: pictures for number, _start, pictures in listed}
+    matched = {}
+    try:
+        cues = parse(decode(data)[0])
+    except (ValueError, UnicodeError):
+        return {}
+    for cue in cues:
+        try:
+            start = srt_ms(cue.start)
+        except ValueError:
+            start = None
+        pictures = by_start.get(start) or next((by_start[near] for near in (start - 1, start + 1)
+                                                 if start is not None and near in by_start), None) \
+            or by_number.get(cue.number)
+        if pictures:
+            matched[cue.number] = pictures
+    return matched
 
 
 def corrected_words(before, after):
@@ -108,7 +182,7 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
     KEYS = ("entry", "kind", "name", "label", "where", "fix", "before", "after", "beforeParts", "afterParts", "check",
             "checked", "editable", "edit", "words", "collapsed", "tip", "found", "chips")
 
-    def __init__(self, files, fixes, parent=None, options=None, ignore=None):
+    def __init__(self, files, fixes, parent=None, options=None, ignore=None, pictures=None):
         super().__init__(tr("Clean up subtitles"), parent)
         # A maximize button too, where the desktop shows one.
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
@@ -116,6 +190,10 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         self.options = {"ignored_words": set(), "replacements": [], **(options or {})}
         self.ignore = ignore
         self.files = list(files)
+        # The pictures a plugin read subtitles from, {path: listed by load_pictures()}, and, once read, each cue's.
+        self.picture_lists = {Path(path).resolve(): load_pictures(index) for path, index in (pictures or {}).items()}
+        self.picture_lists = {path: listed for path, listed in self.picture_lists.items() if listed}
+        self.cue_pictures = {}
         self.results = {}
         self.ticked = {key for key in FIXES if key in fixes}
         # How much Shift timing moves the times, in seconds, and the frame rates it converts between (None keeps them).
@@ -166,11 +244,17 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
             "showAllTip": tr("List every subtitle, not only the ones something changes, so any line can be corrected by double-clicking it."),
             "replacing": tr("Replacing:"), "removeReplacement": tr("Stop this replacement"),
             "noMatches": tr("No subtitle has that text."), "clearSearch": tr("Clear the search"),
+            "picturesTitle": tr("Picture"), **picture_words(),
+            "pictureHint": tr("Select a subtitle to see the picture it was read from."),
+            "noPicture": tr("No picture was kept for this subtitle."),
+            "hidePictures": tr("Hide pictures"), "showPictures": tr("Show pictures"),
         }
         self.set_state(chosen=sorted(self.ticked), shift=0.0, rateFrom="", rateTo="", status="", busy=True,
                        applyText=tr("Apply"), canApply=False, current=-1, fullScreen=False, maximized=False, windowSize="large",
                        windowSizes=self.window_size_choices(), search="", matches="",
-                       matchCase=False, wholeWords=False, showAll=False, replacements=[])
+                       matchCase=False, wholeWords=False, showAll=False, replacements=[],
+                       hasPictures=bool(self.picture_lists), pictures=[], pictureCue="", pictureState="hint",
+                       pictureMode="source", showPictures=True)
         self.show_qml("SubtitleCleanup", words, changeRows=self.model, fixList=fix_list, rates=rates)
         QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=self.toggle_full_screen)
         self.analyse()
@@ -378,6 +462,11 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         if not self.alive or generation != self.generation:
             return
         self.results, self.analysed_fixes, self.analysed_options = results, fixes, options
+        self.cue_pictures = {}
+        for path, _language in self.files:
+            listed = self.picture_lists.get(Path(path).resolve())
+            if listed and results.get(path, (None,))[0] is not None:
+                self.cue_pictures[path] = match_pictures(results[path][0], listed)
         entries, shown = [], -1
         for path, language in self.files:
             data, _, every, applied, error = results.get(path, (None, language, None, None, ""))
@@ -586,6 +675,30 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         """Whether a change's text can be typed over: changes to a subtitle's text, not to its times or the file."""
         return change.cue != 0 and (change.fix == "edit" or FIXES.get(change.fix, (None, None, None, None))[3] is not None)
 
+    def pictures_for(self, entry):
+        return self.cue_pictures.get(entry["path"], {}).get(entry.get("cue")) if entry.get("path") else None
+
+    @Slot(int)
+    def show_pictures_of(self, index):
+        """Show the pictures the subtitle in entry `index` was read from, when a plugin kept them."""
+        if not self.picture_lists:
+            return
+        entry = self.entries[index] if 0 <= index < len(self.entries) else None
+        if entry is None or entry["kind"] not in ("change", "line") or not entry.get("cue"):
+            self.set_state(pictures=[], pictureCue="", pictureState="hint")
+            return
+        pictures = self.pictures_for(entry) or []
+        self.set_state(pictures=pictures, pictureCue=f"{Path(entry['path']).name} · {entry['where']}",
+                       pictureState="shown" if pictures else "none")
+
+    @Slot(str)
+    def set_picture_mode(self, mode):
+        self.set_state(pictureMode="read" if mode == "read" else "source")
+
+    @Slot(bool)
+    def set_show_pictures(self, shown):
+        self.set_state(showPictures=bool(shown))
+
     @Slot(int)
     def correct(self, index):
         """Ask for the text a change's subtitle should have, in a window of its own, and use it."""
@@ -596,7 +709,7 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         # The subtitle as it was read, and as all the fixes leave it.
         rows = [item for item in self.entries if item["kind"] in ("change", "line") and item["path"] == path and item["cue"] == cue]
         original, current = rows[0]["beforeText"], rows[-1]["afterText"]
-        text = CorrectionDialog(cue, original, current, self).ask()
+        text = CorrectionDialog(cue, original, current, self, self.pictures_for(entry)).ask()
         if text is None or text == current:
             return
         self.edits.setdefault(path, {})[cue] = text

@@ -25,6 +25,7 @@ class QueueStoreTests(unittest.TestCase):
         item = Item(path=self.video("Show - S01E02.mp4"), kind="tv", query="Show", season=1, episode=2, filename="Show - S01E02 - Pilot.mp4")
         item.values = {"title": "Pilot", "series": "Show"}
         item.locks = {"genre"}
+        item.companions = [str(self.folder / "Show - S01E02.en.srt")]
         item.labels = ("1080p", " [H265]")
         item.media = {"resolution": "1080p", "codec": "H265", "hdr": "", "audio": "AAC", "channels": "2.0"}
         item.matched, item.match_signature, item.match_source, item.match_confidence = True, ("tv", "Show", 1, 2), "tmdb", "close"
@@ -40,6 +41,7 @@ class QueueStoreTests(unittest.TestCase):
                          ("tv", "Show", 1, 2, "Show - S01E02 - Pilot.mp4"))
         self.assertEqual(loaded.values, {"title": "Pilot", "series": "Show"})
         self.assertEqual(loaded.locks, {"genre"})
+        self.assertEqual(loaded.companions, item.companions)
         self.assertEqual(loaded.labels, ("1080p", " [H265]"))
         self.assertEqual(loaded.media, item.media)
         self.assertEqual(loaded.match_signature, ("tv", "Show", 1, 2))

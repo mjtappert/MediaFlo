@@ -1227,6 +1227,51 @@ class SidecarTests(unittest.TestCase):
         self.assertEqual(item.undo_log["renames"], [(str(original), str(item.path))])
         self.assertIsNone(item.undo_log["tags"])
 
+    def matched_video(self, name, filename, folder=None):
+        path = (folder or self.folder) / name
+        path.touch()
+        item = guess(path)
+        item.matched, item.filename = True, filename
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        return item
+
+    def test_files_matched_to_a_videos_name_fold_into_that_video_only(self):
+        from mediaflo.core import companion_folds
+        subs = self.folder / "Subs"
+        subs.mkdir()
+        video = self.matched_video("dune.mkv", "Dune (2021).mkv")
+        beside = self.movie("dune.en.srt")
+        beside.filename = "Dune (2021).en.srt"
+        below = self.movie("Subs/dune.fr.srt")
+        below.filename = "Dune (2021).fr.srt"
+        thumb = self.movie("dune-thumb.jpg")
+        thumb.filename = "Dune (2021)-thumb.jpg"
+        other = self.movie("other.en.srt")
+        other.filename = "Arrival (2016).en.srt"
+        unmatched = guess(self.folder / "dune.de.srt")
+        unmatched.filename = "Dune (2021).de.srt"
+        folds = companion_folds([video, beside, below, thumb, other, unmatched])
+        self.assertEqual([(file, target) for file, target in folds], [(beside, video), (below, video), (thumb, video)])
+        # Two videos with that name: neither takes the file.
+        twin = self.matched_video("dune copy.mkv", "Dune (2021).mkv")
+        self.assertEqual(companion_folds([video, twin, beside]), [])
+
+    def test_a_folded_subtitle_and_image_are_renamed_with_their_video(self):
+        video = self.matched_video("dune.mkv", "Dune (2021).mkv")
+        video.values = {"title": "Dune", "date": "2021-09-15"}
+        subtitle = self.folder / "dune.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there, how are you today?\n")
+        image = self.folder / "dune-thumb.jpg"
+        image.touch()
+        video.companions = [str(subtitle), str(image)]
+        video.subtitle_overrides[str(subtitle)] = {"language": "es"}
+        entries = subtitle_entries(video, video.filename, peers=[video])
+        self.assertEqual([(entry.path, entry.destination) for entry in entries], [(subtitle, self.folder / "Dune (2021).es.srt")])
+        plan = plan_apply(video, subtitles=False)
+        self.assertIn((image, self.folder / "Dune (2021)-thumb.jpg"), plan.subtitle_moves)
+        self.assertNotIn(subtitle, [source for source, _ in plan.subtitle_moves])
+        self.assertIn((subtitle, self.folder / "Dune (2021).es.srt"), plan_apply(video).subtitle_moves)
+
     def test_a_subtitle_without_a_language_or_the_right_extension_is_not_applied(self):
         unlabelled = self.movie("dune.2021.srt")
         unlabelled.filename = "Dune (2021).srt"

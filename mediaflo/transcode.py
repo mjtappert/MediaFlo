@@ -1224,7 +1224,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                                   "expand": tr("Expand"), "collapse": tr("Collapse")},
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
-                       subtitleSettings=plugin_upload.subtitle_settings(settings),
+                       subtitleSettings=plugin_upload.subtitle_settings(settings), subtitlePictures=True,
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,
                        scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
                        canUpload=plugin.upload is not None,
@@ -1658,10 +1658,13 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         return self.queryUpload(name, options)
 
     @Slot("QVariantList", "QVariantList", result=bool)
-    def fixSubtitles(self, paths, fixes):
+    @Slot("QVariantList", "QVariantList", "QVariantMap", result=bool)
+    def fixSubtitles(self, paths, fixes, pictures=None):
         """Open MediaFlo's Clean up subtitles window on the SRT files in `paths`, with the fixes named in `fixes` (keys
-        such as "ocr" and "spelling") ticked, or the user's usual ones when none are. The changes kept are written with
-        Undo, as from the main window. False when there is nothing to open, MediaFlo is busy, or it was cancelled."""
+        such as "ocr" and "spelling") ticked, or the user's usual ones when none are. `pictures` maps an SRT file to a
+        pictures.json listing the pictures its subtitles were read from, shown beside each subtitle. The changes kept
+        are written with Undo, as from the main window. False when there is nothing to open, MediaFlo is busy, or it
+        was cancelled."""
         from .subtitle_cleanup import FIXES, name_language
 
         owner = self.owner
@@ -1670,7 +1673,8 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         if not files or not hasattr(owner, "clean_up_subtitles"):
             return False
         chosen = {str(key) for key in fixes or [] if str(key) in FIXES} or set(appsettings.cleanup_fixes(self.settings))
-        return bool(owner.clean_up_subtitles(chosen, files=files))
+        pictures = {str(path): str(index) for path, index in (pictures or {}).items() if index}
+        return bool(owner.clean_up_subtitles(chosen, files=files, pictures=pictures))
 
     @Slot(str, "QVariantMap", result=str)
     def queryMetadata(self, name, options):

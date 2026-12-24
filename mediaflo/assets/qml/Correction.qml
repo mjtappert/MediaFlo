@@ -16,6 +16,23 @@ DialogPage {
         spacing: 8
 
         Text {
+            visible: pictureView.visible
+            text: words.picture
+            color: theme.muted
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+        }
+        SubtitlePictures {
+            id: pictureView
+            objectName: "correctionPictures"
+            visible: pictures.length > 0
+            Layout.fillWidth: true
+            surfaceHeight: 136
+            pictures: (dialog ? dialog.state.pictures : null) || []
+            mode: (dialog ? dialog.state.pictureMode : "") || "source"
+            onModeChosen: mode => dialog.set_picture_mode(mode)
+        }
+        Text {
             text: words.before
             color: theme.muted
             font.pixelSize: 12

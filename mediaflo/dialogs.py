@@ -1745,6 +1745,8 @@ class SettingsDialog(QDialog):
         renaming.add_row("", self.rename_standard)
         self.rename_captions = Switch(tr("Rename CC / SDH captions"), options.rename_captions)
         renaming.add_row("", self.rename_captions)
+        self.fold_companions = Switch(tr("Put matched subtitles and images with their video"), settings.value("queue/fold_companions", False, type=bool))
+        renaming.add_row("", self.fold_companions, note=tr("A subtitle or image listed on its own that is matched to the same name as a video beside it, or in the folder above, leaves the list and is renamed with that video."))
         cleanup = SettingsCard(tr("Subtitle cleanup"), tr("More ▾ → Clean up subtitles fixes common problems in SRT files."))
         self.clean_on_apply = Switch(tr("Clean up linked subtitles when applying"), settings.value("subtitles/clean_on_apply", False, type=bool))
         cleanup.add_row("", self.clean_on_apply, note=tr("Uses the fixes last chosen in Fix common errors. Undo puts the subtitles back."))

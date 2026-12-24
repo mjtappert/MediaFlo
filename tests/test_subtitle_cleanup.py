@@ -181,3 +181,32 @@ class SubtitleConversionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubtitlePictureTests(unittest.TestCase):
+    def test_pictures_are_matched_by_start_then_number_and_stay_in_their_folder(self):
+        import json
+        import tempfile
+        from mediaflo.cleanup_dialog import load_pictures, match_pictures
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            kept = root / "kept"
+            kept.mkdir()
+            for name in ("1.png", "2.png"):
+                (kept / name).touch()
+            (root / "outside.png").touch()
+            (kept / "pictures.json").write_text(json.dumps({"cues": [
+                {"number": 1, "start": 1.0, "pictures": [{"source": "1.png"}]},
+                {"number": 3, "start": 9.0, "pictures": [{"read": "2.png"}]},
+                {"number": 4, "start": 12.0, "pictures": [{"source": "../outside.png"}]}]}))
+            listed = load_pictures(kept / "pictures.json")
+            self.assertEqual([(number, start) for number, start, _ in listed], [(1, 1000), (3, 9000)])
+            self.assertEqual(listed[0][2][0]["source"], listed[0][2][0]["read"])
+            # Cue 1 moved to 2 but kept its start; cue 3's start changed, so its number finds it.
+            srt = ("2\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                   "3\n00:00:08,000 --> 00:00:09,500\nThere\n").encode()
+            matched = match_pictures(srt, listed)
+            self.assertEqual(sorted(matched), [2, 3])
+            self.assertTrue(matched[2][0]["source"].endswith("/kept/1.png"))
+            self.assertTrue(matched[3][0]["read"].endswith("/kept/2.png"))
+            self.assertEqual(load_pictures(root / "missing.json"), [])

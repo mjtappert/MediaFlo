@@ -773,10 +773,11 @@ class ReviewTabs:
                     targets.setdefault(entry.path, entry.language or entry.detected_language)
         return list(targets.items())
 
-    def clean_up_subtitles(self, fixes, remember=False, files=None):
+    def clean_up_subtitles(self, fixes, remember=False, files=None, pictures=None):
         """Preview the chosen fixes on the selected files' subtitles, or on `files`, [(path, language)], then write the
         changes that were kept. With `remember`, the fixes used become the ones Fix common errors starts with next
-        time. False when nothing was opened or the window was cancelled."""
+        time. `pictures`, {path: pictures.json}, shows the pictures a plugin read subtitles from. False when nothing
+        was opened or the window was cancelled."""
         if self.busy:
             return False
         self.save_current()
@@ -785,7 +786,7 @@ class ReviewTabs:
             QMessageBox.information(None, tr("Clean up subtitles"), tr("Select videos with subtitles, or subtitle files, first."))
             return False
         dialog = SubtitleCleanupDialog(files, fixes, self, appsettings.cleanup_options(self.settings),
-                                       lambda word: appsettings.ignore_word(self.settings, word))
+                                       lambda word: appsettings.ignore_word(self.settings, word), pictures)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
         if remember:
