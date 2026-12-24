@@ -4,6 +4,7 @@
 
 - A new switch in Settings → Subtitles, **Put matched subtitles and images with their video**, off by default. When it is on, a subtitle or image listed on its own that is matched to the same name as a video beside it, or in the folder just above, leaves the list and goes with that video, keeping the language and flags chosen for it, and is renamed and undone with it.
 - **Clean up subtitles** and **Correct** can show the picture a subtitle was read from, when a plugin that reads picture subtitles provides one, so you can check the text against it. Switch between the picture as it was on screen and as it was read, or hide the pictures.
+- In Settings → Plugins, **Check plugins now** sits at the top of Installed plugins, so it's no longer below a long list of plugins.
 
 ## 1.14.8
 

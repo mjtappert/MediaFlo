@@ -2669,4 +2669,5 @@ FRENCH.update({
     "A subtitle or image listed on its own that is matched to the same name as a video beside it, or in the folder above, leaves the list and is renamed with that video.": "Un sous-titre ou une image listé seul et associé au même nom qu’une vidéo à côté, ou dans le dossier parent, quitte la liste et est renommé avec cette vidéo.",
     "{v0} file now goes with its video.": "{v0} fichier accompagne désormais sa vidéo.",
     "{v0} files now go with their videos.": "{v0} fichiers accompagnent désormais leurs vidéos.",
+    "Updates": "Mises à jour",
 })
