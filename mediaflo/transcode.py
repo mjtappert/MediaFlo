@@ -257,7 +257,7 @@ def disc_name(folder):
 def transcode_sources(paths):
     """(path, disc folder name or None) for each video to encode. A Blu-ray folder gives its main clips, the ones at
     least 40% the size of its largest, so a movie's feature or a season disc's episodes are kept and menus and most
-    extras are left out."""
+    extras are left out. Clips the disc's names file names are always kept."""
     sources, discs = [], {}
     for path in listed_files(paths, lambda path, _in_folder: path.suffix.lower() in SOURCE_SUFFIXES):
         disc = disc_folder(path)
@@ -268,8 +268,29 @@ def transcode_sources(paths):
     for disc, clips in discs.items():
         largest = max(map(file_size, clips))
         name = disc.name or disc.anchor.strip("\\/:") or "BDMV"
-        sources += [(clip, name, clip) for clip in clips if file_size(clip) >= largest * 0.4]
+        named = disc_clip_names(disc)
+        sources += [(clip, name, clip) for clip in clips if file_size(clip) >= largest * 0.4 or clip.stem in named]
     return [(path, disc) for path, disc, _ in sorted(sources, key=lambda source: natural_filename_key(str(source[2])))]
+
+
+# Beside a disc backup's BDMV folder, a plugin that made the backup can name its clips, such as {"names": {"00801":
+# "Show - S02E34"}}, so each clip's encode is named for what it is.
+DISC_NAMES_FILE = "mediaflo-names.json"
+
+
+def disc_clip_names(folder):
+    """{clip stem: output stem} from a disc folder's names file, or {} when it has none or it can't be read."""
+    try:
+        names = json.loads((Path(folder) / DISC_NAMES_FILE).read_text(encoding="utf-8")).get("names")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    found = {}
+    for clip, name in names.items() if isinstance(names, dict) else ():
+        try:
+            found[str(clip)] = safe_component(str(name))
+        except ValueError:
+            continue
+    return found
 
 
 def scan_inputs(paths, control, size_units="binary"):
@@ -320,7 +341,9 @@ def scan_inputs(paths, control, size_units="binary"):
                        duration=duration, summary=summary, chapters=chapters,
                        subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks))
             if disc is not None:
-                row.update(name=f"{disc} · {path.name}", disc=disc, stem=f"{disc_name(disc)} - {path.stem}",
+                named = disc_clip_names(disc_folder(path)).get(path.stem)
+                row.update(name=f"{disc} · {path.name}", disc=disc,
+                           stem=named or f"{disc_name(disc)} - {path.stem}",
                            summary=f"Blu-ray {path.name} · {summary}")
                 disc_entries = disc_chapters(path, duration, chapters)
                 if disc_entries:
