@@ -304,6 +304,7 @@ DialogPage {
                         reuseItems: true
                         cacheBuffer: 800
                         highlightMoveDuration: 0
+                        onCurrentIndexChanged: if (dialog.state.hasPictures) dialog.show_pictures_of(currentItem ? currentItem.entry : -1)
                         ScrollBar.vertical: MediaScrollBar { id: changesBar }
                         FastWheel { flickable: changes }
                         Component.onCompleted: forceActiveFocus()
@@ -348,6 +349,31 @@ DialogPage {
                     font.pixelSize: 13
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
+                }
+            }
+            ColumnLayout {
+                objectName: "cleanupPictures"
+                visible: dialog.state.hasPictures === true
+                Layout.fillWidth: true
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    HeaderText { Layout.fillWidth: true; text: words.picturesTitle }
+                    DialogButton {
+                        objectName: "cleanupPicturesToggle"
+                        text: dialog.state.showPictures ? words.hidePictures : words.showPictures
+                        onClicked: dialog.set_show_pictures(!dialog.state.showPictures)
+                    }
+                }
+                SubtitlePictures {
+                    visible: dialog.state.showPictures === true
+                    Layout.fillWidth: true
+                    surfaceHeight: 140
+                    pictures: dialog.state.pictures || []
+                    mode: dialog.state.pictureMode || "source"
+                    caption: dialog.state.pictureCue || ""
+                    placeholder: dialog.state.pictureState === "none" ? words.noPicture : words.pictureHint
+                    onModeChosen: mode => dialog.set_picture_mode(mode)
                 }
             }
             Hint { Layout.fillWidth: true; text: words.hint }

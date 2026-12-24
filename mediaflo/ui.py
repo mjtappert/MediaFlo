@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 from .i18n import plural, tr
 from .icons import ICONS
 from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, system_package, tray
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, guess, item_collection, parse_labels,
+from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .footer_view import AppFooter
@@ -1628,6 +1628,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("subtitles/rename_standard", options.rename_standard)
             self.settings.setValue("subtitles/rename_captions", options.rename_captions)
             self.settings.setValue("subtitles/clean_on_apply", dialog.clean_on_apply.isChecked())
+            self.settings.setValue("queue/fold_companions", dialog.fold_companions.isChecked())
             self.settings.setValue("subtitles/replacements", dialog.replacements.toPlainText().strip())
             self.settings.setValue("subtitles/ignored_words", dialog.ignored_words.toPlainText().strip())
             self.settings.setValue("filenames/thumbnails", options.thumbnails)
@@ -1837,7 +1838,47 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         return {path: (plugins[owner].badge, plugins[owner].color, plugins[owner].name)
                 for path, owner in plugin_badges.load().items() if owner in plugins}
 
+    def fold_companions(self):
+        """With the setting on, subtitles and images listed on their own that are matched to the same name as a video
+        leave the list and go with that video, keeping the language and flags chosen for them. Returns the videos
+        that took files, and those selected or being reviewed, so they can be selected again."""
+        if self.busy or not appsettings.fold_companions(self.settings):
+            return []
+        folds = [(file, video) for file, video in companion_folds(self.items, self.subtitle_options())
+                 if not self.jobs.locked(file) and not self.jobs.locked(video)]
+        if not folds:
+            return []
+        selected = [self.items[row] for row in self.selected_rows()]
+        if any(file is self.current for file, _ in folds):
+            self.save_current()
+        gone = set()
+        for file, video in folds:
+            key = str(file.path)
+            if key not in video.companions:
+                video.companions.append(key)
+            if key in file.subtitle_overrides:
+                video.subtitle_overrides.setdefault(key, file.subtitle_overrides[key])
+            gone.add(id(file))
+            if self.current is file:
+                self.current = video
+                selected.append(video)
+            selected = [video if chosen is file else chosen for chosen in selected]
+        self.items = [item for item in self.items if id(item) not in gone]
+        self.queue_order = [item for item in self.queue_order if id(item) not in gone]
+        for file, _ in folds:
+            self.item_baselines.pop(id(file), None)
+        self.toast(plural(len(folds), "{v0} file now goes with its video.", "{v0} files now go with their videos.").format(v0=len(folds)))
+        return list({id(item): item for item in selected}.values())
+
     def refresh(self):
+        reselect = self.fold_companions()
+        self.refresh_rows()
+        if reselect:
+            current = self.current
+            self.select_items([current, *[item for item in reselect if item is not current]] if current in reselect else reselect)
+            self.load_current()
+
+    def refresh_rows(self):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.items))
         listings = {}

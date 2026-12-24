@@ -769,6 +769,27 @@ correct lines, and applies; the changes go into MediaFlo's history with Undo. It
 returns false when no file exists, MediaFlo is busy, or the user cancels.
 MediaFlo 1.14.7 or later; check `typeof transcoder.fixSubtitles === "function"`.
 
+A plugin that read the subtitles from pictures can also pass the pictures, so
+the user can check each line against what was on screen:
+`transcoder.fixSubtitles(paths, fixes, pictures)`, where `pictures` maps each
+`.srt` path to a `pictures.json` index. The index lists, for each subtitle, its
+number, its start in seconds, and one or more pictures by file name, relative
+to the index's folder:
+
+```json
+{"cues": [{"number": 2, "start": 3.5,
+           "pictures": [{"source": "000001-source.png", "read": "000001.png"}]}]}
+```
+
+`source` is the picture as it was on screen and `read` is the one the plugin
+read the text from; either may be left out. Subtitles are matched to pictures
+by their start time, then by number, so later fixes that renumber or remove
+lines don't misplace them. Files outside the index's folder are ignored.
+**Clean up subtitles** and **Correct** then show the picture of the selected
+line. The plugin owns the pictures and should delete them when they are no
+longer needed, such as when the user clears its queue. MediaFlo 1.14.9 or
+later; check `transcoder.state.subtitlePictures`.
+
 ## Metadata sources
 
 A plugin can supply metadata from a service MediaFlo does not include, such as

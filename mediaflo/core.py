@@ -187,6 +187,8 @@ class Item:
     media: dict | None = None
     # Subtitle language and CC/SDH chosen by hand, by subtitle path: {"language": "fr", "captions": True}.
     subtitle_overrides: dict = field(default_factory=dict)
+    # Subtitles and images that were listed on their own, matched to this video's name, and now go with it (paths).
+    companions: list = field(default_factory=list)
     values: dict = field(default_factory=dict)
     existing: dict = field(default_factory=dict)
     movie_info_tag: tuple[tuple[str, int], ...] | None = None
@@ -765,9 +767,7 @@ def name_ending(item, subtitle_options=None):
     .en.cc.srt. A subtitle whose language is not known keeps the flags its name has."""
     kind = sidecar_kind(item.path)
     if kind == "image":
-        marked = item.path.stem.casefold().endswith(THUMB_MARKER)
-        marked = {"add": True, "remove": False}.get((subtitle_options or SubtitleOptions()).thumbnails, marked)
-        return (THUMB_MARKER if marked else "") + item.path.suffix
+        return image_ending(item.path, subtitle_options)
     if kind != "subtitle":
         return item.path.suffix
     entry = own_subtitle_entry(item, item.path.name, subtitle_options)
@@ -775,6 +775,54 @@ def name_ending(item, subtitle_options=None):
         return subtitle_suffix(entry.language, entry.captions, entry.forced)
     qualifiers = split_subtitle_name(item.path.name)[1]
     return (f".{qualifiers}" if qualifiers else "") + item.path.suffix
+
+
+def image_ending(path, subtitle_options=None):
+    """An image's new name ending: -thumb when the thumbnail setting asks for it, then its extension."""
+    marked = path.stem.casefold().endswith(THUMB_MARKER)
+    marked = {"add": True, "remove": False}.get((subtitle_options or SubtitleOptions()).thumbnails, marked)
+    return (THUMB_MARKER if marked else "") + path.suffix
+
+
+def companion_name(item, subtitle_options=None):
+    """The name a matched subtitle or image listed on its own will have, without its ending: Dune (2021) for
+    Dune (2021).en.cc.srt or Dune (2021)-thumb.jpg."""
+    ending = name_ending(item, subtitle_options)
+    if item.filename.casefold().endswith(ending.casefold()):
+        return item.filename[:-len(ending)]
+    return sidecar_stem(Path(item.filename))
+
+
+def companion_folds(items, subtitle_options=None):
+    """(file, video) for each subtitle or image listed on its own that is matched to the same name as one video in
+    its folder, or in the folder just above, as for a Subs folder beside the video. Files whose name more than one
+    video shares stay listed on their own."""
+    videos = {}
+    for video in items:
+        if not sidecar_kind(video.path) and video.matched and video.filename:
+            videos.setdefault((path_key(video.path.parent), Path(video.filename).stem.casefold()), []).append(video)
+    folds = []
+    for item in items:
+        if not sidecar_kind(item.path) or not item.matched or not item.filename:
+            continue
+        try:
+            name = companion_name(item, subtitle_options).casefold()
+        except (OSError, ValueError):
+            continue
+        for folder in (item.path.parent, item.path.parent.parent):
+            found = videos.get((path_key(folder), name))
+            if found:
+                if len(found) == 1:
+                    folds.append((item, found[0]))
+                break
+    return folds
+
+
+def companion_images(item, filename, subtitle_options=None):
+    """(old, new) for the images that go with a video, named after the name it will have."""
+    stem = Path(filename).stem
+    return [(path, path.with_name(stem + image_ending(path, subtitle_options))) for path in map(Path, item.companions)
+            if sidecar_kind(path) == "image" and is_file_safely(path)]
 
 
 PREFERRED_LANGUAGE = "en"
@@ -1521,6 +1569,8 @@ def folder_index(folder, candidates, peers, listings):
                     if video.path.parent == folder and not sidecar_kind(video.path)}
     videos.update(known_videos)
     listed = {path_key(peer.path) for peer in peers or [] if sidecar_kind(peer.path)}
+    # Subtitles that go with one video are not offered to the others.
+    listed |= {path_key(Path(path)) for peer in peers or [] for path in peer.companions}
     index = FolderIndex(folder, candidates, videos, listed, known_videos=known_videos.keys())
     index.order = {id(candidate): position for position, candidate in enumerate(candidates)}
     if listings is not None:
@@ -1544,9 +1594,11 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
     index = folder_index(item.path.parent, candidates, peers, listings)
     item_stem = normalized_name(item.path.stem)
     item_series, _, item_number = episode_identity(item)
+    companions = [Path(path) for path in item.companions if sidecar_kind(path) == "subtitle"]
+    companion_keys = {path_key(path) for path in companions}
     # Names are compared before the file is looked at, since on a network drive each look is a round trip.
     for candidate, stem_key, series_key, number_key in index.subtitles_for(item, item_stem, item_series, item_number):
-        if item.subtitle_overrides.get(str(candidate), {}).get("skip"):
+        if item.subtitle_overrides.get(str(candidate), {}).get("skip") or path_key(candidate) in companion_keys:
             continue
         # With no series on either side the subtitle cannot score as the same episode, so it is not looked at.
         same_episode = bool(item_series) and series_key == item_series and (not number_key or not item_number or number_key == item_number)
@@ -1581,6 +1633,19 @@ def subtitle_entries(item, filename=None, options=None, peers=None, listings=Non
         reason = tr({100: "Same name as the video", 90: "Same name, ignoring punctuation"}.get(score, "Same episode"))
         entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + subtitle_suffix(language, captions, found["forced"])),
                                      "Matched by filename or episode" if score < 100 else "", reason=reason, episode_only=score < 90, **found))
+    # Subtitles matched on their own to this video's name go with it, wherever they are and however they're named.
+    for candidate in companions:
+        override = item.subtitle_overrides.get(str(candidate), {})
+        if override.get("skip") or not is_file_safely(candidate):
+            continue
+        found, chosen, language_tokens = read_subtitle_name(candidate, split_subtitle_name(candidate.name)[1], override, options)
+        if (found["captions"] and not options.rename_captions) or (not found["captions"] and not options.rename_standard):
+            entries.append(SubtitleEntry(candidate, None, tr("Skipped by subtitle settings"), **found))
+        elif not found["language"]:
+            entries.append(SubtitleEntry(candidate, None, missing_language_message(chosen, language_tokens), True, **found))
+        else:
+            entries.append(SubtitleEntry(candidate, candidate.with_name(target_stem + subtitle_suffix(found["language"], found["captions"], found["forced"])),
+                                         reason=tr("Matched to the same name"), **found))
     return [checked_entry(entry) for entry in entries]
 
 
@@ -1874,9 +1939,14 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
         raise ValueError(tr("Artwork sidecar is not a regular file: {v0}").format(v0=sidecar_path.name))
     subtitle_moves = [(old, target.parent / new.name) for old, new in subtitle_plan(item, options=subtitle_options, peers=peers, listings=listings)
                       if old != target.parent / new.name] if subtitles else []
+    # Images matched on their own to this video's name are renamed with it, as subtitles are.
+    subtitle_moves += [(old, target.parent / new.name) for old, new in companion_images(item, target.name, subtitle_options)
+                       if old != target.parent / new.name]
     destinations = [os.path.normcase(os.path.abspath(new)) for _, new in subtitle_moves]
     if len(destinations) != len(set(destinations)):
         raise FileExistsError(tr("Multiple subtitles would have the same destination filename."))
+    if sidecar_path and os.path.normcase(os.path.abspath(sidecar_path)) in destinations:
+        raise FileExistsError(tr("An image going with the video would have the artwork file's name: {v0}").format(v0=sidecar_path.name))
     for old, new in subtitle_moves:
         if old.is_symlink():
             raise ValueError(tr("Subtitle is a symbolic link; move it manually: {v0}").format(v0=old.name))
@@ -1993,7 +2063,11 @@ def apply_steps(item, plan, nfo=False):
         if plan.sidecar_path:
             message = "Replace the artwork file {v0}" if plan.sidecar_path.exists() else "Write the artwork file {v0}"
             steps.append(("sidecar", tr(message).format(v0=plan.sidecar_path.name), 0))
-        steps.extend(("subtitle", tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name), 0) for old, new in plan.subtitle_moves)
+        for old, new in plan.subtitle_moves:
+            if sidecar_kind(old) == "image":
+                steps.append(("image", tr("Rename image {v0} to {v1}").format(v0=old.name, v1=new.name), 0))
+            else:
+                steps.append(("subtitle", tr("Rename subtitle {v0} to {v1}").format(v0=old.name, v1=new.name), 0))
         if nfo and not plan.target.with_suffix(".nfo").exists():
             steps.append(("nfo", tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name), 0))
     return steps or [("none", tr("No changes"), 0)]
@@ -2006,7 +2080,7 @@ def change_summary(steps):
         counts[kind] = counts.get(kind, 0) + (count if kind == "tags" else 1)
     parts = []
     for kind, words in (("replace", None), ("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
-                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("nfo", ".nfo"), ("server_art", None), ("server_art_replace", None),
+                        ("sidecar", tr("Sidecar image")), ("subtitle", None), ("image", None), ("nfo", ".nfo"), ("server_art", None), ("server_art_replace", None),
                         ("faststart", tr("Rewritten as fast start")),
                         ("warning", tr("⚠ MKV tags not written")),
                         ("none", tr("No changes"))):
@@ -2016,6 +2090,8 @@ def change_summary(steps):
             words = plural(counts[kind], "{v0} tag", "{v0} tags").format(v0=counts[kind])
         elif kind == "subtitle":
             words = plural(counts[kind], "{v0} subtitle", "{v0} subtitles").format(v0=counts[kind])
+        elif kind == "image":
+            words = plural(counts[kind], "{v0} image", "{v0} images").format(v0=counts[kind])
         elif kind == "replace":
             words = plural(counts[kind], "⚠ Deletes {v0} existing file", "⚠ Deletes {v0} existing files").format(v0=counts[kind])
         elif kind == "server_art":

@@ -673,6 +673,24 @@ class BatchWorkflowTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(self.window.busy or self.window.jobs.active, "Background task did not finish")
 
+    def test_matched_subtitles_fold_into_their_video_only_with_the_setting_on(self):
+        video_path, subtitle_path = self.folder / "dune.mkv", self.folder / "dune.srt"
+        video_path.touch()
+        subtitle_path.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there.\n")
+        video = Item(path=video_path, filename="Dune (2021).mkv", matched=True, media={})
+        subtitle = Item(path=subtitle_path, filename="Dune (2021).es.srt", matched=True)
+        subtitle.subtitle_overrides[str(subtitle_path)] = {"language": "es"}
+        self.window.items = [video, subtitle]
+        self.window.refresh()
+        self.assertEqual(len(self.window.items), 2)
+        self.window.settings.setValue("queue/fold_companions", True)
+        self.window.current = subtitle
+        self.window.refresh()
+        self.assertEqual(self.window.items, [video])
+        self.assertIs(self.window.current, video)
+        self.assertEqual(video.companions, [str(subtitle_path)])
+        self.assertEqual(video.subtitle_overrides[str(subtitle_path)], {"language": "es"})
+
     def test_queue_context_menu_groups_track_commands(self):
         path = self.folder / "Movie.mkv"
         path.touch()
@@ -2725,6 +2743,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.plugin_order, ["gamma", "beta", "alpha"])
         rows = [row["plugin"] for row in dialog.plugins_card.rows if "plugin" in row]
         self.assertEqual(rows, ["gamma", "beta", "alpha"])
+        # Checking for updates stays above the plugins, however many there are.
+        self.assertIn(dialog.check_plugins_button, dialog.plugins_card.rows[0]["controls"])
         # A plugin early in development is marked with a badge beside its name.
         self.assertEqual([row["label_badge"] for row in dialog.plugins_card.rows if "plugin" in row], ["BETA", "", ""])
         gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")

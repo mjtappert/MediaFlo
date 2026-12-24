@@ -278,7 +278,11 @@ manifest, or check `typeof transcoder.runAction === "function"`.
 To review SRT files the plugin wrote, call `transcoder.fixSubtitles(paths,
 fixes)`, which opens MediaFlo's **Clean up subtitles** window on them with
 fixes such as `"ocr"` and `"spelling"` ticked, and records the result with
-Undo. Reuse it rather than building a subtitle editor (MediaFlo 1.14.7).
+Undo. Reuse it rather than building a subtitle editor (MediaFlo 1.14.7). A
+third argument maps each `.srt` path to a `pictures.json` index of the pictures
+its lines were read from, shown beside each line (MediaFlo 1.14.9, when
+`transcoder.state.subtitlePictures`); see "Reviewing subtitles a plugin made" in
+plugins.md for the format.
 
 ### Metadata source adapter
 
