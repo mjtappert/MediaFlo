@@ -83,9 +83,9 @@ Plugins can also upload the files you apply to a server. Pick the server from th
 
 Plugins can also supply metadata. A metadata plugin adds its sources beside TMDB, TheTVDB, and TVmaze: **Find matches**, **Match all**, and the Match window search them; their artwork appears in the Artwork tab; and they can add fields of their own to the Metadata tab, which MediaFlo embeds in the video and the .nfo file. Choose a plugin's source as the preferred source in **Settings → Matching & metadata**.
 
-### Use plugins as apps
+### Use plugins as "apps"
 
-Some plugins are useful on their own, so you can open them like any other app without going through MediaFlo's window. Courier is one: add it as an app and it appears in your app menu (Linux) or Start menu (Windows) with its own name and icon.
+Some plugins are useful on their own, so you can open them like any other app without going through MediaFlo's window. Courier is one: add it as an "app" and it appears in your app menu (Linux) or Start menu (Windows) with its own name and icon.
 
 - **Add it:** MediaFlo offers to add the plugin as an app the first time you open it. You can also click **Add as app** beside it in **Settings → Plugins**; the button then becomes **Remove app**. Courier also has its own **Courier in the app launcher** switch in its settings.
 - **Open it:** Opening Courier from the app menu shows only Courier's window, with MediaFlo waiting in the system tray. Closing the window leaves MediaFlo running there, so uploads carry on. If you don't use the tray, opening a plugin as an app turns on **Keep MediaFlo running in the system tray**.
