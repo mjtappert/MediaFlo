@@ -83,9 +83,20 @@ Plugins can also upload the files you apply to a server. Pick the server from th
 
 Plugins can also supply metadata. A metadata plugin adds its sources beside TMDB, TheTVDB, and TVmaze: **Find matches**, **Match all**, and the Match window search them; their artwork appears in the Artwork tab; and they can add fields of their own to the Metadata tab, which MediaFlo embeds in the video and the .nfo file. Choose a plugin's source as the preferred source in **Settings → Matching & metadata**.
 
+### Use plugins as apps
+
+Some plugins are useful on their own, so you can open them like any other app without going through MediaFlo's window. Courier is one: add it as an app and it appears in your app menu (Linux) or Start menu (Windows) with its own name and icon.
+
+- **Add it:** MediaFlo offers to add the plugin as an app the first time you open it. You can also click **Add as app** beside it in **Settings → Plugins**; the button then becomes **Remove app**. Courier also has its own **Courier in the app launcher** switch in its settings.
+- **Open it:** Opening Courier from the app menu shows only Courier's window, with MediaFlo waiting in the system tray. Closing the window leaves MediaFlo running there, so uploads carry on. If you don't use the tray, opening a plugin as an app turns on **Keep MediaFlo running in the system tray**.
+- **On the taskbar:** On Windows, the plugin's window gets its own taskbar button, with its own icon and progress, instead of being stacked under MediaFlo's. Pin that button to open the plugin straight from the taskbar. If a pin made before MediaFlo 1.14.3 opens a second button, unpin it and pin the plugin again from the Start menu.
+- **From a terminal:** `mediaflo --plugin courier` does the same, using the plugin's id.
+
+Only one MediaFlo runs at a time, so opening a plugin's app while MediaFlo is already running just opens the plugin's window. Plugins as apps need MediaFlo 1.14.2 or later, and aren't available on macOS yet.
+
 ### Write a plugin
 
-A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, deliver encodes to a destination, and upload applied files with a small Python adapter that can queue transfers in the background. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, deliver encodes to a destination, and upload applied files with a small Python adapter that can queue transfers in the background. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
 
 ## Install and run
 
