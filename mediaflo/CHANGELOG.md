@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.14.8
+
+- Plugins that make subtitles can follow MediaFlo's subtitle settings and naming: they can read your default subtitle language and renaming choices, tell whether a subtitle is CC/SDH or forced the way MediaFlo does, from its name or its text, and name subtitles as MediaFlo would.
+
 ## 1.14.7
 
 - Plugins can do their own work on files, such as reading or converting them, in the background without becoming a place to send files. Their progress shows in the plugin's window, and quitting MediaFlo asks first while they work. This background work can use the same FFmpeg and FFprobe as MediaFlo.

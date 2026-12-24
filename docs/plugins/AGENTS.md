@@ -203,7 +203,12 @@ staged ones. `host` provides `report(status, fraction, speed)`, `cancelled`,
 `interactive`, `ask(title, text, secret=False)`, `choose(title, text,
 choices)`, `secret(name)`, `data_folder`, `memory` (one dict per plugin, shared
 by every call while MediaFlo runs), `background`, `activity(text)`, and
-`tool(name)` (MediaFlo's `"ffmpeg"` or `"ffprobe"` path, or `""`; 1.14.7+). When
+`tool(name)` (MediaFlo's `"ffmpeg"` or `"ffprobe"` path, or `""`; 1.14.7+), and,
+for plugins that make subtitles, `subtitle_settings()`, `subtitle_kind(path="",
+name="")` (`{"captions", "forced", "guessed"}` from a name or title, else the
+SRT's text), and `subtitle_suffix(language, captions, forced)` (1.14.8+; check
+with `hasattr`). Follow MediaFlo's subtitle naming with these rather than your
+own rules. When
 `host.interactive` is false (Automation), never wait for an answer: fail with a
 clear message instead.
 
@@ -620,7 +625,9 @@ files only and leave sources untouched. Ask before replacing an existing
 output, default to keeping it, and reject duplicate targets in the same queue.
 
 `transcoder.state.pluginSettings` and `savePluginSettings(options)` provide a
-per-plugin persistent settings map. Call `transcoder.notify(title, message,
+per-plugin persistent settings map. `transcoder.state.subtitleSettings`
+(1.14.8+) holds MediaFlo's `defaultLanguage`, `renameStandard`, and
+`renameCaptions` subtitle settings. Call `transcoder.notify(title, message,
 sound)` to request a desktop notification; the title is limited to 100
 characters and the message to 500. Notifications use the system tray when the
 desktop supports it, otherwise the host shows the text in MediaFlo's status

@@ -202,6 +202,13 @@ class Prompts(QObject):
         request["answer"] = buttons.index(clicked) if clicked in buttons else None
 
 
+def subtitle_settings(settings):
+    """The subtitle settings plugins can read, from MediaFlo's settings."""
+    options = appsettings.subtitle_options(settings)
+    return {"defaultLanguage": options.default_language, "renameStandard": options.rename_standard,
+            "renameCaptions": options.rename_captions}
+
+
 class UploadHost:
     """What an upload adapter can ask of MediaFlo: progress, its saved secrets, questions for the user, a folder for its
     own files, and the cancel request."""
@@ -248,6 +255,27 @@ class UploadHost:
             return ""
         from .tools import bundled_or_installed
         return bundled_or_installed(name) or ""
+
+    def subtitle_settings(self):
+        """MediaFlo's subtitle settings: {"defaultLanguage", "renameStandard", "renameCaptions"}."""
+        return subtitle_settings(appsettings.open_settings())
+
+    def subtitle_kind(self, path="", name=""):
+        """Whether a subtitle is CC/SDH and forced, as MediaFlo tells: from `name`, such as a file name or a track
+        title like "English SDH", or else from the text of the subtitle file at `path`. Returns {"captions",
+        "forced", "guessed"}, where guessed is true when the flags came from the text."""
+        from .core import subtitle_flags, subtitle_name_words
+        words = subtitle_name_words(re.sub(r"\.srt$", "", name or "", flags=re.IGNORECASE))
+        words += [first + second for first, second in zip(words, words[1:])]
+        captions, forced, guessed = subtitle_flags(words, path or None)
+        return {"captions": captions, "forced": forced, "guessed": bool(guessed)}
+
+    def subtitle_suffix(self, language, captions=False, forced=False):
+        """The end MediaFlo gives a subtitle's name, such as ".en.cc.forced.srt", with the language as MediaFlo
+        writes it, or "" when the language is not one it knows."""
+        from .core import subtitle_language, subtitle_suffix
+        code = subtitle_language(language or "")
+        return subtitle_suffix(code, captions, forced) if code and code != "und" else ""
 
     @property
     def interactive(self):

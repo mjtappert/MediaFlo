@@ -58,6 +58,11 @@ class PluginTests(unittest.TestCase):
                 "    host.report('Reading', 0.5)\n"
                 "    return name + ':' + options['file']\n"
                 "def query(name, options, host):\n"
+                "    if name == 'kind':\n"
+                "        kind = host.subtitle_kind(**options)\n"
+                "        import json\n"
+                "        return json.dumps([kind, host.subtitle_suffix('eng', kind['captions'], kind['forced']),\n"
+                "                           sorted(host.subtitle_settings())])\n"
                 "    return host.tool('ffprobe') + '|' + host.tool('sh') if name == 'tools' else 'idle'\n",
                 encoding="utf-8")
             (root / "upload.py").write_text("def upload(files, options, host):\n    return None\n", encoding="utf-8")
@@ -76,6 +81,19 @@ class PluginTests(unittest.TestCase):
                 self.assertTrue(dialog.state["canRunActions"])
                 self.assertEqual(dialog.queryAction("state", {}), "idle")
                 self.assertEqual(dialog.queryAction("tools", {}), (bundled_or_installed("ffprobe") or "") + "|")
+                keys = ["defaultLanguage", "renameCaptions", "renameStandard"]
+
+                def query(name, options):
+                    return json.loads(dialog.queryAction(name, options))
+                self.assertEqual(query("kind", {"name": "English SDH"}),
+                                 [{"captions": True, "forced": False, "guessed": False}, ".en.cc.srt", keys])
+                self.assertEqual(query("kind", {"name": "Closed Captions"})[0]["captions"], True)
+                captions = root / "track.srt"
+                captions.write_text("".join(f"{n}\n00:00:{n:02},000 --> 00:00:{n:02},900\n[door slams]\n\n" for n in range(1, 9)),
+                                    encoding="utf-8")
+                self.assertEqual(query("kind", {"path": str(captions), "name": "English"}),
+                                 [{"captions": True, "forced": False, "guessed": True}, ".en.cc.srt", keys])
+                self.assertEqual(query("kind", {"path": str(captions), "name": "Forced"})[1], ".en.forced.srt")
                 self.assertTrue(dialog.runAction("read", {"file": "a.sup"}))
                 for _ in range(300):
                     app.processEvents()
@@ -104,6 +122,13 @@ class PluginTests(unittest.TestCase):
                     notifications.append((title, message, sound)) or True
             })()
             try:
+                self.assertEqual(dialog.state["subtitleSettings"],
+                                 {"defaultLanguage": "", "renameStandard": True, "renameCaptions": True})
+                settings.setValue("subtitles/rename_captions", False)
+                settings.setValue("subtitles/default_language", "fr")
+                dialog._refresh_subtitle_settings()
+                self.assertEqual(dialog.state["subtitleSettings"],
+                                 {"defaultLanguage": "fr", "renameStandard": True, "renameCaptions": False})
                 self.assertTrue(dialog.savePluginSettings({"notifyQueueComplete": True, "playQueueChime": True}))
                 self.assertEqual(settings.value("plugins/example/settings", {}),
                                  {"notifyQueueComplete": True, "playQueueChime": True})

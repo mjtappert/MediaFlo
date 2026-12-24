@@ -1602,18 +1602,25 @@ def read_subtitle_name(candidate, qualifiers, override, options):
         detected = text_language_cached(candidate)
         guessed = ("language",) if detected else ()
         detected = detected or subtitle_language(options.default_language)
-    detected_captions = any(token in CAPTION_FLAGS for token in tokens)
-    detected_forced = "forced" in tokens
-    if not detected_captions and not detected_forced:
-        # A name that says neither is checked against the text, as a best guess the user can undo.
-        guess_captions, guess_forced = subtitle_kind_cached(candidate)
-        detected_captions, detected_forced = guess_captions, guess_forced
-        guessed += tuple(name for name, flag in (("captions", guess_captions), ("forced", guess_forced)) if flag)
+    detected_captions, detected_forced, guessed_kind = subtitle_flags(tokens, candidate)
+    guessed += guessed_kind
     chosen = override.get("language", "")
     found = {"language": subtitle_language(chosen) if chosen else detected, "captions": override.get("captions", detected_captions),
              "detected_language": detected, "detected_captions": detected_captions, "forced": override.get("forced", detected_forced),
              "detected_forced": detected_forced, "guessed": guessed, "qualifiers": tuple(language_tokens)}
     return found, chosen, language_tokens
+
+
+def subtitle_flags(words, path=None):
+    """(captions, forced, guessed) for a subtitle: CC/SDH and forced as its name's words say, or, when they say
+    neither and there is a file, a best guess from its text, with the guessed flags named in `guessed`."""
+    captions = any(word in CAPTION_FLAGS for word in words)
+    forced = "forced" in words
+    if captions or forced or not path:
+        return captions, forced, ()
+    # A name that says neither is checked against the text, as a best guess the user can undo.
+    captions, forced = subtitle_kind_cached(path)
+    return captions, forced, tuple(name for name, flag in (("captions", captions), ("forced", forced)) if flag)
 
 
 def subtitle_name_words(text):

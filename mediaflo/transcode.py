@@ -1224,6 +1224,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                                   "expand": tr("Expand"), "collapse": tr("Collapse")},
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
+                       subtitleSettings=plugin_upload.subtitle_settings(settings),
                        presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,
                        scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
                        canUpload=plugin.upload is not None,
@@ -1373,6 +1374,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._refresh_subtitle_settings()
         self._claim_taskbar_identity()
         QTimer.singleShot(0, self, lambda: self.update_taskbar(force=True))
 
@@ -1781,6 +1783,14 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             self._queue_window_state()
+        elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._refresh_subtitle_settings()
+
+    def _refresh_subtitle_settings(self):
+        # MediaFlo's subtitle settings can change while the plugin is open.
+        current = plugin_upload.subtitle_settings(self.settings)
+        if self.state.get("subtitleSettings") != current:
+            self.set_state(subtitleSettings=current)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

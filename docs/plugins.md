@@ -187,6 +187,11 @@ depends on the selected FFmpeg build, encoder, and filters.
 - `transcoder.state.pluginSettings` and
   `transcoder.savePluginSettings(options)` for plugin-specific persistent
   options.
+- `transcoder.state.subtitleSettings`, MediaFlo's own subtitle settings, which
+  a plugin that makes subtitles can follow: `defaultLanguage` (a language code,
+  or `""`), `renameStandard` and `renameCaptions` (whether MediaFlo renames
+  regular and CC/SDH subtitles). It updates when the plugin's window is shown
+  or comes to the front, and needs MediaFlo 1.14.8 or later.
 
 Put the plugin's own preferences, such as notifications and automation, in a
 **Settings** card opened from a gear button in the window's header, not on the
@@ -479,6 +484,20 @@ every call to the plugin, which is where a transfer queue can live. It also
 offers `background`, described above, `activity(text, progress=None)`, and
 `tool(name)`, the path of the `"ffmpeg"` or `"ffprobe"` MediaFlo uses (its own
 copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
+From MediaFlo 1.14.8, plugins that make subtitles can follow MediaFlo's subtitle
+settings and naming:
+
+- `subtitle_settings()` returns the same map as `state.subtitleSettings`.
+- `subtitle_kind(path="", name="")` tells whether a subtitle is CC/SDH and
+  forced as MediaFlo does: from `name`, such as a file name or a track title
+  like `"English SDH"`, or, when the name says neither, from the text of the
+  SRT at `path`. It returns `{"captions", "forced", "guessed"}`, where
+  `guessed` is true when the flags came from the text.
+- `subtitle_suffix(language, captions=False, forced=False)` returns the end
+  MediaFlo gives a subtitle's name, such as `".en.cc.forced.srt"`, or `""` for
+  a language MediaFlo doesn't know.
+
+Check with `hasattr(host, "subtitle_kind")` on older hosts.
 Call `activity(text)` from any thread with what the plugin is doing in the
 background, such as `"Uploading 3 files · 42 MB/s"`, and with `""` when it is
 done. While it is set, the plugin's button shows it is working, the status line
