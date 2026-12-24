@@ -9,6 +9,8 @@ name: Linux packages
 on:
   push:
     branches-ignore: [main]
+    # Docs and screenshots don't change what is built.
+    paths-ignore: ['**.md', 'docs/**']
   release:
     types: [published]
   workflow_dispatch:
