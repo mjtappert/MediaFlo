@@ -91,12 +91,15 @@ class Matching:
 
         self.run_worker(fetch_chosen, self.batch_matched, message="Fetching metadata and artwork…", progress=True)
 
-    def match_all(self, only=None):
-        """Match every unmatched file with the top result from all sources, or from one source when `only` is given."""
+    def match_all(self, only=None, items=None, quiet=False):
+        """Match every unmatched file with the top result from all sources, or from one source when `only` is given.
+        Given `items`, those are matched instead. A `quiet` match, asked for from another computer, opens no window
+        here."""
         if self.busy:
             return
         self.save_current()
-        items = [item for item in self.items if not item.matched and not self.jobs.locked(item)]
+        if items is None:
+            items = [item for item in self.items if not item.matched and not self.jobs.locked(item)]
         if not items:
             if not self.items:
                 return
@@ -137,9 +140,9 @@ class Matching:
             control.report(len(items), len(items))
             return outcomes
 
-        self.run_worker(match_everything, self.batch_matched, message="Matching all files…", progress=True)
+        self.run_worker(match_everything, lambda outcomes: self.batch_matched(outcomes, quiet), message="Matching all files…", progress=True)
 
-    def batch_matched(self, outcomes):
+    def batch_matched(self, outcomes, quiet=False):
         rows = []
         count = 0
         for item, candidate, outcome in outcomes:
@@ -175,8 +178,10 @@ class Matching:
         self.load_current()
         note = "Cancelled. " if self.last_cancelled else ""
         message = tr("{v0}Matched {v1} of {v2} files. Review each match and its subtitles before applying.").format(v0=note, v1=count, v2=len(outcomes))
-        if rows:
+        if rows and not quiet:
             ResultsDialog("Match results", message, rows, self).exec()
+        elif quiet:
+            self.toast(message, "warning" if rows else "good")
         self.read_details_for_names([item for item, _, _ in outcomes], "" if rows else message)
 
     def unmatch(self):

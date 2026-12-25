@@ -7,13 +7,13 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap, QTextDocument
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, plugin_apps, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, plugin_apps, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
@@ -1751,6 +1751,33 @@ class SettingsDialog(QDialog):
             v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS))
         self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where)
 
+        # Remote access
+        shared = remote.options(settings)
+        self.remote_code = shared.code or remote.new_code()
+        sharing = SettingsCard(tr("Share this MediaFlo"), tr(
+            "Let MediaFlo on your other computers see what this one is doing and control it: automation, the file list, "
+            "and plugins. Only computers on your Tailscale network can connect, and only with the pairing code."))
+        self.remote_enabled = Switch(tr("Let my other computers connect over Tailscale"), shared.enabled)
+        status = getattr(parent, "remote_status", lambda: "")() if shared.enabled else ""
+        sharing.add_row("", self.remote_enabled, note=status or tr(
+            "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected."))
+        self.remote_port = Number(shared.port, 1024, 65535)
+        sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address."))
+        self.remote_code_label = Label(self.remote_code, role="example")
+        copy_code = Button(tr("Copy"), tr("Copy the pairing code"), icon="file")
+        copy_code.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))
+        new_code = Button(tr("New code"), tr("Make a new pairing code. Computers using the old one have to be given the new one."), icon="undo")
+        new_code.clicked.connect(self.new_remote_code)
+        sharing.add_row(tr("Pairing code"), copy_code, new_code, static=(self.remote_code_label,),
+                        note=tr("Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private."))
+        connecting = SettingsCard(tr("Connect to another MediaFlo"), tr(
+            "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, "
+            "match and apply files in its list, and pause or stop its plugins."))
+        open_remote = Button(tr("Open Remote MediaFlo…"), icon="server")
+        open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
+        connecting.add_row("", open_remote)
+        self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing, connecting)
+
         # Filenames
         templates = SettingsCard(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
         self.movie_template = LineEdit(settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str), DEFAULT_TEMPLATES["movie"])
@@ -1995,12 +2022,12 @@ class SettingsDialog(QDialog):
         # The keys `settings:<key>` links use; see SETTINGS_PAGES.
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
-                      "artwork": self.artwork_page, "automation": self.automation_page, "undo": self.undo_page,
+                      "artwork": self.artwork_page, "automation": self.automation_page, "remote": self.remote_page, "undo": self.undo_page,
                       "plugins": self.plugins_page, "shortcuts": self.shortcuts_page, "about": about_page}
         for group, members in (
                 (tr("App"), (general_page, self.file_list_page, self.plugins_page)),
                 (tr("Media workflow"), (metadata_page, self.filenames_page, self.output_page, self.subtitle_page, self.artwork_page)),
-                (tr("Automation & history"), (self.automation_page, self.undo_page)),
+                (tr("Automation & history"), (self.automation_page, self.remote_page, self.undo_page)),
                 (tr("Help"), (self.shortcuts_page, about_page))):
             for member in members:
                 member.group = group
@@ -2282,6 +2309,11 @@ class SettingsDialog(QDialog):
 
     def art_kinds(self):
         return tuple(key for key, box in self.art_boxes.items() if box.isChecked())
+
+    def new_remote_code(self):
+        self.remote_code = remote.new_code()
+        self.remote_code_label.setText(self.remote_code)
+        self.settings_bridge.sync()
 
     def automation_options(self):
         return automation.Options(

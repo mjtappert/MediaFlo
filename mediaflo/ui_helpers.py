@@ -40,7 +40,7 @@ CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "di
 # Settings pages that text elsewhere can link to, as `settings:<key>`, with the titles shown in Settings.
 SETTINGS_PAGES = {"general": "General", "file_list": "File list", "metadata": "Matching & metadata", "filenames": "Filenames",
                   "output": "Saving files", "subtitles": "Subtitles", "artwork": "Artwork", "automation": "Automation",
-                  "undo": "Undo history", "plugins": "Plugins", "shortcuts": "Keyboard shortcuts", "about": "About"}
+                  "remote": "Remote access", "undo": "Undo history", "plugins": "Plugins", "shortcuts": "Keyboard shortcuts", "about": "About"}
 
 
 def settings_link_html(text, color=""):

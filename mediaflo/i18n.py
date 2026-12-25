@@ -2742,3 +2742,101 @@ FRENCH.update({
     "Left out {v1} because it is no longer there.": "{v1} a été écartée, car elle n’est plus là.",
     "Left out {v0} videos that are no longer there: {v1}": "{v0} vidéos qui ne sont plus là ont été écartées : {v1}",
 })
+
+FRENCH.update({
+    "Share this MediaFlo": "Partager ce MediaFlo",
+    "Let MediaFlo on your other computers see what this one is doing and control it: automation, the file list, and plugins. Only computers on your Tailscale network can connect, and only with the pairing code.":
+        "Permettez à MediaFlo sur vos autres ordinateurs de voir ce que fait celui-ci et de le contrôler : automatisation, liste des fichiers et modules. Seuls les ordinateurs de votre réseau Tailscale peuvent se connecter, et seulement avec le code d’association.",
+    "Let my other computers connect over Tailscale": "Autoriser mes autres ordinateurs à se connecter via Tailscale",
+    "Port": "Port",
+    "Copy": "Copier",
+    "Copy the pairing code": "Copier le code d’association",
+    "New code": "Nouveau code",
+    "Make a new pairing code. Computers using the old one have to be given the new one.":
+        "Créer un nouveau code d’association. Les ordinateurs qui utilisent l’ancien devront recevoir le nouveau.",
+    "Pairing code": "Code d’association",
+    "Connect to another MediaFlo": "Se connecter à un autre MediaFlo",
+    "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and pause or stop its plugins.":
+        "MediaFlo à distance, dans le menu Plus, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et de suspendre ou d’arrêter ses modules.",
+    "Open Remote MediaFlo…": "Ouvrir MediaFlo à distance…",
+    "Remote access": "Accès à distance",
+    "See and control MediaFlo on your other computers.": "Voir et contrôler MediaFlo sur vos autres ordinateurs.",
+    "Other computers use this port with this computer's Tailscale name or address.":
+        "Les autres ordinateurs utilisent ce port avec le nom ou l’adresse Tailscale de cet ordinateur.",
+    "Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private.":
+        "Saisissez-le sur l’autre ordinateur dans MediaFlo à distance. Quiconque le possède peut contrôler ce MediaFlo : gardez-le privé.",
+    "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected.":
+        "Désactivé par défaut. Fonctionne tant que MediaFlo s’exécute ici, dans sa fenêtre ou la zone de notification, et que Tailscale est connecté.",
+    "The pairing code for {v0} does not match. Copy it again from Settings → Remote access on that computer.":
+        "Le code d’association de {v0} ne correspond pas. Copiez-le de nouveau depuis Paramètres → Accès à distance sur cet ordinateur.",
+    "{v0} has had too many wrong pairing codes. Wait a few minutes and try again.":
+        "{v0} a reçu trop de codes d’association erronés. Patientez quelques minutes, puis réessayez.",
+    "{v0} is not accepting connections. Check that MediaFlo is running there with Remote access turned on in its Settings.":
+        "{v0} n’accepte pas de connexions. Vérifiez que MediaFlo y est lancé avec l’accès à distance activé dans ses paramètres.",
+    "{v0} could not be reached. Check that Tailscale is connected on both computers.":
+        "Impossible de joindre {v0}. Vérifiez que Tailscale est connecté sur les deux ordinateurs.",
+    "{v0} did not answer.": "{v0} n’a pas répondu.",
+    "{v0} runs a different version of MediaFlo. Update MediaFlo on both computers.":
+        "{v0} utilise une autre version de MediaFlo. Mettez à jour MediaFlo sur les deux ordinateurs.",
+    "Remote MediaFlo": "MediaFlo à distance",
+    "Enter the other computer's Tailscale name or address.": "Saisissez le nom ou l’adresse Tailscale de l’autre ordinateur.",
+    "Not connected": "Non connecté",
+    "The port is a number from 1 to 65535.": "Le port est un nombre entre 1 et 65535.",
+    "Stop?": "Arrêter ?",
+    "Stop what this plugin is doing there? Finished files are kept.":
+        "Arrêter ce que fait ce module là-bas ? Les fichiers terminés sont conservés.",
+    "{v0} · MediaFlo {v1}": "{v0} · MediaFlo {v1}",
+    "Enter the pairing code from Settings → Remote access on that computer.":
+        "Saisissez le code d’association indiqué dans Paramètres → Accès à distance sur cet ordinateur.",
+    "Remove computer": "Retirer l’ordinateur",
+    "Connecting to {v0}…": "Connexion à {v0}…",
+    "Stop connecting to {v0}? Its MediaFlo is not changed.": "Ne plus se connecter à {v0} ? Son MediaFlo n’est pas modifié.",
+    "Apply on {v0}?": "Appliquer sur {v0} ?",
+    "Apply {v0} file on {v1}? It is renamed, tagged, and moved as set up there. Undo is there too.":
+        "Appliquer {v0} fichier sur {v1} ? Il est renommé, étiqueté et déplacé selon les réglages de cet ordinateur. L’annulation s’y fait aussi.",
+    "Apply {v0} files on {v1}? They are renamed, tagged, and moved as set up there. Undo is there too.":
+        "Appliquer {v0} fichiers sur {v1} ? Ils sont renommés, étiquetés et déplacés selon les réglages de cet ordinateur. L’annulation s’y fait aussi.",
+    "Remove {v0} file from the list on {v1} and discard its unapplied changes? The file on disk is not changed.":
+        "Retirer {v0} fichier de la liste sur {v1} et abandonner ses modifications non appliquées ? Le fichier sur le disque n’est pas modifié.",
+    "Remove {v0} files from the list on {v1} and discard their unapplied changes? The files on disk are not changed.":
+        "Retirer {v0} fichiers de la liste sur {v1} et abandonner leurs modifications non appliquées ? Les fichiers sur le disque ne sont pas modifiés.",
+    "Remote MediaFlo…": "MediaFlo à distance…",
+    "See and control MediaFlo on another of your computers over Tailscale.":
+        "Voir et contrôler MediaFlo sur un autre de vos ordinateurs via Tailscale.",
+    "Waiting for Tailscale. Other computers can connect once it is running here.":
+        "En attente de Tailscale. Les autres ordinateurs pourront se connecter dès qu’il fonctionnera ici.",
+    "Automation is already looking.": "L’automatisation est déjà en cours de recherche.",
+    "Automation is looking through the watched folders.": "L’automatisation parcourt les dossiers surveillés.",
+    "Automation is looking again, trying the files it set aside.":
+        "L’automatisation recherche de nouveau et réessaie les fichiers mis de côté.",
+    "This MediaFlo does not know how to do that. Update MediaFlo on both computers.":
+        "Ce MediaFlo ne sait pas faire cela. Mettez à jour MediaFlo sur les deux ordinateurs.",
+    "Automation is running again.": "L’automatisation a repris.",
+    "MediaFlo is busy. Try again once it has finished.": "MediaFlo est occupé. Réessayez une fois qu’il aura terminé.",
+    "None of those files can be matched now.": "Aucun de ces fichiers ne peut être associé pour l’instant.",
+    "None of those files can be applied now.": "Aucun de ces fichiers ne peut être appliqué pour l’instant.",
+    "Applying {v0} file.": "Application de {v0} fichier.",
+    "Applying {v0} files.": "Application de {v0} fichiers.",
+    "None of those files can be removed now.": "Aucun de ces fichiers ne peut être retiré pour l’instant.",
+    "Removed {v0} file from the list.": "{v0} fichier retiré de la liste.",
+    "Removed {v0} files from the list.": "{v0} fichiers retirés de la liste.",
+    "Files being written stay in the list.": "Les fichiers en cours d’écriture restent dans la liste.",
+    "That plugin is not working on anything now.": "Ce module ne travaille sur rien pour l’instant.",
+    "Port {v0} could not be used: {v1}": "Le port {v0} n’a pas pu être utilisé : {v1}",
+    "Shared at {v0} ({v1}), port {v2}.": "Partagé à {v0} ({v1}), port {v2}.",
+    "Automation is off on {v0}.": "L’automatisation est désactivée sur {v0}.",
+    "Automation is running in another MediaFlo window on {v0}.":
+        "L’automatisation s’exécute dans une autre fenêtre MediaFlo sur {v0}.",
+    "Matching {v0} file…": "Association de {v0} fichier…",
+    "Matching {v0} files…": "Association de {v0} fichiers…",
+    "Add a metadata API key in Settings → Matching & metadata on {v0} first.":
+        "Ajoutez d’abord une clé d’API de métadonnées dans Paramètres → Recherche et métadonnées sur {v0}.",
+    "{v0} is chosen to upload applied files, but it is not set up yet.":
+        "{v0} est choisi pour téléverser les fichiers appliqués, mais il n’est pas encore configuré.",
+    "{v0}: would replace a file already at the destination": "{v0} : remplacerait un fichier déjà présent à la destination",
+    "Automation is trying {v0} now.": "L’automatisation essaie {v0} maintenant.",
+    "{v0}: would replace artwork already there": "{v0} : remplacerait une illustration déjà présente",
+    "Nothing was applied. Apply these on {v0} to choose what happens:":
+        "Rien n’a été appliqué. Appliquez-les sur {v0} pour choisir ce qui se passe :",
+    "Left for you to apply on {v0}:": "À appliquer vous-même sur {v0} :",
+})
