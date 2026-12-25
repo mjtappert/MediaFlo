@@ -389,6 +389,18 @@ user asked for that in a setting of the plugin's own. These need MediaFlo 1.15.0
 or later; check `typeof transcoder.sendFiles === "function"` before sending and
 `transcoder.state.receivesFiles` before offering to accept.
 
+A plugin that backs up a disc can say what its clips are, so their encodes are
+named for them rather than for the disc. Write `mediaflo-names.json` beside the
+backup's `BDMV` folder, mapping clip names (without `.m2ts`) to output names:
+
+```json
+{"names": {"00801": "Show Name - S01E05", "00802": "Show Name - S01E06"}}
+```
+
+MediaFlo encodes every named clip, even one it would otherwise leave out as an
+extra, and names it as given, so the renamer can match it as an episode. The
+disc's own files are left untouched.
+
 ### Drop targets
 
 When a list takes files, the whole window should take them, with exactly one

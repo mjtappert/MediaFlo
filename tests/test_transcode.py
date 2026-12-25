@@ -978,6 +978,10 @@ Item {
                 + playlist + bytes(4) + b"\x00\x03" + marks)
             loose = root / "Library" / "recording.ts"
             loose.write_bytes((stream / "00001.m2ts").read_bytes())
+            # A plugin that made the backup named one of its clips, and a small one it would otherwise leave out.
+            (season / "00006.m2ts").write_bytes((stream / "00001.m2ts").read_bytes())
+            (season.parent.parent / "mediaflo-names.json").write_text(
+                '{"names": {"00005": "Harbor Lights: Pier - S01E02", "00006": "Harbor Lights - S01E03", "1": 7}}')
 
             rows, errors = scan_inputs([root / "Library"], TaskControl(WorkerSignals()))
             self.assertEqual(errors, [])
@@ -985,7 +989,8 @@ Item {
             self.assertEqual([(row["name"], output_filename(row, encoding)) for row in rows], [
                 ("Blue.2026.1080p.BluRay · 00800.m2ts", "Blue (2026) - 00800.mkv"),
                 ("HARBOR_LIGHTS_S1_D1 · 00004.m2ts", "Harbor Lights - S01 - 00004.mkv"),
-                ("HARBOR_LIGHTS_S1_D1 · 00005.m2ts", "Harbor Lights - S01 - 00005.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00005.m2ts", "Harbor Lights Pier - S01E02.mkv"),
+                ("HARBOR_LIGHTS_S1_D1 · 00006.m2ts", "Harbor Lights - S01E03.mkv"),
                 ("recording.ts", "recording.mkv")])
             self.assertEqual(rows[0]["audio"][0]["codec_name"], "pcm_bluray")
             output = root / "output.mkv"
