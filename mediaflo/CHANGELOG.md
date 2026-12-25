@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.16.0
+
+- Plugins can hand work to each other and get the results back. Files one plugin sends another can carry a note of what they are for, such as which tracks to read or which video they belong to, and a plugin can open another's window so you can review what it made.
+- Encoder plugins can save subtitles beside an encode as files of their own, named after it, such as `Film.en.srt` and `Film.en.forced.srt` beside `Film.mp4`, instead of putting them inside it. Subtitles that arrive before the encode is done wait for it. Sent again, for example after you corrected them, they replace the copies MediaFlo made, but never a file that was already there.
+
 ## 1.15.7
 
 - The update offers now show what they update: MediaFlo's icon when a new MediaFlo is available, and each plugin's own coloured logo when plugin updates are.

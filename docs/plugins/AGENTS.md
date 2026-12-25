@@ -274,10 +274,21 @@ To hand files to another plugin (MediaFlo 1.15.0; check
 - A plugin that takes files sets `"receives": true` in `plugin.json` and
   offers its own setting, off by default, that calls
   `transcoder.setAcceptsFiles(on)` (saved in `state.acceptsFiles`). Files
-  arrive in `state.receivedFiles` as `{serial, from, fromName, paths}`; queue
+  arrive in `state.receivedFiles` as `{serial, from, fromName, paths, details}`; queue
   them, and start work only if the user asked for that in another setting.
 - Leave `receives` out of metadata sources and other plugins that do not
   work on files the user adds; they should not offer the accept setting.
+- MediaFlo 1.16.0: `transcoder.sendFiles(id, paths, details)` adds a small
+  map of plain values (64 KB of JSON at most), received as
+  `receivedFiles.details` (`{}` when none), such as which video results belong
+  to, so work can be sent back to the plugin that asked for it.
+  `transcoder.openPlugin(id)` opens another enabled plugin's window
+  (`state.canOpenPlugins`).
+- MediaFlo 1.16.0, encoders: `transcoder.addSidecars(source, paths)` copies
+  SRT, ASS, SSA, or WebVTT files beside the encode of the queued `source` once
+  it is published (or at once if it is), named after the encode with each
+  file's own language and flags. Re-sending replaces MediaFlo's own copies
+  only. Never embed such subtitles yourself (`state.sidecars`).
 
 ### Worker adapter
 

@@ -2376,6 +2376,8 @@ FRENCH.update({
     "Videos": "Vidéos",
     "Encoding failed: {v0}": "Échec de l’encodage : {v0}",
     "Could not publish the encoded file: {v0}": "Impossible de publier le fichier encodé : {v0}",
+    "Some subtitles were not put beside {v0}:": "Certains sous-titres n’ont pas été placés à côté de {v0} :",
+    "{v0} is already there.": "{v0} existe déjà.",
     "Output already exists or two sources have the same output name: {v0}": "Le fichier de sortie existe déjà ou deux sources ont le même nom de sortie : {v0}",
     "Could not remove the partial output: {v0}": "Impossible de supprimer le fichier de sortie partiel : {v0}",
     "Saved encoding defaults could not be loaded.": "Impossible de charger les réglages d’encodage enregistrés.",

@@ -135,10 +135,71 @@ class SendFilesTests(unittest.TestCase):
 
             self.assertTrue(sending.sendFiles("encoder", [str(rip), str(root / "Missing.mkv")]))
             self.assertEqual(receiving.state["receivedFiles"],
-                             {"serial": 1, "from": "ripper", "fromName": "Ripper", "paths": [str(rip)]})
+                             {"serial": 1, "from": "ripper", "fromName": "Ripper", "paths": [str(rip)], "details": {}})
             self.assertEqual(messages, ["Ripper sent Disc.mkv to Encoder."])
+            # Details travel with the files, as long as they are small plain values.
+            self.assertTrue(sending.sendFiles("encoder", [str(rip)], {"for": str(rip), "tracks": [3, 4]}))
+            self.assertEqual(receiving.state["receivedFiles"]["details"], {"for": str(rip), "tracks": [3, 4]})
+            self.assertFalse(sending.sendFiles("encoder", [str(rip)], {"text": "x" * 70000}))
+            self.assertEqual(receiving.state["receivedFiles"]["serial"], 2)
+            # A plugin can open another's window, but not its own or one that isn't on.
+            opened = []
+            owner.open_plugin = lambda plugin: opened.append(plugin.identifier) or True
+            owner.open_plugin_id = lambda identifier: MainWindow.open_plugin_id(owner, identifier)
+            self.assertTrue(sending.openPlugin("encoder"))
+            self.assertFalse(sending.openPlugin("ripper"))
+            self.assertFalse(sending.openPlugin("missing"))
+            self.assertEqual(opened, ["encoder"])
             sending.deleteLater()
             receiving.deleteLater()
+
+
+class SidecarTests(unittest.TestCase):
+    def test_subtitles_go_beside_the_encode_named_after_it_and_never_replace_a_file_mediaflo_did_not_make(self):
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            source, other = root / "Disc.mkv", root / "Other.mkv"
+            write(source)
+            write(other)
+            subtitles = root / "Read"
+            english, forced, notes = subtitles / "Disc.en.srt", subtitles / "Disc.en.forced.srt", subtitles / "notes.txt"
+            for path in (english, forced, notes):
+                write(path)
+            english.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+            out = root / "Out"
+            out.mkdir()
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            dialog = TranscoderDialog(Plugin("Encoder", entry, "encoder"), settings)
+            dialog.set_state(inputs=[{"path": str(source), "name": "Disc.mkv"}, {"path": str(other), "name": "Other.mkv"}])
+            dialog._next = lambda: None
+
+            self.assertFalse(dialog.addSidecars(str(source), [str(notes)]))
+            self.assertFalse(dialog.addSidecars(str(root / "Gone.mkv"), [str(english)]))
+            self.assertTrue(dialog.addSidecars(str(source), [str(english), str(forced)]))
+            self.assertEqual(list(out.iterdir()), [])
+
+            # Published: the waiting subtitles are copied beside the encode with its name.
+            dialog.row, dialog.target = {"path": str(source), "name": "Disc.mkv"}, out / "Film (2020).mp4"
+            write(dialog.target)
+            dialog._finish_published_output()
+            self.assertEqual(sorted(path.name for path in out.iterdir()),
+                             ["Film (2020).en.forced.srt", "Film (2020).en.srt", "Film (2020).mp4"])
+            self.assertIn("Hello", (out / "Film (2020).en.srt").read_text(encoding="utf-8"))
+
+            # Sent again after a review, they replace MediaFlo's own copies, but not a file someone else put there.
+            english.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there\n", encoding="utf-8")
+            (out / "Film (2020).en.cc.srt").write_text("mine", encoding="utf-8")
+            captions = subtitles / "Disc.en.cc.srt"
+            write(captions)
+            self.assertTrue(dialog.addSidecars(str(source), [str(english), str(captions)]))
+            self.assertIn("Hello there", (out / "Film (2020).en.srt").read_text(encoding="utf-8"))
+            self.assertEqual((out / "Film (2020).en.cc.srt").read_text(encoding="utf-8"), "mine")
+            self.assertIn("Film (2020).en.cc.srt is already there.", dialog.state["status"])
+            self.assertEqual([path.name for path in out.iterdir() if path.name.startswith(".")], [])
+            dialog.deleteLater()
 
 
 if __name__ == "__main__":
