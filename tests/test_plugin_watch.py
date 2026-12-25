@@ -113,6 +113,8 @@ class SendFilesTests(unittest.TestCase):
             sending = TranscoderDialog(ripper, settings)
             sending.owner = owner
             owner.plugin_dialogs = {"ripper": sending, "encoder": receiving}
+            owner.has_plugin = lambda identifier: MainWindow.has_plugin(owner, identifier)
+            self.assertEqual([sending.hasPlugin(name) for name in ("reader", "missing", "ripper")], [True, False, False])
 
             self.assertEqual(sending.receivers(), [])
             self.assertFalse(sending.sendFiles("encoder", [str(rip)]))
@@ -142,6 +144,17 @@ class SendFilesTests(unittest.TestCase):
             self.assertEqual(receiving.state["receivedFiles"]["details"], {"for": str(rip), "tracks": [3, 4]})
             self.assertFalse(sending.sendFiles("encoder", [str(rip)], {"text": "x" * 70000}))
             self.assertEqual(receiving.state["receivedFiles"]["serial"], 2)
+            # With no files, the details alone can say how the work went, but missing files are still refused.
+            messages.clear()
+            self.assertTrue(sending.sendFiles("encoder", [], {"subtitlesFor": str(rip), "status": "failed"}))
+            self.assertEqual(receiving.state["receivedFiles"],
+                             {"serial": 3, "from": "ripper", "fromName": "Ripper", "paths": [],
+                              "details": {"subtitlesFor": str(rip), "status": "failed"}})
+            self.assertEqual(messages, [])
+            self.assertFalse(sending.sendFiles("encoder", []))
+            self.assertFalse(sending.sendFiles("encoder", [str(root / "Missing.mkv")], {"status": "failed"}))
+            self.assertFalse(sending.sendFiles("reader", [], {"status": "failed"}))
+            self.assertEqual(receiving.state["receivedFiles"]["serial"], 3)
             # A plugin can open another's window, but not its own or one that isn't on.
             opened = []
             owner.open_plugin = lambda plugin: opened.append(plugin.identifier) or True

@@ -28,8 +28,8 @@ from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
 from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, crop_detector, disc_chapters, encode_args,
                                 encoding_depth, grab_previews, interlaced_source, output_filename, parse_advanced_options,
-                                parse_chapter_text, scan_inputs, select_encoder, video_depth, video_filters,
-                                watched_output)
+                                parse_chapter_text, scan_inputs, select_encoder, subtitle_plan, video_depth,
+                                video_filters, watched_output)
 from mediaflo.workers import TaskControl, WorkerSignals
 
 
@@ -714,6 +714,54 @@ Item {
                 reopened.close_for_shutdown()
                 reopened.deleteLater()
                 app.processEvents()
+
+    def test_presets_and_defaults_keep_a_plugins_own_options(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            plugin = Plugin("Video Example", entry, "video-example")
+            path = str(root / "test.ini")
+            options = {**asdict(Encoding("mkv", "hevc", 29, 1080, "copy-best", False, "software")),
+                       "plugin_options": {"send_on_start": True, "languages": ["eng"]}}
+            dialog = TranscoderDialog(plugin, QSettings(path, QSettings.Format.IniFormat))
+            try:
+                self.assertTrue(dialog.state["pluginOptions"])
+                self.assertTrue(dialog.saveUserPreset("Archive", options))
+                dialog.saveDefaults(options)
+                self.assertFalse(dialog.saveUserPreset("Broken", {**options, "plugin_options": ["not", "a", "map"]}))
+                self.assertEqual(dialog.state["presetNotice"], "Invalid plugin options.")
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
+            reopened = TranscoderDialog(plugin, QSettings(path, QSettings.Format.IniFormat))
+            try:
+                self.assertEqual(reopened.state["userPresets"], {"Archive": options})
+                self.assertEqual(reopened.state["defaults"]["plugin_options"], options["plugin_options"])
+            finally:
+                reopened.close_for_shutdown()
+                reopened.deleteLater()
+                app.processEvents()
+
+    def test_subtitles_can_follow_the_audio_languages_as_best_they_can(self):
+        track = lambda index, language="", **extra: {"index": index, "tags": {"language": language} if language else {},
+                                                     "codec_name": "subrip", **extra}
+        row = {"path": "film.mkv", "audio": [track(1, "fre", channels=6), track(2, "eng", channels=2)],
+               "subtitleTracks": [track(3, "en"), track(4, "fre"), track(5, "spa"), track(6)]}
+        encoding = Encoding("mkv", "hevc", 24, 0, "copy", False, "software", subtitle_mode="copy",
+                            subtitle_match_audio=True)
+        kept = lambda encoding, row=row: [track["index"] for track, _codec, _flags in subtitle_plan(row, encoding)]
+        self.assertEqual(kept(encoding), [3, 4, 6])
+        self.assertEqual(kept(replace(encoding, audio_languages=["fre"])), [4, 6])
+        self.assertEqual(kept(replace(encoding, subtitle_match_audio=False)), [3, 4, 5, 6])
+        # With no audio language known, every subtitle stays; a file's own track choice is never filtered.
+        unknown = {**row, "audio": [track(1)]}
+        self.assertEqual(kept(encoding, unknown), [3, 4, 5, 6])
+        chosen = {**row, "selectedSubtitles": {"5": {}}}
+        self.assertEqual(kept(encoding, chosen), [5])
 
     def test_import_preset_validates_the_file_and_never_replaces_a_name(self):
         app = QApplication.instance() or QApplication([])

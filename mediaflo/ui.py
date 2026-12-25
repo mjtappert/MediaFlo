@@ -1552,6 +1552,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 if self.reload_updated_plugin(folder) == "reloaded":
                     self.toast(tr("{v0} now uses its new version.").format(v0=name))
 
+    def has_plugin(self, identifier):
+        """Whether the plugin `identifier` is installed and on."""
+        return any(plugin.identifier == identifier for plugin in self.plugins)
+
     def plugin_receivers(self, sender):
         """The enabled plugins other than `sender` that the user lets other plugins send files to; none while plugins
         are kept apart."""
@@ -1565,7 +1569,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         the user must have let take files, opening its window hidden when it is closed. True once it has them."""
         target = next((plugin for plugin in self.plugins if plugin.identifier == identifier
                        and plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)), None)
-        if target is None or not paths or plugins_isolated(self.settings):
+        if target is None or not (paths or details) or plugins_isolated(self.settings):
             return False
         try:
             dialog = self.plugin_window(target.entry.parent)
@@ -1573,6 +1577,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
             return False
         dialog.receive_files(sender, paths, details)
+        if not paths:
+            # Only a note between plugins, such as that some work failed; the receiver says so itself.
+            return True
         names = ", ".join(Path(path).name for path in paths[:3]) + ("…" if len(paths) > 3 else "")
         message = tr("{v0} sent {v1} to {v2}.").format(v0=sender.name, v1=names, v2=target.name)
         self.statusBar().showMessage(message, 20_000)
