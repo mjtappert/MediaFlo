@@ -139,7 +139,7 @@ class MkvToolNixTests(unittest.TestCase):
                    "network": "Network", "viewer_score": "8.4"}
         item.values.update(credits)
         history = History(self.folder / "history")
-        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.fileops.copy_file", side_effect=AssertionError("copied")):
             self.assertEqual(apply_item(item, backup_folder=self.folder / "recovery"), [])
         history.record("Applied 1 file", [item.undo_log])
         written = mkv.read_mkv(self.folder / "Show.mkv")[0]

@@ -8,6 +8,7 @@ copied beside its destination and then put in place, reporting how far the copy 
 import errno
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
@@ -45,15 +46,35 @@ def claim(temp, target):
     temp.unlink()
 
 
+def open_for_writing(path):
+    """Open `path` to be written from the start, creating it if needed. Windows refuses to recreate an existing hidden
+    file, and network shares such as Synology's show every name starting with a dot as hidden, so the temporary files
+    MediaFlo makes beside a destination are opened as they are and emptied instead."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        os.ftruncate(descriptor, 0)
+        return os.fdopen(descriptor, "wb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def copy_dates(source, target):
+    """Give `target` the dates and permissions of `source`, as shutil.copystat does, but keep it writable: MediaFlo
+    still writes tags into the copy, and a read-only original would otherwise make that fail."""
+    shutil.copystat(source, target)
+    mode = os.stat(target).st_mode
+    if not mode & stat.S_IWRITE:
+        os.chmod(target, mode | stat.S_IWRITE)
+
+
 def copy_file(source, target, progress=None):
     """Copy a file with its dates and permissions, as shutil.copy2 does. With `progress`, it is called with (bytes
     copied, size) as the copy goes."""
-    if progress is None:
-        shutil.copy2(source, target)
-        return
     size, copied = os.path.getsize(source), 0
-    progress(0, size)
-    with open(source, "rb") as reader, open(target, "wb") as writer:
+    if progress is not None:
+        progress(0, size)
+    with open(source, "rb") as reader, open_for_writing(target) as writer:
         # Where it works, the system copies each piece itself, and a network share can copy it without sending it here
         # and back. Between drives it usually does not, and the pieces are read and written instead.
         direct = hasattr(os, "copy_file_range")
@@ -73,8 +94,9 @@ def copy_file(source, target, progress=None):
             if not count:
                 break
             copied += count
-            progress(copied, size)
-    shutil.copystat(source, target)
+            if progress is not None:
+                progress(copied, size)
+    copy_dates(source, target)
 
 
 def copy_beside(source, target, progress=None):

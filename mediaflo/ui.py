@@ -1694,6 +1694,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/fast_start", dialog.keep_fast_start.isChecked())
+            self.settings.setValue("output/trash_replaced", dialog.trash_replaced.isChecked())
             self.history.keep_fast_start = dialog.keep_fast_start.isChecked()
             appsettings.set_poster_kinds(self.settings, dialog.poster_kinds())
             self.settings.setValue("output/write_art", " ".join(dialog.art_kinds()))

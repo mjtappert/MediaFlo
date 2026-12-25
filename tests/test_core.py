@@ -538,6 +538,34 @@ class TaggingTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(self.item.undo_log["deleted"], [str(existing), str(old_subtitle)])
 
+    def test_replaced_files_can_go_to_the_trash(self):
+        from mediaflo.core import plan_apply
+        library = self.source.parent / "Library"
+        library.mkdir()
+        existing = library / "New title (2020).mp4"
+        existing.write_bytes(b"old copy")
+        trashed = []
+        plan = plan_apply(self.item, destination=library, replace=True)
+        plan.trash = True
+        self.assertEqual(describe_apply(self.item, plan)[0],
+                         "Move the existing New title (2020).mp4 to the trash and put this file in its place")
+        # When the trash refuses, nothing is replaced and the original stays where it was.
+        with patch("mediaflo.audio_tracks.move_to_trash", return_value=False), self.assertRaises(OSError):
+            apply_item(self.item, destination=library, replace=[existing], trash_replaced=True)
+        self.assertEqual(existing.read_bytes(), b"old copy")
+        self.assertTrue(self.source.exists())
+
+        def trash(path):
+            trashed.append((path, path.read_bytes()))
+            path.unlink()
+            return True
+
+        with patch("mediaflo.audio_tracks.move_to_trash", side_effect=trash):
+            self.assertEqual(apply_item(self.item, destination=library, replace=[existing], trash_replaced=True), [])
+        self.assertEqual(trashed, [(existing, b"old copy")])
+        self.assertEqual(self.item.path, existing)
+        self.assertFalse(self.source.exists())
+
     def test_the_file_being_moved_is_never_replaced(self):
         from mediaflo.core import plan_apply
         # Another name for the same file, as a name differing only in case is on Windows and macOS.
@@ -617,9 +645,11 @@ class TaggingTests(unittest.TestCase):
         destination.mkdir()
         subtitle = self.source.with_name("original.fr.srt")
         subtitle.write_text("original")
-        copy = shutil.copy2
-        def copy_then_change(source, target):
-            result = copy(source, target)
+        from mediaflo import fileops
+        copy = fileops.copy_file
+
+        def copy_then_change(source, target, progress=None):
+            result = copy(source, target, progress)
             if Path(source) == subtitle:
                 subtitle.write_text("changed during processing")
             return result
@@ -630,7 +660,7 @@ class TaggingTests(unittest.TestCase):
                 raise OSError("another drive")
             return real_link(source, target, **kwargs)
 
-        with patch("mediaflo.fileops.shutil.copy2", side_effect=copy_then_change), patch("mediaflo.fileops.os.link", side_effect=link_in_one_folder):
+        with patch("mediaflo.fileops.copy_file", side_effect=copy_then_change), patch("mediaflo.fileops.os.link", side_effect=link_in_one_folder):
             warnings = apply_item(self.item, destination=destination)
         self.assertIn("changed during processing", warnings[0])
         self.assertEqual(subtitle.read_text(), "changed during processing")

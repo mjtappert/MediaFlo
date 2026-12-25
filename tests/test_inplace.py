@@ -57,7 +57,7 @@ class InPlaceTests(unittest.TestCase):
     def test_tags_are_written_without_copying_when_moov_is_last(self):
         video = self.make_video("movie.mp4")
         before = media_digest(video)
-        with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.inplace.copy_file", side_effect=AssertionError("copied")):
             write_in_place(video, self.set_title("A long new title " * 20), self.recovery).discard()
         self.assertEqual(MP4(video).tags["\xa9nam"], ["A long new title " * 20])
         self.assertEqual(media_digest(video), before)
@@ -66,7 +66,7 @@ class InPlaceTests(unittest.TestCase):
     def test_faststart_tags_that_do_not_fit_move_moov_to_the_end_without_copying(self):
         video = self.make_video("movie.mp4", faststart=True)
         original, before = video.read_bytes(), media_digest(video)
-        with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.inplace.copy_file", side_effect=AssertionError("copied")):
             backup = write_in_place(video, self.set_title("Needs more room than there is " * 20), self.recovery)
         self.assertFalse(moov_first(video))
         self.assertEqual(MP4(video).tags["\xa9nam"], ["Needs more room than there is " * 20])
@@ -81,7 +81,7 @@ class InPlaceTests(unittest.TestCase):
         write_tags_safely(video, self.set_title("Copied once"))
         self.assertTrue(moov_first(video))
         before, size = media_digest(video), video.stat().st_size
-        with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.inplace.copy_file", side_effect=AssertionError("copied")):
             write_tags_safely(video, self.set_title("Then written in place"), self.recovery)
         self.assertTrue(moov_first(video))
         self.assertEqual(MP4(video).tags["\xa9nam"], ["Then written in place"])
@@ -152,7 +152,7 @@ class InPlaceTests(unittest.TestCase):
         item.values = {"title": "Movie"}
         item.matched = True
         item.match_signature = (item.kind, item.query, item.season, item.episode)
-        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.fileops.copy_file", side_effect=AssertionError("copied")):
             apply_item(item, backup_folder=self.recovery)
         target = self.folder / "Movie (2021).mp4"
         self.assertFalse(video.exists())
@@ -168,7 +168,7 @@ class InPlaceTests(unittest.TestCase):
         item.values = {"title": "Movie"}
         item.matched = True
         item.match_signature = (item.kind, item.query, item.season, item.episode)
-        with patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")), \
+        with patch("mediaflo.fileops.copy_file", side_effect=AssertionError("copied")), \
              patch("mediaflo.core.write_fast_start", side_effect=AssertionError("rewritten")):
             apply_item(item, backup_folder=self.recovery, fast_start=False)
         self.assertEqual(MP4(video).tags["\xa9nam"], ["Movie"])
@@ -200,7 +200,7 @@ class InPlaceTests(unittest.TestCase):
         apply_item(item, backup_folder=self.recovery)
         history.record("Applied 1 file", [item.undo_log])
         before = media_digest(video)
-        with patch("mediaflo.inplace.shutil.copy2", side_effect=AssertionError("copied")):
+        with patch("mediaflo.inplace.copy_file", side_effect=AssertionError("copied")):
             _, problems = history.undo(history.batches()[-1]["id"])
         self.assertEqual(problems, [])
         self.assertNotIn("\xa9nam", MP4(video).tags)

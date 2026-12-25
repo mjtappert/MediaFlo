@@ -25,7 +25,7 @@ class MoveTests(unittest.TestCase):
     def test_move_renames_where_hard_links_are_not_supported(self):
         target = self.folder / "target.mp4"
         with patch("mediaflo.fileops.os.link", side_effect=OSError("not supported")), \
-             patch("mediaflo.fileops.shutil.copy2", side_effect=AssertionError("copied")):
+             patch("mediaflo.fileops.copy_file", side_effect=AssertionError("copied")):
             move_file(self.source, target)
         self.assertFalse(self.source.exists())
         self.assertEqual(target.read_bytes(), b"video")
@@ -76,6 +76,28 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"video" * 1000)
         self.assertEqual(reports[-1], 5000)
         self.assertEqual(target.stat().st_mtime, 1_000_000_000)
+
+    def test_a_copy_to_a_share_that_hides_dot_files_is_not_refused(self):
+        # Windows refuses to recreate an existing hidden file, and shares such as Synology's hide every dot file, so the
+        # temporary file made beside the target must be written without being created again.
+        target = self.folder / "Other" / "target.mp4"
+        target.parent.mkdir()
+        self.source.chmod(0o444)
+        real_open = os.open
+
+        def hidden_open(path, flags, *args):
+            if Path(path).name.startswith(".mediaflo-") and flags & os.O_CREAT and flags & os.O_TRUNC:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args)
+
+        with patch("mediaflo.fileops.os.link", side_effect=OSError("cross-device link")), \
+             patch("mediaflo.fileops.same_drive", return_value=False), patch("os.open", hidden_open):
+            copy_file(self.source, self.folder / "Other" / ".mediaflo-copy.mp4", lambda *_: None)
+            self.assertTrue(os.access(self.folder / "Other" / ".mediaflo-copy.mp4", os.W_OK))
+            (self.folder / "Other" / ".mediaflo-copy.mp4").unlink()
+            move_file(self.source, target, lambda *_: None)
+        self.assertEqual(target.read_bytes(), b"video")
+        self.assertFalse(self.source.exists())
 
     def test_nothing_is_replaced_and_the_source_is_kept(self):
         target = self.folder / "target.mp4"

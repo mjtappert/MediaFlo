@@ -18,6 +18,7 @@ import struct
 import tempfile
 import uuid
 from pathlib import Path
+from .fileops import copy_dates, copy_file, open_for_writing
 
 MP4_SUFFIXES = {".mp4", ".m4v"}
 RESERVE = 64 * 1024  # Free space left after the tags, so later edits fit without moving anything.
@@ -214,7 +215,7 @@ def write_fast_start(source, target, change_tags=None, progress=None):
 
     new = map_chunk_offsets(new, moved)
     written = 0
-    with open(source, "rb") as reader, open(target, "wb") as writer:
+    with open(source, "rb") as reader, open_for_writing(target) as writer:
         for piece in order:
             if piece is None:
                 writer.write(new)
@@ -234,7 +235,7 @@ def write_fast_start(source, target, change_tags=None, progress=None):
                     progress(written, total)
         writer.flush()
         os.fsync(writer.fileno())
-    shutil.copystat(source, target)
+    copy_dates(source, target)
 
 
 class NoRoom(OSError):
@@ -424,7 +425,7 @@ def write_tags_safely(path, change_tags, backup_folder=None, keep_fast_start=Tru
                 return
             except DoesNotFit:
                 pass
-        shutil.copy2(path, temp_name)
+        copy_file(path, temp_name)
         audio = MP4(temp_name)
         if audio.tags is None:
             audio.add_tags()

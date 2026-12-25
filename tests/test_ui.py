@@ -3282,6 +3282,14 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch.object(QMessageBox, "exec", answer), \
              patch("mediaflo.ui_apply.apply_item") as apply:
             preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            preview.return_value.trash = True
+            self.window.apply_checked()
+            # Replaced files go to the trash by default, and the warning says so.
+            self.assertIs(preview.call_args.kwargs["trash"], True)
+            text, informative, buttons = shown.pop()
+            self.assertIn("1 file already at the destination will be moved to the trash and replaced.", text)
+            self.assertIn("Move to trash and replace", buttons)
+            preview.return_value.trash = False
             self.window.apply_checked()
         rows = preview.call_args.args[0]
         self.assertEqual(rows[0][1][0][0], "replace")
@@ -3296,9 +3304,11 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch("mediaflo.ui_apply.ApplyPreviewDialog") as preview, patch.object(self.window, "confirm_replacing", return_value=True), \
              patch("mediaflo.ui_apply.apply_item", return_value=[]) as apply, patch.object(QMessageBox, "information"):
             preview.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            preview.return_value.trash = True
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertEqual(apply.call_args.args[9], (existing,))
+        self.assertIs(apply.call_args.args[-1], True)
 
     def test_apply_confirmation_and_artwork_warning_use_destination(self):
         destination = self.folder / "Library"
