@@ -103,6 +103,33 @@ class AutomationTests(unittest.TestCase):
         result = self.run_pass()  # The default collection for movies is Kids.
         self.assertEqual([new for _, new, _ in result.applied], [shelf / "Dune (2021).mp4"])
 
+    def test_a_subtitle_on_its_own_is_put_beside_its_movie_in_the_library(self):
+        shelf = self.library / "Movies" / "Main" / "Dune (2021)"
+        make_video(shelf / "Dune (2021).mp4")
+        from mediaflo import library
+
+        library.refresh(self.library)
+        subtitle = self.inbox / "Subtext" / "Dune (2021).en.cc.srt"
+        subtitle.parent.mkdir()
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nThe spice must flow.\n\n", encoding="utf-8")
+        age(subtitle)
+        result = self.run_pass()
+        self.assertEqual([(old, new) for old, new, _ in result.applied], [(subtitle, shelf / "Dune (2021).en.cc.srt")])
+        self.assertTrue((shelf / "Dune (2021).en.cc.srt").is_file())
+        self.assertFalse(subtitle.exists())
+
+    def test_a_subtitle_beside_its_video_still_goes_with_the_video(self):
+        video = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(video)
+        subtitle = self.inbox / "Dune.2021.1080p.en.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nThe spice must flow.\n\n", encoding="utf-8")
+        age(video)
+        age(subtitle)
+        result = self.run_pass()
+        target = self.library / "Movies" / "Kids" / "Dune (2021)"
+        self.assertEqual([new for _, new, _ in result.applied], [target / "Dune (2021).mp4"])
+        self.assertTrue((target / "Dune (2021).en.srt").is_file())
+
     def test_the_labels_chosen_for_movies_go_in_their_names(self):
         automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(self.inbox),), movie_labels=("Director's Cut",),
                                                                   tv_labels=("Never used",)))

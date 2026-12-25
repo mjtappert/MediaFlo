@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.15.4
+
+- Automation now picks up subtitles that turn up in a watched folder on their own, such as ones a plugin writes to a folder of its own after their video was put away. Each is matched like a video and moved beside its movie or episode in the library, under the same rules as videos. A subtitle beside its video in a watched folder still goes with that video.
+
 ## 1.15.3
 
 - When an apply fails, its message now says which step failed, such as copying a video to its folder, writing its tags, or giving the copy its name, instead of only the system's error.

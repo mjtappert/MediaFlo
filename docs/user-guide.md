@@ -189,7 +189,7 @@ Applying a subtitle or thumbnail only renames it, or moves it to the save locati
 
 ## Automation
 
-**Settings → Automation** can apply new files on their own, for a downloads folder or anywhere else videos arrive. It is off until you turn it on. While MediaFlo is open, it looks through the folders you choose every 15 minutes, or at the interval you set, and does what Match all and Apply would do. Each new video is matched, then tagged, given artwork and a name, and moved with its subtitles into the save location. A video is applied only when:
+**Settings → Automation** can apply new files on their own, for a downloads folder or anywhere else videos arrive. It is off until you turn it on. While MediaFlo is open, it looks through the folders you choose every 15 minutes, or at the interval you set, and does what Match all and Apply would do. Each new video is matched, then tagged, given artwork and a name, and moved with its subtitles into the save location. A subtitle that turns up without its video, such as one written to a folder of its own after the video was put away, is matched by its name and moved beside its movie or episode, as a [subtitle on its own](#subtitles-and-thumbnails-on-their-own) is in the window; the same rules apply to it. A video is applied only when:
 
 - it has not changed for 5 minutes, so copies and downloads can finish first;
 - its top match's score is at least the one chosen in **Apply matches**: **Very sure (90 and up)**, **Sure (75 and up)**, the default, or **Fairly sure (60 and up)**. A match with the same title and no other result sharing it scores 80; if another result shares it, the source's first of them scores 75 and the rest 55. A year that agrees adds 20, and one that differs takes off 25;
