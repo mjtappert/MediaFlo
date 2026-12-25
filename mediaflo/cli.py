@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import __version__, appsettings
 from .batch_rename import rename_entry, rename_plan
+from .fileops import error_text
 from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collect, collect_sidecars,
                    fetch_candidate, guess, path_key, plan_apply, proposed_filename, read_existing, unlinked_sidecars, uses_media)
 from .history import History, blocked_by, undo_steps
@@ -287,8 +288,8 @@ def command_match(args):
             results.append((item, "done", warnings))
             logs.append(item.undo_log)
         except Exception as error:
-            out(f"✗ {item.path.name}: {error}")
-            results.append((item, "failed", [str(error)]))
+            out(f"✗ {item.path.name}: {error_text(error)}")
+            results.append((item, "failed", [error_text(error)]))
     if logs:
         history(settings).record(plural(len(logs), "Applied {v0} file", "Applied {v0} files").format(v0=len(logs)), logs)
     if args.json:

@@ -1,11 +1,12 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import ntpath
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mediaflo.fileops import add_name, copy_file, move_file
+from mediaflo.fileops import add_name, copy_file, move_file, same_drive
 
 
 class MoveTests(unittest.TestCase):
@@ -45,6 +46,15 @@ class MoveTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(target.read_bytes(), b"video")
         self.assertEqual([path.name for path in target.parent.iterdir()], ["target.mp4"])
+
+    def test_two_shares_on_one_nas_volume_are_different_drives_on_windows(self):
+        # Windows gives every shared folder on one NAS volume the same device, yet refuses to rename between them.
+        one_volume = os.stat_result((0, 0, 7, 0, 0, 0, 0, 0, 0, 0))
+        with patch("mediaflo.fileops.os.name", "nt"), patch("mediaflo.fileops.os.path", ntpath), \
+             patch("mediaflo.fileops.os.stat", return_value=one_volume):
+            self.assertFalse(same_drive(r"V:\Movies\poster.jpg", r"A:\Movies"))
+            self.assertFalse(same_drive(r"\\nas\video\poster.jpg", r"\\nas\anime"))
+            self.assertTrue(same_drive(r"V:\Movies\poster.jpg", r"v:\Other"))
 
     def test_a_move_to_another_drive_reports_its_progress_but_one_on_the_same_drive_does_not(self):
         self.source.write_bytes(os.urandom(5 * 1024 * 1024))
@@ -98,6 +108,23 @@ class MoveTests(unittest.TestCase):
             move_file(self.source, target, lambda *_: None)
         self.assertEqual(target.read_bytes(), b"video")
         self.assertFalse(self.source.exists())
+
+    def test_a_copy_held_open_for_a_moment_by_another_program_is_written(self):
+        # On Windows a scanner or NAS indexer holding a new file makes opening it fail with "Permission denied".
+        temp = self.folder / ".mediaflo-copy.mp4"
+        real_open, refusals = os.open, []
+
+        def busy_open(path, flags, *args):
+            if Path(path) == temp and len(refusals) < 2:
+                refusals.append(path)
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args)
+
+        with patch("mediaflo.fileops.RETRY_DELAYS", (0, 0, 0)), patch("mediaflo.fileops.time.sleep"), \
+             patch("mediaflo.fileops.os.open", busy_open):
+            copy_file(self.source, temp)
+        self.assertEqual(len(refusals), 2)
+        self.assertEqual(temp.read_bytes(), b"video")
 
     def test_nothing_is_replaced_and_the_source_is_kept(self):
         target = self.folder / "target.mp4"

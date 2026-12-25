@@ -66,8 +66,10 @@ DialogPage {
                 background: Rectangle {
                     x: slider.leftPadding
                     y: slider.topPadding + slider.availableHeight / 2 - height / 2
+                    implicitWidth: 200
+                    implicitHeight: 4
                     width: slider.availableWidth
-                    height: 4
+                    height: implicitHeight
                     radius: 2
                     color: theme.border
                     Rectangle { width: slider.visualPosition * parent.width; height: parent.height; radius: 2 * theme.corner; color: theme.accent }
@@ -75,7 +77,7 @@ DialogPage {
                 handle: Rectangle {
                     x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
                     y: slider.topPadding + slider.availableHeight / 2 - height / 2
-                    width: 18; height: 18; radius: theme.corner > 0 ? 9 : 2
+                    implicitWidth: 18; implicitHeight: 18; radius: theme.corner > 0 ? 9 : 2
                     color: slider.pressed ? theme.accent : theme.raised
                     border.color: slider.activeFocus ? theme.accent : theme.border
                     border.width: slider.activeFocus ? 2 : 1

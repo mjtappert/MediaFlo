@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.15.3
+
+- When an apply fails, its message now says which step failed, such as copying a video to its folder, writing its tags, or giving the copy its name, instead of only the system's error.
+- On Windows, opening a file MediaFlo has just written is tried again for a few seconds if it is refused, as happens while a virus scanner or a NAS briefly holds a new file.
+- Moving files between two shared folders on the same NAS no longer fails with "[WinError 17] The system cannot move the file to a different disk drive". Each drive letter or share now counts as its own drive, so the file is copied across with progress.
+- The frame grabber's slider and the Square crop size slider can be dragged again. Only their buttons and keys moved them before.
+- The Collections and Watch boxes in Settings, and the subtitle correction box, show their scroll bar along the right edge when the text is long, instead of a grey dot in the top-left corner.
+
 ## 1.15.2
 
 - Applying to a network share that hides files starting with a dot, such as a Synology NAS used from Windows, no longer fails with "Permission denied" on a `.mediaflo-` temporary file.

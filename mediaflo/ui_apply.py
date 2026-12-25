@@ -12,6 +12,7 @@ from .i18n import plural, tr
 from . import appsettings, library
 from .batch_rename import rename_entry
 from .subtitle_cleanup import clean_applied
+from .fileops import error_text
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
 from .dialogs import BatchRenameDialog, HealthCheckDialog, UndoDialog, ApplyPreviewDialog
 from .health import default_fix, duplicates, file_issues
@@ -514,8 +515,8 @@ class Applying:
                         warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
                 except Exception as error:
-                    item.status = "Failed: " + str(error)
-                    outcomes.append((item, str(error), []))
+                    item.status = "Failed: " + error_text(error)
+                    outcomes.append((item, error_text(error), []))
             applied = [item for item, error, _ in outcomes if error is None and not sidecar_kind(item.path)]
             if queued_posters:
                 written, poster_warnings = write_queued_poster_sets(applied, layout, queued_posters)

@@ -80,7 +80,13 @@ DialogPage {
                 anchors { fill: parent; margins: 4 }
                 clip: true
                 rightPadding: bar.implicitWidth
-                ScrollBar.vertical: MediaScrollBar { id: bar }
+                ScrollBar.vertical: MediaScrollBar {
+                    id: bar
+                    parent: scroll
+                    x: scroll.mirrored ? 0 : scroll.width - width
+                    y: scroll.topPadding
+                    height: scroll.availableHeight
+                }
                 TextArea {
                     id: input
                     objectName: "correctionText"

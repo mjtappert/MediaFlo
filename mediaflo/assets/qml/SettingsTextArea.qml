@@ -20,7 +20,13 @@ Rectangle {
         anchors.margins: 4
         clip: true
         rightPadding: areaBar.implicitWidth
-        ScrollBar.vertical: MediaScrollBar { id: areaBar }
+        ScrollBar.vertical: MediaScrollBar {
+            id: areaBar
+            parent: areaScroll
+            x: areaScroll.mirrored ? 0 : areaScroll.width - width
+            y: areaScroll.topPadding
+            height: areaScroll.availableHeight
+        }
         TextArea {
             id: input
             objectName: "settingsTextAreaInput"
