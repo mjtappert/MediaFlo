@@ -157,6 +157,8 @@ Item {
             }
         }
 
+        Item { Layout.fillHeight: true; visible: root.ui.editing || root.ui.current < 0 }
+
         // The other computer.
         ColumnLayout {
             Layout.fillWidth: true
@@ -203,6 +205,9 @@ Item {
                     }
                 }
             }
+
+            // Until it answers, this takes the spare height, so the rows above stay together at the top.
+            Item { Layout.fillHeight: true; visible: !root.ui.connected }
 
             StackLayout {
                 Layout.fillWidth: true

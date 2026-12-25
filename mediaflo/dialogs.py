@@ -1763,6 +1763,12 @@ class SettingsDialog(QDialog):
             "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected."))
         self.remote_port = Number(shared.port, 1024, 65535)
         sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address."))
+        if sys.platform == "win32":
+            firewall = Button(tr("Allow through Windows Firewall"), icon="server")
+            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value()))
+            sharing.add_row("", firewall, note=tr("Windows blocks other computers until MediaFlo is allowed. This asks for an "
+                                                  "administrator's permission and lets in only computers on your Tailscale network, "
+                                                  "on this port. Choose it again after changing the port."))
         self.remote_code_label = Label(self.remote_code, role="example")
         copy_code = Button(tr("Copy"), tr("Copy the pairing code"), icon="file")
         copy_code.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))

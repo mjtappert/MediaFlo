@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.17.1
+
+- On Windows, **Settings → Automation & history → Remote access** has an **Allow through Windows Firewall** button. Windows Firewall drops connections from other computers to MediaFlo without saying so, so Remote MediaFlo could not connect even with Tailscale working. The button asks for an administrator's permission once, then lets in only computers on your Tailscale network, on MediaFlo's port.
+- When the other computer does not answer, Remote MediaFlo now says to check that Remote access is on there and, on Windows, that MediaFlo is allowed through its firewall, rather than suggesting Tailscale is not connected.
+- Remote MediaFlo keeps its title, computers, and status together at the top of the window while it connects or a computer is being added, instead of spreading them down the window.
 ## 1.17.0
 
 - **Remote MediaFlo**: see and control MediaFlo on another of your computers, such as a home server or a virtual machine, over Tailscale. Turn on **Settings → Automation & history → Remote access** on that computer and copy its pairing code, then choose **More ▾ → Remote MediaFlo…** here and add it by its Tailscale name or address. From there you can follow its automation, run a look now, pause or resume it, and try a waiting file now; match, apply, and remove files in its file list; and pause, resume, or stop what its plugins are doing.

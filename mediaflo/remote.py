@@ -18,6 +18,7 @@ import math
 import os
 import re
 import secrets
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,6 +122,26 @@ def tailscale_addresses():
         if address.protocol() == QHostAddress.NetworkLayerProtocol.IPv4Protocol and tailnet_address(address.toString()):
             found.append(address.toString())
     return found
+
+
+FIREWALL_RULE = "MediaFlo Remote access"
+
+
+def firewall_command(port):
+    """The command that lets computers on the tailnet reach `port` through Windows Firewall, replacing the rule an
+    earlier port made."""
+    rule = f'name="{FIREWALL_RULE}"'
+    return (f"/c netsh advfirewall firewall delete rule {rule} >nul & netsh advfirewall firewall add rule {rule} "
+            f"dir=in action=allow protocol=TCP localport={int(port)} remoteip=100.64.0.0/10")
+
+
+def allow_through_firewall(port):
+    """Ask Windows, with its administrator prompt, to let other computers on the tailnet reach `port`. Whether the
+    prompt opened; the rule is only made if the user agrees there."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port), None, 0) > 32
 
 
 def load_sessions(settings):
@@ -530,9 +551,11 @@ class Client(QObject):
         error = reply.error()
         if error == QNetworkReply.NetworkError.ConnectionRefusedError:
             return status, None, tr("{v0} is not accepting connections. Check that MediaFlo is running there with Remote access turned on in its Settings.").format(v0=name)
-        if error in (QNetworkReply.NetworkError.HostNotFoundError, QNetworkReply.NetworkError.TimeoutError,
-                     QNetworkReply.NetworkError.OperationCanceledError):
-            return status, None, tr("{v0} could not be reached. Check that Tailscale is connected on both computers.").format(v0=name)
+        if error == QNetworkReply.NetworkError.HostNotFoundError:
+            return status, None, tr("{v0} could not be found. Check its Tailscale name, and that Tailscale is connected on both computers.").format(v0=name)
+        if error in (QNetworkReply.NetworkError.TimeoutError, QNetworkReply.NetworkError.OperationCanceledError):
+            return status, None, tr("{v0} did not answer on port {v1}. Check that Remote access is turned on there and, on Windows, "
+                                    "choose Allow through Windows Firewall in its Settings → Remote access.").format(v0=name, v1=self.session["port"])
         return status, None, reply.errorString() or tr("{v0} did not answer.").format(v0=name)
 
     def _state_finished(self, reply):
