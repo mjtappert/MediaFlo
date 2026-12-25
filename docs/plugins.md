@@ -376,6 +376,10 @@ user's say-so, all off by default:
   `[{id, name}]`, and `transcoder.sendFiles(id, paths)` sends them. It returns
   false when that plugin does not accept files, or none of the paths are
   local files or folders that exist.
+  Only plugins whose own accept setting is on are listed, so say so beside
+  the setting, especially when the list is empty, and call `receivers()` again
+  when the user opens the choice: they may have turned a plugin's accept
+  setting on since.
 
 MediaFlo opens the receiving plugin's window hidden if it is closed, and sets
 `transcoder.state.receivedFiles` to `{serial, from, fromName, paths}`; `from`
