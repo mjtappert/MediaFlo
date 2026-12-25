@@ -412,8 +412,12 @@ Item {
                 app.processEvents()
                 self.assertEqual(rows.property("count"), 5)
                 dialog.showMessage("Uploaded   3 files.", "nonsense")
-                QTest.qWait(250)
                 toast = dialog.view.root.findChild(QQuickItem, "pluginMessage")
+                # It fades in and hides itself 1.5 seconds later, so look as soon as it shows rather than after a set wait.
+                for _ in range(100):
+                    if toast.property("visible"):
+                        break
+                    QTest.qWait(10)
                 self.assertEqual(dialog.state["message"]["text"], "Uploaded 3 files.")
                 self.assertEqual(dialog.state["message"]["level"], "info")
                 self.assertTrue(toast.property("visible"))
