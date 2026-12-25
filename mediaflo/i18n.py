@@ -2733,4 +2733,12 @@ FRENCH.update({
     "{v0} is being written. Rename it once that is done.": "{v0} est en cours d’écriture. Renommez-le une fois l’écriture terminée.",
     "A filename can't have unsupported characters, or start or end with a space or dot.":
         "Un nom de fichier ne peut pas contenir de caractères non pris en charge, ni commencer ou finir par une espace ou un point.",
+    "Restored {v0} video from last time.": "{v0} vidéo de la dernière fois restaurée.",
+    "Restored {v0} videos from last time.": "{v0} vidéos de la dernière fois restaurées.",
+    "{v0} video changed since then and was scanned again without its edits.":
+        "{v0} vidéo a changé depuis et a été analysée de nouveau sans ses modifications.",
+    "{v0} videos changed since then and were scanned again without their edits.":
+        "{v0} vidéos ont changé depuis et ont été analysées de nouveau sans leurs modifications.",
+    "Left out {v1} because it is no longer there.": "{v1} a été écartée, car elle n’est plus là.",
+    "Left out {v0} videos that are no longer there: {v1}": "{v0} vidéos qui ne sont plus là ont été écartées : {v1}",
 })

@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.16.2
+
+- Plugins with a queue can remember it between sessions: the videos waiting in it come back the next time with their edits and the plugin's own settings for them. Videos changed since are scanned again, and ones that are gone are left out with a note saying so.
+
 ## 1.16.1
 
 - A plugin that was handed work by another can now tell it the work failed or was stopped, even when it made no files, so the plugin that asked stops saying the work is still going and shows why.

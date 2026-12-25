@@ -1263,6 +1263,8 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         self.plugin = plugin
         # The least length, in seconds, of the videos a watch-folder scan keeps; None for a scan someone asked for.
         self.watch_scan = None
+        # A note about a restored queue, shown once the scan of its changed videos ends.
+        self.restore_note = ""
         self.upload_worker = None
         self.pending = []
         self.partial = None
@@ -1337,7 +1339,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
-                       canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True)
+                       canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True)
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -2231,6 +2233,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
     def _scan_failed(self, error):
         self.scan = None
         self.watch_scan = None
+        self.restore_note = ""
         if self.state["encoding"]:
             self.set_state(scanning=False, status=f"{self._encoding_status()}\n{error}")
         else:
@@ -2284,6 +2287,9 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             status += "\n" + duplicate_note
         if failures:
             status += "\n" + "\n".join(failures)
+        if self.restore_note:
+            status = self.restore_note + "\n" + status
+            self.restore_note = ""
         self.set_state(inputs=self.state["inputs"] + added)
         self.scan = None
         self._stop(status, level)
@@ -2451,6 +2457,92 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         self._clear_previews()
         self.set_state(inputs=[], status=tr("Encode queue cleared."), statusLevel="ready")
         return True
+
+    def _queue_file(self):
+        return appsettings.state_root() / "plugins" / self.plugin.identifier / "queue.json"
+
+    @staticmethod
+    def _file_stamp(path):
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        return [0 if stat.S_ISDIR(info.st_mode) else info.st_size, info.st_mtime_ns]
+
+    @Slot("QVariantMap", result=bool)
+    def saveQueue(self, extras):
+        """Remember the queue, with each file's edits, for restoreQueue in a later session. `extras` holds the plugin's
+        own settings to bring back with it, such as per-file choices kept in the plugin. An empty queue forgets it."""
+        file = self._queue_file()
+        try:
+            if not self.state["inputs"]:
+                file.unlink(missing_ok=True)
+                return True
+            rows = [{"row": row, "stamp": self._file_stamp(row["path"])} for row in self.state["inputs"]]
+            file.parent.mkdir(parents=True, exist_ok=True)
+            temp = file.with_name(file.name + ".tmp")
+            temp.write_text(json.dumps({"version": 1, "rows": rows, "extras": dict(extras or {})}, ensure_ascii=False),
+                            encoding="utf-8")
+            os.replace(temp, file)
+        except (OSError, TypeError, ValueError) as error:
+            logger.warning("Could not save the %s queue: %s", self.plugin.identifier, error)
+            return False
+        return True
+
+    @Slot()
+    def forgetQueue(self):
+        """Delete the queue saveQueue remembered."""
+        try:
+            self._queue_file().unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning("Could not forget the %s queue: %s", self.plugin.identifier, error)
+
+    @Slot(result="QVariantMap")
+    def restoreQueue(self):
+        """Bring back the queue saveQueue remembered, when this one is empty and idle. Unchanged files return with
+        their edits; changed ones are scanned again without them; missing ones are left out. Returns the extras saved
+        with it, or an empty map when nothing was restored."""
+        if self.state["busy"] or self.state["inputs"]:
+            return {}
+        try:
+            saved = json.loads(self._queue_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        entries = saved.get("rows") if isinstance(saved, dict) else None
+        if not isinstance(entries, list):
+            return {}
+        rows, changed, missing = [], [], []
+        for entry in entries:
+            row = entry.get("row") if isinstance(entry, dict) else None
+            if not isinstance(row, dict) or not isinstance(row.get("path"), str):
+                continue
+            stamp = self._file_stamp(row["path"])
+            if stamp is None:
+                missing.append(row.get("name") or Path(row["path"]).name)
+            elif stamp == entry.get("stamp"):
+                rows.append(row)
+            else:
+                changed.append(row["path"])
+        if not rows and not changed and not missing:
+            return {}
+        notes = []
+        if rows or changed:
+            count = len(rows) + len(changed)
+            notes.append(plural(count, "Restored {v0} video from last time.", "Restored {v0} videos from last time.").format(v0=count))
+        if changed:
+            notes.append(plural(len(changed), "{v0} video changed since then and was scanned again without its edits.",
+                                "{v0} videos changed since then and were scanned again without their edits.").format(v0=len(changed)))
+        if missing:
+            names = ", ".join(missing[:3]) + ("…" if len(missing) > 3 else "")
+            notes.append(plural(len(missing), "Left out {v1} because it is no longer there.",
+                                "Left out {v0} videos that are no longer there: {v1}").format(v0=len(missing), v1=names))
+        note = "\n".join(notes)
+        self.set_state(inputs=rows, status=note, statusLevel="warning" if missing else "ready")
+        if changed:
+            self.restore_note = note
+            self._scan(changed)
+        extras = saved.get("extras")
+        return extras if isinstance(extras, dict) else {}
 
     def _set_input_tracks(self, index, selected):
         rows = self.state["inputs"]

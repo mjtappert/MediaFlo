@@ -466,6 +466,20 @@ installed and on. Check `transcoder.state.canOpenPlugins` first. From MediaFlo
 1.16.1, `transcoder.hasPlugin(id)` says whether another plugin is installed and
 on, so a plugin can leave out what it offers through that plugin when it isn't.
 
+From MediaFlo 1.16.2, a plugin with a queue can keep it between sessions when
+`transcoder.state.queueMemory` is true. `transcoder.saveQueue(extras)` saves the
+queue's rows, with each file's edits, and `extras`, a map of the plugin's own
+plain values to bring back with it, such as per-file settings it keeps itself.
+Call it whenever the queue or those values change; saving an empty queue forgets
+it. `transcoder.restoreQueue()` brings the saved queue back when the plugin's
+queue is empty and idle, and returns the saved `extras`, or `{}` when there was
+nothing to restore. Files that haven't changed come back with their edits; files
+that changed are scanned again without them; files that are gone are left out,
+and the status says so. `transcoder.forgetQueue()` deletes the saved queue, such
+as when the user turns the plugin's setting for it off. Each plugin has its own
+saved queue. Offer remembering as a setting that is on by default, and leave out
+any results that only mattered to the last session.
+
 An encoder plugin can keep subtitles as files of their own beside an encode
 rather than inside it: `transcoder.addSidecars(source, paths)` takes SRT, ASS,
 SSA, or WebVTT files for `source`, a video in the plugin's queue, and copies
