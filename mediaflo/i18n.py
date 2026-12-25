@@ -2773,8 +2773,13 @@ FRENCH.update({
         "{v0} a reçu trop de codes d’association erronés. Patientez quelques minutes, puis réessayez.",
     "{v0} is not accepting connections. Check that MediaFlo is running there with Remote access turned on in its Settings.":
         "{v0} n’accepte pas de connexions. Vérifiez que MediaFlo y est lancé avec l’accès à distance activé dans ses paramètres.",
-    "{v0} could not be reached. Check that Tailscale is connected on both computers.":
-        "Impossible de joindre {v0}. Vérifiez que Tailscale est connecté sur les deux ordinateurs.",
+    "{v0} could not be found. Check its Tailscale name, and that Tailscale is connected on both computers.":
+        "{v0} est introuvable. Vérifiez son nom Tailscale, et que Tailscale est connecté sur les deux ordinateurs.",
+    "{v0} did not answer on port {v1}. Check that Remote access is turned on there and, on Windows, choose Allow through Windows Firewall in its Settings → Remote access.":
+        "{v0} n’a pas répondu sur le port {v1}. Vérifiez que l’accès à distance y est activé et, sous Windows, choisissez Autoriser dans le pare-feu Windows dans ses Paramètres → Accès à distance.",
+    "Allow through Windows Firewall": "Autoriser dans le pare-feu Windows",
+    "Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's permission and lets in only computers on your Tailscale network, on this port. Choose it again after changing the port.":
+        "Windows bloque les autres ordinateurs tant que MediaFlo n’est pas autorisé. Cela demande l’autorisation d’un administrateur et ne laisse entrer que les ordinateurs de votre réseau Tailscale, sur ce port. Recommencez après avoir changé de port.",
     "{v0} did not answer.": "{v0} n’a pas répondu.",
     "{v0} runs a different version of MediaFlo. Update MediaFlo on both computers.":
         "{v0} utilise une autre version de MediaFlo. Mettez à jour MediaFlo sur les deux ordinateurs.",

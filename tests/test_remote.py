@@ -453,3 +453,20 @@ class PanelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FirewallTests(unittest.TestCase):
+    def test_lets_only_the_tailnet_reach_the_chosen_port_after_asking_windows(self):
+        shell = type("Shell", (), {})()
+        calls = []
+        shell.ShellExecuteW = lambda *args: calls.append(args) or 42
+        windll = type("Windll", (), {"shell32": shell})()
+        with patch.object(remote.sys, "platform", "win32"), patch("ctypes.windll", windll, create=True):
+            self.assertTrue(remote.allow_through_firewall(50000))
+        [(_, verb, program, command, _, _)] = calls
+        self.assertEqual((verb, program), ("runas", "cmd.exe"))
+        self.assertIn('delete rule name="MediaFlo Remote access"', command)
+        self.assertIn("localport=50000 remoteip=100.64.0.0/10", command)
+        self.assertIn("dir=in action=allow protocol=TCP", command)
+        with patch.object(remote.sys, "platform", "linux"):
+            self.assertFalse(remote.allow_through_firewall(50000))
