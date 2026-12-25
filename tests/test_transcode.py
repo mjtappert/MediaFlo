@@ -27,7 +27,7 @@ from mediaflo.tools import bundled_or_installed
 from mediaflo.plugin_destination import load_destination
 from mediaflo.properties import ffprobe_executable, probe_media
 from mediaflo.transcode import (Encoding, TranscoderDialog, chapter_metadata, crop_detector, disc_chapters, encode_args,
-                                encoding_depth, grab_previews, output_filename, parse_advanced_options,
+                                encoding_depth, grab_previews, interlaced_source, output_filename, parse_advanced_options,
                                 parse_chapter_text, scan_inputs, select_encoder, video_depth, video_filters,
                                 watched_output)
 from mediaflo.workers import TaskControl, WorkerSignals
@@ -1249,6 +1249,35 @@ Item {
                                   for track in summary["audio"]], [("opus", 8, 448, "Main")])
                 self.assertEqual(summary["subtitles"], 0)
                 self.assertIn("supported channel layout", dialog.outputSummary(0, {**asdict(queue), "audio_channels": 8})["error"])
+            finally:
+                dialog.deleteLater()
+                app.processEvents()
+
+    def test_automatic_deinterlacing_reaches_only_interlaced_sources_left_at_off(self):
+        self.assertTrue(interlaced_source({"field_order": "tt", "height": 1080}))
+        self.assertTrue(interlaced_source({"height": 576, "r_frame_rate": "25/1"}))
+        self.assertFalse(interlaced_source({"field_order": "progressive", "height": 576, "r_frame_rate": "25/1"}))
+        self.assertFalse(interlaced_source({"height": 1080, "r_frame_rate": "24000/1001"}))
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Example.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Video Example", entry), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            base = dict(audio=[], chapters=[], subtitleTracks=[])
+            rows = [dict(base, name=f"{name}.mkv", path=str(root / f"{name}.mkv"), video={"index": 0, **video})
+                    for name, video in (("pal", {"height": 576, "r_frame_rate": "25/1"}),
+                                        ("film", {"field_order": "progressive", "height": 1080}),
+                                        ("chosen", {"field_order": "bb", "height": 480}))]
+            try:
+                with patch("mediaflo.transcode.select_encoder", return_value=("ffmpeg", "libx264", "yuv420p")):
+                    def planned(encoding):
+                        pending, _ = dialog._plan(rows, encoding, {rows[2]["path"]: {"deinterlace": "all"}},
+                                                  folder + "/out", set(), rows)
+                        return [job[7].deinterlace for job in pending]
+                    queue = Encoding("mkv", "h264", 22, 0, "copy", False, "software")
+                    self.assertEqual(planned(queue), ["off", "off", "all"])
+                    self.assertEqual(planned(replace(queue, auto_deinterlace=True)), ["interlaced", "off", "all"])
             finally:
                 dialog.deleteLater()
                 app.processEvents()

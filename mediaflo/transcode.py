@@ -293,6 +293,24 @@ def disc_clip_names(folder):
     return found
 
 
+INTERLACED_FIELD_ORDERS = frozenset(("tt", "bb", "tb", "bt"))
+
+
+def interlaced_source(video):
+    """Whether a video stream is interlaced: its field order says so, or, when it gives none, it is standard-definition
+    PAL or NTSC video, which is nearly always interlaced."""
+    order = video.get("field_order", "unknown")
+    if order in INTERLACED_FIELD_ORDERS:
+        return True
+    if order != "unknown":
+        return False
+    try:
+        rate = Fraction(video.get("r_frame_rate") or video.get("avg_frame_rate") or "0")
+    except (ValueError, ZeroDivisionError):
+        return False
+    return (video.get("height"), rate) in ((576, 25), (480, Fraction(30000, 1001)))
+
+
 def scan_inputs(paths, control, size_units="binary"):
     rows, failures = [], []
     for path, disc in transcode_sources(paths):
@@ -339,7 +357,7 @@ def scan_inputs(paths, control, size_units="binary"):
             summary = " · ".join(filter(None, details))
             row = dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
                        duration=duration, summary=summary, chapters=chapters,
-                       subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks))
+                       subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks), interlaced=interlaced_source(stream))
             if disc is not None:
                 named = disc_clip_names(disc_folder(path)).get(path.stem)
                 row.update(name=f"{disc} · {path.name}", disc=disc,
@@ -619,6 +637,8 @@ class Encoding:
     crop_left: int = 0
     crop_right: int = 0
     deinterlace: str = "off"
+    # Deinterlace each interlaced source whose own deinterlace setting is off.
+    auto_deinterlace: bool = False
     detelecine: bool = False
     denoise: str = "off"
     denoise_method: str = "hqdn3d"
@@ -695,6 +715,7 @@ class Encoding:
                 or not all(type(value) is int and 0 <= value <= 4096 and value % 2 == 0 for value in crops)):
             raise ValueError(tr("Choose crop amounts that are even numbers of pixels from 0 to 4096."))
         if (self.deinterlace not in ("off", "interlaced", "all") or type(self.detelecine) is not bool
+                or type(self.auto_deinterlace) is not bool
                 or self.denoise not in ("off", "light", "medium", "strong") or self.denoise_method not in DENOISE_FILTERS
                 or self.deblock not in ("off", "weak", "strong") or self.sharpen not in ("off", *SHARPEN_FILTERS)
                 or type(self.grayscale) is not bool or self.rotate not in (0, 90, 180, 270) or type(self.flip) is not bool
@@ -1249,7 +1270,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        fullScreen=False, maximized=False, windowSize="standard", userPresets=presets,
                        destinationOptions=destination_options, pluginSettings=plugin_settings,
                        subtitleSettings=plugin_upload.subtitle_settings(settings), subtitlePictures=True,
-                       presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True,
+                       presetNotice=preset_notice, encodeStats=IDLE_STATS, audioLanguageOverride=True, pictureFilters=True, autoDeinterlace=True,
                        scanning=False, addWhileEncoding=True, subtitleLanguageOverride=True, editWhileEncoding=True,
                        canUpload=plugin.upload is not None,
                        uploadSelected=plugin.upload is not None and settings.value(plugin_upload.SETTING, "", type=str) == plugin.identifier,
@@ -2806,6 +2827,9 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                 if fields.get("container", encoding.container) != "mkv":
                     fields["subtitles"] = False
                 video_options = replace(encoding, **fields)
+            if video_options.auto_deinterlace and video_options.deinterlace == "off" and \
+                    row.get("interlaced", interlaced_source(row["video"])):
+                video_options = replace(video_options, deinterlace="interlaced")
             target = Path(output).resolve() / output_filename(row, video_options)
             key = os.path.normcase(str(target))
             if key in seen:

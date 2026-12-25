@@ -23,7 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import appsettings, plugin_upload
-from .core import apply_item, collect, guess, parse_labels, path_key, proposed_filename, read_existing, save_location_problem
+from .core import (apply_item, collect, collect_sidecars, guess, guess_cached, parse_labels, path_key, proposed_filename, read_existing,
+                   save_location_problem, sidecar_kind, unlinked_sidecars)
 from .i18n import plural, tr
 from .plugins import configured_plugins
 from .subtitle_cleanup import clean_applied
@@ -233,9 +234,14 @@ def candidates(chosen, destination, skip, memory, now, *, bypass_settle=None):
         if not folder.is_dir():
             continue
         inbox = destination in folder.parents
-        for path in collect([folder]):
+        videos = collect([folder])
+        # Subtitles a video here links, or may once matched, go with it; the rest, such as ones read from a disc after
+        # its video was put away, are matched and moved on their own, as the window lists them on their own.
+        subtitles = [path for path in collect_sidecars([folder]) if sidecar_kind(path) == "subtitle"]
+        lone = unlinked_sidecars(subtitles, [guess_cached(path) for path in videos]) if subtitles else []
+        for path in videos + lone:
             key = path_key(path)
-            if path.suffix.lower() not in (".mp4", ".m4v", ".mkv") or key in seen:
+            if key in seen:
                 continue
             seen.add(key)
             absolute = path.absolute()
@@ -324,6 +330,9 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     items = []
     for item in guessed:
         path = item.path
+        if sidecar_kind(path):
+            items.append(item)
+            continue
         try:
             read_existing(item)
         except Exception as error:
