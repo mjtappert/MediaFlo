@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
                             QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
-                           QShortcut, QStandardItem)
+                           QPainter, QPixmap, QShortcut, QStandardItem)
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
 from .i18n import plural, tr
@@ -70,6 +70,24 @@ def confirm_stop(title, text):
     box.setEscapeButton(keep)
     box.exec()
     return box.clickedButton() is stop
+
+
+def logos_pixmap(icons):
+    """The `icons` for a message box: one at 64 pixels, or up to four at 30 pixels, two to a row. None for none."""
+    icons = [icon for icon in icons if not icon.isNull()][:4]
+    if len(icons) < 2:
+        return icons[0].pixmap(64, 64) if icons else None
+    size, gap = 30, 4
+    ratio = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
+    rows = (len(icons) + 1) // 2
+    pixmap = QPixmap(round((2 * size + gap) * ratio), round((rows * size + (rows - 1) * gap) * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    for index, icon in enumerate(icons):
+        icon.paint(painter, (index % 2) * (size + gap), (index // 2) * (size + gap), size, size)
+    painter.end()
+    return pixmap
 
 
 def file_size(item):
@@ -563,6 +581,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         the plugins reload, so an open Settings window can show the new version."""
         box = QMessageBox()
         box.setWindowTitle(tr("Plugin update available") if len(found) == 1 else tr("Plugin updates available"))
+        logos = {plugin.identifier: plugin.logo for plugin in self.plugins if plugin.logo}
+        pixmap = logos_pixmap([QIcon(str(logos[item["id"]])) for item in found if item.get("id") in logos])
+        if pixmap is not None:
+            box.setIconPixmap(pixmap)
         box.setText("\n".join(tr("{v0} {v1} is available. You have {v2}.").format(v0=item["name"], v1=item["version"], v2=item["current"])
                               for item in found))
         root = self.installed_plugins_root().resolve()
@@ -605,6 +627,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def offer_update(self, latest):
         box = QMessageBox()
         box.setWindowTitle(tr("Update available"))
+        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
         box.setText(tr("MediaFlo {v0} is available. You have {v1}.").format(v0=latest['version'], v1=__version__))
         notes = latest["notes"].strip()
         if notes:

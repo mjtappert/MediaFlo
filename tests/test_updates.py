@@ -551,6 +551,38 @@ class PromptRuleTests(unittest.TestCase):
             dialog.deleteLater()
             QApplication.processEvents()
 
+    def test_update_offers_show_the_logos_of_what_they_update(self):
+        import json
+        shown = []
+        with patch.object(QMessageBox, "exec", lambda box: shown.append(box.iconPixmap()) or 0):
+            self.window.offer_update({"version": "99.0.0", "notes": "", "page": "https://example.com"})
+            folders = []
+            for name, color in (("one", "#e33"), ("two", "#3a3")):
+                folder = self.window.installed_plugins_root() / name
+                self.addCleanup(shutil.rmtree, folder, True)
+                folder.mkdir(parents=True)
+                folders.append(folder)
+                (folder / "Plugin.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+                (folder / "logo.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">'
+                                                 f'<rect width="8" height="8" fill="{color}"/></svg>', encoding="utf-8")
+                (folder / "plugin.json").write_text(json.dumps({
+                    "api": 1, "id": name, "name": name.title(), "entry": "Plugin.qml", "version": "1.0.0",
+                    "logo": "logo.svg"}), encoding="utf-8")
+            self.window.settings.setValue("plugins/enabled", True)
+            self.window.load_configured_plugin()
+            self.assertEqual(sorted(plugin.identifier for plugin in self.window.plugins), ["one", "two"])
+            found = [{"id": name, "name": name.title(), "current": "1.0.0", "version": "1.1.0", "page": "",
+                      "repository": "", "folder": str(folder)} for name, folder in zip(("one", "two"), folders)]
+            self.window.offer_plugin_updates(found[:1])
+            self.window.offer_plugin_updates(found)
+        app_icon, one, both = shown
+        self.assertFalse(app_icon.isNull())
+        self.assertEqual(one.toImage().pixelColor(32 * round(one.devicePixelRatio()), 32 * round(one.devicePixelRatio())).name(), "#ee3333")
+        # Two plugins' logos sit side by side, each in its own colour.
+        image = both.toImage()
+        ratio = both.devicePixelRatio()
+        self.assertEqual([image.pixelColor(round(x * ratio), round(15 * ratio)).name() for x in (15, 49)], ["#ee3333", "#33aa33"])
+
     def test_installed_plugin_without_a_logo_shows_its_icon(self):
         import json
         plugin_folder = self.window.installed_plugins_root() / "plain"
