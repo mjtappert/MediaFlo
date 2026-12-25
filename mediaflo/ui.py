@@ -1407,6 +1407,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         QTimer.singleShot(400, dialog, lambda: self.offer_plugin_app(entry, dialog))
         return True
 
+    def open_plugin_id(self, identifier):
+        """Open the enabled plugin `identifier`'s window, for another plugin. False when it isn't installed and on."""
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        return plugin is not None and self.open_plugin(plugin)
+
     def handle_launch(self, request):
         """Another launch of MediaFlo asked this one to show its window, open a plugin as an app, or (from the tray at
         login) nothing at all."""
@@ -1555,9 +1560,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         return [{"id": plugin.identifier, "name": plugin.name} for plugin in self.plugins
                 if plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)]
 
-    def send_plugin_files(self, sender, identifier, paths):
-        """Hand `paths` from the plugin `sender` to the enabled plugin `identifier`, which the user must have let take
-        files, opening its window hidden when it is closed. True once it has them."""
+    def send_plugin_files(self, sender, identifier, paths, details=None):
+        """Hand `paths` and the sender's `details` from the plugin `sender` to the enabled plugin `identifier`, which
+        the user must have let take files, opening its window hidden when it is closed. True once it has them."""
         target = next((plugin for plugin in self.plugins if plugin.identifier == identifier
                        and plugin.identifier != sender.identifier and accepts_files(self.settings, plugin)), None)
         if target is None or not paths or plugins_isolated(self.settings):
@@ -1567,7 +1572,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         except (OSError, ValueError, RuntimeError) as error:
             self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
             return False
-        dialog.receive_files(sender, paths)
+        dialog.receive_files(sender, paths, details)
         names = ", ".join(Path(path).name for path in paths[:3]) + ("…" if len(paths) > 3 else "")
         message = tr("{v0} sent {v1} to {v2}.").format(v0=sender.name, v1=names, v2=target.name)
         self.statusBar().showMessage(message, 20_000)

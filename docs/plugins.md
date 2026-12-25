@@ -440,12 +440,33 @@ user's say-so, all off by default:
   setting on since.
 
 MediaFlo opens the receiving plugin's window hidden if it is closed, and sets
-`transcoder.state.receivedFiles` to `{serial, from, fromName, paths}`; `from`
+`transcoder.state.receivedFiles` to `{serial, from, fromName, paths, details}`; `from`
 is the sending plugin's ID, filled in by MediaFlo. Watch `serial`, and treat the
 paths like files the user added: queue them, and only start work on them if the
 user asked for that in a setting of the plugin's own. These need MediaFlo 1.15.0
 or later; check `typeof transcoder.sendFiles === "function"` before sending and
 `transcoder.state.receivesFiles` before offering to accept.
+
+#### Sending work back
+
+From MediaFlo 1.16.0, `transcoder.sendFiles(id, paths, details)` can carry a
+small map of plain values (at most 64 KB as JSON) that the receiver gets in
+`receivedFiles.details`, which is `{}` otherwise. Use it to say what the files
+are for, such as which tracks to work on, or which video some subtitles belong
+to, so a plugin can send its results back to the one that sent it the work.
+`transcoder.openPlugin(id)` opens another enabled plugin's window, for example
+to let the user review what it made; it returns false when that plugin isn't
+installed and on. Check `transcoder.state.canOpenPlugins` first.
+
+An encoder plugin can keep subtitles as files of their own beside an encode
+rather than inside it: `transcoder.addSidecars(source, paths)` takes SRT, ASS,
+SSA, or WebVTT files for `source`, a video in the plugin's queue, and copies
+them beside its encode once it is published, or at once when it already is.
+Each is named after the encode and keeps its own language and flags, so
+`Disc.en.forced.srt` beside `Film.mp4` becomes `Film.en.forced.srt`. Sending a
+name again replaces the copy MediaFlo made, such as after the user corrected
+the subtitles, but MediaFlo never replaces a file it didn't put there. Encodes
+sent to a destination plugin get no sidecars. Check `transcoder.state.sidecars`.
 
 A plugin that backs up a disc can say what its clips are, so their encodes are
 named for them rather than for the disc. Write `mediaflo-names.json` beside the

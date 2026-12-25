@@ -837,6 +837,26 @@ def output_filename(row, encoding):
 
 
 TEXT_SUBTITLE_CODECS = frozenset(("ass", "ssa", "subrip", "srt", "text", "webvtt", "mov_text"))
+SIDECAR_SUFFIXES = frozenset((".srt", ".ass", ".ssa", ".vtt"))
+
+
+def sidecar_name(stem, path):
+    """`path`'s subtitle name moved to `stem`, keeping its language and flags: Movie.en.cc.srt is Film.en.cc.srt."""
+    from .core import split_subtitle_name
+
+    tags = split_subtitle_name(path.name)[1]
+    return f"{stem}{'.' + tags if tags else ''}{path.suffix.lower()}"
+
+
+def plain_details(details):
+    """`details` as plain JSON values, {} when there are none, or None when they aren't plain or are too big."""
+    if not details:
+        return {}
+    try:
+        text = json.dumps(details)
+    except (TypeError, ValueError):
+        return None
+    return json.loads(text) if isinstance(details, dict) and len(text) <= 65536 else None
 
 
 def matching_subtitles(row, mode):
@@ -1197,6 +1217,11 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         self.destination_options = {}
         self.destination_staging = None
         self.preview_path = ""
+        # Sidecar subtitles: the local encode of each source published so far, those waiting for theirs, and those
+        # MediaFlo placed, which it may replace.
+        self.encoded_outputs = {}
+        self.waiting_sidecars = {}
+        self.placed_sidecars = set()
         self._previews = []
         self._preview_cache: dict[str, list[dict[str, str]]] = {}
         self.process = QProcess(self)
@@ -1284,7 +1309,8 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        watchesInputs=True, badge=plugin.badge, inputWatch=plugin_watch.load(settings, plugin.identifier),
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
-                       receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": []})
+                       receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
+                       canOpenPlugins=True, sidecars=True)
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -1616,13 +1642,77 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         return listed(self.plugin) if callable(listed) else []
 
     @Slot(str, "QVariantList", result=bool)
-    def sendFiles(self, identifier, items):
+    @Slot(str, "QVariantList", "QVariantMap", result=bool)
+    def sendFiles(self, identifier, items, details=None):
         """Send files or folders on this computer, given as file URLs or absolute paths, to the plugin `identifier`,
-        which must list "receives" in its manifest. Its window opens hidden if it is closed. False when the plugin
-        doesn't take files or nothing given is on this computer."""
+        which must list "receives" in its manifest. Its window opens hidden if it is closed. `details` is a small map
+        of plain values the receiver gets with them, such as which video they belong to. False when the plugin doesn't
+        take files, nothing given is on this computer, or `details` is not plain values of at most 64 KB."""
         paths = self.localPaths(items)
+        details = plain_details(details)
         send = getattr(self.owner, "send_plugin_files", None)
-        return bool(paths) and callable(send) and send(self.plugin, identifier, paths)
+        return bool(paths) and details is not None and callable(send) and send(self.plugin, identifier, paths, details)
+
+    @Slot(str, result=bool)
+    def openPlugin(self, identifier):
+        """Open the window of the other enabled plugin `identifier`, as its button in MediaFlo's header does, such as
+        to show what it made for this one. False when it isn't installed and on."""
+        opener = getattr(self.owner, "open_plugin_id", None)
+        return identifier != self.plugin.identifier and callable(opener) and bool(opener(identifier))
+
+    @Slot(str, "QVariantList", result=bool)
+    def addSidecars(self, source, items):
+        """Put subtitle files (SRT, ASS, SSA, or WebVTT) beside the encode of `source`, a video in this window's queue,
+        as files of their own, never inside it. Each is named after the encode with its own language and flags, so
+        Movie.en.forced.srt beside Film.mp4 becomes Film.en.forced.srt. They are copied once the encode is published,
+        or at once when it already is; sending a name again replaces the copy MediaFlo made, but never a file it didn't.
+        False when no subtitle file given is on this computer or `source` is neither queued nor encoded here."""
+        files = [Path(path) for path in self.localPaths(items)
+                 if Path(path).suffix.lower() in SIDECAR_SUFFIXES and Path(path).is_file()]
+        if not files or not isinstance(source, str) or not source:
+            return False
+        target = self.encoded_outputs.get(source)
+        if target is not None:
+            self._place_sidecars(target, files)
+            return True
+        if not any(row["path"] == source for row in self.state["inputs"]):
+            return False
+        waiting = self.waiting_sidecars.setdefault(source, {})
+        for path in files:
+            waiting[sidecar_name("", path)] = path
+        return True
+
+    def _place_sidecars(self, target, files):
+        placed, problems = [], []
+        for path in files:
+            destination = target.with_name(sidecar_name(target.stem, path))
+            key = os.path.normcase(str(destination))
+            if destination.exists() and key not in self.placed_sidecars:
+                problems.append(tr("{v0} is already there.").format(v0=destination.name))
+                continue
+            partial = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".mediaflo-", suffix=".part",
+                                                 delete=False) as temporary:
+                    partial = temporary.name
+                    temporary.write(path.read_bytes())
+                os.replace(partial, destination)
+            except OSError as error:
+                if partial is not None:
+                    Path(partial).unlink(missing_ok=True)
+                problems.append(tr("{v0}: {v1}").format(v0=destination.name, v1=error))
+                continue
+            self.placed_sidecars.add(key)
+            placed.append(str(destination))
+        if placed and self.plugin.badge:
+            try:
+                plugin_badges.mark(placed, self.plugin.identifier)
+            except OSError:
+                pass
+        if problems:
+            self.set_state(status="\n".join([tr("Some subtitles were not put beside {v0}:").format(v0=target.name)]
+                                            + problems), statusLevel="warning")
+        return placed
 
     @Slot(result=bool)
     def askToConnectPlugins(self):
@@ -1643,11 +1733,11 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         self.set_state(acceptsFiles=accept)
         return accept
 
-    def receive_files(self, sender, paths):
-        """Tell the plugin another plugin sent it `paths`; it decides what to do with them."""
+    def receive_files(self, sender, paths, details=None):
+        """Tell the plugin another plugin sent it `paths`, with the sender's `details`; it decides what to do."""
         previous = self.state["receivedFiles"]
         self.set_state(receivedFiles={"serial": previous["serial"] + 1, "from": sender.identifier,
-                                      "fromName": sender.name, "paths": list(paths)})
+                                      "fromName": sender.name, "paths": list(paths), "details": dict(details or {})})
 
     @Slot("QVariantList", result="QVariantList")
     def localPaths(self, items):
@@ -3253,6 +3343,11 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                 plugin_badges.mark([str(self.target)], self.plugin.identifier)
             except OSError:
                 pass
+        waiting = self.waiting_sidecars.pop(self.row["path"], {})
+        if self.destination_transfer is None:
+            self.encoded_outputs[self.row["path"]] = self.target
+            if waiting:
+                self._place_sidecars(self.target, list(waiting.values()))
         self._discard_previews(self.row["path"])
         self.set_state(inputs=[row for row in self.state["inputs"] if row["path"] != self.row["path"]])
         self._next()
