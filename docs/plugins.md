@@ -266,6 +266,7 @@ The shared controls:
 | `StatusPill` | A status dot and label on a faint wash. |
 | `EmptyState` | What an empty list shows, and where files are dropped. |
 | `HistoryList` | A history grouped by day, newest first. |
+| `TabStrip` | Tabs that switch between a window's sections, as in MediaFlo's inspector. |
 | `SplitPane` | Two panes side by side with a handle between them. |
 | `AboutButton` | The header's (i) button and its About popup. |
 | `MediaProgressBar` | A progress bar. |
@@ -286,6 +287,7 @@ The short notes at the bottom of a plugin's window come from
 | `StatusDot`, `StatusPill` | A status dot, or a dot and `label` on a faint wash, in a `level`'s colour; `pulse` breathes the dot while work runs. |
 | `EmptyState` | What an empty list shows, centered in the space it fills: `iconName`, `title`, `hint`, and buttons placed inside; `busy` shows a moving bar instead of the icon. `dropTarget` draws a dashed outline for a list that takes drops, `dropping` lights it in `dropColor` with `dropTitle`, and `linkText` adds a small link that emits `linkClicked` (these need MediaFlo 1.14.6). See [Drop targets](#drop-targets) and [Empty states](#empty-states). |
 | `HistoryList` | A history grouped by day, newest first, like MediaFlo's Automation history: each day is a heading that opens and closes, and only the newest starts open. `entries` holds objects with a time under `timeRole` (default `time`), and by default a `title`, `details`, `status`, and `level`. A `delegate` Component draws rows itself from its `entry` and `entryIndex` properties, using `timeText(entry)` for the time. Keep `expandedDays` in plugin settings from `onDayToggled` to remember which days are open. |
+| `TabStrip` | A row of tabs drawn like MediaFlo's Match, Metadata, Artwork, and Subtitles: the current one in the accent and underlined, spread evenly across the strip unless `fill` is false, over a rule that `rule: false` leaves out. `model` holds names, or objects with `text` and optionally `count` (a small pill after the name, such as a queue's length), `level` (`good`, `warning`, `bad`, or `info`, to colour that pill), and `enabled: false`. Set `currentIndex` from your own state and change it in `onActivated: index => …`, which fires on a click, or on the arrow keys, Home, and End while the strip has focus; disabled tabs are skipped. Screen readers hear a list of page tabs. Tabs are text only, so the Button labels setting leaves them as they are (MediaFlo 1.15.6+). |
 | `SplitPane` | Two items, `first` and `second`, side by side with a handle to drag between them, as between MediaFlo's file list and details. `fraction` is the first's share; save it from `onMoved` and set it again on open. `stackWidth` stacks them in a narrower window, and `showSecond: false` hides the second. |
 | `AboutButton` | The header's (i) button and its About popup, described above. |
 | `MediaProgressBar`, `MediaScrollBar`, `FastWheel` | A progress bar, a scroll bar, and faster wheel scrolling for a `Flickable`. |
@@ -296,7 +298,7 @@ Status colours have one set of names everywhere, in `theme` and in every
 and `muted` (idle). Use them instead of your own colours.
 
 All of these need MediaFlo 1.14.5 or later, except `MediaProgressBar`,
-`MediaScrollBar`, and `FastWheel`. A plugin that also supports older hosts can
+`MediaScrollBar`, and `FastWheel`, and `TabStrip`, which needs 1.15.6. A plugin that also supports older hosts can
 create them with `Qt.createQmlObject("import MediaFlo.PluginControls 1.0; SplitPane {}", parent)`
 inside `try`, and fall back to its own when that fails.
 
@@ -304,6 +306,62 @@ Plugins may request notifications with a title, message, and optional chime.
 Keep notification text short and useful; `title` is limited to 100 characters
 and `message` to 500. The chime uses the platform alert sound and may be
 unavailable or overridden by desktop settings.
+
+### Button labels
+
+MediaFlo's **Settings → General → Appearance → Button labels** (also offered
+on the welcome screen) decides how buttons that have both an icon and a label
+look, in MediaFlo and in every plugin window at once (MediaFlo 1.15.5+):
+
+| Mode | `theme.buttonLabels` | Buttons show |
+| --- | --- | --- |
+| Icons and labels (default) | `"labels"` | The icon and the label. |
+| Icons only | `"icons"` | Just the icon; the label becomes the tooltip and the accessible name stays the label. |
+| Adaptive | `"adaptive"` | The label while there is room, and just the icon once there isn't. |
+
+The user can change it at any time, and Settings previews it live, so bind to
+`theme.buttonLabels` rather than reading it once.
+
+`ActionButton` from `MediaFlo.PluginControls` follows it for you. Give a button
+both `iconName` and `text`; `text` is then also its tooltip and screen-reader
+name when the label is hidden:
+
+```qml
+ActionButton { text: qsTr("Add files…"); iconName: "add"; onClicked: addFiles() }
+ActionButton { text: qsTr("Match all ▾"); iconName: "search"; onClicked: menu.popup() }
+ActionButton { iconName: "settings"; tip: qsTr("Settings") }   // always icon-only
+```
+
+- **Adaptive** hides a label while `roomy` is false. By default `roomy` is the
+  window being at least `theme.compactWidth` (760) pixels wide. For a toolbar
+  that should drop its labels only when they stop fitting, bind `roomy`
+  yourself, for example `roomy: toolbar.width >= toolbar.labelledWidth`, where
+  `labelledWidth` is a property you compute on the toolbar as the sum of each
+  button's own `labelledWidth` (its width with the label shown) plus spacing.
+  Bind every button in a row to the same value so they switch together.
+- **Menu buttons.** Text ending in ▾, or `opensMenu: true`, marks a button
+  that opens a menu. With the label hidden, a small ▾ stays after the icon so
+  it still reads as a menu.
+- **Icon-only buttons** (an `iconName` with no `text`) are square in every
+  mode; name them with `tip`.
+- **Buttons without an icon** always keep their label. Give each header and
+  toolbar button an icon so Icons only can shrink it.
+- `labelHidden` and `square` say how a button is drawn right now, for
+  layouts that depend on it.
+
+A plugin that draws its own buttons should do the same: hide the label when
+`theme.buttonLabels === "icons"`, or `"adaptive"` with too little room; put
+the label in a `ToolTip` and `Accessible.name`; set `hoverEnabled: true` so
+the tooltip shows on desktops that report no hover support; and keep a small ▾
+after the icon of a menu button. Treat an undefined `theme.buttonLabels`, on
+MediaFlo before 1.15.5, as `"labels"`.
+
+The main window's header follows the setting for plugins too. With **Show
+plugin buttons as icons only** (in **Settings → Plugins**; always on with Icons
+only and on by default with Adaptive), each plugin's header button shows just
+its `symbol` or `icon` from `plugin.json`, with its `name` as the tooltip, and
+three plugins fit before **More** instead of one. Give your plugin a `symbol`
+or `icon` that is recognizable on its own.
 
 ### Taking files
 
@@ -550,15 +608,6 @@ For a custom `Popup`, use the `theme` colors so it matches: `theme.raised` for
 its fill, `theme.border` for its outline, `theme.text` and `theme.muted` for
 text, and `theme.selected` for the highlighted entry, with corners scaled by
 `theme.corner`.
-
-A plugin that draws its own buttons can follow the user's **Button labels**
-setting through `theme.buttonLabels` (MediaFlo 1.15.5+): `"labels"`, `"icons"`,
-or `"adaptive"`, which drops labels when the window is narrower than
-`theme.compactWidth`. When a label is hidden, put the button's name in its
-tooltip, and mark a button that opens a menu with a small ▾ after its icon.
-Set `hoverEnabled: true` on such buttons so the tooltip shows on desktops that
-report no hover support. Fall back to `"labels"` when `theme.buttonLabels` is
-undefined, on older hosts.
 
 Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`

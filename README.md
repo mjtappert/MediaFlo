@@ -33,6 +33,22 @@ Pick the theme and how buttons are labelled the first time MediaFlo opens: icons
 
 [Open the full-size light screenshot](docs/screenshots/welcome-light.png) · [Open the full-size dark screenshot](docs/screenshots/welcome-dark.png)
 
+### Button labels: icons only and adaptive
+
+**Settings → General → Appearance → Button labels** has three choices:
+
+- **Icons and labels** (the default): every button shows its icon and its name.
+- **Icons only**: buttons show just their icons, and each one names itself in a tooltip. Buttons that open a menu keep a small ▾ after the icon. The plugin buttons at the top of the window shrink to icons too, so three plugins fit before **More ▾** instead of one.
+- **Adaptive**: labels stay while they fit and drop as the window narrows, so a wide window looks like Icons and labels and a narrow one like Icons only. In the main window, the empty queue's **Add files** and **Scan folder** buttons always show just their icons.
+
+[![MediaFlo's main window with Icons only: the toolbar, the match card, Apply, and the header's AniMatch, Courier, and Spindle buttons show just their icons, followed by More ▾](docs/screenshots/button-labels-icons-light.png)](docs/screenshots/button-labels-icons-light.png)
+
+[![A narrow MediaFlo window with Adaptive: Undo, Settings, Apply, and the plugin buttons have dropped their labels, while the toolbar, which still fits, keeps them](docs/screenshots/button-labels-adaptive-light.png)](docs/screenshots/button-labels-adaptive-light.png)
+
+Icons only (light: [full size](docs/screenshots/button-labels-icons-light.png) · dark: [full size](docs/screenshots/button-labels-icons-dark.png)) · Adaptive at [1000 pixels wide](docs/screenshots/button-labels-adaptive-wide-light.png) and at 640 pixels wide (light: [full size](docs/screenshots/button-labels-adaptive-light.png) · dark: [full size](docs/screenshots/button-labels-adaptive-dark.png))
+
+Plugin windows follow the same setting, and **Settings → Plugins → Show plugin buttons as icons only** decides on its own how the plugin buttons in the main window's header look. It is on by default with Adaptive, always on with Icons only, and can be turned on with Icons and labels.
+
 [Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, and automation. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
 
 ## Plugins

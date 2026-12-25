@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.15.6
+
+- Plugins can draw tabs like the Match, Metadata, Artwork, and Subtitles tabs, with a new shared **TabStrip** control, so a plugin's sections read as tabs rather than buttons. A tab can show a count beside its name, and the tabs can be changed with the arrow keys.
+
 ## 1.15.5
 
 - A new **Button labels** setting in Settings → General → Appearance chooses how buttons look: **Icons and labels**, the default, **Icons only**, where each button's name shows in its tooltip, or **Adaptive**, which shows labels while they fit and drops them as the window narrows; the empty file list's add and scan buttons always show just their icons in it. Plugin windows follow it too. A button that opens a menu keeps a small ▾ beside its icon, so Match all and Add stay apart from plain buttons, and with plugin buttons as icons the top bar fits three plugins before **More ▾** instead of one. That is always so with Icons only, on by default with Adaptive, and can be turned on with labels too, with **Show plugin buttons as icons only** in Settings → Plugins.

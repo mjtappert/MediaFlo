@@ -500,6 +500,13 @@ semantics over manually drawn controls.
 - Keep branding small: a themed icon, the plugin name, and at most a short
   optional tagline. Leave a small gap and a theme-colored divider between
   fixed tabs and the scrollable pane so content does not touch the tabs.
+- Switch between a window's sections, such as a queue and its video, audio,
+  and subtitle settings, with `TabStrip`, not a row of buttons, so they read
+  as places rather than actions and look like MediaFlo's inspector tabs. Keep
+  buttons for things that act, such as Add files or Start. Show a count, such
+  as the queue's length, with a tab's `count` rather than in its name. On
+  hosts before 1.15.6, create it with `Qt.createQmlObject` inside `try` and
+  keep a fallback; TME does this.
 - Group related settings by task. For example, put format and playback in
   one column and encoder and quality in another, then stack them at narrow
   widths. Cap dropdown widths rather than stretching them across the window;
@@ -529,6 +536,23 @@ semantics over manually drawn controls.
   notifications and automation, in a **Settings** card opened from a header
   button with the `settings` (gear) icon. Do not spend main-screen space on
   them, and do not use the gear for anything else, such as presets.
+- Follow MediaFlo's **Button labels** setting (MediaFlo 1.15.5+), which the
+  user sets once for MediaFlo and every plugin: `theme.buttonLabels` is
+  `"labels"` (icons and labels), `"icons"` (icons only, the label in the
+  tooltip), or `"adaptive"` (labels only while there is room). Give header,
+  toolbar, and footer buttons both an `iconName` and a `text` so they can
+  shrink; `ActionButton` then handles the tooltip, accessible name, and the
+  ▾ of a menu button (text ending in ▾ or `opensMenu`). Use `text: ""` with a
+  `tip` only for buttons that are always icon-only, such as the gear. Under
+  Adaptive the label drops below `theme.compactWidth`; bind `roomy` to
+  whether a row of buttons fits to drop labels by fit instead, binding the
+  whole row to the same value. Bind to the setting live, since Settings
+  previews it, and treat an undefined value on older hosts as `"labels"`. Do
+  not add a label setting of your own. See [Button labels](../plugins.md#button-labels).
+- In the main window's header, MediaFlo shows a plugin's button as just its
+  `symbol` or `icon` from `plugin.json`, named by its `name`, when **Show
+  plugin buttons as icons only** is on (always with Icons only, by default
+  with Adaptive). Pick a symbol that is recognizable without the name.
 - Give the window an **About** button with the `info` (**i**) icon, and show
   the plugin's version (`transcoder.state.pluginVersion`) in the popup it opens, for
   example in its title: "About Example 1.2.0". Do not show the version beside
