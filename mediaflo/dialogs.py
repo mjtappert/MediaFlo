@@ -1616,6 +1616,11 @@ class SettingsDialog(QDialog):
         writing.add_row("", self.keep_fast_start, note=tr("Fast start MP4s have their index first, so they play while they download or stream. "
                                                           "A file that is not fast start, or would stop being so, is written again in full; "
                                                           "otherwise tags are still written in place."))
+        self.trash_replaced = Switch(tr("Move replaced files to the trash"), appsettings.trash_replaced(settings),
+                                     tr("When a file already at the destination is replaced, it goes to the trash instead of being deleted for good."))
+        writing.add_row("", self.trash_replaced, note=tr("When a file already at the destination is replaced, it goes to the trash instead of "
+                                                         "being deleted for good. Review changes can change this for one apply. On a network "
+                                                         "share, the share's own recycle bin keeps it, if it has one."))
         writing.add_legend(tr("In the file list"), ((Picture("bolt", level, 20), meaning) for level, meaning in (
             ("ready", tr("Fast start")),
             ("rename", tr("Becomes fast start when applied")),
@@ -2974,18 +2979,43 @@ class ApplyPreviewDialog(QuickDialog):
     `location` says where the files are saved. The banner is in `banner` as (level, headline, details), and the
     confirm button's label and whether it can be pressed in `apply_label` and `can_apply`."""
 
-    def __init__(self, rows, location, parent=None):
+    def __init__(self, rows, location, parent=None, trash=None, rebuild=None):
         super().__init__(tr("Review changes"), parent, size=(1040, 760), minimum=(720, 540))
+        # Whether replaced files go to the trash, for this apply only. `rebuild(trash)` gives the rows again with the
+        # replacing steps worded for that choice. None hides the switch.
+        self.trash, self.rebuild, self.location = trash, rebuild, location
+        self.model = RowModel(("name", "detail", "tip", "pill", "level", "summary", "alert"), self)
+        self.steps = RowModel(("text", "tip", "level", "bold"), self)
+        self.details_title = ""
+        self.load_rows(rows)
+        words = {"title": tr("Review changes"), "summary": tr("Nothing is written until you apply."), "file": tr("File"),
+                 "changes": tr("Changes"), "cancel": tr("Cancel"), "export": tr("Export"), "apply": self.apply_label,
+                 "bannerLevel": self.banner[0], "bannerHeadline": self.banner[1], "bannerDetails": self.banner[2], "canApply": self.can_apply,
+                 "trash": tr("Move replaced files to the trash"),
+                 "trashTip": tr("For this apply only. Settings → Saving files chooses what happens by default."),
+                 "showTrash": trash is not None and self.replacing > 0}
+        self.set_state(trash=bool(trash), bannerLevel=self.banner[0], bannerHeadline=self.banner[1], bannerDetails=self.banner[2])
+        self.show_steps(0)
+        self.show_qml("ApplyPreview", words, files=self.model, steps=self.steps)
+
+    def load_rows(self, rows):
+        """Fill the file list, the banner, and the confirm button from `rows`."""
         # Files that will not be applied come first, so they are not missed.
         self.rows = sorted(rows, key=lambda row: not row[2])
+        location = self.location
         blocked = sum(1 for row in self.rows if row[2])
         ready = len(self.rows) - blocked
         replacing = sum(1 for row in self.rows if not row[2] and any(kind == "replace" for kind, _, _ in row[1]))
-        if replacing:
+        self.replacing = replacing
+        not_applied = " · " + plural(blocked, "{v0} cannot be applied", "{v0} cannot be applied").format(v0=blocked) if blocked else ""
+        if replacing and self.trash:
+            self.banner = ("orange", plural(replacing, "{v0} file will move a file already at its destination to the trash",
+                                            "{v0} files will move files already at their destination to the trash").format(v0=replacing)
+                           + not_applied, tr("You can restore them from the trash. Undo does not bring them back.") + "\n" + location)
+        elif replacing:
             self.banner = ("red", plural(replacing, "{v0} file will permanently delete a file already at its destination",
                                          "{v0} files will permanently delete files already at their destination").format(v0=replacing)
-                           + (" · " + plural(blocked, "{v0} cannot be applied", "{v0} cannot be applied").format(v0=blocked) if blocked else ""),
-                           tr("The deleted files cannot be recovered, and Undo cannot bring them back.") + "\n" + location)
+                           + not_applied, tr("The deleted files cannot be recovered, and Undo cannot bring them back.") + "\n" + location)
         elif blocked:
             self.banner = ("red", plural(blocked, "{v0} file cannot be applied", "{v0} files cannot be applied").format(v0=blocked)
                            + " · " + tr("{v0} ready").format(v0=ready), location)
@@ -2993,7 +3023,6 @@ class ApplyPreviewDialog(QuickDialog):
             self.banner = ("ready", plural(ready, "{v0} file ready to apply", "{v0} files ready to apply").format(v0=ready), location)
         self.apply_label = plural(ready, "Apply {v0} file", "Apply {v0} files").format(v0=ready)
         self.can_apply = ready > 0
-        self.model = RowModel(("name", "detail", "tip", "pill", "level", "summary", "alert"), self)
         files = []
         for name, steps, error, target in self.rows:
             new_name = target.name if target is not None else name
@@ -3010,13 +3039,18 @@ class ApplyPreviewDialog(QuickDialog):
                               tip=str(target) if target is not None else name, pill=pill, level=level,
                               summary=error if error else change_summary(steps), alert=bool(error or replaces)))
         self.model.set_rows(files)
-        self.steps = RowModel(("text", "tip", "level", "bold"), self)
-        self.details_title = ""
-        words = {"title": tr("Review changes"), "summary": tr("Nothing is written until you apply."), "file": tr("File"),
-                 "changes": tr("Changes"), "cancel": tr("Cancel"), "export": tr("Export"), "apply": self.apply_label,
-                 "bannerLevel": self.banner[0], "bannerHeadline": self.banner[1], "bannerDetails": self.banner[2], "canApply": self.can_apply}
-        self.show_steps(0)
-        self.show_qml("ApplyPreview", words, files=self.model, steps=self.steps)
+
+    @Slot(bool)
+    def set_trash(self, checked):
+        """Choose whether replaced files go to the trash, for this apply only."""
+        if self.trash is None or checked == self.trash:
+            return
+        self.trash = checked
+        if self.rebuild is not None:
+            current = self._state.get("current", 0)
+            self.load_rows(self.rebuild(checked))
+            self.show_steps(current if current is not None and current >= 0 else 0)
+        self.set_state(trash=checked, bannerLevel=self.banner[0], bannerHeadline=self.banner[1], bannerDetails=self.banner[2])
 
     @Slot(int)
     def show_steps(self, row):

@@ -1878,10 +1878,12 @@ class ApplyPlan:
     same: bool
     sidecar_path: Path | None
     subtitle_moves: list
-    # Existing files at the destination that applying deletes for good, when replacing was allowed.
+    # Existing files at the destination that applying replaces, when replacing was allowed.
     replaces: list = field(default_factory=list)
     # MP4s are written with their moov first ("fast start"), rewriting the file when it is not so already.
     fast_start: bool = False
+    # Whether the files in `replaces` go to the trash rather than being deleted for good.
+    trash: bool = False
 
 
 @dataclass
@@ -2038,7 +2040,8 @@ def describe_apply(item, plan, nfo=False):
 def apply_steps(item, plan, nfo=False):
     """What applying will change for one file, as (kind, line, count): kind is "move", "rename", "tags", "warning",
     "artwork", "sidecar", "subtitle", "nfo", or "none", and count is how many tags a "tags" step writes."""
-    steps = [("replace", tr("Permanently delete the existing {v0} and put this file in its place").format(v0=path.name), 0)
+    steps = [("replace", (tr("Move the existing {v0} to the trash and put this file in its place") if plan.trash else
+                          tr("Permanently delete the existing {v0} and put this file in its place")).format(v0=path.name), 0)
              for path in plan.replaces]
     if not plan.same:
         if plan.target.parent != item.path.parent:
@@ -2244,10 +2247,19 @@ def stage_mkv(item, plan, staged, backup_folder, progress=None):
 
 
 def delete_replaced(path, plan):
-    """Delete a file at the destination that the user chose to replace, as late as possible: once everything else is
-    ready, just before the new file takes its name."""
-    if path in plan.replaces:
+    """Move a file at the destination that the user chose to replace to the trash, or delete it, as late as possible:
+    once everything else is ready, just before the new file takes its name. If it cannot go to the trash, as on some
+    network shares, nothing is replaced."""
+    if path not in plan.replaces:
+        return
+    if not plan.trash:
         path.unlink(missing_ok=True)
+        return
+    from .audio_tracks import move_to_trash
+
+    if (path.exists() or path.is_symlink()) and not move_to_trash(path):
+        raise OSError(tr("{v0} could not be moved to the trash, so it was not replaced. Turn off Move replaced files to the "
+                         "trash to delete it instead.").format(v0=path.name))
 
 
 def commit_apply(item, plan, staged, progress=None):
@@ -2359,11 +2371,12 @@ def approved_plan(plan, replace):
 
 
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
-               backup_folder=None, replace=(), progress=None, fast_start=True):
-    """Write one file. `replace` holds the existing files at the destination the user agreed to delete for good, and
-    `progress` is called with (bytes copied, size) while the video is copied to another drive."""
+               backup_folder=None, replace=(), progress=None, fast_start=True, trash_replaced=False):
+    """Write one file. `replace` holds the existing files at the destination the user agreed to replace, which go to
+    the trash with `trash_replaced` and are otherwise deleted for good. `progress` is called with (bytes copied, size)
+    while the video is copied to another drive."""
     if sidecar_kind(item.path):
-        return apply_sidecar(item, subtitle_options, destination, layout, replace, progress)
+        return apply_sidecar(item, subtitle_options, destination, layout, replace, progress, trash_replaced)
     tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
@@ -2377,6 +2390,7 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
             original["tags"]["custom_fields"] = custom_fields.snapshot(fields)
     plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
                                     fast_start=fast_start), replace)
+    plan.trash = trash_replaced
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []
     if plan.sidecar_path and plan.sidecar_path.is_file():
@@ -2398,10 +2412,11 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     return warnings
 
 
-def apply_sidecar(item, subtitle_options=None, destination=None, layout=None, replace=(), progress=None):
+def apply_sidecar(item, subtitle_options=None, destination=None, layout=None, replace=(), progress=None, trash_replaced=False):
     """Rename or move a subtitle or image in the list as a file of its own. It has no tags or artwork to write."""
     original = item.path
     plan = approved_plan(plan_sidecar(item, subtitle_options, destination, layout, bool(replace)), replace)
+    plan.trash = trash_replaced
     if not plan.same:
         plan.target.parent.mkdir(parents=True, exist_ok=True)
         delete_replaced(plan.target, plan)

@@ -117,6 +117,12 @@ def art_names(settings):
     return names
 
 
+def trash_replaced(settings):
+    """Whether files already at the destination that applying replaces go to the trash rather than being deleted for
+    good. On unless turned off; Review changes can change it for one apply."""
+    return settings.value("output/trash_replaced", True, type=bool)
+
+
 def keep_fast_start(settings):
     """Whether MP4s are written with their index first ("fast start"), even when that means writing the whole file
     again. On unless turned off."""

@@ -1,5 +1,11 @@
 # Change notes
 
+## 1.15.2
+
+- Applying to a network share that hides files starting with a dot, such as a Synology NAS used from Windows, no longer fails with "Permission denied" on a `.mediaflo-` temporary file.
+- Copying a read-only file no longer leaves a read-only copy that MediaFlo then can't finish writing.
+- Files already at the destination that you choose to replace now go to the trash by default instead of being deleted for good. A new switch in Settings → Saving files, **Move replaced files to the trash**, on by default, chooses this, and Review changes has a switch to change it for one apply. If a replaced file can't go to the trash, it isn't replaced. On a network share, the share's own recycle bin keeps it, if it has one.
+
 ## 1.15.1
 
 - Each plugin's progress pill at the bottom left now opens that plugin's own controls, and hovering it shows only that plugin's card. Before, every pill listed all plugins.

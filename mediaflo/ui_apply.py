@@ -455,9 +455,10 @@ class Applying:
             return
         destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
-        replacing = self.confirm_apply(selected, sidecar, destination, layout)
-        if replacing is None:
+        confirmed = self.confirm_apply(selected, sidecar, destination, layout)
+        if confirmed is None:
             return
+        replacing, trash_replaced = confirmed
         if sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool):
             seen = set()
             overwritten = []
@@ -507,7 +508,8 @@ class Applying:
                 try:
                     where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
-                                          backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where), fast_start)
+                                          backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where), fast_start,
+                                          trash_replaced)
                     if cleaning:
                         warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
@@ -559,40 +561,51 @@ class Applying:
         return (plugin, module, options, self.upload_prompts), ""
 
     def confirm_apply(self, selected, sidecar, destination, layout):
-        """Show what applying will do to each selected file, and ask again before deleting files already at the
-        destination. Returns None if the user does not go ahead, or else {id(item): the existing files it may replace}."""
+        """Show what applying will do to each selected file, and ask again before replacing files already at the
+        destination. Returns None if the user does not go ahead, or else ({id(item): the existing files it may replace},
+        whether those go to the trash). Settings → Saving files chooses the trash; Review changes can change it for this
+        apply only."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
         nfo = self.settings.value("output/write_nfo", False, type=bool)
         posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
-        rows = []
         # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
         listings = {}
-        replacing, claimed = {}, set()
-        for item in selected:
-            try:
-                plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout, listings,
-                                  replace=True, fast_start=appsettings.keep_fast_start(self.settings))
-                # Two selected files going to one place would otherwise have the second replace the first.
-                keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
-                if keys & claimed:
-                    raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
-                claimed |= keys
-                steps = apply_steps(item, plan, nfo)
-                planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices, self.art_unavailable,
-                                          appsettings.art_names(self.settings))
-                steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0) if replacing
-                          else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0) for _, filename, replacing in planned]
-                queued = self.queued_poster_sets.get(poster_set_key(item))
-                if queued and not sidecar_kind(item.path):
-                    for target, data, _type in queued["images"]:
-                        size = QImage.fromData(data).size()
-                        steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
-                            v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
-                rows.append((item.path.name, steps, "", plan.target))
-                if plan.replaces:
-                    replacing[id(item)] = tuple(plan.replaces)
-            except (OSError, ValueError) as error:
-                rows.append((item.path.name, [], str(error), None))
+        replacing = {}
+
+        def plan_rows(trash):
+            rows, claimed = [], set()
+            replacing.clear()
+            for item in selected:
+                try:
+                    plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout,
+                                      listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings))
+                    plan.trash = trash
+                    # Two selected files going to one place would otherwise have the second replace the first.
+                    keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
+                    if keys & claimed:
+                        raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
+                    claimed |= keys
+                    steps = apply_steps(item, plan, nfo)
+                    planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices,
+                                              self.art_unavailable, appsettings.art_names(self.settings))
+                    steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0)
+                              if replaced else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0)
+                              for _, filename, replaced in planned]
+                    queued = self.queued_poster_sets.get(poster_set_key(item))
+                    if queued and not sidecar_kind(item.path):
+                        for target, data, _type in queued["images"]:
+                            size = QImage.fromData(data).size()
+                            steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
+                                v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
+                    rows.append((item.path.name, steps, "", plan.target))
+                    if plan.replaces:
+                        replacing[id(item)] = tuple(plan.replaces)
+                except (OSError, ValueError) as error:
+                    rows.append((item.path.name, [], str(error), None))
+            return rows
+
+        trash = appsettings.trash_replaced(self.settings)
+        rows = plan_rows(trash)
         location = tr("Save location: {v0}").format(v0=destination) if destination else tr("Save location: original folders")
         plugin, target = self.upload_target()
         if destination and plugin is not None:
@@ -602,22 +615,35 @@ class Applying:
         for kind, template in ((tr("Movies"), layout.movie if layout else ""), (tr("TV"), layout.tv if layout else "")):
             if template.strip():
                 location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
-        if ApplyPreviewDialog(rows, location, self).exec() != QDialog.DialogCode.Accepted:
+        dialog = ApplyPreviewDialog(rows, location, self, trash=trash, rebuild=plan_rows)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
-        return replacing if not replacing or self.confirm_replacing(replacing) else None
+        trash = dialog.trash
+        if replacing and not self.confirm_replacing(replacing, trash):
+            return None
+        return replacing, trash
 
-    def confirm_replacing(self, replacing):
-        """Ask once more before files already at the destination are deleted, since nothing can bring them back."""
+    def confirm_replacing(self, replacing, trash=False):
+        """Ask once more before files already at the destination are replaced: deleted for good, unless `trash` sends
+        them to the trash."""
         paths = [str(path) for paths in replacing.values() for path in paths]
         shown = paths[:12] + ([tr("…and {v0} more").format(v0=len(paths) - 12)] if len(paths) > 12 else [])
-        box = QMessageBox(QMessageBox.Icon.Warning, tr("Permanently replace existing files?"), plural(
-            len(paths), "{v0} file already at the destination will be permanently deleted and replaced.",
-            "{v0} files already at the destination will be permanently deleted and replaced.").format(v0=len(paths)), parent=dialog_parent(self))
-        box.setInformativeText(tr("This cannot be undone. The deleted files do not go to the trash, and Undo cannot bring them back."))
+        if trash:
+            box = QMessageBox(QMessageBox.Icon.Question, tr("Replace existing files?"), plural(
+                len(paths), "{v0} file already at the destination will be moved to the trash and replaced.",
+                "{v0} files already at the destination will be moved to the trash and replaced.").format(v0=len(paths)), parent=dialog_parent(self))
+            box.setInformativeText(tr("You can restore them from the trash. Undo does not bring them back."))
+            label = tr("Move to trash and replace")
+        else:
+            box = QMessageBox(QMessageBox.Icon.Warning, tr("Permanently replace existing files?"), plural(
+                len(paths), "{v0} file already at the destination will be permanently deleted and replaced.",
+                "{v0} files already at the destination will be permanently deleted and replaced.").format(v0=len(paths)), parent=dialog_parent(self))
+            box.setInformativeText(tr("This cannot be undone. The deleted files do not go to the trash, and Undo cannot bring them back."))
+            label = tr("Delete and replace permanently")
         if len(paths) > 12:
             box.setDetailedText("\n".join(paths))
         box.setText(box.text() + "\n\n" + "\n".join(shown))
-        replace_button = box.addButton(tr("Delete and replace permanently"), QMessageBox.ButtonRole.DestructiveRole)
+        replace_button = box.addButton(label, QMessageBox.ButtonRole.DestructiveRole)
         cancel = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(cancel)
         box.setEscapeButton(cancel)

@@ -2682,4 +2682,21 @@ FRENCH.update({
     "{v0} file now goes with its video.": "{v0} fichier accompagne désormais sa vidéo.",
     "{v0} files now go with their videos.": "{v0} fichiers accompagnent désormais leurs vidéos.",
     "Updates": "Mises à jour",
+    "{v0} could not be moved to the trash, so it was not replaced. Turn off Move replaced files to the trash to delete it instead.":
+        "{v0} n’a pas pu être mis à la corbeille, il n’a donc pas été remplacé. Désactivez Mettre les fichiers remplacés à la corbeille pour le supprimer à la place.",
+    "Move the existing {v0} to the trash and put this file in its place": "Mettre le fichier existant {v0} à la corbeille et mettre ce fichier à sa place",
+    "Move replaced files to the trash": "Mettre les fichiers remplacés à la corbeille",
+    "When a file already at the destination is replaced, it goes to the trash instead of being deleted for good.":
+        "Quand un fichier déjà présent à la destination est remplacé, il va à la corbeille au lieu d’être supprimé définitivement.",
+    "For this apply only. Settings → Saving files chooses what happens by default.":
+        "Pour cette application seulement. Paramètres → Enregistrement choisit le comportement par défaut.",
+    "When a file already at the destination is replaced, it goes to the trash instead of being deleted for good. Review changes can change this for one apply. On a network share, the share's own recycle bin keeps it, if it has one.":
+        "Quand un fichier déjà présent à la destination est remplacé, il va à la corbeille au lieu d’être supprimé définitivement. Vérifier les modifications peut changer cela pour une seule application. Sur un partage réseau, la corbeille du partage le garde, s’il en a une.",
+    "You can restore them from the trash. Undo does not bring them back.": "Vous pouvez les restaurer depuis la corbeille. Annuler ne les fait pas revenir.",
+    "{v0} file will move a file already at its destination to the trash": "{v0} fichier mettra à la corbeille un fichier déjà présent à sa destination",
+    "{v0} files will move files already at their destination to the trash": "{v0} fichiers mettront à la corbeille des fichiers déjà présents à leur destination",
+    "Move to trash and replace": "Mettre à la corbeille et remplacer",
+    "Replace existing files?": "Remplacer les fichiers existants ?",
+    "{v0} file already at the destination will be moved to the trash and replaced.": "{v0} fichier déjà présent à la destination sera mis à la corbeille et remplacé.",
+    "{v0} files already at the destination will be moved to the trash and replaced.": "{v0} fichiers déjà présents à la destination seront mis à la corbeille et remplacés.",
 })

@@ -7,9 +7,9 @@ DialogPage {
     objectName: "applyPreviewPage"
     title: words.title
     summary: words.summary
-    bannerLevel: words.bannerLevel
-    bannerHeadline: words.bannerHeadline
-    bannerDetails: words.bannerDetails
+    bannerLevel: dialog.state.bannerLevel !== undefined ? dialog.state.bannerLevel : words.bannerLevel
+    bannerHeadline: dialog.state.bannerHeadline !== undefined ? dialog.state.bannerHeadline : words.bannerHeadline
+    bannerDetails: dialog.state.bannerDetails !== undefined ? dialog.state.bannerDetails : words.bannerDetails
 
     component PaneHeading: Text {
         color: theme.muted
@@ -223,12 +223,26 @@ DialogPage {
         }
     }
 
-    footerStart: DialogButton {
-        objectName: "applyExport"
-        text: words.export
-        iconName: "export"
-        onClicked: dialog.export()
-    }
+    footerStart: [
+        DialogButton {
+            objectName: "applyExport"
+            text: words.export
+            iconName: "export"
+            onClicked: dialog.export()
+        },
+        SettingsToggle {
+            objectName: "applyTrash"
+            visible: words.showTrash === true
+            height: 34
+            label: words.trash
+            checked: dialog.state.trash === true
+            onToggled: checked => dialog.set_trash(checked)
+            HoverHandler { id: trashHover }
+            ToolTip.visible: trashHover.hovered
+            ToolTip.text: words.trashTip
+            ToolTip.delay: 500
+        }
+    ]
     footer: [
         DialogButton {
             objectName: "applyCancel"
