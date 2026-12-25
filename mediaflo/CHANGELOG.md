@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.15.7
+
+- The update offers now show what they update: MediaFlo's icon when a new MediaFlo is available, and each plugin's own coloured logo when plugin updates are.
+
 ## 1.15.6
 
 - Plugins can draw tabs like the Match, Metadata, Artwork, and Subtitles tabs, with a new shared **TabStrip** control, so a plugin's sections read as tabs rather than buttons. A tab can show a count beside its name, and the tabs can be changed with the arrow keys.
