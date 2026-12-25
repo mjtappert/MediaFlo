@@ -262,6 +262,8 @@ def load_plugins(folder):
 
 # Plugin IDs, separated by commas, in the order their buttons appear.
 ORDER_KEY = "plugins/order"
+# A folder, such as Downloads, where release .zip files of installed plugins are found as updates.
+UPDATE_FOLDER_KEY = "plugins/update_folder"
 
 
 def tray_key(identifier):

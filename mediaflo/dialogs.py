@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import load_plugins, order_plugins, plugins_isolated, repository
+from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_isolated, repository
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1506,10 +1506,17 @@ class SettingsDialog(QDialog):
         # Plugin IDs in the order their buttons appear on the main window, saved with Settings.
         self.plugin_order = [plugin.identifier for plugin in getattr(parent, "plugins", []) or []]
         # Checking for updates comes first, so it isn't pushed below a long list of plugins.
-        self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub."), icon="search")
+        self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub and in the updates folder."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
         self.plugin_check_status = Label(tr("Uses the saved repositories. Save first after changing them."), role="hint")
         updates.add_row(tr("Updates"), self.check_plugins_button, static=(self.plugin_check_status,))
+        self.plugin_update_folder = LineEdit(settings.value(UPDATE_FOLDER_KEY, "", type=str), tr("Optional, such as Downloads"))
+        browse_updates = Button(tr("Browse"), icon="folder")
+        browse_updates.clicked.connect(self.browse_plugin_update_folder)
+        updates.add_row(tr("Updates folder"), self.plugin_update_folder, browse_updates,
+                        note=tr("Checking also looks here for release .zip files of plugins you have installed, such as "
+                                "plugins from private repositories, and offers to install newer ones. Other .zip files "
+                                "are left alone."))
         installed_root = getattr(parent, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
         for plugin in getattr(parent, "plugins", []) or []:
@@ -2439,7 +2446,7 @@ class SettingsDialog(QDialog):
             return
         self.check_plugins_button.setEnabled(False)
         self.plugin_check_status.setText(tr("Checking…"))
-        self.owner.check_plugin_updates_now(self.plugins_checked)
+        self.owner.check_plugin_updates_now(self.plugins_checked, self.plugin_update_folder.text())
 
     def plugins_checked(self, found, unreadable, problem=""):
         self.check_plugins_button.setEnabled(True)
@@ -2450,8 +2457,10 @@ class SettingsDialog(QDialog):
                              for item in found)
         else:
             text = tr("Your plugins are up to date.")
+        unreadable = [name for name in unreadable if name not in {item["name"] for item in found}]
         if unreadable:
-            text += "\n" + tr("Could not read the repository for: {v0}").format(v0=", ".join(unreadable))
+            text += "\n" + tr("Couldn't check GitHub for {v0}. A private repository can't be checked; put its release "
+                              ".zip file in the updates folder instead.").format(v0=", ".join(unreadable))
         self.plugin_check_status.setText(text)
         if found:
             self.owner.offer_plugin_updates(found, self.plugin_updated)
@@ -2464,6 +2473,12 @@ class SettingsDialog(QDialog):
         message = tr("{v0} {v1} is installed.").format(v0=plugin.name, v1=plugin.version)
         note = self.owner.plugin_reload_note(plugin) if hasattr(self.owner, "plugin_reload_note") else ""
         self.plugin_check_status.setText(f"{message} {note}" if note else message)
+
+    def browse_plugin_update_folder(self):
+        directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin updates folder"),
+                                                     self.plugin_update_folder.text().strip() or str(Path.home() / "Downloads"))
+        if directory:
+            self.plugin_update_folder.setText(directory)
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())

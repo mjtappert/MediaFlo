@@ -60,8 +60,9 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 [![Settings → Plugins with the plugin folder, busy indicator, and plugin suggestions switch, Install a plugin with Browse plugins, from GitHub, or from a .zip file, and Installed plugins listing AniMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
+- **Updates folder:** Choose a folder, such as Downloads, under **Settings → Plugins → Updates folder**. Each check also looks there for release .zip files of plugins you have installed and offers to install newer ones. This is how plugins from private repositories stay up to date: download the release .zip into that folder. Other .zip files there are left alone.
 - **One-click updates:** When an update is available, MediaFlo shows the current and new versions. Plugins installed by MediaFlo update with **Install update**. For plugins in your own folder, **Release page** opens the download. If the plugin is open and idle, its window reloads with the new version right away; if it is working or has files queued, it switches once that work and its queue are done.
-- **Repositories:** A plugin names its update repository in its manifest. You can set or change it in the plugin's field and click **Save**. Private repositories can't be checked, so MediaFlo skips them.
+- **Repositories:** A plugin names its update repository in its manifest. You can set or change it in the plugin's field and click **Save**. Private repositories can't be checked on GitHub, so MediaFlo says so and looks for their releases in the updates folder instead.
 - **Remove:** **Remove** deletes the plugin's files after you confirm. If the plugin folder is a Git repository, MediaFlo warns that unpushed work will be lost.
 
 ### Use plugins
@@ -70,7 +71,7 @@ Enabled plugins appear in the top-right corner of the main window and in the tra
 
 [![AniMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
-A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. Click it for the plugin controls. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
+A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. With several plugins at work, each has its own pill. Click one to open that plugin, or for its own controls while it encodes. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
 
 [![Courier upload progress at the bottom left of the MediaFlo window](docs/screenshots/plugins-progress.png)](docs/screenshots/plugins-progress.png)
 

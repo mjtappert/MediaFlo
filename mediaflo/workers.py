@@ -50,15 +50,19 @@ class Worker(QRunnable):
 
     def run(self):
         try:
-            result = self.function(self.control) if self.reports_progress else self.function()
-            self.signals.finished.emit(result)
-        except Exception as error:
-            message = str(error)
-            if self.secret:
-                message = message.replace(self.secret, "[redacted]")
-            self.signals.failed.emit(message)
-        finally:
-            self.signals.done.emit(self)
+            try:
+                result = self.function(self.control) if self.reports_progress else self.function()
+                self.signals.finished.emit(result)
+            except Exception as error:
+                message = str(error)
+                if self.secret:
+                    message = message.replace(self.secret, "[redacted]")
+                self.signals.failed.emit(message)
+            finally:
+                self.signals.done.emit(self)
+        except RuntimeError:
+            # The app is shutting down and Qt has already deleted the signal object.
+            pass
 
 
 class _Registry(QObject):

@@ -2452,7 +2452,18 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog.set_state(busy=True, progress=50, batchIndex=2, batchTotal=3, status="Encoding Film")
         dialog.set_state(encoding=True, encodeStats={"file": "Film.mkv", "elapsed": 150, "remaining": 300, "fps": 23.98})
         QTest.qWait(30)
-        window.footer_view.bridge.hoverPlugins(True, 0, 500, 120, 22)
+        key = window.footer_view.bridge.state["plugins"][0]["key"]
+        self.assertEqual(key, str(entry.parent.resolve()))
+        # Each pill's card and menu are its own plugin's, not every busy plugin's.
+        other = {"key": "other", "title": "Other", "detail": "Uploading"}
+        with patch.object(window, "plugin_activity", side_effect=lambda real=window.plugin_activity: real() + [other]):
+            window.footer_view.bridge.hoverPlugins("other", True, 0, 500, 120, 22)
+            self.assertEqual([row["title"] for row in window.plugin_flyout.bridge.state["plugins"]], ["Other"])
+        window.plugin_flyout.hide()
+        with patch.object(window, "show_plugins") as shown:
+            window.footer_view.bridge.openPlugins(key, 0, 500, 120, 22)
+        self.assertEqual((shown.call_args.args[1], shown.call_args.kwargs), ([window.plugins[0]], {"unlisted": False}))
+        window.footer_view.bridge.hoverPlugins(key, True, 0, 500, 120, 22)
         QTest.qWait(30)
         card = window.quick_window.findChild(QQuickItem, "pluginFlyoutCard")
         self.assertTrue(window.plugin_flyout.isVisible() and card.isVisible())
