@@ -4,6 +4,10 @@
 
 Each link opens the full-size screenshot. Choose the theme that's easiest for you to read.
 
+## First launch
+
+- **Welcome screen:** Read the disclaimer, pick the theme and button labels with a preview of the buttons, and add TMDB or TheTVDB keys. [Welcome screen in light mode](screenshots/welcome-light.png) · [Welcome screen in dark mode](screenshots/welcome-dark.png)
+
 ## Matching and review
 
 - **Main window:** See proposed filenames, file status, and subtitle badges alongside the selected match, with installed plugins such as AniMatch and Courier in the header. [Main window in light mode](screenshots/main-window-light.png) · [Main window in dark mode](screenshots/main-window-dark.png)
@@ -26,6 +30,6 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 ## Settings and automation
 
 - **Filename templates:** Build a naming pattern and see a live example. [Filename templates in light mode](screenshots/settings-light.png) · [Filename templates in dark mode](screenshots/settings-dark.png)
-- **General settings:** Choose the theme and language, and control tray and startup behavior. [General settings in light mode](screenshots/automation-light.png) · [General settings in dark mode](screenshots/automation-dark.png)
+- **General settings:** Choose the theme, button labels, and language, and control tray and startup behavior. [General settings in light mode](screenshots/automation-light.png) · [General settings in dark mode](screenshots/automation-dark.png)
 - **Automation activity:** Follow the current run and see what earlier runs applied or left for review. [Automation activity in light mode](screenshots/automation-activity-light.png) · [Automation activity in dark mode](screenshots/automation-activity-dark.png)
 - **About:** Find provider credits and see which tools are available. [About in light mode](screenshots/about-light.png) · [About in dark mode](screenshots/about-dark.png)

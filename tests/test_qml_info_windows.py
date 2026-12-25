@@ -102,5 +102,60 @@ class QmlInfoWindowTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
 
+    def test_welcome_chooses_the_theme_and_button_labels(self):
+        import tempfile
+        from PySide6.QtCore import QSettings
+        from mediaflo import appsettings
+        from mediaflo.quick import Theme
+        from mediaflo.theme import ThemeController
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = QSettings(str(Path(folder.name) / "s.ini"), QSettings.Format.IniFormat)
+        controller = ThemeController.shared(self.app, settings)
+        self.addCleanup(Theme.shared().set_button_labels, "labels")
+        self.addCleanup(controller.set_mode, controller.mode)
+        with mock.patch.object(dialogs.keystore, "load_key", return_value=""):
+            dialog = WelcomeDialog(settings)
+            self.show(dialog)
+        preview = self.find(dialog, "welcomeButtonPreview")
+        buttons = [item for item in preview.childItems() if item.property("labelHidden") is not None]
+        self.assertEqual(len(buttons), 4)
+        self.assertFalse(any(button.property("labelHidden") for button in buttons))
+        self.find(dialog, "welcomeSelect_buttonLabels").chosen.emit("icons")
+        QTest.qWait(20)
+        self.assertEqual(appsettings.button_labels(settings), "icons")
+        self.assertTrue(all(button.property("labelHidden") for button in buttons))
+        from PySide6.QtQml import QQmlProperty, qmlContext
+        for button in buttons:
+            button.setProperty("tip", "A longer description")
+        tips = [QQmlProperty(button, "ToolTip.text", qmlContext(button)).read() for button in buttons]
+        self.assertEqual(tips, [button.property("name") for button in buttons])
+        self.find(dialog, "welcomeSelect_theme").chosen.emit("dark")
+        self.assertEqual(controller.mode, "dark")
+        self.assertEqual(settings.value("appearance"), "dark")
+
+    def test_plugin_icon_switch_follows_button_labels_until_chosen(self):
+        import tempfile
+        from PySide6.QtCore import QSettings
+        from mediaflo import appsettings
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = QSettings(str(Path(folder.name) / "s.ini"), QSettings.Format.IniFormat)
+        dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings))
+        labels, switch = dialog.button_labels, dialog.plugin_icons
+        self.assertFalse(switch.isChecked())
+        labels.setCurrentIndex(labels.findData("adaptive"))
+        self.assertTrue(switch.isChecked())
+        labels.setCurrentIndex(labels.findData("icons"))
+        self.assertTrue(switch.isChecked())
+        self.assertFalse(switch.isEnabled())
+        labels.setCurrentIndex(labels.findData("labels"))
+        self.assertTrue(switch.isEnabled())
+        switch.click()
+        self.assertEqual(dialog.plugin_icons_choice, True)
+        labels.setCurrentIndex(labels.findData("adaptive"))
+        labels.setCurrentIndex(labels.findData("labels"))
+        self.assertTrue(switch.isChecked())
+
 if __name__ == "__main__":
     unittest.main()

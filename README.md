@@ -25,6 +25,14 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 [Open the full-size light screenshot](docs/screenshots/main-window-light.png) · [Open the full-size dark screenshot](docs/screenshots/main-window-dark.png)
 
+### The welcome screen
+
+Pick the theme and how buttons are labelled the first time MediaFlo opens: icons and labels, icons only (each button names itself in its tooltip), or adaptive, which drops the labels as the window narrows. Plugins follow the same setting, and both can be changed later in **Settings → General → Appearance**.
+
+[![MediaFlo's welcome screen with the disclaimer, an Appearance card with Theme and Button labels drop-downs above a preview of the buttons, and fields for TMDB and TheTVDB keys](docs/screenshots/welcome-light.png)](docs/screenshots/welcome-light.png)
+
+[Open the full-size light screenshot](docs/screenshots/welcome-light.png) · [Open the full-size dark screenshot](docs/screenshots/welcome-dark.png)
+
 [Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, and automation. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
 
 ## Plugins
@@ -67,7 +75,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Use plugins
 
-Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. Use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** to choose the order. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, Courier is uploading in the background, and its menu has its own Transfers entry.
+Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and a **More plugins** menu lists the rest. With **Show plugin buttons as icons only** on in **Settings → Plugins**, up to three plugins get their own icon buttons, and from four, the first three keep theirs beside a **More** menu. It is on by default when **Button labels** is **Adaptive**, always on with **Icons only**, and can be turned on with labels too. Drag a plugin's button sideways, onto **More**, or out of the **More** menu to change the order, or use the up and down arrows beside each plugin under **Settings → Plugins → Installed plugins**. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, Courier is uploading in the background, and its menu has its own Transfers entry.
 
 [![AniMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
@@ -173,7 +181,7 @@ python3 -m venv .venv
 ## Quick start
 
 1. **Choose a metadata provider.** On first launch, add a TMDB or TheTVDB key, or skip setup and use TVmaze for TV without a key. You can change providers in **Settings → Matching & metadata → Providers & API keys**. Online matches and artwork need internet access.
-2. **Add files or scan a folder.** Start with a few videos and their matching SRT files, then choose **Match selected** to review the results.
+2. **Add files or scan a folder.** Start with a few videos and their matching SRT files, then choose **Match selected** to review the results. Double-click a name in the list to fix it before matching.
 3. **Review the proposed edits.** Check the names, destination, artwork, tags, and subtitles. Leave the save location empty to keep files in their current folders.
 4. **Apply when ready.** Read the final preview, then confirm. Open **Undo** to search for a past change and review what can be restored.
 

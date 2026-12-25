@@ -4,8 +4,8 @@ draws the panel and reports what was picked."""
 
 from pathlib import Path
 
-from PySide6.QtCore import (Property, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QModelIndex, QObject, Qt, QTimer, QUrl,
-                            QVariantAnimation, Signal, Slot)
+from PySide6.QtCore import (Property, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QModelIndex, QObject, QSettings, Qt, QTimer,
+                            QUrl, QVariantAnimation, Signal, Slot)
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPalette
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -62,10 +62,15 @@ class Theme(QObject):
 
     colorsChanged = Signal()
     shapeChanged = Signal()
+    buttonLabelsChanged = Signal()
     DURATION = 260
+    # Below this window width, buttons in the adaptive label mode show just their icon.
+    COMPACT_WIDTH = 760
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        from . import appsettings
+        self._button_labels = appsettings.button_labels(QSettings())
         self.target = theme_colors()
         self.shown = dict(self.target)
         self.start = dict(self.target)
@@ -115,6 +120,22 @@ class Theme(QObject):
     @Property(float, notify=shapeChanged)
     def corner(self):
         return self.shown["corner"]
+
+    def set_button_labels(self, mode):
+        """Show buttons with an icon with their labels ("labels"), as just the icon ("icons"), or with their labels
+        only while there is room ("adaptive"), in every panel and plugin window at once."""
+        from .appsettings import BUTTON_LABELS
+        if mode in BUTTON_LABELS and mode != self._button_labels:
+            self._button_labels = mode
+            self.buttonLabelsChanged.emit()
+
+    @Property(str, notify=buttonLabelsChanged)
+    def buttonLabels(self):
+        return self._button_labels
+
+    @Property(int, constant=True)
+    def compactWidth(self):
+        return self.COMPACT_WIDTH
 
     window = _color("window", colorsChanged)
     text = _color("text", colorsChanged)

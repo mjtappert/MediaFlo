@@ -10,10 +10,10 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
 from . import appsettings, library
-from .batch_rename import rename_entry
+from .batch_rename import rename_entry, rename_plan
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text
-from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, path_key, plan_apply, sidecar_kind
+from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, name_ending, path_key, plan_apply, safe_component, sidecar_kind
 from .dialogs import BatchRenameDialog, HealthCheckDialog, UndoDialog, ApplyPreviewDialog
 from .health import default_fix, duplicates, file_issues
 from .audio_tracks import audio_tracks
@@ -365,8 +365,50 @@ class Applying:
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        plan = list(dialog.plan)
+        self.rename_files(list(dialog.plan))
 
+    def rename_in_list(self, row, text):
+        """A name double-clicked in the file list was changed to `text`. A file not matched yet is renamed now, with
+        its subtitles when they are renamed with videos, and its search is read again from the new name; a matched
+        file gets `text` as the name it will have when applied. The file's ending, such as .mkv, is kept."""
+        if not 0 <= row < len(self.items):
+            return
+        item = self.items[row]
+        if self.jobs.locked(item):
+            self.toast(tr("{v0} is being written. Rename it once that is done.").format(v0=item.path.name), "warning")
+            return
+        self.save_current()
+        options = self.subtitle_options()
+        ending = name_ending(item, options)
+        text = text.strip()
+        stem = text[:-len(ending)] if ending and text.casefold().endswith(ending.casefold()) else text
+        if not stem.strip():
+            return
+        if item.matched:
+            name = stem + ending
+            if name == item.filename:
+                return
+            if stem != safe_component(stem):
+                self.toast(tr("A filename can't have unsupported characters, or start or end with a space or dot."), "bad", 10_000)
+                return
+            item.filename = name
+            if item is self.current:
+                self.filename.setText(name)
+            self.refresh()
+            if item is self.current:
+                self.refresh_subtitles()
+            return
+        if text == item.path.name or stem + ending == item.path.name:
+            return
+        try:
+            plan = rename_plan([item], stem, 1, self.subtitles.isChecked(), options, self.items)
+        except (OSError, ValueError) as error:
+            self.toast(str(error), "bad", 10_000)
+            return
+        self.rename_files(plan)
+
+    def rename_files(self, plan):
+        """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo."""
         def rename_all(control):
             done = []
             for index, entry in enumerate(plan):

@@ -10,6 +10,18 @@ Item {
     property var s: shell.state
     readonly property var toolbar: s.toolbar || []
     readonly property var filters: s.filters || []
+    // In the adaptive label mode, the toolbar's buttons keep their labels while they all fit on one line with them.
+    readonly property real labelledToolbarWidth: {
+        var total = 0, shown = 0
+        for (var i = 0; i < toolbarButtons.count; ++i) {
+            var button = toolbarButtons.itemAt(i)
+            if (button && button.modelData.visible) {
+                total += button.labelledWidth
+                shown += 1
+            }
+        }
+        return total + Math.max(0, shown - 1) * toolbarRow.spacing
+    }
 
     function press(button, key) {
         var p = button.mapToItem(null, 0, 0)
@@ -38,10 +50,12 @@ Item {
             Layout.fillWidth: true
             spacing: 8
             Repeater {
+                id: toolbarButtons
                 model: pane.toolbar
                 DialogButton {
                     required property var modelData
                     objectName: "toolbar_" + modelData.key
+                    roomy: pane.labelledToolbarWidth <= toolbarRow.width
                     text: modelData.text
                     iconName: modelData.icon || ""
                     tip: modelData.tip || ""

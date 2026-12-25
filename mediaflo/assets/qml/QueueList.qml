@@ -69,6 +69,7 @@ FocusScope {
             Text {
                 id: proposed
                 objectName: "proposedName"
+                visible: !editor.visible
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                 width: Math.max(0, parent.width - (bolt.visible ? bolt.width + 6 : 0) - (pluginBadge.visible ? pluginBadge.width + 6 : 0))
                 text: names.entry.name
@@ -78,13 +79,58 @@ FocusScope {
                 font.weight: names.entry.nameBold ? Font.Bold : Font.DemiBold
                 elide: Text.ElideMiddle
             }
+            // A double-clicked name is changed here: Enter or clicking away keeps the new name, Escape leaves it.
+            TextField {
+                id: editor
+                objectName: "nameEditor"
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+                visible: names.entry.editing && names.visible
+                height: 28
+                leftPadding: 6
+                rightPadding: 6
+                topPadding: 0
+                bottomPadding: 0
+                color: theme.text
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentText
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                Accessible.name: queue.renameName
+                background: Rectangle {
+                    radius: 6 * theme.corner
+                    color: theme.window
+                    border.color: theme.accent
+                }
+                function finish(keep) {
+                    if (!names.entry.editing)
+                        return
+                    names.entry.editing = false
+                    if (keep && text.trim() !== "" && text !== names.entry.name)
+                        queue.rename(names.entry.index, text)
+                    list.forceActiveFocus()
+                }
+                onVisibleChanged: if (visible) {
+                    text = names.entry.name
+                    forceActiveFocus()
+                    // The name is selected up to its extension, so typing replaces just the name.
+                    var dot = text.lastIndexOf(".")
+                    select(0, dot > 0 ? dot : text.length)
+                }
+                onActiveFocusChanged: if (!activeFocus) finish(true)
+                Keys.onReturnPressed: event => { event.accepted = true; finish(true) }
+                Keys.onEnterPressed: event => { event.accepted = true; finish(true) }
+                Keys.onEscapePressed: event => { event.accepted = true; finish(false) }
+                // Up and Down stay in the field rather than moving through the list.
+                Keys.onUpPressed: event => event.accepted = true
+                Keys.onDownPressed: event => event.accepted = true
+            }
             // The plugin that made the file, such as an encoder, in the plugin's own colour.
             Rectangle {
                 id: pluginBadge
                 objectName: "pluginBadge"
                 readonly property color tone: names.entry.pluginBadgeColor !== "" ? names.entry.pluginBadgeColor : theme.accent
                 anchors { right: bolt.visible ? bolt.left : parent.right; rightMargin: bolt.visible ? 6 : 0; verticalCenter: parent.verticalCenter }
-                visible: names.entry.pluginBadge !== ""
+                visible: names.entry.pluginBadge !== "" && !editor.visible
                 width: badgeText.implicitWidth + 14
                 height: 18
                 radius: theme.corner > 0 ? height / 2 : 2
@@ -107,7 +153,7 @@ FocusScope {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 width: 20
                 height: 20
-                visible: names.entry.fastStartLevel !== ""
+                visible: names.entry.fastStartLevel !== "" && !editor.visible
                 source: fastStartIcons[names.entry.fastStartLevel] || ""
             }
         }
@@ -330,6 +376,9 @@ FocusScope {
                 required property bool shown
                 required property bool selected
                 required property bool current
+                // Whether the name is being changed in the list.
+                property bool editing: false
+                ListView.onReused: editing = false
 
                 width: list.width
                 height: shown ? root.rowHeight : 0
@@ -373,6 +422,7 @@ FocusScope {
                     spacing: 5
 
                     FileNames {
+                        id: compactNames
                         width: parent.width
                         entry: row
                         CellTip { rowIndex: row.index; words: row.nameTip }
@@ -460,6 +510,8 @@ FocusScope {
                 MouseArea {
                     id: hover
                     anchors.fill: parent
+                    // While a name is being changed, clicks go to the field.
+                    enabled: !row.editing
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     // Dragging a row moves it rather than scrolling the list; the wheel and scroll bar scroll.
                     preventStealing: true
@@ -514,6 +566,25 @@ FocusScope {
                         root.dropRow = -1
                     }
                     onCanceled: { root.dragRow = -1; root.dropRow = -1 }
+                    // Double-clicking a file's name changes it.
+                    onDoubleClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton || mouse.modifiers !== Qt.NoModifier)
+                            return
+                        if (root.compact) {
+                            if (compactNames.contains(mapToItem(compactNames, mouse.x, mouse.y)))
+                                row.editing = true
+                            return
+                        }
+                        var x = mapToItem(row, mouse.x, 0).x, left = 0
+                        for (var i = 0; i < root.columns.length; ++i) {
+                            if (x < left + root.columnWidths[i]) {
+                                if (root.columns[i].key === "name")
+                                    row.editing = true
+                                return
+                            }
+                            left += root.columnWidths[i]
+                        }
+                    }
                 }
             }
 
@@ -554,6 +625,8 @@ FocusScope {
             onLinkClicked: queue.openPlugins()
             DialogButton {
                 objectName: "queueAddFiles"
+                // In the adaptive mode, the empty list's buttons show just their icons at any width.
+                roomy: false
                 text: queue.addFilesText
                 iconName: "add"
                 tip: queue.addFilesTip
@@ -561,6 +634,7 @@ FocusScope {
             }
             DialogButton {
                 objectName: "queueScanFolder"
+                roomy: false
                 text: queue.scanFolderText
                 iconName: "folder"
                 tip: queue.scanFolderTip

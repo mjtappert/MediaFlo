@@ -383,6 +383,48 @@ class QueueLayoutTests(unittest.TestCase):
                     root.findChild(QQuickItem, "queueScanFolder").clicked.emit()
                 add_files.assert_called_once()
                 add_folder.assert_called_once()
+                from mediaflo.quick import Theme
+                self.addCleanup(Theme.shared().set_button_labels, Theme.shared().buttonLabels)
+                window.resize(1400, 900)
+                buttons = [root.findChild(QQuickItem, name) for name in ("queueAddFiles", "queueScanFolder")]
+                Theme.shared().set_button_labels("adaptive")
+                self.assertTrue(all(button.property("labelHidden") for button in buttons))
+                Theme.shared().set_button_labels("labels")
+                self.assertFalse(any(button.property("labelHidden") for button in buttons))
+            finally:
+                window.close()
+
+    def test_more_menu_submenus_recover_after_the_menu_is_disabled_for_a_moment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.ui.QSettings", return_value=settings):
+                window = MainWindow()
+            try:
+                window.show()
+                QTest.qWait(50)
+                menu = window.more_button.menu()
+                # Opened while the window is busy, such as reading files just added.
+                window.set_busy(True)
+                menu.popup(window.quick_window.mapToGlobal(window.quick_window.contentItem().position().toPoint()))
+                QTest.qWait(100)
+                window.set_busy(False)
+                QTest.qWait(100)
+                wanted = {entry["text"]: entry["enabled"] for entry in menu.entries() if entry["kind"] != "separator"}
+
+                def shown(item=None):
+                    found = {}
+                    root = window.quick_window.contentItem()
+                    for child in (item if item is not None else root.parentItem() or root).childItems():
+                        if "MenuItem" in child.metaObject().className() and child.property("text") in wanted:
+                            found[child.property("text")] = child.isEnabled()
+                        found.update(shown(child))
+                    return found
+
+                submenus = shown()
+                self.assertLessEqual({"Labels", "Episode order", "Clean up subtitles"}, set(submenus))
+                self.assertEqual(submenus, {text: wanted[text] for text in submenus})
+                self.assertTrue(submenus["Labels"])
+                menu.hide()
             finally:
                 window.close()
 
@@ -2722,6 +2764,125 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(upload)
         self.assertTrue(error)
 
+    def test_icon_only_buttons_keep_three_plugin_buttons_before_the_more_menu(self):
+        window = self.window
+        names = ["Alpha", "Beta", "Gamma", "Delta"]
+        for name in names:
+            folder = self.folder / name.lower()
+            folder.mkdir()
+            (folder / "Main.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (folder / "plugin.json").write_text(
+                f'{{"api": 1, "id": "{name.lower()}", "name": "{name}", "entry": "Main.qml", "icon": "settings"}}',
+                encoding="utf-8")
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.settings.setValue("plugins/order", ",".join(name.lower() for name in names))
+        window.load_configured_plugin()
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "More plugins ▾"])
+        from mediaflo.quick import Theme
+        self.addCleanup(Theme.shared().set_button_labels, Theme.shared().buttonLabels)
+        Theme.shared().set_button_labels("icons")
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        # Turning plugin icons off doesn't apply with icons only.
+        from mediaflo import appsettings
+        window.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, False)
+        self.assertEqual(len(window.plugin_buttons()), 4)
+        # Adaptive shows plugins as icons by default, unless turned off.
+        Theme.shared().set_button_labels("adaptive")
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "More plugins ▾"])
+        window.settings.remove(appsettings.PLUGIN_ICONS_SETTING)
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        # With labels, plugin buttons can be icons too, and then show only their icons in the header.
+        Theme.shared().set_button_labels("labels")
+        self.assertEqual(len(window.plugin_buttons()), 2)
+        window.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, True)
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        window.shell.bridge.sync()
+        QTest.qWait(20)
+        button = scene_item(window, "pluginButton")
+        self.assertTrue(button.property("labelHidden"))
+        self.assertEqual(button.property("name"), "Alpha")
+        self.assertFalse(scene_item(window, "settingsButton").property("labelHidden"))
+        window.open_plugin_button("*more", window.quick_window.position())
+        self.assertEqual([entry["text"] for entry in window.plugin_menu.entries()], ["Delta"])
+        window.plugin_menu.hide()
+        # Three plugins all fit as icons, without a menu.
+        window.settings.setValue("plugins/order", "alpha,beta,gamma")
+        (self.folder / "delta" / "plugin.json").unlink()
+        window.load_configured_plugin()
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma"])
+
+    def test_plugins_are_reordered_by_dragging_their_buttons_and_more_menu_entries(self):
+        window = self.window
+        names = ["Alpha", "Beta", "Gamma", "Delta", "Echo"]
+        for name in names:
+            folder = self.folder / name.lower()
+            folder.mkdir()
+            (folder / "Main.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (folder / "plugin.json").write_text(
+                f'{{"api": 1, "id": "{name.lower()}", "name": "{name}", "entry": "Main.qml", "icon": "settings"}}',
+                encoding="utf-8")
+        from mediaflo import appsettings
+        window.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, True)
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.settings.setValue("plugins/order", ",".join(name.lower() for name in names))
+        window.load_configured_plugin()
+        window.resize(1400, 800)
+
+        def order():
+            return [plugin.identifier for plugin in window.plugins]
+
+        def drag(start, end):
+            QTest.mousePress(window.quick_window, Qt.MouseButton.LeftButton, pos=start)
+            for step in range(1, 9):
+                QTest.mouseMove(window.quick_window, start + (end - start) * step / 8)
+                QTest.qWait(10)
+            QTest.mouseRelease(window.quick_window, Qt.MouseButton.LeftButton, pos=end)
+            QTest.qWait(50)
+            window.shell.bridge.sync()
+            QTest.qWait(30)
+
+        window.move_plugin("echo", 0)
+        self.assertEqual(order(), ["echo", "alpha", "beta", "gamma", "delta"])
+        self.assertEqual(window.settings.value("plugins/order"), "echo,alpha,beta,gamma,delta")
+        window.shell.bridge.sync()
+        QTest.qWait(30)
+        # Past the next button.
+        first, second = scene_item(window, "pluginButton"), scene_item(window, "pluginButton1")
+        drag(scene_point(first), scene_point(second, second.width() - 4))
+        self.assertEqual(order(), ["alpha", "echo", "beta", "gamma", "delta"])
+        # Onto More, into its menu.
+        drag(scene_point(scene_item(window, "pluginButton")), scene_point(scene_item(window, "pluginButton3")))
+        self.assertEqual(order(), ["echo", "beta", "gamma", "alpha", "delta"])
+        # Out of the More menu, in front of the first button; the third button's plugin goes into the menu.
+        more = scene_item(window, "pluginButton3")
+        QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, scene_point(more))
+        QTest.qWait(100)
+        self.assertTrue(window.plugin_menu.isVisible())
+        self.assertEqual([entry["dragKey"] for entry in window.plugin_menu.entries()], ["alpha", "delta"])
+        entry = next(item for item in self.menu_items(window) if item.property("dragKey") == "delta")
+        drag(scene_point(entry), scene_point(scene_item(window, "pluginButton"), 4))
+        self.assertEqual(order(), ["delta", "echo", "beta", "gamma", "alpha"])
+        self.assertEqual([entry["dragKey"] for entry in window.plugin_menu.entries()], ["gamma", "alpha"])
+        # Within the menu, below the next entry.
+        QTest.qWait(100)
+        items = sorted((item for item in self.menu_items(window) if item.property("dragKey")),
+                       key=lambda item: item.mapToScene(QPointF(0, 0)).y())
+        drag(scene_point(items[0]), scene_point(items[1], None, items[1].height() - 3))
+        self.assertEqual(order(), ["delta", "echo", "beta", "alpha", "gamma"])
+        window.plugin_menu.hide()
+
+    def menu_items(self, window):
+        """The items of the open menus, which sit in the window's overlay rather than under Main.qml's root."""
+        items, found = [window.quick_window.contentItem()], []
+        while items:
+            item = items.pop()
+            if item.property("dragKey") is not None and item.isVisible():
+                found.append(item)
+            items.extend(item.childItems())
+        return found
+
     def test_plugin_buttons_follow_the_chosen_order_and_gather_extra_plugins_in_a_menu(self):
         window = self.window
         for identifier, name in (("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma")):
@@ -3838,6 +3999,73 @@ class BatchWorkflowTests(unittest.TestCase):
         # The Status column still followed the queue from file to file.
         self.assertTrue(any("Written" in row and "Queued" in row for row in states))
         self.assertEqual(self.window.table.item(0, 3).text(), "✓ 1 linked")
+
+    def find_queue_item(self, name):
+        items = [self.window.queue_view.root]
+        while items:
+            item = items.pop()
+            if item.isVisible() and item.objectName() == name:
+                return item
+            items.extend(item.childItems())
+        return None
+
+    def test_double_clicking_an_unmatched_name_renames_the_file_and_its_subtitle(self):
+        path = self.folder / "FLINTSTONES812.mp4"
+        path.write_bytes(b"video")
+        (self.folder / "FLINTSTONES812.en.srt").write_bytes(b"subtitle")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        self.window.resize(1400, 680)
+        QTest.qWait(80)
+        batches = len(self.window.history.batches())
+        proposed = self.find_queue_item("proposedName")
+        point = proposed.mapToScene(QPointF(10, proposed.height() / 2)).toPoint()
+        QTest.mouseDClick(self.window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+        QTest.qWait(50)
+        editor = self.find_queue_item("nameEditor")
+        self.assertIsNotNone(editor)
+        self.assertEqual(editor.property("text"), "FLINTSTONES812.mp4")
+        # The name is selected without its extension, so typing keeps .mp4.
+        self.assertEqual(editor.property("selectedText"), "FLINTSTONES812")
+        editor.setProperty("text", "The Flintstones - S02E01.mp4")
+        QTest.keyClick(self.window.quick_window, Qt.Key.Key_Return)
+        self.wait_for_worker()
+        item = self.window.items[0]
+        self.assertEqual(item.path.name, "The Flintstones - S02E01.mp4")
+        self.assertEqual((item.kind, item.query, item.season, item.episode), ("tv", "The Flintstones", 2, 1))
+        self.assertEqual((self.folder / "The Flintstones - S02E01.en.srt").read_bytes(), b"subtitle")
+        self.assertEqual(len(self.window.history.batches()), batches + 1)
+        self.assertIsNone(self.find_queue_item("nameEditor"))
+
+    def test_renaming_a_matched_file_in_the_list_changes_only_its_new_name(self):
+        path = self.folder / "Heat.mkv"
+        path.write_bytes(b"video")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        item = self.window.items[0]
+        self.window.table.selectRow(0)
+        item.matched, item.match_signature = True, (item.kind, item.query, item.season, item.episode)
+        item.filename = "Heat (1995).mkv"
+        self.window.load_current()
+        self.window.queue_view.bridge.rename(0, "Heat (1995) - Director's Cut")
+        self.assertEqual(item.filename, "Heat (1995) - Director's Cut.mkv")
+        self.assertEqual(self.window.filename.text(), "Heat (1995) - Director's Cut.mkv")
+        self.assertTrue(path.exists())
+        with patch.object(self.window, "toast") as toast:
+            self.window.queue_view.bridge.rename(0, "Heat/1995.mkv")
+        self.assertEqual(item.filename, "Heat (1995) - Director's Cut.mkv")
+        self.assertEqual(toast.call_args.args[1], "bad")
+
+    def test_an_unchanged_name_typed_in_the_list_renames_nothing(self):
+        path = self.folder / "Heat.mkv"
+        path.write_bytes(b"video")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        with patch.object(self.window, "rename_files") as rename:
+            self.window.queue_view.bridge.rename(0, "Heat")
+            self.window.queue_view.bridge.rename(0, " Heat.mkv ")
+            self.window.queue_view.bridge.rename(0, "  ")
+        rename.assert_not_called()
 
     def test_a_search_typed_by_hand_survives_a_batch_rename(self):
         paths = [self.folder / name for name in ("FLINTSTONES812.mp4", "FLINTSTONES813.mp4")]

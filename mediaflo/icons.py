@@ -31,6 +31,9 @@ DRAWINGS = {
     "camera": '<rect x="2" y="4.75" width="12" height="8.5" rx="1.5"/><path d="M5.5 4.75l1-1.75h3l1 1.75"/>'
               '<circle cx="8" cy="9" r="2.25"/>',
     "check": '<path d="M3 8.5l3 3 7-7"/>',
+    # A trash can with lines down it, for emptying a whole list rather than removing some of it.
+    "clear": '<path d="M1.5 4.5h9M4.75 4.5V3h2.5v1.5"/><path d="M2.6 4.5l.6 8.6a1 1 0 0 0 1 .9h3.6a1 1 0 0 0 1-.9l.6-8.6"/>'
+             '<path d="M12.75 6.5h2.5M11.75 9.25h2.5M10.75 12h2.5"/>',
     "collapse": '<path d="M2.5 6H6V2.5M10 2.5V6h3.5M13.5 10H10v3.5M6 13.5V10H2.5"/>',
     "down": '<path d="M8 3v10M4 9l4 4 4-4"/>',
     "edit": '<path d="M10.5 2.75l2.75 2.75-7.25 7.25-3.25.5.5-3.25z"/><path d="M9 4.25l2.75 2.75"/>',
@@ -60,6 +63,8 @@ DRAWINGS = {
     "trash": '<path d="M3 4.5h10M6.5 4.5V3h3v1.5"/><path d="M4.25 4.5l.65 8.6a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9l.65-8.6"/>',
     "tv": '<rect x="2" y="4.75" width="12" height="8.5" rx="1.25"/><path d="M5.75 2l2.25 2.5L10.25 2"/>',
     "undo": '<path d="M5.5 2.75L2.75 5.5l2.75 2.75"/><path d="M2.75 5.5h6.5a3.75 3.75 0 0 1 0 7.5H6.5"/>',
+    "unlink": '<g transform="rotate(-45 8 8)"><path d="M6.25 5.5H4a2.5 2.5 0 0 0 0 5h2.25M9.75 5.5H12a2.5 2.5 0 0 1 0 5H9.75"/>'
+              '<path d="M8 2.5v1.5M8 12v1.5"/></g>',
     "up": '<path d="M8 13V3M4 7l4-4 4 4"/>',
     "video": '<rect x="1.75" y="3" width="12.5" height="10" rx="1.5"/><path d="M6.5 5.5v5L10.5 8z"/>',
     "wand": '<path d="M2.75 13.25l7.5-7.5"/><path d="M11.75 2v3M10.25 3.5h3M13.5 7.25v2M12.5 8.25h2M6 2.5v2M5 3.5h2"/>',

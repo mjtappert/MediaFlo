@@ -80,7 +80,8 @@ class QueueRows(QAbstractListModel):
             "name": name.text() if name is not None else "",
             "detail": str(name.data(DETAIL_ROLE) or "") if name is not None else "",
             "nameBold": bool(name is not None and name.font().bold()),
-            "nameTip": "\n".join(filter(None, (name.text(), name.toolTip()))) if name is not None else "",
+            "nameTip": "\n".join(filter(None, (name.text(), name.toolTip(), "\n" + tr("Double-click to change the name."))))
+                       if name is not None else "",
             "fastStartLevel": str(name.data(BADGE_ROLE) or "") if name is not None else "",
             "pluginBadge": plugin_badge[0],
             "pluginBadgeColor": plugin_badge[1],
@@ -136,6 +137,8 @@ class QueueBridge(QObject):
     scanFolderRequested = Signal()
     pluginsRequested = Signal()
     pluginHintChanged = Signal()
+    # A name was changed in the list: (row, the new name).
+    renameRequested = Signal(int, str)
 
     def __init__(self, table, panel_getter, parent=None):
         super().__init__(parent)
@@ -253,6 +256,17 @@ class QueueBridge(QObject):
     def cellClicked(self, row, column):
         if 0 <= row < self.table.rowCount():
             self.table.cellClicked.emit(row, column)
+
+    @Slot(int, str)
+    def rename(self, row, name):
+        """A name double-clicked in the list was changed: an unmatched file is renamed, a matched one gets the new
+        name when it is applied."""
+        if 0 <= row < self.table.rowCount():
+            self.renameRequested.emit(row, name)
+
+    @Property(str, constant=True)
+    def renameName(self):
+        return tr("New name")
 
     @Slot(int, int, int)
     def contextMenu(self, row, x, y):

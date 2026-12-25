@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
+    QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
 
 from .i18n import current_language, plural, tr
@@ -1148,9 +1148,26 @@ def source_logo_files(source):
             "name": name, "tip": tr("Open on {v0}").format(v0=name)}
 
 
+def theme_choices():
+    return [(tr(label), mode) for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark"))]
+
+
+def button_label_choices():
+    """The Button labels choices in Settings and the welcome window, in appsettings.BUTTON_LABELS order."""
+    return [(tr("Icons and labels"), "labels"), (tr("Icons only"), "icons"), (tr("Adaptive"), "adaptive")]
+
+
+def save_button_labels(settings, mode):
+    """Keep how buttons show their labels and show it now, in MediaFlo and its plugins."""
+    from .quick import Theme
+    if mode in appsettings.BUTTON_LABELS:
+        settings.setValue(appsettings.BUTTON_LABELS_SETTING, mode)
+        Theme.shared().set_button_labels(mode)
+
+
 class WelcomeDialog(QuickDialog):
-    """First-run welcome: the disclaimer and optional TMDB and TheTVDB keys in one window. `keys` holds what is typed
-    for each source."""
+    """First-run welcome: the disclaimer, the theme and button labels, and optional TMDB and TheTVDB keys in one
+    window. `keys` holds what is typed for each source; the theme and button labels take effect as they are picked."""
 
     def __init__(self, settings, parent=None):
         super().__init__(tr("Welcome to MediaFlo"), parent, size=(600, 760), minimum=(580, 480))
@@ -1162,8 +1179,17 @@ class WelcomeDialog(QuickDialog):
                   {"source": "tvdb", "text": self.keys["tvdb"], "placeholder": tr("Enter your TheTVDB API key"), "name": tr("TheTVDB API key"),
                    **source_logo_files("tvdb")}]
         credits = [{"text": text, **source_logo_files(source)} for source, text in source_credit_lines()]
+        appearance = {"theme": settings.value("appearance", "system", type=str), "buttonLabels": appsettings.button_labels(settings),
+                      "themes": [{"label": label, "value": mode} for label, mode in theme_choices()],
+                      "labels": [{"label": label, "value": mode} for label, mode in button_label_choices()],
+                      "preview": [{"text": tr("Add files"), "icon": "add"}, {"text": tr("Scan folder"), "icon": "folder"},
+                                  {"text": tr("Undo"), "icon": "undo"}, {"text": tr("Settings"), "icon": "settings"}]}
         words = {"title": tr("Welcome to MediaFlo"), "logo": (Path(__file__).with_name("assets") / "mediaflo.svg").as_uri(),
                  "logoName": tr("MediaFlo logo"), "before": tr("Before you start"), "disclaimer": disclaimer_text(),
+                 "appearance": tr("Appearance"),
+                 "appearanceHint": tr("Choose how MediaFlo looks. You can change this later in Settings → General."),
+                 "theme": tr("Theme"), "buttonLabels": tr("Button labels"),
+                 "labelsHint": tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."),
                  "keys": tr("Metadata keys"),
                  "keysHint": tr("Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Matching & metadata."),
                  "sources": tr("Metadata sources"),
@@ -1171,11 +1197,20 @@ class WelcomeDialog(QuickDialog):
                  "sourcesNote": tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
                                    "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."),
                  "start": tr("Get started")}
-        self.show_qml("Welcome", words, keyFields=fields, credits=credits)
+        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance)
 
     @Slot(str, str)
     def set_key(self, source, text):
         self.keys[source] = text
+
+    @Slot(str)
+    def set_theme(self, mode):
+        from .theme import ThemeController
+        ThemeController.shared(QApplication.instance(), self.settings).set_mode(mode)
+
+    @Slot(str)
+    def set_button_labels(self, mode):
+        save_button_labels(self.settings, mode)
 
     def accept(self):
         """Save any keys that were entered. Empty fields leave a saved key alone."""
@@ -1420,9 +1455,13 @@ class SettingsDialog(QDialog):
 
         # General
         theme = SettingsCard(tr("Appearance"))
-        self.appearance = Choice((tr(label), mode) for label, mode in (("Follow system", "system"), ("Light", "light"), ("Dark", "dark")))
+        self.appearance = Choice(theme_choices())
         self.appearance.setCurrentIndex(self.appearance.findData(appearance))
         theme.add_row(tr("Theme"), self.appearance, note=tr("Preview immediately. Save to keep the theme, or Cancel to restore it."))
+        self.button_labels = Choice(button_label_choices())
+        self.button_labels.setCurrentIndex(max(0, self.button_labels.findData(appsettings.button_labels(settings))))
+        theme.add_row(tr("Button labels"), self.button_labels,
+                      note=tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."))
         self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")))
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, note=tr("Takes effect the next time MediaFlo opens."))
@@ -1472,6 +1511,17 @@ class SettingsDialog(QDialog):
             settings.value("plugins/activity_indicator", "ring", type=str))))
         plugins.add_row(tr("Busy indicator"), self.plugin_indicator,
                         note=tr("How the plugin button shows that a plugin is working."))
+        # Follows the Button labels choice above until it is set here; with Icons only, plugin buttons are icons anyway.
+        self.plugin_icons = Switch(tr("Show plugin buttons as icons only"),
+                                   appsettings.plugin_icon_buttons(settings, self.button_labels.currentData()))
+        self.plugin_icons_choice = (settings.value(appsettings.PLUGIN_ICONS_SETTING, False, type=bool)
+                                    if settings.contains(appsettings.PLUGIN_ICONS_SETTING) else None)
+        self.plugin_icons.clicked.connect(self.choose_plugin_icons)
+        self.button_labels.currentIndexChanged.connect(lambda _: self.follow_plugin_icons())
+        self.follow_plugin_icons()
+        plugins.add_row("", self.plugin_icons,
+                        note=tr("Fits three plugins at the top of the window before More, each named in its tooltip. "
+                                "On by default with Adaptive button labels, and always with Icons only."))
         self.plugin_suggest = Switch(tr("Suggest plugins while none are installed"),
                                      settings.value("plugins/suggest", True, type=bool))
         plugins.add_row("", self.plugin_suggest,
@@ -2310,7 +2360,8 @@ class SettingsDialog(QDialog):
         text = tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates.")
         if len(self.plugin_order) > 1:
             text += " " + tr("The arrows set the order of the plugin buttons at the top right of the main window. "
-                             "From three plugins, the first keeps its button and the rest share a More plugins menu.")
+                             "From three plugins, the first keeps its button and the rest share a More plugins menu; "
+                             "with plugin buttons as icons, the first three keep theirs from four plugins.")
         self.plugins_card.description = text
 
     def move_plugin(self, identifier, step):
@@ -2484,6 +2535,17 @@ class SettingsDialog(QDialog):
                                                      self.plugin_update_folder.text().strip() or str(Path.home() / "Downloads"))
         if directory:
             self.plugin_update_folder.setText(directory)
+
+    def choose_plugin_icons(self, checked):
+        self.plugin_icons_choice = checked
+
+    def follow_plugin_icons(self):
+        """The plugin icon switch shows what the Button labels choice gives until it is set: icons with Adaptive, and
+        always with Icons only."""
+        mode = self.button_labels.currentData()
+        self.plugin_icons.setEnabled(mode != "icons")
+        self.plugin_icons.setChecked(mode == "icons" or (self.plugin_icons_choice if self.plugin_icons_choice is not None
+                                                         else mode == "adaptive"))
 
     def browse_plugin_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose plugin folder"), self.plugin_folder.text().strip())
