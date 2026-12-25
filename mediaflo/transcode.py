@@ -631,6 +631,8 @@ class Encoding:
     audio_language_mode: str = "missing"
     subtitle_language: str = ""
     subtitle_language_mode: str = "missing"
+    # Best effort: keep only subtitles in the languages of the audio kept.
+    subtitle_match_audio: bool = False
     crop: str = "none"
     crop_top: int = 0
     crop_bottom: int = 0
@@ -659,6 +661,8 @@ class Encoding:
     audio_drc: str = "off"
     profile: str = "auto"
     advanced_options: str = ""
+    # A plugin's own options, kept with its presets and defaults as plain JSON values. MediaFlo doesn't read them.
+    plugin_options: dict = field(default_factory=dict)
 
     @classmethod
     def from_options(cls, options):
@@ -700,6 +704,8 @@ class Encoding:
         if not isinstance(self.subtitle_language, str) or not valid_language(self.subtitle_language) or \
                 self.subtitle_language_mode not in ("missing", "all"):
             raise ValueError(tr("Choose a valid subtitle language."))
+        if type(self.subtitle_match_audio) is not bool:
+            raise ValueError(tr("Invalid encoding options."))
         validate_audio_options(self.audio, self.audio_channels, self.audio_bitrate)
         self._validate_picture()
         if (not isinstance(self.audio_passthrough, list) or not set(self.audio_passthrough) <= set(PASSTHROUGH_CODECS)
@@ -708,6 +714,12 @@ class Encoding:
                 or type(self.audio_gain) is not int or not -20 <= self.audio_gain <= 20
                 or self.audio_drc not in ("off", *DRC_FILTERS)):
             raise ValueError(tr("Choose valid audio passthrough, gain, and dynamic range options."))
+        # Settings can give back an empty map as None or "".
+        options = {} if self.plugin_options in (None, "") else self.plugin_options
+        plain = plain_details(options) if isinstance(options, dict) else None
+        if plain is None or len(json.dumps(plain)) > 4096:
+            raise ValueError(tr("Invalid plugin options."))
+        object.__setattr__(self, "plugin_options", plain)
 
     def _validate_picture(self):
         crops = (self.crop_top, self.crop_bottom, self.crop_left, self.crop_right)
@@ -864,6 +876,19 @@ def matching_subtitles(row, mode):
             or (mode == "forced" and track.get("disposition", {}).get("forced"))]
 
 
+def subtitles_matching_audio(row, encoding, tracks):
+    """Best effort: the `tracks` in the languages of the audio `encoding` keeps from `row`. Subtitles without a
+    language stay, and so do all of them when no kept audio track has a language or the audio can't be worked out."""
+    try:
+        audio = [track for track, *_ in audio_plan(row, encoding)]
+    except (KeyError, TypeError, ValueError):
+        return list(tracks)
+    languages = {bibliographic(language_code(track)) for track in audio} - {""}
+    if not languages:
+        return list(tracks)
+    return [track for track in tracks if bibliographic(language_code(track)) in languages | {""}]
+
+
 def subtitle_plan(row, encoding):
     """Return explicit subtitle mappings, or None for the API 1 legacy all-MKV mapping."""
     selection = row.get("selectedSubtitles")
@@ -871,6 +896,8 @@ def subtitle_plan(row, encoding):
         return None if encoding.subtitles else []
     plan = []
     tracks = matching_subtitles(row, encoding.subtitle_mode) if selection is None else row.get("subtitleTracks", ())
+    if selection is None and encoding.subtitle_match_audio:
+        tracks = subtitles_matching_audio(row, encoding, tracks)
     for track in tracks:
         index = str(track["index"])
         if selection is not None and index not in selection:
@@ -1310,7 +1337,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
-                       canOpenPlugins=True, sidecars=True)
+                       canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True)
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -1647,11 +1674,20 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         """Send files or folders on this computer, given as file URLs or absolute paths, to the plugin `identifier`,
         which must list "receives" in its manifest. Its window opens hidden if it is closed. `details` is a small map
         of plain values the receiver gets with them, such as which video they belong to. False when the plugin doesn't
-        take files, nothing given is on this computer, or `details` is not plain values of at most 64 KB."""
+        take files, nothing given is on this computer, or `details` is not plain values of at most 64 KB. With no
+        files at all, the details alone are sent, such as to say the work it was sent failed."""
         paths = self.localPaths(items)
         details = plain_details(details)
+        if not paths and (items or not details):
+            return False
         send = getattr(self.owner, "send_plugin_files", None)
-        return bool(paths) and details is not None and callable(send) and send(self.plugin, identifier, paths, details)
+        return details is not None and callable(send) and send(self.plugin, identifier, paths, details)
+
+    @Slot(str, result=bool)
+    def hasPlugin(self, identifier):
+        """Whether the other plugin `identifier` is installed and on, such as to offer handing work to it."""
+        installed = getattr(self.owner, "has_plugin", None)
+        return identifier != self.plugin.identifier and callable(installed) and bool(installed(identifier))
 
     @Slot(str, result=bool)
     def openPlugin(self, identifier):
@@ -2762,6 +2798,21 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                 for index, row in enumerate(self.state["inputs"])]
         if self._set_inputs(rows):
             self.set_state(status=tr("Outputs will use the source names."), statusLevel="ready")
+
+    @Slot(int, "QVariantMap", result="QVariantList")
+    def subtitlesMatchingAudio(self, index, options):
+        """The indexes of the queued file `index`'s subtitle tracks in the languages of the audio `options` keep, as
+        the subtitle_match_audio option chooses them: best effort, so tracks without a language stay, and every
+        track does when the audio's languages aren't known."""
+        rows = self.state["inputs"]
+        if not 0 <= index < len(rows):
+            return []
+        tracks = rows[index].get("subtitleTracks", ())
+        try:
+            encoding = Encoding.from_options(options)
+        except (TypeError, ValueError):
+            return [track["index"] for track in tracks]
+        return [track["index"] for track in subtitles_matching_audio(rows[index], encoding, tracks)]
 
     @Slot(int, "QVariantMap", result="QVariantMap")
     def outputSummary(self, index, options):

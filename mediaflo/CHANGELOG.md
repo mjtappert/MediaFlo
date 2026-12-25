@@ -1,5 +1,12 @@
 # Change notes
 
+## 1.16.1
+
+- A plugin that was handed work by another can now tell it the work failed or was stopped, even when it made no files, so the plugin that asked stops saying the work is still going and shows why.
+- Encoder plugins can keep choices of their own in their presets and saved defaults, such as whether to hand subtitles to another plugin when the queue starts.
+- Encoder plugins can keep, as best they can, only the subtitles in the languages of the audio being kept, so a film kept with French and English audio keeps just its French and English subtitles. Subtitles without a language are kept, and so are all of a file's subtitles when its audio has no language.
+- Plugins can tell whether another plugin is installed and on, so they can leave out options that need it.
+
 ## 1.16.0
 
 - Plugins can hand work to each other and get the results back. Files one plugin sends another can carry a note of what they are for, such as which tracks to read or which video they belong to, and a plugin can open another's window so you can review what it made.

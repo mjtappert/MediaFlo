@@ -454,9 +454,17 @@ small map of plain values (at most 64 KB as JSON) that the receiver gets in
 `receivedFiles.details`, which is `{}` otherwise. Use it to say what the files
 are for, such as which tracks to work on, or which video some subtitles belong
 to, so a plugin can send its results back to the one that sent it the work.
+From MediaFlo 1.16.1, `sendFiles(id, [], details)` with no files sends the
+details alone, for example `{subtitlesFor, status: "failed", reason}` when the
+work produced nothing, so the plugin waiting for it never keeps saying the work
+is still going. MediaFlo shows no message of its own for these; the receiver
+says what happened. A plugin that sends work back should answer every request
+this way, whether it worked, failed, or was stopped.
 `transcoder.openPlugin(id)` opens another enabled plugin's window, for example
 to let the user review what it made; it returns false when that plugin isn't
-installed and on. Check `transcoder.state.canOpenPlugins` first.
+installed and on. Check `transcoder.state.canOpenPlugins` first. From MediaFlo
+1.16.1, `transcoder.hasPlugin(id)` says whether another plugin is installed and
+on, so a plugin can leave out what it offers through that plugin when it isn't.
 
 An encoder plugin can keep subtitles as files of their own beside an encode
 rather than inside it: `transcoder.addSidecars(source, paths)` takes SRT, ASS,
@@ -634,6 +642,21 @@ Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`
 before adding their corresponding arguments to `start(...)`. Leave unsupported
 arguments out so the same plugin can run on older hosts.
+
+A plugin's own choices can travel with its presets too. When
+`state.pluginOptions` is true (MediaFlo 1.16.1), add a `plugin_options` map of
+plain JSON values to the options you save as a preset or as defaults, and read
+it back from `state.userPresets` and `state.defaults`. MediaFlo keeps it but
+never reads it.
+
+Subtitles can follow the audio too. When `state.subtitleMatchAudio` is true
+(MediaFlo 1.16.1), the `subtitle_match_audio` option keeps, as best it can,
+only the subtitle tracks in the languages of the audio tracks being kept.
+Tracks without a language stay, and so does every track of a file whose kept
+audio has no language. A file's own subtitle track choice is never filtered.
+`transcoder.subtitlesMatchingAudio(index, options)` gives the indexes of the
+queued file's subtitle tracks that this keeps, such as to hand only those to
+another plugin.
 
 The [plugin authoring reference](plugins/AGENTS.md) has the complete host
 surface, option ordering, sample UI patterns, and compatibility details.

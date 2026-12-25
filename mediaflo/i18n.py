@@ -2197,6 +2197,7 @@ FRENCH.update({
     "No plugin manifests were found in this folder.": "Aucun manifeste d’extension n’a été trouvé dans ce dossier.",
     "Duplicate plugin ID: {v0}": "Identifiant d’extension en double : {v0}",
     "Invalid encoding options.": "Options d’encodage invalides.",
+    "Invalid plugin options.": "Options de plugin invalides.",
     "Use MKV to pass through TrueHD audio.": "Utilisez MKV pour conserver l’audio TrueHD sans réencodage.",
     "Scan a folder for videos": "Rechercher des vidéos dans un dossier",
     "Choose an Automation watched folder": "Choisir un dossier surveillé par l’automatisation",

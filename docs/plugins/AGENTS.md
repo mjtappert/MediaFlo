@@ -284,6 +284,13 @@ To hand files to another plugin (MediaFlo 1.15.0; check
   to, so work can be sent back to the plugin that asked for it.
   `transcoder.openPlugin(id)` opens another enabled plugin's window
   (`state.canOpenPlugins`).
+- MediaFlo 1.16.1: `transcoder.hasPlugin(id)` is true when another plugin is
+  installed and on. Hide what you offer through a plugin that isn't, and keep
+  showing it on older hosts, which lack the slot.
+- MediaFlo 1.16.1: `sendFiles(id, [], details)` sends the details alone.
+  Answer every request for results this way when there are no files, such as
+  `{subtitlesFor, status: "failed" | "stopped", reason}`, and have the asking
+  plugin end its waiting state on it, so it never shows work as still going.
 - MediaFlo 1.16.0, encoders: `transcoder.addSidecars(source, paths)` copies
   SRT, ASS, SSA, or WebVTT files beside the encode of the queued `source` once
   it is published (or at once if it is), named after the encode with each
@@ -778,6 +785,29 @@ another installed FFmpeg that has them, or reports which are missing.
 Color tags and supported mastering-display/content-light metadata follow the
 source video. Dynamic HDR10+ and Dolby Vision metadata depend on the FFmpeg
 build, encoder, and filters used; verify the output before removing the source.
+
+### Subtitles that follow the audio (MediaFlo 1.16.1)
+
+When `state.subtitleMatchAudio` is true, the options map takes
+`subtitle_match_audio` (`true` or `false`, default `false`). As best it can,
+it keeps only the subtitle tracks, of those `subtitle_mode` keeps, in the
+languages of the audio tracks the encode keeps. Codes such as `en` and `eng`
+match. Tracks without a language stay, and every track stays when no kept
+audio track has a language. A file's own subtitle track choice is never
+filtered. `transcoder.subtitlesMatchingAudio(index, options)` returns the
+indexes of the queued file's subtitle tracks that match, whatever
+`subtitle_mode` is, for example to hand only those to another plugin. Older
+hosts omit the flag and reject the option.
+
+### Plugin options in presets (MediaFlo 1.16.1)
+
+When `state.pluginOptions` is true, the options map also takes
+`plugin_options`: a map of the plugin's own plain JSON values, up to 4 KB, that
+MediaFlo keeps with saved presets, imported and exported presets, and saved
+defaults but never reads. Use it for a choice that belongs to a preset but not
+to the encode, such as handing files to another plugin when the queue starts.
+Older hosts omit the flag and reject the name, so send it only when the flag is
+true.
 
 Audio language priority is per-track choice, all-tracks queue override, source,
 then missing-only override. Subtitles use all-tracks queue override, source,
