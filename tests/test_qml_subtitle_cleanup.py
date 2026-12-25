@@ -110,6 +110,24 @@ class QmlSubtitleCleanupTests(unittest.TestCase):
         path, data, language, fixes, skip, options, edits = dialog.chosen()[0]
         return ["\n".join(cue.lines) for cue in clean(data, fixes, language, skip, options, edits).cues]
 
+    def test_a_kind_of_change_can_be_left_out_of_the_list_and_is_still_made(self):
+        self.subtitle.write_bytes(b"1\r\n00:00:01,000 --> 00:00:02,000\r\nlt's late,\r\nisn't it?\r\n\r\n"
+                                  b"2\r\n00:00:03,000 --> 00:00:04,000\r\nTake\r\na coat.\r\n\r\n"
+                                  b"3\r\n00:00:05,000 --> 00:00:06,000\r\nJ Song J\r\n")
+        dialog = self.open({"ocr", "music", "line_breaks"})
+        self.assertEqual([(kind["fix"], kind["count"]) for kind in dialog.state["kinds"]], [("music", 1), ("ocr", 1), ("line_breaks", 2)])
+        self.assertEqual([row["before"] for row in dialog.model.rows[1:]], ["lt's late, / isn't it?", "Take / a coat.", "J Song J"])
+        dialog.set_kind_shown("line_breaks", False)
+        # Subtitle 1 has an OCR fix as well, so it stays; subtitle 2 only had its lines joined.
+        self.assertEqual([row["before"] for row in dialog.model.rows[1:]], ["lt's late, / isn't it?", "J Song J"])
+        self.assertEqual(self.find(dialog, "cleanupKinds").property("summary"), "2 of 3 kinds")
+        self.assertEqual(self.cleaned(dialog), ["It's late, isn't it?", "Take a coat.", "♪ Song ♪"])
+        dialog.set_show_all(True)
+        self.assertEqual([row["before"] for row in dialog.model.rows[1:]], ["lt's late, / isn't it?", "Take / a coat.", "J Song J"])
+        dialog.set_show_all(False)
+        dialog.set_kind_shown("", True)
+        self.assertEqual([row["before"] for row in dialog.model.rows[1:]], ["lt's late, / isn't it?", "Take / a coat.", "J Song J"])
+
     def test_search_lists_matching_subtitles_and_show_every_line_lists_the_rest(self):
         dialog = self.open({"music"})
         self.assertEqual([row["kind"] for row in dialog.model.rows], ["file", "change"])

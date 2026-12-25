@@ -155,6 +155,54 @@ DialogPage {
                     color: theme.muted
                     font.pixelSize: 12
                 }
+                // Which kinds of change are listed, so one that touches nearly every subtitle, such as line breaks,
+                // can be put out of the way while the others are checked.
+                DialogButton {
+                    id: kindsButton
+                    objectName: "cleanupKinds"
+                    readonly property var kinds: dialog.state.kinds || []
+                    readonly property int shownCount: kinds.filter(kind => kind.shown).length
+                    readonly property string summary: shownCount === kinds.length ? words.allChanges
+                        : shownCount === 0 ? words.noChanges
+                        : words.someKinds.replace("{v0}", shownCount).replace("{v1}", kinds.length)
+                    visible: kinds.length > 1
+                    enabled: dialog.state.showAll !== true && findField.text === ""
+                    text: summary + "  \u2304"
+                    tip: words.kindsTip
+                    Accessible.name: words.kindsName.replace("{v0}", summary)
+                    onClicked: kindsMenu.opened ? kindsMenu.close() : kindsMenu.popup(kindsButton, 0, kindsButton.height + 4)
+                    Menu {
+                        id: kindsMenu
+                        objectName: "cleanupKindsMenu"
+                        MenuItem {
+                            text: words.showEveryKind
+                            iconName: "check"
+                            leadWidth: 18
+                            onTriggered: dialog.set_kind_shown("", true)
+                        }
+                        MenuItem {
+                            text: words.hideEveryKind
+                            iconName: "remove"
+                            leadWidth: 18
+                            onTriggered: dialog.set_kind_shown("", false)
+                        }
+                        MenuSeparator {}
+                        Instantiator {
+                            model: kindsButton.kinds
+                            // Check boxes rather than menu items, so the menu stays open while several are changed.
+                            delegate: KindCheck {
+                                required property var modelData
+                                objectName: "cleanupKind_" + modelData.fix
+                                width: kindsMenu.availableWidth
+                                text: modelData.name + " · " + modelData.count
+                                checked: modelData.shown
+                                onToggled: dialog.set_kind_shown(modelData.fix, checked)
+                            }
+                            onObjectAdded: (index, object) => kindsMenu.insertItem(index + 3, object)
+                            onObjectRemoved: (index, object) => kindsMenu.removeItem(object)
+                        }
+                    }
+                }
                 SettingsToggle {
                     objectName: "cleanupShowAll"
                     label: words.showAll
@@ -397,6 +445,43 @@ DialogPage {
             onClicked: dialog.apply()
         }
     ]
+
+    // A check box in a menu, drawn as the dialog's ticks are.
+    component KindCheck: CheckBox {
+        id: kindCheck
+        leftPadding: 10
+        rightPadding: 12
+        topPadding: 6
+        bottomPadding: 6
+        spacing: 8
+        indicator: Rectangle {
+            x: kindCheck.leftPadding
+            y: (kindCheck.height - height) / 2
+            width: 18
+            height: 18
+            radius: 5 * theme.corner
+            color: kindCheck.checked ? theme.accent : theme.window
+            border.width: kindCheck.checked ? 0 : 1
+            border.color: kindCheck.visualFocus ? theme.accent : theme.border
+            Text {
+                anchors.centerIn: parent
+                visible: kindCheck.checked
+                text: "\u2713"
+                color: theme.accentText
+                font.pixelSize: 12
+                font.weight: Font.Bold
+            }
+        }
+        contentItem: Text {
+            leftPadding: kindCheck.indicator.width + kindCheck.spacing
+            text: kindCheck.text
+            color: theme.text
+            font.pixelSize: 13
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle { color: kindCheck.hovered ? theme.raised : "transparent"; radius: 6 * theme.corner }
+    }
 
     component Hint: Text {
         width: parent ? parent.width : 0

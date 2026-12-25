@@ -3,6 +3,7 @@
 ## 1.15.4
 
 - Automation now picks up subtitles that turn up in a watched folder on their own, such as ones a plugin writes to a folder of its own after their video was put away. Each is matched like a video and moved beside its movie or episode in the library, under the same rules as videos. A subtitle beside its video in a watched folder still goes with that video.
+- The Clean up subtitles window has a menu beside its search box that lists each kind of change with how many there are, and leaves the kinds you untick out of the list. Line breaks, for one, change most two-line subtitles and can bury the fixes worth checking. Changes left out of the list are still made. Plugins that open this window get the menu too.
 
 ## 1.15.3
 

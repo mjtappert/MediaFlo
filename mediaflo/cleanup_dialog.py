@@ -211,6 +211,8 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         self.search = ""
         self.pattern = None
         self.match_case = self.whole_word = self.show_all = False
+        # Kinds of change left out of the list, such as line breaks, while the rest are checked. They are still made.
+        self.hidden_fixes = set()
         self.pinned = -1
         # Replacements typed in the window, [(find, replace, match_case, whole_word)], run after the fixes.
         self.find_replace = []
@@ -242,6 +244,9 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
             "replaceTip": tr("Replace what you searched for in every subtitle. Each subtitle it changes is listed as a change you can untick."),
             "matchCase": tr("Match case"), "wholeWords": tr("Whole words"), "showAll": tr("Show every line"),
             "showAllTip": tr("List every subtitle, not only the ones something changes, so any line can be corrected by double-clicking it."),
+            "allChanges": tr("All changes"), "noChanges": tr("No changes"), "someKinds": tr("{v0} of {v1} kinds"), "kindsName": tr("Changes listed: {v0}"),
+            "kindsTip": tr("Choose which kinds of change are listed. Hidden changes are still made; untick a fix to leave it out."),
+            "showEveryKind": tr("Show every kind"), "hideEveryKind": tr("Hide every kind"),
             "replacing": tr("Replacing:"), "removeReplacement": tr("Stop this replacement"),
             "noMatches": tr("No subtitle has that text."), "clearSearch": tr("Clear the search"),
             "picturesTitle": tr("Picture"), **picture_words(),
@@ -252,7 +257,7 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         self.set_state(chosen=sorted(self.ticked), shift=0.0, rateFrom="", rateTo="", status="", busy=True,
                        applyText=tr("Apply"), canApply=False, current=-1, fullScreen=False, maximized=False, windowSize="large",
                        windowSizes=self.window_size_choices(), search="", matches="",
-                       matchCase=False, wholeWords=False, showAll=False, replacements=[],
+                       matchCase=False, wholeWords=False, showAll=False, replacements=[], kinds=[],
                        hasPictures=bool(self.picture_lists), pictures=[], pictureCue="", pictureState="hint",
                        pictureMode="source", showPictures=True)
         self.show_qml("SubtitleCleanup", words, changeRows=self.model, fixList=fix_list, rates=rates)
@@ -362,6 +367,26 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         self.show_all = on
         self.set_state(showAll=on)
         self.show_entries()
+
+    @Slot(str, bool)
+    def set_kind_shown(self, fix, on):
+        """List or leave out the changes of one kind, or of every kind when `fix` is empty."""
+        fixes = {kind["fix"] for kind in self._state.get("kinds", [])} if not fix else {fix}
+        self.hidden_fixes = self.hidden_fixes - fixes if on else self.hidden_fixes | fixes
+        self.show_kinds()
+        self.show_entries()
+
+    def show_kinds(self):
+        """The kinds of change found, each with how many subtitles it changes, in the order of the fixes."""
+        counts = {}
+        for entry in self.entries:
+            if entry["kind"] == "change":
+                for fix in {chip["fix"] for chip in entry["chips"]}:
+                    counts[fix] = counts.get(fix, 0) + 1
+        order = list(FIXES)
+        kinds = sorted(counts, key=lambda fix: (order.index(fix) if fix in order else len(order), fix))
+        self.set_state(kinds=[dict(fix=fix, name=tr(fix_name(fix)), count=counts[fix], shown=fix not in self.hidden_fixes)
+                              for fix in kinds])
 
     def searched(self):
         self.pattern = find_pattern(self.search, self.match_case, self.whole_word) if self.search else None
@@ -504,6 +529,7 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
             self.corrected = None
         if whole or shown >= 0:
             self.pinned = shown
+        self.show_kinds()
         self.show_entries()
         if whole or shown >= 0:
             self.current_entry = shown
@@ -567,6 +593,9 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         if index == self.pinned:
             return True
         if entry["kind"] == "line" and not (self.show_all or self.pattern is not None):
+            return False
+        if (entry["kind"] == "change" and not self.show_all and self.pattern is None and self.hidden_fixes
+                and not any(chip["fix"] not in self.hidden_fixes for chip in entry["chips"])):
             return False
         return self.pattern is None or bool(self.pattern.search(entry["beforeText"]) or self.pattern.search(entry["afterText"]))
 
