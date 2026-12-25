@@ -287,6 +287,15 @@ To hand files to another plugin (MediaFlo 1.15.0; check
 - MediaFlo 1.16.1: `transcoder.hasPlugin(id)` is true when another plugin is
   installed and on. Hide what you offer through a plugin that isn't, and keep
   showing it on older hosts, which lack the slot.
+- MediaFlo 1.16.2: when `state.queueMemory` is true, `transcoder.saveQueue(extras)`
+  remembers the queue rows with their edits plus `extras` (plain values the
+  plugin keeps itself, such as per-file settings keyed by path); an empty queue
+  forgets it. Call `transcoder.restoreQueue()` once at start-up; it refills an
+  empty, idle queue (changed files are rescanned without edits, missing ones
+  left out) and returns the saved `extras` or `{}`. Save only after restoring,
+  so the empty start-up queue never overwrites what was saved, and call
+  `transcoder.forgetQueue()` when the user turns the setting off. Offer it as
+  a setting that is on by default.
 - MediaFlo 1.16.1: `sendFiles(id, [], details)` sends the details alone.
   Answer every request for results this way when there are no files, such as
   `{subtitlesFor, status: "failed" | "stopped", reason}`, and have the asking

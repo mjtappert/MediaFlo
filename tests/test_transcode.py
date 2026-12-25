@@ -763,6 +763,44 @@ Item {
         chosen = {**row, "selectedSubtitles": {"5": {}}}
         self.assertEqual(kept(encoding, chosen), [5])
 
+    def test_a_plugin_queue_is_remembered_and_restored_with_its_edits(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            kept, changed, gone = (root / name for name in ("kept.mkv", "changed.mkv", "gone.mkv"))
+            for video in (kept, changed, gone):
+                video.write_bytes(b"video")
+            rows = [{"path": str(video), "name": video.name, "duration": 60} for video in (kept, changed, gone)]
+            rows[0]["selectedAudio"] = [2]
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            with patch("mediaflo.appsettings.state_root", return_value=root / "state"):
+                dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+                try:
+                    dialog.set_state(inputs=rows)
+                    self.assertTrue(dialog.saveQueue({"overrides": {str(kept): {"quality": 20}}}))
+                finally:
+                    dialog.close_for_shutdown()
+                changed.write_bytes(b"a longer video")
+                gone.unlink()
+                dialog = TranscoderDialog(Plugin("Video Example", entry), settings)
+                try:
+                    with patch.object(dialog, "_scan") as scan:
+                        self.assertEqual(dialog.restoreQueue(), {"overrides": {str(kept): {"quality": 20}}})
+                    self.assertEqual(dialog.state["inputs"], [rows[0]])
+                    scan.assert_called_once_with([str(changed)])
+                    self.assertIn("Restored 2 videos", dialog.state["status"])
+                    self.assertIn("gone.mkv", dialog.state["status"])
+                    # A queue that isn't empty is never replaced, and an emptied one forgets what was saved.
+                    self.assertEqual(dialog.restoreQueue(), {})
+                    dialog.set_state(inputs=[])
+                    self.assertTrue(dialog.saveQueue({}))
+                    self.assertEqual(dialog.restoreQueue(), {})
+                finally:
+                    dialog.close_for_shutdown()
+                app.processEvents()
+
     def test_import_preset_validates_the_file_and_never_replaces_a_name(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:
