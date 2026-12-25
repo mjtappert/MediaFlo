@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.17.0
+
+- **Remote MediaFlo**: see and control MediaFlo on another of your computers, such as a home server or a virtual machine, over Tailscale. Turn on **Settings → Automation & history → Remote access** on that computer and copy its pairing code, then choose **More ▾ → Remote MediaFlo…** here and add it by its Tailscale name or address. From there you can follow its automation, run a look now, pause or resume it, and try a waiting file now; match, apply, and remove files in its file list; and pause, resume, or stop what its plugins are doing.
+- Plugins can be controlled from another computer too. A plugin that supports it shares its queue, a few of its settings, and its main actions, such as adding files, which are chosen from that computer's folders, and starting work. **Let them control plugins too** under Remote access turns this off, leaving other computers to only see what plugins are doing and pause or stop it. Plugins that aren't running there can be started from afar, out of sight.
+- Plugins can describe what they offer from another computer and act on what the user does there; see Remote control in the plugin guide.
 ## 1.16.2
 
 - Plugins with a queue can remember it between sessions: the videos waiting in it come back the next time with their edits and the plugin's own settings for them. Videos changed since are scanned again, and ones that are gone are left out with a note saying so.

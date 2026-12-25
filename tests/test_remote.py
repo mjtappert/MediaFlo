@@ -122,7 +122,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertEqual(remote.load_sessions(settings), [{"name": "vm", "address": "vm", "port": remote.DEFAULT_PORT, "code": "X"}])
 
 
-class HostTests(unittest.TestCase):
+class WindowCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -156,6 +156,8 @@ class HostTests(unittest.TestCase):
         self.window.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+
+class HostTests(WindowCase):
     def test_shares_the_file_list_and_automation(self):
         state = self.window.remote_state()
         self.assertEqual(state["api"], remote.API)
@@ -206,6 +208,8 @@ class HostTests(unittest.TestCase):
             seen["code"] = dialog.remote_code
             dialog.remote_enabled.setChecked(True)
             dialog.remote_port.setValue(48000)
+            seen["plugins"] = dialog.remote_plugins.isChecked()
+            dialog.remote_plugins.setChecked(False)
             dialog.new_remote_code()
             seen["new"] = dialog.remote_code
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
@@ -219,6 +223,8 @@ class HostTests(unittest.TestCase):
         self.assertIn(seen["new"], seen["shown"])
         options = remote.options(self.settings)
         self.assertEqual((options.enabled, options.port, options.code), (True, 48000, seen["new"]))
+        self.assertTrue(seen["plugins"])
+        self.assertFalse(options.plugins)
         update.assert_called()
 
     def test_remote_window_shows_and_controls_another_mediaflo(self):
@@ -250,6 +256,199 @@ class HostTests(unittest.TestCase):
         viewer.runNow()
         self.assertTrue(wait_until(lambda: viewer.state["noteLevel"] == "orange"))
         self.assertTrue(re.search("Automation is off", viewer.state["note"]))
+
+
+PLUGIN = """import QtQuick
+Item {
+    readonly property var job: transcoder.state
+    property int handled: 0
+    property var queue: ["%s"]
+    property bool fast: false
+    property string preset: "1080"
+    readonly property var remoteDescription: ({
+        summary: queue.length + " queued",
+        items: queue.map(path => ({ id: path, title: path.split("/").pop(), status: "Waiting", level: "muted", progress: 0.25 })),
+        settings: [
+            { key: "fast", type: "switch", label: "Fast", value: fast },
+            { key: "preset", type: "choice", label: "Preset", value: preset,
+              options: [{ value: "1080", label: "1080p" }, { value: "4k", label: "4K" }] }
+        ],
+        actions: [
+            { key: "add", label: "Add videos", pick: "files", extensions: ["mkv"] },
+            { key: "remove", label: "Remove", items: true },
+            { key: "start", label: "Start", primary: true, enabled: queue.length > 0 }
+        ]
+    })
+    onRemoteDescriptionChanged: transcoder.setRemote(remoteDescription)
+    Component.onCompleted: transcoder.setRemote(remoteDescription)
+    Connections {
+        target: transcoder
+        function onChanged() { handleRemote(transcoder.state.remoteRequest) }
+    }
+    function handleRemote(request) {
+        if (!request || request.serial <= handled)
+            return
+        handled = request.serial
+        if (request.kind === "setting" && request.key === "fast")
+            fast = request.value
+        else if (request.kind === "setting" && request.key === "preset")
+            preset = request.value
+        else if (request.key === "add")
+            queue = queue.concat(request.paths)
+        else if (request.key === "remove")
+            queue = queue.filter(path => request.items.indexOf(path) < 0)
+        else if (request.key === "start") {
+            transcoder.remoteDone(request.serial, false, "Nothing to start yet.")
+            return
+        }
+        transcoder.remoteDone(request.serial, true, "")
+    }
+}
+"""
+
+
+class PluginTests(WindowCase):
+    def setUp(self):
+        super().setUp()
+        import json
+        self.plugin = self.folder / "plugin"
+        self.plugin.mkdir()
+        (self.plugin / "Example.qml").write_text(PLUGIN % self.videos[0].as_posix(), encoding="utf-8")
+        (self.plugin / "plugin.json").write_text(json.dumps(dict(api=1, id="example", name="Example", entry="Example.qml",
+                                                                 icon="video")), encoding="utf-8")
+        self.settings.setValue("plugins/enabled", True)
+        self.settings.setValue("plugins/folder", str(self.plugin))
+        self.window.load_configured_plugin()
+
+    def panel(self):
+        return next(panel for panel in self.window.remote_state()["panels"] if panel["id"] == "example")
+
+    def test_a_plugin_is_started_then_shares_its_queue_settings_and_actions(self):
+        self.assertEqual(self.panel()["open"], False)
+        answer = self.window.remote_action({"action": "start_plugin", "plugin": "example"})
+        self.assertTrue(answer["ok"], answer)
+        panel = self.panel()
+        self.assertTrue(panel["remote"])
+        self.assertEqual(panel["summary"], "1 queued")
+        self.assertEqual([(item["title"], item["progress"]) for item in panel["items"]], [("Alpha.mkv", 0.25)])
+        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]], [("fast", False), ("preset", "1080")])
+        self.assertEqual([(action["key"], action["pick"], action["items"]) for action in panel["actions"]],
+                         [("add", "files", False), ("remove", "", True), ("start", "", False)])
+
+        def act(**request):
+            return self.window.remote_action({"plugin": "example", **request})
+
+        self.assertTrue(act(action="plugin_setting", key="fast", value=True)["ok"])
+        self.assertTrue(act(action="plugin_setting", key="preset", value="4k")["ok"])
+        self.assertFalse(act(action="plugin_setting", key="preset", value="8k")["ok"])
+        self.assertFalse(act(action="plugin_setting", key="speed", value=1)["ok"])
+        self.assertEqual([setting["value"] for setting in self.panel()["settings"]], [True, "4k"])
+
+        self.assertFalse(act(action="plugin_action", key="add", paths=["/not/here.mkv"])["ok"])
+        self.assertFalse(act(action="plugin_action", key="add", paths=["relative.mkv"])["ok"])
+        self.assertTrue(act(action="plugin_action", key="add", paths=[str(self.videos[1])])["ok"])
+        self.assertEqual([item["title"] for item in self.panel()["items"]], ["Alpha.mkv", "Beta.mkv"])
+        self.assertFalse(act(action="plugin_action", key="remove", items=["/unknown.mkv"])["ok"])
+        self.assertTrue(act(action="plugin_action", key="remove", items=[self.videos[0].as_posix()])["ok"])
+        self.assertEqual([item["title"] for item in self.panel()["items"]], ["Beta.mkv"])
+        answer = act(action="plugin_action", key="start")
+        self.assertEqual((answer["ok"], answer["message"]), (False, "Nothing to start yet."))
+
+        listing = act(action="browse", path=str(self.folder), extensions=["mkv"])["listing"]
+        self.assertEqual([entry["name"] for entry in listing["files"]], ["Alpha.mkv", "Beta.mkv"])
+        self.assertIn("plugin", [entry["name"] for entry in listing["folders"]])
+        self.assertFalse(act(action="browse", path=str(self.folder / "nothing"))["ok"])
+
+    def test_plugins_cannot_be_controlled_once_turned_off(self):
+        self.settings.setValue(remote.PLUGINS, False)
+        self.assertEqual(self.window.remote_state()["panels"], [])
+        for request in ({"action": "start_plugin"}, {"action": "plugin_action", "key": "add"},
+                        {"action": "plugin_setting", "key": "fast", "value": True}, {"action": "browse", "path": str(self.folder)}):
+            answer = self.window.remote_action({"plugin": "example", **request})
+            self.assertFalse(answer["ok"])
+            self.assertIn("turned off", answer["message"])
+        self.assertNotIn(self.plugin.resolve(), self.window.plugin_dialogs)
+
+    def test_remote_window_uses_a_plugin_there(self):
+        server = remote.Server(self.window, self.window)
+        server.code = "K7QM-2HXP-9RTD-4WVA"
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        remote.save_sessions(self.settings, [{"name": "VM", "address": "127.0.0.1", "port": server.port(), "code": server.code}])
+        viewer = RemoteWindow(self.window)
+        self.addCleanup(lambda: viewer.client and viewer.client.close())
+        self.addCleanup(viewer.deleteLater)
+        self.assertTrue(wait_until(lambda: viewer.state["connected"]), viewer.state)
+        self.assertEqual(viewer.state["panel"]["name"], "Example")
+        self.assertFalse(viewer.state["panel"]["open"])
+
+        viewer.startPlugin()
+        self.assertTrue(wait_until(lambda: viewer.state["panel"]["remote"]), viewer.state)
+        self.assertEqual([row["title"] for row in viewer.panel_rows.rows], ["Alpha.mkv"])
+        remove = next(action for action in viewer.state["panel"]["actions"] if action["key"] == "remove")
+        self.assertTrue(remove["needsItems"])
+
+        viewer.changeSetting("fast", True)
+        self.assertTrue(wait_until(lambda: viewer.state["panel"]["settings"][0]["value"] is True), viewer.state["panel"])
+
+        (self.folder / "notes.txt").write_text("not a video")
+        viewer.runPluginAction("add")
+        self.assertTrue(viewer.state["picker"]["open"])
+        viewer.browseTo(str(self.folder))
+        self.assertTrue(wait_until(lambda: "Beta.mkv" in [row["name"] for row in viewer.picker_rows.rows]), viewer.picker_rows.rows)
+        self.assertNotIn("notes.txt", [row["name"] for row in viewer.picker_rows.rows])
+        viewer.togglePick(str(self.videos[1]))
+        self.assertEqual(viewer.state["picker"]["chosenCount"], 1)
+        viewer.usePicked()
+        self.assertFalse(viewer.state["picker"]["open"])
+        self.assertTrue(wait_until(lambda: len(viewer.panel_rows.rows) == 2), viewer.panel_rows.rows)
+
+        viewer.togglePanelItem(self.videos[0].as_posix())
+        self.assertFalse(next(action for action in viewer.state["panel"]["actions"] if action["key"] == "remove")["needsItems"])
+        viewer.runPluginAction("remove")
+        self.assertTrue(wait_until(lambda: [row["title"] for row in viewer.panel_rows.rows] == ["Beta.mkv"]), viewer.panel_rows.rows)
+        self.assertEqual(viewer.state["noteLevel"], "ready")
+
+
+class PanelTests(unittest.TestCase):
+    def test_keeps_only_what_a_plugin_may_describe(self):
+        panel = remote.clean_panel({
+            "summary": "  2 queued ",
+            "items": [{"id": "a", "title": "A", "level": "neon", "progress": 2}, {"title": "no id"}, "junk"],
+            "settings": [{"key": "Bad Key", "type": "switch", "label": "x"},
+                         {"key": "speed", "type": "number", "label": "Speed", "value": 3.0, "minimum": 1, "maximum": 5},
+                         {"key": "size", "type": "choice", "label": "Size", "value": 1080.0, "options": [{"value": 1080, "label": "1080p"}]},
+                         {"key": "mode", "type": "slider", "label": "Mode"}],
+            "actions": [{"key": "add", "label": "Add", "pick": "anything"}, {"key": "go", "label": "Go", "items": True}],
+        })
+        self.assertEqual(panel["summary"], "2 queued")
+        self.assertEqual([(item["id"], item["level"], item["progress"]) for item in panel["items"]], [("a", "muted", -1)])
+        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]], [("speed", 3), ("size", "1080")])
+        self.assertEqual([(action["key"], action["pick"], action["items"]) for action in panel["actions"]], [("add", "", False), ("go", "", True)])
+        self.assertIsNone(remote.clean_panel("not a panel"))
+
+        speed, size = panel["settings"]
+        self.assertEqual(remote.setting_value(speed, 4), 4)
+        self.assertIsNone(remote.setting_value(speed, 9))
+        self.assertIsNone(remote.setting_value(speed, 2.5))
+        self.assertEqual(remote.setting_value(size, "1080"), "1080")
+        self.assertIsNone(remote.setting_value(size, "720"))
+
+    def test_browses_a_folder_leaving_hidden_entries_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("b.mkv", "a.MKV", "notes.txt", ".hidden.mkv"):
+                (root / name).write_bytes(b"x")
+            (root / "Season 1").mkdir()
+            (root / "$RECYCLE.BIN").mkdir()
+            listing = remote.browse(folder, ["mkv"])
+            self.assertEqual([entry["name"] for entry in listing["files"]], ["a.MKV", "b.mkv"])
+            self.assertEqual([entry["name"] for entry in listing["folders"]], ["Season 1"])
+            self.assertEqual(listing["parent"], str(root.parent))
+            with self.assertRaises(OSError):
+                remote.browse("relative/path")
+            with self.assertRaises(OSError):
+                remote.browse(str(root / "b.mkv"))
 
 
 if __name__ == "__main__":

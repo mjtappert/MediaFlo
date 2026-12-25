@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
 from . import remote
 from .i18n import plural, tr
+from .properties import size_text
 from .quick import QuickPanel, RowModel, dialog_parent, keep_open
 
 POLL = 3000
@@ -35,6 +36,11 @@ class RemoteWindow(QDialog):
         self.adding = not self.sessions
         self.chosen = set()
         self.expanded = {}
+        # The plugin shown on the Plugins page, the files chosen in its list, and the other computer's folders being
+        # browsed for one of its actions.
+        self.panel_id = ""
+        self.panel_chosen = set()
+        self.picker = None
         self._state = {}
         self.words = {key: tr(text) for key, text in {
             "title": "Remote MediaFlo",
@@ -57,16 +63,28 @@ class RemoteWindow(QDialog):
             "applyTip": "Apply the selected files there. Files that would replace one already at the destination are left to do there.",
             "removeTip": "Take the selected files out of the list there. The files on disk are not changed.",
             "pause": "Pause", "resume": "Resume", "stop": "Stop", "writing": "Writing", "score": "Score",
+            "startPlugin": "Start it there",
+            "startPluginTip": "Open the plugin on that computer, out of sight, so it can be used from here.",
+            "notOpen": "Not running there", "noRemote": "Cannot be controlled from here",
+            "noRemoteDetails": "This version of the plugin does not offer remote control. Update it on that computer.",
+            "pluginSettings": "Settings", "pluginFiles": "Queue", "noPluginFiles": "Nothing is queued.",
+            "noPanels": "No plugins are on there, or controlling them from other computers is turned off in its Settings → Remote access.",
+            "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
+            "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here.",
+            "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…",
         }.items()}
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
         self.item_rows = RowModel(("itemId", "name", "newName", "level", "state", "status", "score", "locked", "chosen"), self)
         self.plugin_rows = RowModel(("key", "title", "detail", "busy", "value", "paused", "canPause", "canResume", "canStop"), self)
+        self.panel_rows = RowModel(("itemId", "title", "detail", "status", "level", "progress", "chosen"), self)
+        self.picker_rows = RowModel(("path", "name", "folder", "size", "chosen"), self)
         self.timer = QTimer(self)
         self.timer.setInterval(POLL)
         self.timer.timeout.connect(self.fetch)
         self.refresh()
         self.view = QuickPanel("RemoteSession", "remote", {
-            "remote": self, "lookRows": self.look_rows, "itemRows": self.item_rows, "pluginRows": self.plugin_rows, "words": self.words,
+            "remote": self, "lookRows": self.look_rows, "itemRows": self.item_rows, "pluginRows": self.plugin_rows,
+            "panelRows": self.panel_rows, "pickerRows": self.picker_rows, "words": self.words,
         }, self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -98,12 +116,15 @@ class RemoteWindow(QDialog):
         self.remote, self.problem, self.note, self.draft = None, "", "", None
         self.chosen.clear()
         self.expanded.clear()
+        self.panel_id, self.picker = "", None
+        self.panel_chosen.clear()
         session = self.session()
         if session is not None and not self.editing:
             self.client = remote.Client(session, self)
             self.client.stateReceived.connect(self.received)
             self.client.failed.connect(self.unreachable)
             self.client.actionFinished.connect(self.action_finished)
+            self.client.browsed.connect(self.browsed)
             self.fetch()
             if self.isVisible():
                 self.timer.start()
@@ -119,6 +140,8 @@ class RemoteWindow(QDialog):
         self.remote, self.problem = answer, ""
         ids = {item["id"] for item in answer.get("items", [])}
         self.chosen &= ids
+        panel = self.panel()
+        self.panel_chosen &= {item["id"] for item in panel["items"]} if panel else set()
         self.refresh()
 
     def unreachable(self, problem):
@@ -166,11 +189,34 @@ class RemoteWindow(QDialog):
                       "chosen": item["id"] in self.chosen} for item in items]
         if item_rows != self.item_rows.rows:
             self.item_rows.set_rows(item_rows)
+        panels = shown.get("panels", [])
+        panel = self.panel()
+        activity = {row["key"]: row for row in shown.get("plugins", [])}
+        state["panels"] = [{"id": entry["id"], "name": entry["name"], "busy": any(key in activity for key in entry.get("activity", [])),
+                            "summary": entry.get("summary", "") or next((activity[key]["detail"] for key in entry.get("activity", []) if key in activity), "")}
+                           for entry in panels]
+        state["panel"] = self.panel_state(panel)
+        state["picker"] = self.picker_state()
+        shown_activity = [activity[key] for key in panel.get("activity", []) if key in activity] if panel else [] if panels else shown.get("plugins", [])
         plugin_rows = [{"key": row["key"], "title": row["title"], "detail": row["detail"], "busy": bool(row["busy"]),
                         "value": float(row["value"] or 0), "paused": bool(row["paused"]), "canPause": bool(row.get("canPause")),
-                        "canResume": bool(row.get("canResume")), "canStop": bool(row.get("canStop"))} for row in shown.get("plugins", [])]
+                        "canResume": bool(row.get("canResume")), "canStop": bool(row.get("canStop"))} for row in shown_activity]
         if plugin_rows != self.plugin_rows.rows:
             self.plugin_rows.set_rows(plugin_rows)
+        panel_rows = [{"itemId": item["id"], "title": item["title"], "detail": item["detail"], "status": item["status"],
+                       "level": item["level"], "progress": float(item["progress"]), "chosen": item["id"] in self.panel_chosen}
+                      for item in (panel or {}).get("items", [])]
+        if panel_rows != self.panel_rows.rows:
+            self.panel_rows.set_rows(panel_rows)
+        listing = (self.picker or {}).get("listing") or {}
+        chosen = (self.picker or {}).get("chosen", set())
+        picker_rows = [{"path": entry["path"], "name": entry["name"], "folder": True, "size": "", "chosen": entry["path"] in chosen}
+                       for entry in listing.get("folders", [])]
+        picker_rows += [{"path": entry["path"], "name": entry["name"], "folder": False, "size": size_text(int(entry.get("size") or 0)),
+                         "chosen": entry["path"] in chosen} for entry in listing.get("files", [])
+                        if self.picker["action"]["pick"] != "folder"]
+        if picker_rows != self.picker_rows.rows:
+            self.picker_rows.set_rows(picker_rows)
         if state != self._state:
             self._state = state
             self.changed.emit()
@@ -362,3 +408,138 @@ class RemoteWindow(QDialog):
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             self.send("stop_plugin", plugin=key)
+
+    # What plugins there let you see and do.
+
+    def panel(self):
+        """The plugin shown on the Plugins page: the one chosen, else the first."""
+        panels = (self.remote or {}).get("panels", [])
+        return next((entry for entry in panels if entry["id"] == self.panel_id), panels[0] if panels else None)
+
+    def panel_state(self, panel):
+        if panel is None:
+            return {"id": "", "name": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
+                    "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False}
+        items = panel.get("items", [])
+        return {"id": panel["id"], "name": panel["name"], "open": bool(panel.get("open")), "remote": bool(panel.get("remote")),
+                "summary": panel.get("summary", ""), "settings": panel.get("settings", []),
+                "actions": [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])],
+                "itemCount": len(items), "chosenCount": len(self.panel_chosen),
+                "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
+                "itemActions": any(action["items"] for action in panel.get("actions", []))}
+
+    def picker_state(self):
+        picker = self.picker
+        if picker is None:
+            return {"open": False, "title": "", "folder": False, "path": "", "parent": "", "problem": "", "loading": False,
+                    "more": False, "chosenCount": 0, "places": []}
+        listing = picker.get("listing") or {}
+        return {"open": True, "title": self.words["pickFolder"] if picker["action"]["pick"] == "folder" else self.words["pickFiles"],
+                "action": picker["action"]["label"], "folder": picker["action"]["pick"] == "folder",
+                "path": listing.get("path", picker["path"]), "parent": listing.get("parent", ""), "problem": picker["problem"],
+                "loading": picker["loading"], "more": bool(listing.get("more")), "chosenCount": len(picker["chosen"]),
+                "places": (self.remote or {}).get("places", [])}
+
+    def send_plugin(self, action, values):
+        panel = self.panel()
+        if panel is not None:
+            self.send(action, plugin=panel["id"], **values)
+
+    @Slot(str)
+    def choosePanel(self, identifier):
+        if identifier != self.panel_id:
+            self.panel_id = identifier
+            self.panel_chosen.clear()
+            self.picker = None
+            self.refresh()
+
+    @Slot()
+    def startPlugin(self):
+        self.send_plugin("start_plugin", {})
+
+    @Slot(str, "QVariant")
+    def changeSetting(self, key, value):
+        self.send_plugin("plugin_setting", {"key": key, "value": value})
+
+    @Slot(str)
+    def togglePanelItem(self, identifier):
+        self.panel_chosen ^= {identifier}
+        self.refresh()
+
+    @Slot(bool)
+    def choosePanelAll(self, chosen):
+        panel = self.panel()
+        self.panel_chosen = {item["id"] for item in panel["items"]} if chosen and panel else set()
+        self.refresh()
+
+    @Slot(str)
+    def runPluginAction(self, key):
+        panel = self.panel()
+        action = next((action for action in (panel or {}).get("actions", []) if action["key"] == key), None)
+        if action is None:
+            return
+        if action["pick"]:
+            places = (self.remote or {}).get("places", [])
+            self.picker = {"action": action, "path": places[0]["path"] if places else "", "listing": None, "chosen": set(),
+                           "problem": "", "loading": False}
+            self.browseTo(self.picker["path"])
+            return
+        self.finish_action(action, [])
+
+    def finish_action(self, action, paths):
+        if action["confirm"] and QMessageBox.question(
+                self, action["label"], action["confirm"], QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        items = [item["id"] for item in (self.panel() or {}).get("items", []) if item["id"] in self.panel_chosen] if action["items"] else []
+        self.send_plugin("plugin_action", {"key": action["key"], "paths": paths, "items": items})
+        if action["items"]:
+            self.panel_chosen.clear()
+            self.refresh()
+
+    # Browsing the other computer's folders for an action.
+
+    @Slot(str)
+    def browseTo(self, path):
+        if self.picker is None or self.client is None:
+            return
+        self.picker.update(loading=True, problem="")
+        self.client.browse(path, self.picker["action"]["extensions"])
+        self.refresh()
+
+    def browsed(self, ok, message, listing):
+        if self.picker is None:
+            return
+        if ok:
+            self.picker.update(listing=listing, path=listing.get("path", ""), chosen=set(), loading=False, problem="")
+        else:
+            self.picker.update(loading=False, problem=message)
+        self.refresh()
+
+    @Slot(str)
+    def togglePick(self, path):
+        if self.picker is not None:
+            self.picker["chosen"] ^= {path}
+            self.refresh()
+
+    @Slot()
+    def usePicked(self):
+        """Run the action with the files or folders chosen, or, choosing a folder, with the folder open when none is."""
+        picker = self.picker
+        if picker is None:
+            return
+        listing = picker.get("listing") or {}
+        shown = [entry["path"] for entry in listing.get("folders", []) + listing.get("files", [])]
+        paths = [path for path in shown if path in picker["chosen"]]
+        if not paths and picker["action"]["pick"] == "folder" and listing.get("path"):
+            paths = [listing["path"]]
+        if not paths:
+            return
+        self.picker = None
+        self.refresh()
+        self.finish_action(picker["action"], paths)
+
+    @Slot()
+    def closePicker(self):
+        self.picker = None
+        self.refresh()

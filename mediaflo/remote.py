@@ -14,11 +14,15 @@ import hmac
 import ipaddress
 import json
 import logging
+import math
+import os
+import re
 import secrets
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
-from PySide6.QtCore import QObject, QSysInfo, QTimer, QUrl, Signal
+from PySide6.QtCore import QDir, QObject, QSysInfo, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QHostAddress, QNetworkAccessManager, QNetworkInterface, QNetworkReply, QNetworkRequest, QTcpServer
 
 from .i18n import tr
@@ -30,6 +34,7 @@ DEFAULT_PORT = 47823
 ENABLED = "remote/enabled"
 PORT = "remote/port"
 CODE = "remote/code"
+PLUGINS = "remote/plugins"
 SESSIONS = "remote/sessions"
 # Tailscale gives each computer an address in these ranges.
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -47,6 +52,7 @@ class Options:
     enabled: bool = False
     port: int = DEFAULT_PORT
     code: str = ""
+    plugins: bool = True
 
 
 def new_code():
@@ -63,7 +69,7 @@ def clean_code(code):
 def options(settings):
     port = settings.value(PORT, DEFAULT_PORT, type=int)
     return Options(enabled=settings.value(ENABLED, False, type=bool), port=port if 1024 <= port <= 65535 else DEFAULT_PORT,
-                   code=settings.value(CODE, "", type=str))
+                   code=settings.value(CODE, "", type=str), plugins=settings.value(PLUGINS, True, type=bool))
 
 
 def ensure_code(settings):
@@ -75,8 +81,9 @@ def ensure_code(settings):
     return code
 
 
-def save_options(settings, enabled, port, code):
+def save_options(settings, enabled, port, code, plugins=True):
     settings.setValue(ENABLED, bool(enabled))
+    settings.setValue(PLUGINS, bool(plugins))
     settings.setValue(PORT, int(port))
     settings.setValue(CODE, code)
 
@@ -135,6 +142,172 @@ def load_sessions(settings):
 
 def save_sessions(settings, sessions):
     settings.setValue(SESSIONS, json.dumps(sessions))
+
+
+# Plugins describe what other computers may see and do with transcoder.setRemote(); see docs/plugins.md.
+LEVELS = ("good", "warning", "bad", "info", "remote", "muted")
+SETTING_TYPES = ("switch", "choice", "number", "text")
+PICKS = ("", "files", "folder")
+KEY = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+MAX_PANEL_ITEMS = 500
+MAX_LISTING = 2000
+
+
+def _text(value, limit=200):
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _choice_value(value):
+    """Choices travel as text, whatever the plugin gave, so both ends compare them the same way."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value) if isinstance(value, (str, int, float)) else None
+
+
+def clean_panel(description):
+    """A plugin's remote description, keeping only what is well formed: {summary, items, settings, actions}. None when
+    it is not a description at all."""
+    if not isinstance(description, dict):
+        return None
+    items, seen = [], set()
+    for raw in list(description.get("items") or [])[:MAX_PANEL_ITEMS]:
+        if not isinstance(raw, dict):
+            continue
+        identifier = raw.get("id")
+        identifier = str(identifier)[:2000] if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) else ""
+        if not identifier or identifier in seen:
+            continue
+        seen.add(identifier)
+        progress = _number(raw.get("progress"))
+        items.append({"id": identifier, "title": _text(raw.get("title"), 300) or identifier,
+                      "detail": _text(raw.get("detail"), 300), "status": _text(raw.get("status"), 80),
+                      "level": raw.get("level") if raw.get("level") in LEVELS else "muted",
+                      "progress": progress if progress is not None and 0 <= progress <= 1 else -1})
+    settings, keys = [], set()
+    for raw in list(description.get("settings") or [])[:40]:
+        if not isinstance(raw, dict) or raw.get("type") not in SETTING_TYPES:
+            continue
+        key = raw.get("key")
+        if not isinstance(key, str) or not KEY.match(key) or key in keys:
+            continue
+        kind = raw["type"]
+        setting = {"key": key, "type": kind, "label": _text(raw.get("label"), 120) or key, "note": _text(raw.get("note"), 300),
+                   "enabled": raw.get("enabled", True) is not False}
+        if kind == "switch":
+            setting["value"] = raw.get("value") is True
+        elif kind == "choice":
+            options = []
+            for option in list(raw.get("options") or [])[:100]:
+                option = option if isinstance(option, dict) else {"value": option, "label": option}
+                value = _choice_value(option.get("value"))
+                if value is not None:
+                    options.append({"value": value, "label": _text(option.get("label"), 120) or _text(value, 120)})
+            if not options:
+                continue
+            value = _choice_value(raw.get("value"))
+            setting.update(options=options, value=value if value is not None else "")
+        elif kind == "number":
+            minimum, maximum = _number(raw.get("minimum")), _number(raw.get("maximum"))
+            minimum = int(minimum) if minimum is not None else 0
+            maximum = int(maximum) if maximum is not None else 999_999
+            if minimum > maximum:
+                continue
+            value = _number(raw.get("value"))
+            setting.update(minimum=minimum, maximum=maximum, suffix=_text(raw.get("suffix"), 20),
+                           value=min(maximum, max(minimum, int(value))) if value is not None else minimum)
+        else:
+            setting.update(value=raw.get("value")[:500] if isinstance(raw.get("value"), str) else "",
+                           placeholder=_text(raw.get("placeholder"), 120))
+        keys.add(key)
+        settings.append(setting)
+    actions, keys = [], set()
+    for raw in list(description.get("actions") or [])[:12]:
+        if not isinstance(raw, dict):
+            continue
+        key = raw.get("key")
+        if not isinstance(key, str) or not KEY.match(key) or key in keys or not _text(raw.get("label"), 60):
+            continue
+        keys.add(key)
+        extensions = [extension.lower().lstrip(".") for extension in list(raw.get("extensions") or [])[:40]
+                      if isinstance(extension, str) and re.fullmatch(r"\.?[A-Za-z0-9]{1,10}", extension)]
+        actions.append({"key": key, "label": _text(raw.get("label"), 60), "icon": _text(raw.get("icon"), 40),
+                        "note": _text(raw.get("note"), 300), "enabled": raw.get("enabled", True) is not False,
+                        "primary": raw.get("primary") is True, "danger": raw.get("danger") is True,
+                        "confirm": _text(raw.get("confirm"), 300), "pick": raw.get("pick") if raw.get("pick") in PICKS else "",
+                        "extensions": extensions, "items": raw.get("items") is True})
+    return {"summary": _text(description.get("summary"), 300), "items": items, "settings": settings, "actions": actions}
+
+
+def setting_value(setting, value):
+    """`value` as `setting` takes it, or None when it cannot take it."""
+    kind = setting["type"]
+    if kind == "switch":
+        return value if isinstance(value, bool) else None
+    if kind == "choice":
+        value = _choice_value(value)
+        return value if any(option["value"] == value for option in setting["options"]) else None
+    if kind == "number":
+        value = _number(value)
+        if value is None or not float(value).is_integer() or not setting["minimum"] <= value <= setting["maximum"]:
+            return None
+        return int(value)
+    return value if isinstance(value, str) and len(value) <= 500 else None
+
+
+def places(folders=()):
+    """Where browsing this computer starts: the home folder, the given folders, such as Automation's watched ones,
+    and the drives on Windows. [{"name", "path"}]."""
+    found, seen = [], set()
+
+    def add(name, path):
+        key = os.path.normcase(os.path.abspath(path))
+        if key not in seen and os.path.isdir(path):
+            seen.add(key)
+            found.append({"name": name, "path": os.path.abspath(path)})
+
+    add(tr("Home"), str(Path.home()))
+    for folder in folders:
+        add(Path(folder).name or str(folder), str(folder))
+    for drive in QDir.drives():
+        add(drive.absolutePath(), drive.absolutePath())
+    return found
+
+
+def browse(path, extensions=()):
+    """The folders and files in `path`, for choosing them from another computer: {"path", "parent", "folders",
+    "files", "more"}, each entry {"name", "path"} (files also "size"). Hidden ones are left out, and files only
+    with one of `extensions` when given. Raises OSError when the folder cannot be read."""
+    folder = Path(path).expanduser()
+    if not folder.is_absolute():
+        raise OSError(tr("Choose a folder by its full path."))
+    folder = Path(os.path.abspath(folder))
+    if not folder.is_dir():
+        raise OSError(tr("{v0} is not a folder on this computer.").format(v0=str(folder)))
+    wanted = {extension.lower().lstrip(".") for extension in extensions}
+    folders, files, more = [], [], False
+    with os.scandir(folder) as entries:
+        for entry in sorted(entries, key=lambda entry: entry.name.lower()):
+            if entry.name.startswith(".") or entry.name.startswith("$"):
+                continue
+            if len(folders) + len(files) >= MAX_LISTING:
+                more = True
+                break
+            try:
+                if entry.is_dir():
+                    folders.append({"name": entry.name, "path": entry.path})
+                elif entry.is_file() and (not wanted or Path(entry.name).suffix.lower().lstrip(".") in wanted):
+                    files.append({"name": entry.name, "path": entry.path, "size": entry.stat().st_size})
+            except OSError:
+                continue
+    parent = folder.parent
+    return {"path": str(folder), "parent": "" if parent == folder else str(parent), "folders": folders, "files": files,
+            "more": more}
 
 
 REASONS = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
@@ -273,6 +446,7 @@ class Client(QObject):
 
     stateReceived = Signal(dict)
     actionFinished = Signal(bool, str)
+    browsed = Signal(bool, str, dict)
     failed = Signal(str)
 
     def __init__(self, session, parent=None):
@@ -307,6 +481,22 @@ class Client(QObject):
         reply = self.network.post(self.request("/api/v1/action"), json.dumps({"action": action, **values}).encode("utf-8"))
         self.pending.add(reply)
         reply.finished.connect(lambda: self._action_finished(reply))
+
+    def browse(self, path, extensions=()):
+        """Ask for the folders and files in `path` on the other computer; `browsed` says what is there."""
+        body = json.dumps({"action": "browse", "path": path, "extensions": list(extensions)}).encode("utf-8")
+        reply = self.network.post(self.request("/api/v1/action"), body)
+        self.pending.add(reply)
+        reply.finished.connect(lambda: self._browse_finished(reply))
+
+    def _browse_finished(self, reply):
+        _status, answer, problem = self._answer(reply)
+        if problem or answer is None:
+            self.browsed.emit(False, problem or tr("{v0} did not answer.").format(v0=self.session["name"]), {})
+        else:
+            listing = answer.get("listing")
+            self.browsed.emit(bool(answer.get("ok")) and isinstance(listing, dict), str(answer.get("message", "")),
+                              listing if isinstance(listing, dict) else {})
 
     def close(self):
         """Drop the requests still on their way, quietly, and delete this client once Qt is done with it."""

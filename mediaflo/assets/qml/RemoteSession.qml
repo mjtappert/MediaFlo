@@ -443,68 +443,549 @@ Item {
                 }
 
                 // Plugins.
-                Rectangle {
-                    color: theme.sunken
-                    radius: 10 * theme.corner
-                    border.color: theme.border
-                    ListView {
-                        id: plugins
-                        objectName: "remotePlugins"
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        clip: true
-                        model: pluginRows
-                        spacing: 6
-                        boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: MediaScrollBar { id: pluginsBar }
-                        delegate: Rectangle {
-                            id: pluginRow
-                            required property string key
-                            required property string title
-                            required property string detail
-                            required property bool busy
-                            required property real value
-                            required property bool paused
-                            required property bool canPause
-                            required property bool canResume
-                            required property bool canStop
-                            width: plugins.width - pluginsBar.implicitWidth - 4
-                            implicitHeight: pluginColumns.implicitHeight + 20
-                            radius: 8 * theme.corner
-                            color: theme.panel
-                            border.color: theme.border
-                            RowLayout {
-                                id: pluginColumns
-                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
-                                spacing: 10
+                RowLayout {
+                    spacing: 10
+
+                    // The plugins there.
+                    Rectangle {
+                        Layout.preferredWidth: 210
+                        Layout.fillHeight: true
+                        visible: root.ui.panels.length > 0
+                        color: theme.sunken
+                        radius: 10 * theme.corner
+                        border.color: theme.border
+                        ListView {
+                            id: panelList
+                            objectName: "remotePanels"
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            clip: true
+                            spacing: 4
+                            model: root.ui.panels
+                            boundsBehavior: Flickable.StopAtBounds
+                            delegate: Rectangle {
+                                id: panelEntry
+                                required property var modelData
+                                readonly property bool current: modelData.id === root.ui.panel.id
+                                width: panelList.width
+                                implicitHeight: panelEntryText.implicitHeight + 16
+                                radius: 8 * theme.corner
+                                color: current ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : panelHover.hovered ? theme.raised : "transparent"
+                                border.color: current ? theme.accent : "transparent"
+                                HoverHandler { id: panelHover }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: remote.choosePanel(panelEntry.modelData.id)
+                                }
                                 ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Text { text: pluginRow.title; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    id: panelEntryText
+                                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                                    spacing: 2
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: panelEntry.modelData.name
+                                            color: theme.text
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Rectangle {
+                                            visible: panelEntry.modelData.busy
+                                            implicitWidth: 8
+                                            implicitHeight: 8
+                                            radius: 4
+                                            color: theme.accent
+                                        }
+                                    }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: pluginRow.detail
+                                        visible: text !== ""
+                                        text: panelEntry.modelData.summary
                                         textFormat: Text.PlainText
                                         color: theme.muted
-                                        font.pixelSize: 12
-                                        wrapMode: Text.Wrap
-                                    }
-                                    MediaProgressBar {
-                                        Layout.fillWidth: true
-                                        indeterminate: pluginRow.busy
-                                        value: pluginRow.value
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
                                     }
                                 }
-                                RemoteButton { visible: pluginRow.canPause; text: words.pause; onClicked: remote.pausePlugin(pluginRow.key) }
-                                RemoteButton { visible: pluginRow.canResume; text: words.resume; onClicked: remote.resumePlugin(pluginRow.key) }
-                                RemoteButton { visible: pluginRow.canStop; text: words.stop; onClicked: remote.stopPlugin(pluginRow.key) }
                             }
                         }
                     }
-                    EmptyNote { visible: plugins.count === 0; text: words.noPlugins }
+
+                    // The chosen plugin.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.id !== ""
+                            spacing: 10
+                            Text {
+                                objectName: "remotePanelName"
+                                text: root.ui.panel.name
+                                color: theme.text
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.ui.panel.summary
+                                textFormat: Text.PlainText
+                                color: theme.muted
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // What it is doing, with pause and stop.
+                        Repeater {
+                            id: activityRows
+                            model: pluginRows
+                            delegate: Rectangle {
+                                id: pluginRow
+                                objectName: "remotePluginActivity"
+                                required property string key
+                                required property string title
+                                required property string detail
+                                required property bool busy
+                                required property real value
+                                required property bool paused
+                                required property bool canPause
+                                required property bool canResume
+                                required property bool canStop
+                                Layout.fillWidth: true
+                                implicitHeight: pluginColumns.implicitHeight + 20
+                                radius: 8 * theme.corner
+                                color: theme.panel
+                                border.color: theme.border
+                                RowLayout {
+                                    id: pluginColumns
+                                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                                    spacing: 10
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Text { text: pluginRow.title; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: pluginRow.detail
+                                            textFormat: Text.PlainText
+                                            color: theme.muted
+                                            font.pixelSize: 12
+                                            wrapMode: Text.Wrap
+                                        }
+                                        MediaProgressBar {
+                                            Layout.fillWidth: true
+                                            indeterminate: pluginRow.busy
+                                            value: pluginRow.value
+                                        }
+                                    }
+                                    RemoteButton { visible: pluginRow.canPause; text: words.pause; onClicked: remote.pausePlugin(pluginRow.key) }
+                                    RemoteButton { visible: pluginRow.canResume; text: words.resume; onClicked: remote.resumePlugin(pluginRow.key) }
+                                    RemoteButton { visible: pluginRow.canStop; text: words.stop; onClicked: remote.stopPlugin(pluginRow.key) }
+                                }
+                            }
+                        }
+
+                        InspectorBanner {
+                            objectName: "remotePanelClosed"
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.id !== "" && !root.ui.panel.open
+                            level: "muted"
+                            headline: words.notOpen
+                        }
+                        RemoteButton {
+                            objectName: "remoteStartPlugin"
+                            visible: root.ui.panel.id !== "" && !root.ui.panel.open
+                            primary: true
+                            text: words.startPlugin
+                            tip: words.startPluginTip
+                            enabled: !root.ui.busy
+                            onClicked: remote.startPlugin()
+                        }
+                        InspectorBanner {
+                            objectName: "remotePanelUnsupported"
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.open && !root.ui.panel.remote
+                            level: "orange"
+                            headline: words.noRemote
+                            details: words.noRemoteDetails
+                        }
+
+                        // What it offers.
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.remote && root.ui.panel.actions.length > 0
+                            spacing: 8
+                            Repeater {
+                                model: root.ui.panel.actions
+                                RemoteButton {
+                                    required property var modelData
+                                    objectName: "remotePluginAction"
+                                    text: modelData.label
+                                    tip: modelData.note
+                                    primary: modelData.primary
+                                    enabled: modelData.enabled && !modelData.needsItems
+                                    onClicked: remote.runPluginAction(modelData.key)
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: root.ui.panel.remote && root.ui.panel.settings.length > 0
+                            text: words.pluginSettings
+                            color: theme.text
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.remote && root.ui.panel.settings.length > 0
+                            columns: width > 640 ? 2 : 1
+                            columnSpacing: 16
+                            rowSpacing: 8
+                            Repeater {
+                                model: root.ui.panel.settings
+                                ColumnLayout {
+                                    id: setting
+                                    required property var modelData
+                                    objectName: "remotePluginSetting"
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    spacing: 4
+                                    enabled: modelData.enabled
+                                    opacity: enabled ? 1 : 0.48
+                                    InspectorSwitch {
+                                        Layout.fillWidth: true
+                                        visible: setting.modelData.type === "switch"
+                                        label: setting.modelData.label
+                                        checked: setting.modelData.type === "switch" && setting.modelData.value === true
+                                        onToggled: checked => remote.changeSetting(setting.modelData.key, checked)
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        visible: setting.modelData.type === "choice"
+                                        spacing: 10
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: setting.modelData.label
+                                            color: theme.text
+                                            font.pixelSize: 13
+                                            elide: Text.ElideRight
+                                        }
+                                        InspectorSelect {
+                                            Layout.preferredWidth: 200
+                                            options: setting.modelData.options || []
+                                            selected: setting.modelData.type === "choice" ? String(setting.modelData.value) : ""
+                                            onChosen: value => remote.changeSetting(setting.modelData.key, value)
+                                        }
+                                    }
+                                    InspectorNumber {
+                                        Layout.fillWidth: true
+                                        visible: setting.modelData.type === "number"
+                                        label: setting.modelData.label
+                                        minimum: setting.modelData.minimum !== undefined ? setting.modelData.minimum : 0
+                                        maximum: setting.modelData.maximum !== undefined ? setting.modelData.maximum : 999999
+                                        suffix: setting.modelData.suffix || ""
+                                        value: setting.modelData.type === "number" ? setting.modelData.value : 0
+                                        onAccepted: value => remote.changeSetting(setting.modelData.key, value)
+                                    }
+                                    Text {
+                                        visible: setting.modelData.type === "text"
+                                        text: setting.modelData.label
+                                        color: theme.text
+                                        font.pixelSize: 13
+                                    }
+                                    InspectorTextField {
+                                        Layout.fillWidth: true
+                                        visible: setting.modelData.type === "text"
+                                        text: setting.modelData.type === "text" ? String(setting.modelData.value) : ""
+                                        placeholder: setting.modelData.placeholder || ""
+                                        accessibleName: setting.modelData.label
+                                        onAccepted: value => {
+                                            if (value !== String(setting.modelData.value))
+                                                remote.changeSetting(setting.modelData.key, value)
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: text !== ""
+                                        text: setting.modelData.note || ""
+                                        color: theme.muted
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+                        }
+
+                        // Its queue.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: root.ui.panel.remote
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                visible: !root.ui.panel.itemActions
+                                text: words.pluginFiles
+                                color: theme.text
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                            InspectorCheck {
+                                Layout.fillWidth: true
+                                visible: root.ui.panel.itemActions
+                                label: words.selectAll
+                                checked: root.ui.panel.allChosen
+                                enabled: root.ui.panel.itemCount > 0
+                                onToggled: checked => remote.choosePanelAll(checked)
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 120
+                            visible: root.ui.panel.remote
+                            color: theme.sunken
+                            radius: 10 * theme.corner
+                            border.color: theme.border
+                            ListView {
+                                id: panelItems
+                                objectName: "remotePanelItems"
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                clip: true
+                                model: panelRows
+                                spacing: 2
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: MediaScrollBar { id: panelItemsBar }
+                                delegate: Rectangle {
+                                    id: panelItem
+                                    required property string itemId
+                                    required property string title
+                                    required property string detail
+                                    required property string status
+                                    required property string level
+                                    required property real progress
+                                    required property bool chosen
+                                    width: panelItems.width - panelItemsBar.implicitWidth - 4
+                                    implicitHeight: panelItemColumns.implicitHeight + 12
+                                    radius: 8 * theme.corner
+                                    color: chosen ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : panelItemHover.hovered ? theme.raised : "transparent"
+                                    HoverHandler { id: panelItemHover }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: root.ui.panel.itemActions
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: remote.togglePanelItem(panelItem.itemId)
+                                    }
+                                    RowLayout {
+                                        id: panelItemColumns
+                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 8; rightMargin: 8 }
+                                        spacing: 10
+                                        InspectorCheck {
+                                            visible: root.ui.panel.itemActions
+                                            checked: panelItem.chosen
+                                            onToggled: remote.togglePanelItem(panelItem.itemId)
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 3
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: panelItem.title
+                                                textFormat: Text.PlainText
+                                                color: theme.text
+                                                font.pixelSize: 13
+                                                elide: Text.ElideMiddle
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                visible: panelItem.detail !== ""
+                                                text: panelItem.detail
+                                                textFormat: Text.PlainText
+                                                color: theme.muted
+                                                font.pixelSize: 11
+                                                elide: Text.ElideMiddle
+                                            }
+                                            MediaProgressBar {
+                                                Layout.fillWidth: true
+                                                visible: panelItem.progress >= 0
+                                                value: Math.max(0, panelItem.progress)
+                                            }
+                                        }
+                                        StatusPill { visible: panelItem.status !== ""; label: panelItem.status; level: panelItem.level }
+                                    }
+                                }
+                            }
+                            EmptyNote { visible: panelItems.count === 0; text: words.noPluginFiles }
+                        }
+
+                        Item {
+                            Layout.fillHeight: true
+                            visible: !root.ui.panel.remote
+                            EmptyNote {
+                                visible: root.ui.panels.length === 0 && activityRows.count === 0
+                                text: words.noPanels
+                            }
+                        }
+                    }
                 }
             }
         }
         Item { Layout.fillHeight: true; visible: root.ui.editing || root.ui.current < 0 }
+    }
+
+    // Choosing files or a folder on the other computer for a plugin.
+    Rectangle {
+        objectName: "remotePicker"
+        anchors.fill: parent
+        visible: root.ui.picker.open
+        color: Qt.rgba(0, 0, 0, 0.45)
+        MouseArea { anchors.fill: parent; onClicked: {} }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 48, 760)
+            height: Math.min(parent.height - 48, 620)
+            color: theme.window
+            radius: 12 * theme.corner
+            border.color: theme.border
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    text: root.ui.picker.title + (root.ui.picker.action ? "  ·  " + root.ui.picker.action : "")
+                    color: theme.text
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: root.ui.picker.places
+                        RemoteButton {
+                            required property var modelData
+                            text: modelData.name
+                            tip: modelData.path
+                            chosen: modelData.path === root.ui.picker.path
+                            onClicked: remote.browseTo(modelData.path)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    RemoteButton {
+                        objectName: "remotePickerUp"
+                        text: "↑ " + words.up
+                        enabled: root.ui.picker.parent !== "" && !root.ui.picker.loading
+                        onClicked: remote.browseTo(root.ui.picker.parent)
+                    }
+                    InspectorTextField {
+                        id: pickerPath
+                        objectName: "remotePickerPath"
+                        Layout.fillWidth: true
+                        text: root.ui.picker.path
+                        accessibleName: root.ui.picker.title
+                        onSubmitted: value => remote.browseTo(value)
+                    }
+                }
+                InspectorBanner {
+                    Layout.fillWidth: true
+                    visible: root.ui.picker.problem !== ""
+                    level: "orange"
+                    headline: root.ui.picker.problem
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: theme.sunken
+                    radius: 10 * theme.corner
+                    border.color: theme.border
+                    ListView {
+                        id: pickerList
+                        objectName: "remotePickerList"
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        clip: true
+                        model: pickerRows
+                        spacing: 2
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: MediaScrollBar { id: pickerBar }
+                        delegate: Rectangle {
+                            id: pickRow
+                            required property string path
+                            required property string name
+                            required property bool folder
+                            required property string size
+                            required property bool chosen
+                            // Folders open when clicked; choosing a folder ticks it with its box.
+                            readonly property bool choosable: folder === root.ui.picker.folder
+                            width: pickerList.width - pickerBar.implicitWidth - 4
+                            implicitHeight: 34
+                            radius: 8 * theme.corner
+                            color: chosen ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : pickHover.hovered ? theme.raised : "transparent"
+                            HoverHandler { id: pickHover }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: pickRow.folder ? remote.browseTo(pickRow.path) : remote.togglePick(pickRow.path)
+                            }
+                            RowLayout {
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 8; rightMargin: 8 }
+                                spacing: 10
+                                InspectorCheck {
+                                    visible: pickRow.choosable
+                                    checked: pickRow.chosen
+                                    onToggled: remote.togglePick(pickRow.path)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (pickRow.folder ? "📁  " : "") + pickRow.name
+                                    textFormat: Text.PlainText
+                                    color: theme.text
+                                    font.pixelSize: 13
+                                    elide: Text.ElideMiddle
+                                }
+                                Text { text: pickRow.size; color: theme.muted; font.pixelSize: 12 }
+                            }
+                        }
+                    }
+                    EmptyNote {
+                        visible: pickerList.count === 0
+                        text: root.ui.picker.loading ? words.loading : words.emptyFolder
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        visible: root.ui.picker.more
+                        text: words.moreFiles
+                        color: theme.muted
+                        font.pixelSize: 12
+                    }
+                    Item { Layout.fillWidth: true; visible: !root.ui.picker.more }
+                    RemoteButton { text: words.cancel; onClicked: remote.closePicker() }
+                    RemoteButton {
+                        objectName: "remotePickerUse"
+                        primary: true
+                        text: root.ui.picker.folder && root.ui.picker.chosenCount === 0 ? words.useFolder : words.useChosen
+                        enabled: !root.ui.picker.loading && (root.ui.picker.chosenCount > 0 || (root.ui.picker.folder && root.ui.picker.path !== ""))
+                        onClicked: remote.usePicked()
+                    }
+                }
+            }
+        }
     }
 }

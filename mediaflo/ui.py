@@ -1827,7 +1827,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
-            remote.save_options(self.settings, dialog.remote_enabled.isChecked(), dialog.remote_port.value(), dialog.remote_code)
+            remote.save_options(self.settings, dialog.remote_enabled.isChecked(), dialog.remote_port.value(), dialog.remote_code,
+                                dialog.remote_plugins.isChecked())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
             if dialog.keep_in_tray.isChecked() != dialog.keep_in_tray_was:
                 self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())

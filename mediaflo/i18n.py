@@ -2756,8 +2756,8 @@ FRENCH.update({
         "Créer un nouveau code d’association. Les ordinateurs qui utilisent l’ancien devront recevoir le nouveau.",
     "Pairing code": "Code d’association",
     "Connect to another MediaFlo": "Se connecter à un autre MediaFlo",
-    "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and pause or stop its plugins.":
-        "MediaFlo à distance, dans le menu Plus, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et de suspendre ou d’arrêter ses modules.",
+    "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins.":
+        "MediaFlo à distance, dans le menu Plus, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et d’utiliser ses modules.",
     "Open Remote MediaFlo…": "Ouvrir MediaFlo à distance…",
     "Remote access": "Accès à distance",
     "See and control MediaFlo on your other computers.": "Voir et contrôler MediaFlo sur vos autres ordinateurs.",
@@ -2839,4 +2839,81 @@ FRENCH.update({
     "Nothing was applied. Apply these on {v0} to choose what happens:":
         "Rien n’a été appliqué. Appliquez-les sur {v0} pour choisir ce qui se passe :",
     "Left for you to apply on {v0}:": "À appliquer vous-même sur {v0} :",
+})
+
+FRENCH.update({
+    "Let them control plugins too": "Leur permettre aussi de contrôler les modules",
+    "Plugins that support it share their queue, settings, and actions, such as adding files and starting work. Off, other computers only see what plugins are doing and can pause or stop it.":
+        "Les modules qui le prennent en charge partagent leur file d’attente, leurs réglages et leurs actions, comme ajouter des fichiers et lancer le travail. Désactivé, les autres ordinateurs voient seulement ce que font les modules et peuvent le suspendre ou l’arrêter.",
+    "Home": "Dossier personnel",
+    "Choose a folder by its full path.": "Choisissez un dossier par son chemin complet.",
+    "Changed {v0}.": "{v0} modifié.",
+    "Sent “{v0}” to {v1}.": "« {v0} » envoyé à {v1}.",
+    "This version of {v0} cannot be controlled from another computer. Update {v0}.":
+        "Cette version de {v0} ne peut pas être contrôlée depuis un autre ordinateur. Mettez {v0} à jour.",
+    "{v0} cannot change that now.": "{v0} ne peut pas modifier cela pour le moment.",
+    "{v0} cannot be set to that.": "{v0} ne peut pas prendre cette valeur.",
+    "{v0} cannot do that now.": "{v0} ne peut pas faire cela pour le moment.",
+    "Choose the files for {v0} first.": "Choisissez d’abord les fichiers pour {v0}.",
+    "{v0} could not do that.": "{v0} n’a pas pu faire cela.",
+    "Choose what {v0} should use on this computer.": "Choisissez ce que {v0} doit utiliser sur cet ordinateur.",
+    "{v0} is not on this computer.": "{v0} n’est pas sur cet ordinateur.",
+    "That plugin is not installed and on here.": "Ce module n’est pas installé et activé ici.",
+    "That plugin is not open here.": "Ce module n’est pas ouvert ici.",
+    "Controlling plugins from other computers is turned off in Settings → Remote access on {v0}.":
+        "Le contrôle des modules depuis d’autres ordinateurs est désactivé dans Réglages → Accès à distance sur {v0}.",
+    "{v0} is ready.": "{v0} est prêt.",
+    "{v0} could not start: {v1}": "{v0} n’a pas pu démarrer : {v1}",
+    "See and control MediaFlo on another of your computers. Turn on Settings → Remote access there, then add it here with its pairing code.":
+        "Voyez et contrôlez MediaFlo sur un autre de vos ordinateurs. Activez Réglages → Accès à distance là-bas, puis ajoutez-le ici avec son code d’appairage.",
+    "Computer": "Ordinateur",
+    "Add computer": "Ajouter un ordinateur",
+    "Edit": "Modifier",
+    "Refresh": "Actualiser",
+    "Living room PC": "PC du salon",
+    "Tailscale name or address": "Nom ou adresse Tailscale",
+    "From Settings → Remote access on that computer": "Depuis Réglages → Accès à distance sur cet ordinateur",
+    "Save and connect": "Enregistrer et se connecter",
+    "Look through the watched folders there now and apply what can be applied on its own.":
+        "Parcourir maintenant les dossiers surveillés là-bas et appliquer ce qui peut l’être automatiquement.",
+    "Look now, trying the files earlier looks set aside as if they were new.":
+        "Regarder maintenant, en réessayant les fichiers mis de côté comme s’ils étaient nouveaux.",
+    "Remove the finished looks from the list there. Files and Undo are not changed.":
+        "Retirer les passages terminés de la liste là-bas. Les fichiers et l’annulation ne changent pas.",
+    "Skip the waiting period for this file once. Only if it has finished copying or downloading.":
+        "Ignorer une fois le délai d’attente pour ce fichier. Seulement s’il a fini d’être copié ou téléchargé.",
+    "No looks yet. Each look that finds new files is listed here.":
+        "Aucun passage pour l’instant. Chaque passage qui trouve de nouveaux fichiers est listé ici.",
+    "The file list there is empty.": "La liste de fichiers là-bas est vide.",
+    "No plugin is working on anything there now.": "Aucun module ne travaille là-bas pour le moment.",
+    "Select all": "Tout sélectionner",
+    "Match the selected files there with the top result, as Match all does.":
+        "Associer les fichiers sélectionnés là-bas au meilleur résultat, comme Tout associer.",
+    "Apply the selected files there. Files that would replace one already at the destination are left to do there.":
+        "Appliquer les fichiers sélectionnés là-bas. Ceux qui remplaceraient un fichier déjà à destination restent à faire là-bas.",
+    "Take the selected files out of the list there. The files on disk are not changed.":
+        "Retirer les fichiers sélectionnés de la liste là-bas. Les fichiers sur le disque ne changent pas.",
+    "Pause": "Suspendre",
+    "Resume": "Reprendre",
+    "Stop": "Arrêter",
+    "Writing": "Écriture",
+    "Score": "Score",
+    "Start it there": "Le démarrer là-bas",
+    "Open the plugin on that computer, out of sight, so it can be used from here.":
+        "Ouvrir le module sur cet ordinateur, sans l’afficher, pour pouvoir l’utiliser d’ici.",
+    "Not running there": "Pas lancé là-bas",
+    "Cannot be controlled from here": "Ne peut pas être contrôlé d’ici",
+    "This version of the plugin does not offer remote control. Update it on that computer.":
+        "Cette version du module ne permet pas le contrôle à distance. Mettez-le à jour sur cet ordinateur.",
+    "Queue": "File d’attente",
+    "Nothing is queued.": "Rien n’est en attente.",
+    "No plugins are on there, or controlling them from other computers is turned off in its Settings → Remote access.":
+        "Aucun module n’est activé là-bas, ou leur contrôle depuis d’autres ordinateurs est désactivé dans ses Réglages → Accès à distance.",
+    "Choose files there": "Choisir des fichiers là-bas",
+    "Choose a folder there": "Choisir un dossier là-bas",
+    "Up": "Remonter",
+    "Use this folder": "Utiliser ce dossier",
+    "Use chosen": "Utiliser la sélection",
+    "Nothing to choose here.": "Rien à choisir ici.",
+    "Only the first 2000 are listed.": "Seuls les 2000 premiers sont listés.",
 })

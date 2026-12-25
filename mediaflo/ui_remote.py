@@ -130,7 +130,22 @@ class RemoteControl:
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
-                "looks": looks, "items": items, "plugins": plugins}
+                "looks": looks, "items": items, "plugins": plugins, "panels": self.remote_panels(),
+                "places": remote.places(automation.options(self.settings).folders)}
+
+    def remote_panels(self):
+        """Each plugin that is on, with what it lets other computers see and do once its window has been opened here."""
+        panels = []
+        if not remote.options(self.settings).plugins:
+            return panels
+        for plugin in self.plugins:
+            folder = plugin.entry.parent
+            dialog = self.plugin_dialogs.get(folder)
+            panel = dialog.remote_panel if dialog is not None else None
+            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "open": dialog is not None,
+                           "remote": panel is not None, "activity": [str(folder), plugin.identifier],
+                           **(panel or {"summary": "", "items": [], "settings": [], "actions": []})})
+        return panels
 
     def remote_plugin_dialog(self, key):
         for folder, dialog in self.plugin_dialogs.items():
@@ -146,7 +161,9 @@ class RemoteControl:
                    "pause_automation": self.remote_pause_automation, "clear_activity": self.remote_clear_activity,
                    "try_now": self.remote_try_now, "match": self.remote_match, "apply": self.remote_apply,
                    "remove": self.remote_remove, "pause_plugin": self.remote_plugin, "resume_plugin": self.remote_plugin,
-                   "stop_plugin": self.remote_plugin}
+                   "stop_plugin": self.remote_plugin, "start_plugin": self.remote_start_plugin,
+                   "plugin_action": self.remote_plugin_request, "plugin_setting": self.remote_plugin_request,
+                   "browse": self.remote_browse}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -301,6 +318,57 @@ class RemoteControl:
         else:
             dialog.stopEncoding()
         return done(dialog.state.get("status", ""))
+
+    def remote_plugin_entry(self, request):
+        identifier = str(request.get("plugin", ""))
+        return next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+
+    def remote_plugins_off(self):
+        if remote.options(self.settings).plugins:
+            return None
+        return refused(tr("Controlling plugins from other computers is turned off in Settings → Remote access on {v0}.")
+                       .format(v0=remote.computer_name()))
+
+    def remote_start_plugin(self, request):
+        """Open a plugin's window here, hidden, so it can be controlled from the other computer."""
+        if off := self.remote_plugins_off():
+            return off
+        plugin = self.remote_plugin_entry(request)
+        if plugin is None:
+            return refused(tr("That plugin is not installed and on here."))
+        try:
+            dialog = self.plugin_window(plugin.entry.parent)
+        except (OSError, ValueError, RuntimeError) as error:
+            return refused(tr("{v0} could not start: {v1}").format(v0=plugin.name, v1=error))
+        if dialog.remote_panel is None:
+            return refused(tr("This version of {v0} cannot be controlled from another computer. Update {v0}.").format(v0=plugin.name))
+        return done(tr("{v0} is ready.").format(v0=plugin.name))
+
+    def remote_plugin_request(self, request):
+        if off := self.remote_plugins_off():
+            return off
+        plugin = self.remote_plugin_entry(request)
+        dialog = self.plugin_dialogs.get(plugin.entry.parent) if plugin is not None else None
+        if dialog is None:
+            return refused(tr("That plugin is not open here."))
+        if request["action"] == "plugin_setting":
+            asked = {"setting": str(request.get("key", "")), "value": request.get("value")}
+        else:
+            asked = {"action": str(request.get("key", "")), "paths": request.get("paths"), "items": request.get("items")}
+        ok, message = dialog.remote_request(asked)
+        return done(message) if ok else refused(message)
+
+    def remote_browse(self, request):
+        if off := self.remote_plugins_off():
+            return off
+        path = request.get("path")
+        extensions = request.get("extensions")
+        try:
+            listing = remote.browse(path if isinstance(path, str) and path else str(Path.home()),
+                                    [extension for extension in extensions if isinstance(extension, str)] if isinstance(extensions, list) else ())
+        except OSError as error:
+            return refused(error.strerror or str(error))
+        return {"ok": True, "message": "", "listing": listing}
 
 
 def done(message):

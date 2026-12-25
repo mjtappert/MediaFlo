@@ -1770,9 +1770,13 @@ class SettingsDialog(QDialog):
         new_code.clicked.connect(self.new_remote_code)
         sharing.add_row(tr("Pairing code"), copy_code, new_code, static=(self.remote_code_label,),
                         note=tr("Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private."))
+        self.remote_plugins = Switch(tr("Let them control plugins too"), shared.plugins)
+        sharing.add_row("", self.remote_plugins, note=tr(
+            "Plugins that support it share their queue, settings, and actions, such as adding files and starting work. "
+            "Off, other computers only see what plugins are doing and can pause or stop it."))
         connecting = SettingsCard(tr("Connect to another MediaFlo"), tr(
             "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, "
-            "match and apply files in its list, and pause or stop its plugins."))
+            "match and apply files in its list, and use its plugins."))
         open_remote = Button(tr("Open Remote MediaFlo…"), icon="server")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
         connecting.add_row("", open_remote)
