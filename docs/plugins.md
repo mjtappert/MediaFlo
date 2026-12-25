@@ -1182,6 +1182,101 @@ entry, where the desktop supports launcher progress. Encodes show their
 progress there on their own. The progress argument needs MediaFlo 1.14.2 or
 later; leave it out, or pass -1, when the plugin cannot say.
 
+## Remote control
+
+MediaFlo 1.17.0 can be seen and controlled from MediaFlo on another of the
+user's computers, through **Remote MediaFlo** (see the README). Any plugin's
+background work shows there with Pause, Resume, and Stop, as it does in the
+footer. A plugin can also offer its queue, a few settings, and its main actions,
+so the user can, for example, add files on that computer and start the work
+without sitting at it. The other computer draws them with MediaFlo's own
+controls; the plugin only describes them.
+
+The user allows it with **Let them control plugins too** in **Settings →
+Remote access**, which is on by default. Off, nothing a plugin describes is
+shared and nothing is sent to it. A plugin that is not open there can be
+started from the other computer: MediaFlo opens its window hidden, which runs
+its QML as usual.
+
+Check `transcoder.state.remoteControl` before using it. Describe what to share
+in one property and pass it to `transcoder.setRemote(description)` at start
+and whenever it changes:
+
+```qml
+readonly property var remoteDescription: ({
+    summary: qsTr("%1 queued").arg(queue.length),
+    items: queue.map(row => ({ id: row.path, title: row.name, detail: row.folder,
+                               status: row.status, level: row.level, progress: row.fraction })),
+    settings: [
+        { key: "preset", type: "choice", label: qsTr("Preset"), value: preset,
+          options: presets.map(name => ({ value: name, label: name })) },
+        { key: "watch", type: "switch", label: qsTr("Watch folder"), value: watching, enabled: canWatch }
+    ],
+    actions: [
+        { key: "add", label: qsTr("Add videos"), pick: "files", extensions: ["mkv", "mp4"] },
+        { key: "start", label: qsTr("Start"), primary: true, enabled: !busy && queue.length > 0 },
+        { key: "remove", label: qsTr("Remove"), items: true },
+        { key: "clear", label: qsTr("Clear queue"), confirm: qsTr("Remove everything from the queue?") }
+    ]
+})
+onRemoteDescriptionChanged: if (transcoder.state.remoteControl) transcoder.setRemote(remoteDescription)
+Component.onCompleted: if (transcoder.state.remoteControl) transcoder.setRemote(remoteDescription)
+```
+
+| Part | What it holds |
+| --- | --- |
+| `summary` | One line about where the plugin is, shown beside its name. |
+| `items` | Up to 500 rows, usually the queue: `id` (unique, often the path), `title`, `detail`, `status`, `level` (`good`, `warning`, `bad`, `info`, `remote`, or `muted`), and `progress` from 0 to 1 (leave it out when there is none). |
+| `settings` | Up to 40, each with a `key` (letters, digits, `_`, `.`, or `-`), a `type`, a `label`, and optionally a `note` and `enabled: false`. `switch` has a true or false `value`. `choice` has `options`, each `{value, label}`; values are sent back as text. `number` has a whole-number `value`, `minimum`, `maximum`, and `suffix`. `text` has a `value` and a `placeholder`. |
+| `actions` | Up to 12 buttons, each with a `key`, a `label`, and optionally `note` (its tooltip), `enabled: false`, `primary: true`, and `confirm` (a question the user answers first). `pick: "files"` or `"folder"` lets the user choose files or a folder on the plugin's computer first, with `extensions` limiting the files shown. `items: true` sends the rows the user selected. |
+
+Anything malformed is left out. Share only what is useful from a distance;
+passwords and other secrets should never be in the description.
+
+What the user does arrives in `transcoder.state.remoteRequest`, `{serial,
+kind, key, value, paths, items}`, with a larger `serial` each time. `kind` is
+`"setting"`, with the new `value`, or `"action"`, with the chosen `paths` or
+selected `items`. MediaFlo has already checked it against the description: the
+key exists and is enabled, the value is one the setting takes, the paths exist
+on this computer, and the items are rows in the list. Do it as if the user had
+done it in the window, then answer with `transcoder.remoteDone(serial, ok,
+message)`. The message is shown on the other computer; leave it empty to show
+MediaFlo's own ("Changed Preset.", or "Sent “Start” to Plugin."):
+
+Handle it from `transcoder`'s `changed` signal, not from a binding on
+`transcoder.state` such as `onJobChanged`: what the request changes in
+MediaFlo, like a row taken out of the queue, is lost when it is done inside
+that binding's own update.
+
+```qml
+property int handledRemote: 0
+Connections {
+    target: transcoder.state.remoteControl ? transcoder : null
+    function onChanged() { handleRemote(transcoder.state.remoteRequest) }
+}
+function handleRemote(request) {
+    if (!request || request.serial <= handledRemote)
+        return
+    handledRemote = request.serial
+    if (request.kind === "setting" && request.key === "preset")
+        applyPreset(request.value)
+    else if (request.key === "add")
+        transcoder.queueFiles(request.paths)
+    else if (request.key === "start" && !startQueue()) {
+        transcoder.remoteDone(request.serial, false, qsTr("Add something to the queue first."))
+        return
+    }
+    transcoder.remoteDone(request.serial, true, "")
+}
+```
+
+Answer while handling the request, not later, so the other computer hears how
+it went. Do not open dialogs in answer to a remote request: nobody may be at
+this computer, and the window may be hidden. MediaFlo's own questions, such as
+the one `transcoder.clearQueue()` asks, are taken as answered while a remote
+request is handled; give the action a `confirm` so the user is asked there
+instead.
+
 ## Plugins as apps
 
 A plugin with `"app": true` (and `"tray": true`) can be used on its own, as an

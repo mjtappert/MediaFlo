@@ -203,6 +203,12 @@ python3 -m venv .venv
 
 MKV renaming works without extra tools; writing MKV tags or cover art needs [MKVToolNix](https://mkvtoolnix.download/). Check **Settings → About → Tools** to see what's available.
 
+## Remote MediaFlo
+
+Run MediaFlo on a home server or virtual machine and control it from your desktop over [Tailscale](https://tailscale.com/). On the computer to control, turn on **Settings → Automation & history → Remote access** and copy its pairing code. On yours, choose **More ▾ → Remote MediaFlo…**, add the computer by its Tailscale name (such as `windows-vm`) or `100.x` address, keep port 47823, and paste the code. Windows may ask once to let MediaFlo through its firewall.
+
+From there you can follow its automation, run or pause it, match, apply, and remove files in its list, and use its plugins: add files from its folders, change their main settings, and start their work. See [Remote MediaFlo](docs/user-guide.md#remote-mediaflo) in the user guide.
+
 ## Learn more
 
 - [User guide](docs/user-guide.md) — settings, matching, naming, artwork, subtitles, and undo.

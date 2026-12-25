@@ -490,6 +490,21 @@ upload adapter runs on its own threads is reported with `host.activity(text)`
 instead (see the upload adapter section). Save it so `resume()` can continue it
 after a restart.
 
+### Remote control
+
+MediaFlo 1.17.0 can be controlled from MediaFlo on another computer. Every
+plugin should let the user do its main work from there: when
+`transcoder.state.remoteControl` is set, call `transcoder.setRemote(description)`
+with its queue (`items`), a few key `settings`, and its main `actions` (adding
+files with `pick: "files"` or `"folder"`, starting, removing selected rows with
+`items: true`), at start and whenever any of it changes. Handle
+`transcoder.state.remoteRequest` from a `Connections` on `transcoder`'s
+`changed` signal, not `onJobChanged` (changes made inside that binding's update
+are lost), guarding on its growing `serial`, as if the user
+had done it in the window, and answer with `transcoder.remoteDone(serial, ok,
+message)` before returning. Never open a dialog for a remote request, and never
+put secrets in the description. See [Remote control](../plugins.md#remote-control).
+
 ### Publish a release users can install
 
 **Settings → Plugins → Install a plugin** installs a plugin from its public

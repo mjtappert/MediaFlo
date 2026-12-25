@@ -3736,7 +3736,7 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
                          ["General", "File list", "Plugins", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
-                          "Artwork", "Automation", "Undo history", "Keyboard shortcuts", "About"])
+                          "Artwork", "Automation", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 10)

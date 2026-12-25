@@ -521,6 +521,14 @@ class Applying:
                     None, tr("Overwrite artwork?"), "These artwork sidecars may be overwritten:\n\n" + "\n".join(overwritten) + "\n\nContinue?",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
+        self.start_apply(selected, replacing, trash_replaced)
+
+    def start_apply(self, selected, replacing, trash_replaced, quiet=False):
+        """Queue writing `selected`, once the person has agreed to it, or another computer asked for files that
+        replace nothing. `replacing` is {id(item): the existing files it may replace}. A `quiet` apply, asked for from
+        another computer, tells how it went in a note rather than a window."""
+        destination, layout = self.output_location()
+        sidecar = self.sidecar.isChecked()
         subtitles = self.subtitles.isChecked()
         subtitle_options = self.subtitle_options()
         write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
@@ -585,7 +593,7 @@ class Applying:
             return outcomes
 
         self.run_job(plural(len(selected), "Apply {v0} file", "Apply {v0} files").format(v0=len(selected)), selected, apply_all,
-                     lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled, written_posters))
+                     lambda outcomes, cancelled: self.applied(selected, outcomes, cancelled, written_posters, quiet))
 
     def prepare_upload(self):
         """(plugin, module, options, prompts) for the plugin chosen to upload applied files, or None, and the problem
@@ -728,7 +736,7 @@ class Applying:
         else:
             self.toast(tr("Undid “{v0}”.").format(v0=description))
 
-    def applied(self, selected, outcomes, cancelled=False, written_posters=()):
+    def applied(self, selected, outcomes, cancelled=False, written_posters=(), quiet=False):
         for key in written_posters:
             self.queued_poster_sets.pop(key, None)
         # Files whose local copies were removed after they were uploaded have nothing left here to undo or list.
@@ -766,10 +774,10 @@ class Applying:
             summary = "Cancelled. " + summary
         if removed:
             summary += " " + plural(removed, "{v0} finished file was removed from the list.", "{v0} finished files were removed from the list.").format(v0=removed)
-        if rows:
+        if rows and not quiet:
             self.show_results("Apply results", summary, rows)
         else:
-            self.toast(summary, "warning" if cancelled else "good")
+            self.toast(summary, "warning" if cancelled or rows else "good")
 
     def remove_finished(self, items, gone=()):
         """Take files that were applied without problems out of the list, and those in `gone`, whose local copies no

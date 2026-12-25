@@ -23,7 +23,7 @@ from PySide6.QtQml import QQmlComponent, qmlRegisterType
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
+from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch, remote
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -1266,6 +1266,10 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         # A note about a restored queue, shown once the scan of its changed videos ends.
         self.restore_note = ""
         self.upload_worker = None
+        # What the plugin lets MediaFlo on the user's other computers see and do, and its answer to the last request.
+        self.remote_panel = None
+        self.remote_reply = None
+        self.remote_handling = False
         self.pending = []
         self.partial = None
         self.cancelled = False
@@ -1339,7 +1343,8 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        watchedInputs={"serial": 0, "paths": [], "skipped": 0}, app=self._app_state(),
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
-                       canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True)
+                       canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
+                       remoteControl=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -1451,6 +1456,70 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         text = text.strip()[:200] if isinstance(text, str) else ""
         fraction = plugin_upload.progress_fraction(progress) if text else None
         self.set_state(pluginActivity=text, activityProgress=-1 if fraction is None else fraction)
+
+    @Slot("QVariantMap")
+    def setRemote(self, description):
+        """What the plugin lets the user see and do from MediaFlo on their other computers, through Remote access:
+        {summary, items, settings, actions}, as docs/plugins.md describes. Call it again whenever any of it changes."""
+        self.remote_panel = remote.clean_panel(description)
+
+    @Slot(int, bool, str)
+    def remoteDone(self, serial, ok, message):
+        """The plugin's answer to remoteRequest `serial`: whether it was done, and what to tell the other computer."""
+        if serial == self.state["remoteRequest"]["serial"]:
+            self.remote_reply = {"serial": serial, "ok": bool(ok), "message": message.strip()[:500] if isinstance(message, str) else ""}
+
+    def remote_request(self, request):
+        """Pass a request from another computer to the plugin, after checking it against what the plugin offers:
+        {"setting": key, "value": value} or {"action": key, "paths": [...], "items": [...]}. Returns (ok, message)."""
+        name = self.plugin.name
+        panel = self.remote_panel
+        if panel is None:
+            return False, tr("This version of {v0} cannot be controlled from another computer. Update {v0}.").format(v0=name)
+        serial = self.state["remoteRequest"]["serial"] + 1
+        if "setting" in request:
+            setting = next((setting for setting in panel["settings"] if setting["key"] == request["setting"]), None)
+            if setting is None or not setting["enabled"]:
+                return False, tr("{v0} cannot change that now.").format(v0=name)
+            value = remote.setting_value(setting, request.get("value"))
+            if value is None:
+                return False, tr("{v0} cannot be set to that.").format(v0=setting["label"])
+            payload = {"serial": serial, "kind": "setting", "key": setting["key"], "value": value, "paths": [], "items": []}
+            done = tr("Changed {v0}.").format(v0=setting["label"])
+        else:
+            action = next((action for action in panel["actions"] if action["key"] == request.get("action")), None)
+            if action is None or not action["enabled"]:
+                return False, tr("{v0} cannot do that now.").format(v0=name)
+            paths = []
+            if action["pick"]:
+                given = request.get("paths")
+                paths = [str(Path(path)) for path in given if isinstance(path, str) and path] if isinstance(given, list) else []
+                wanted = Path.is_dir if action["pick"] == "folder" else Path.exists
+                missing = [path for path in paths if not Path(path).is_absolute() or not wanted(Path(path))]
+                if not paths or missing:
+                    return False, tr("Choose what {v0} should use on this computer.").format(v0=action["label"]) if not paths \
+                        else tr("{v0} is not on this computer.").format(v0=missing[0])
+            items = []
+            if action["items"]:
+                known = {item["id"] for item in panel["items"]}
+                given = request.get("items")
+                items = [item for item in given if item in known] if isinstance(given, list) else []
+                if not items:
+                    return False, tr("Choose the files for {v0} first.").format(v0=action["label"])
+            payload = {"serial": serial, "kind": "action", "key": action["key"], "value": None, "paths": paths, "items": items}
+            done = tr("Sent “{v0}” to {v1}.").format(v0=action["label"], v1=name)
+        self.remote_reply = None
+        # Nobody may be at this computer: MediaFlo's own questions, such as Clear queue's, are taken as answered, since
+        # the other computer asked with the action's `confirm`.
+        self.remote_handling = True
+        try:
+            self.set_state(remoteRequest=payload)
+        finally:
+            self.remote_handling = False
+        reply = self.remote_reply
+        if reply is not None and reply["serial"] == serial:
+            return reply["ok"], reply["message"] or (done if reply["ok"] else tr("{v0} could not do that.").format(v0=name))
+        return True, done
 
     def activity_fraction(self):
         """How far along the plugin's own work is, from 0 to 1; taskbar_progress.BUSY when it is working but cannot
@@ -2448,7 +2517,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
     def clearQueue(self):
         if self.state["busy"] or not self.state["inputs"]:
             return False
-        if QMessageBox.question(
+        if not self.remote_handling and QMessageBox.question(
             self, tr("Clear queue"),
             tr("Remove all videos from the encode queue and discard their per-file edits? No files will be deleted."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,

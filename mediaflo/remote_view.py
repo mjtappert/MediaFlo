@@ -1,0 +1,545 @@
+"""Remote MediaFlo: a window showing MediaFlo on another of your computers, and controlling it (see remote.py).
+
+It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
+open, and sends what you choose to do there. RemoteSession.qml draws it."""
+
+from PySide6.QtCore import Property, QTimer, Signal, Slot
+from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
+
+from . import remote
+from .i18n import plural, tr
+from .properties import size_text
+from .quick import QuickPanel, RowModel, dialog_parent, keep_open
+
+POLL = 3000
+
+
+class RemoteWindow(QDialog):
+    changed = Signal()
+
+    def __init__(self, window):
+        super().__init__(dialog_parent(window))
+        keep_open(self, window)
+        self.window = window
+        self.settings = window.settings
+        self.setWindowTitle(tr("Remote MediaFlo"))
+        self.resize(1000, 680)
+        self.setMinimumSize(640, 480)
+        self.sessions = remote.load_sessions(self.settings)
+        self.current = 0 if self.sessions else -1
+        self.client = None
+        self.remote = None
+        self.problem = ""
+        self.note, self.note_level = "", "muted"
+        self.editing = not self.sessions
+        self.draft = None
+        self.adding = not self.sessions
+        self.chosen = set()
+        self.expanded = {}
+        # The plugin shown on the Plugins page, the files chosen in its list, and the other computer's folders being
+        # browsed for one of its actions.
+        self.panel_id = ""
+        self.panel_chosen = set()
+        self.picker = None
+        self._state = {}
+        self.words = {key: tr(text) for key, text in {
+            "title": "Remote MediaFlo",
+            "intro": "See and control MediaFlo on another of your computers. Turn on Settings → Remote access there, then add it here with its pairing code.",
+            "computer": "Computer", "add": "Add computer", "edit": "Edit", "delete": "Remove", "refresh": "Refresh",
+            "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale name or address",
+            "addressPlaceholder": "windows-vm or 100.101.102.103", "port": "Port", "code": "Pairing code",
+            "codePlaceholder": "From Settings → Remote access on that computer", "save": "Save and connect", "cancel": "Cancel",
+            "automation": "Automation", "files": "File list", "plugins": "Plugins",
+            "run": "Run now", "retry": "Look again", "clear": "Clear", "tryNow": "Try now",
+            "runTip": "Look through the watched folders there now and apply what can be applied on its own.",
+            "retryTip": "Look now, trying the files earlier looks set aside as if they were new.",
+            "clearTip": "Remove the finished looks from the list there. Files and Undo are not changed.",
+            "tryNowTip": "Skip the waiting period for this file once. Only if it has finished copying or downloading.",
+            "noLooks": "No looks yet. Each look that finds new files is listed here.",
+            "noFiles": "The file list there is empty.",
+            "noPlugins": "No plugin is working on anything there now.",
+            "selectAll": "Select all", "match": "Match", "apply": "Apply", "remove": "Remove from list",
+            "matchTip": "Match the selected files there with the top result, as Match all does.",
+            "applyTip": "Apply the selected files there. Files that would replace one already at the destination are left to do there.",
+            "removeTip": "Take the selected files out of the list there. The files on disk are not changed.",
+            "pause": "Pause", "resume": "Resume", "stop": "Stop", "writing": "Writing", "score": "Score",
+            "startPlugin": "Start it there",
+            "startPluginTip": "Open the plugin on that computer, out of sight, so it can be used from here.",
+            "notOpen": "Not running there", "noRemote": "Cannot be controlled from here",
+            "noRemoteDetails": "This version of the plugin does not offer remote control. Update it on that computer.",
+            "pluginSettings": "Settings", "pluginFiles": "Queue", "noPluginFiles": "Nothing is queued.",
+            "noPanels": "No plugins are on there, or controlling them from other computers is turned off in its Settings → Remote access.",
+            "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
+            "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here.",
+            "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…",
+        }.items()}
+        self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
+        self.item_rows = RowModel(("itemId", "name", "newName", "level", "state", "status", "score", "locked", "chosen"), self)
+        self.plugin_rows = RowModel(("key", "title", "detail", "busy", "value", "paused", "canPause", "canResume", "canStop"), self)
+        self.panel_rows = RowModel(("itemId", "title", "detail", "status", "level", "progress", "chosen"), self)
+        self.picker_rows = RowModel(("path", "name", "folder", "size", "chosen"), self)
+        self.timer = QTimer(self)
+        self.timer.setInterval(POLL)
+        self.timer.timeout.connect(self.fetch)
+        self.refresh()
+        self.view = QuickPanel("RemoteSession", "remote", {
+            "remote": self, "lookRows": self.look_rows, "itemRows": self.item_rows, "pluginRows": self.plugin_rows,
+            "panelRows": self.panel_rows, "pickerRows": self.picker_rows, "words": self.words,
+        }, self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+        self.connect_current()
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        return self._state
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.client is not None:
+            self.fetch()
+            self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def session(self):
+        return self.sessions[self.current] if 0 <= self.current < len(self.sessions) else None
+
+    def connect_current(self):
+        """Talk to the chosen computer, forgetting what the last one said."""
+        if self.client is not None:
+            self.client.close()
+            self.client = None
+        self.remote, self.problem, self.note, self.draft = None, "", "", None
+        self.chosen.clear()
+        self.expanded.clear()
+        self.panel_id, self.picker = "", None
+        self.panel_chosen.clear()
+        session = self.session()
+        if session is not None and not self.editing:
+            self.client = remote.Client(session, self)
+            self.client.stateReceived.connect(self.received)
+            self.client.failed.connect(self.unreachable)
+            self.client.actionFinished.connect(self.action_finished)
+            self.client.browsed.connect(self.browsed)
+            self.fetch()
+            if self.isVisible():
+                self.timer.start()
+        else:
+            self.timer.stop()
+        self.refresh()
+
+    def fetch(self):
+        if self.client is not None:
+            self.client.fetch_state()
+
+    def received(self, answer):
+        self.remote, self.problem = answer, ""
+        ids = {item["id"] for item in answer.get("items", [])}
+        self.chosen &= ids
+        panel = self.panel()
+        self.panel_chosen &= {item["id"] for item in panel["items"]} if panel else set()
+        self.refresh()
+
+    def unreachable(self, problem):
+        self.remote, self.problem = None, problem
+        self.refresh()
+
+    def action_finished(self, ok, message):
+        self.note, self.note_level = message, "ready" if ok else "orange"
+        self.fetch()
+        self.refresh()
+
+    def refresh(self):
+        session = self.session()
+        shown = self.remote or {}
+        automation = shown.get("automation", {})
+        connected = self.remote is not None
+        if connected:
+            title = tr("{v0} · MediaFlo {v1}").format(v0=shown.get("name", ""), v1=shown.get("version", ""))
+        elif self.problem:
+            title = tr("Not connected")
+        elif session is not None and not self.editing:
+            title = tr("Connecting to {v0}…").format(v0=session["name"])
+        else:
+            title = ""
+        form = (self.draft or session if session is not None and not self.adding
+                else self.draft or {"name": "", "address": "", "port": remote.DEFAULT_PORT, "code": ""})
+        items = shown.get("items", [])
+        state = {
+            "sessions": [entry["name"] for entry in self.sessions], "current": self.current, "editing": self.editing,
+            "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
+            "note": self.note, "noteLevel": self.note_level, "message": shown.get("message", ""),
+            "automation": {"level": automation.get("level", "muted"), "headline": automation.get("headline", ""),
+                           "details": automation.get("details", ""), "canRun": bool(automation.get("canRun")),
+                           "canPause": bool(automation.get("canPause")),
+                           "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
+            "canClear": any(not look.get("running") for look in shown.get("looks", [])),
+            "fileCount": plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)),
+            "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
+            "busy": bool(shown.get("busy")),
+        }
+        self.refresh_looks(shown.get("looks", []))
+        item_rows = [{"itemId": item["id"], "name": item["name"], "newName": item["newName"], "level": item["level"],
+                      "state": item["state"], "status": item["status"], "locked": item["locked"],
+                      "score": str(item["score"]) if item.get("matched") and item.get("score") else "",
+                      "chosen": item["id"] in self.chosen} for item in items]
+        if item_rows != self.item_rows.rows:
+            self.item_rows.set_rows(item_rows)
+        panels = shown.get("panels", [])
+        panel = self.panel()
+        activity = {row["key"]: row for row in shown.get("plugins", [])}
+        state["panels"] = [{"id": entry["id"], "name": entry["name"], "busy": any(key in activity for key in entry.get("activity", [])),
+                            "summary": entry.get("summary", "") or next((activity[key]["detail"] for key in entry.get("activity", []) if key in activity), "")}
+                           for entry in panels]
+        state["panel"] = self.panel_state(panel)
+        state["picker"] = self.picker_state()
+        shown_activity = [activity[key] for key in panel.get("activity", []) if key in activity] if panel else [] if panels else shown.get("plugins", [])
+        plugin_rows = [{"key": row["key"], "title": row["title"], "detail": row["detail"], "busy": bool(row["busy"]),
+                        "value": float(row["value"] or 0), "paused": bool(row["paused"]), "canPause": bool(row.get("canPause")),
+                        "canResume": bool(row.get("canResume")), "canStop": bool(row.get("canStop"))} for row in shown_activity]
+        if plugin_rows != self.plugin_rows.rows:
+            self.plugin_rows.set_rows(plugin_rows)
+        panel_rows = [{"itemId": item["id"], "title": item["title"], "detail": item["detail"], "status": item["status"],
+                       "level": item["level"], "progress": float(item["progress"]), "chosen": item["id"] in self.panel_chosen}
+                      for item in (panel or {}).get("items", [])]
+        if panel_rows != self.panel_rows.rows:
+            self.panel_rows.set_rows(panel_rows)
+        listing = (self.picker or {}).get("listing") or {}
+        chosen = (self.picker or {}).get("chosen", set())
+        picker_rows = [{"path": entry["path"], "name": entry["name"], "folder": True, "size": "", "chosen": entry["path"] in chosen}
+                       for entry in listing.get("folders", [])]
+        picker_rows += [{"path": entry["path"], "name": entry["name"], "folder": False, "size": size_text(int(entry.get("size") or 0)),
+                         "chosen": entry["path"] in chosen} for entry in listing.get("files", [])
+                        if self.picker["action"]["pick"] != "folder"]
+        if picker_rows != self.picker_rows.rows:
+            self.picker_rows.set_rows(picker_rows)
+        if state != self._state:
+            self._state = state
+            self.changed.emit()
+
+    def refresh_looks(self, looks):
+        rows = []
+        for number, look in enumerate(looks):
+            expanded = self.expanded.get(look["key"], number == 0 or look["running"])
+            rows.append(dict(heading=True, key=look["key"], label=f"{look['time']}  ·  {look['summary']}", expanded=expanded,
+                             level=look["level"], status="", details="", path="", canTryNow=False))
+            if expanded:
+                rows.extend(dict(heading=False, key="", label=entry["name"], expanded=False, level=entry["level"],
+                                 status=entry["status"], details=entry["why"], path=entry["path"], canTryNow=entry["canTryNow"])
+                            for entry in look["files"])
+        if rows != self.look_rows.rows:
+            self.look_rows.set_rows(rows)
+
+    # Computers.
+
+    @Slot(int)
+    def chooseSession(self, index):
+        if 0 <= index < len(self.sessions) and index != self.current:
+            self.current, self.editing, self.adding = index, False, False
+            self.connect_current()
+
+    @Slot()
+    def addSession(self):
+        self.editing, self.adding = True, True
+        self.connect_current()
+
+    @Slot()
+    def editSession(self):
+        if self.session() is not None:
+            self.editing, self.adding = True, False
+            self.connect_current()
+
+    @Slot()
+    def cancelEdit(self):
+        if self.sessions:
+            self.editing = self.adding = False
+            self.connect_current()
+
+    @Slot(str, str, str, str)
+    def saveSession(self, name, address, port, code):
+        address = address.strip()
+        if address.startswith("http://") or address.startswith("https://"):
+            address = address.split("://", 1)[1].rstrip("/")
+        try:
+            number = int(port.strip() or remote.DEFAULT_PORT)
+        except ValueError:
+            number = 0
+        problem = (tr("Enter the other computer's Tailscale name or address.") if not address
+                   else tr("The port is a number from 1 to 65535.") if not 1 <= number <= 65535
+                   else tr("Enter the pairing code from Settings → Remote access on that computer.") if not remote.clean_code(code) else "")
+        if problem:
+            # What was typed stays in the boxes to be put right.
+            self.draft = {"name": name, "address": address, "port": port, "code": code}
+            self.note, self.note_level = problem, "orange"
+            self.refresh()
+            return
+        session = {"name": name.strip() or address, "address": address, "port": number, "code": code.strip()}
+        if self.adding or self.session() is None:
+            self.sessions.append(session)
+            self.current = len(self.sessions) - 1
+        else:
+            self.sessions[self.current] = session
+        remote.save_sessions(self.settings, self.sessions)
+        self.editing = self.adding = False
+        self.connect_current()
+
+    @Slot()
+    def deleteSession(self):
+        session = self.session()
+        if session is None or QMessageBox.question(
+                self, tr("Remove computer"), tr("Stop connecting to {v0}? Its MediaFlo is not changed.").format(v0=session["name"]),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        del self.sessions[self.current]
+        remote.save_sessions(self.settings, self.sessions)
+        self.current = min(self.current, len(self.sessions) - 1)
+        self.editing = self.adding = not self.sessions
+        self.connect_current()
+
+    @Slot()
+    def refreshNow(self):
+        self.fetch()
+
+    # Automation.
+
+    def send(self, action, **values):
+        if self.client is not None and self.remote is not None:
+            self.note = ""
+            self.client.send(action, **values)
+
+    @Slot()
+    def runNow(self):
+        self.send("run_automation")
+
+    @Slot()
+    def lookAgain(self):
+        self.send("look_again")
+
+    @Slot()
+    def togglePause(self):
+        self.send("pause_automation", paused=not (self.remote or {}).get("automation", {}).get("paused", False))
+
+    @Slot()
+    def clearActivity(self):
+        self.send("clear_activity")
+
+    @Slot(str)
+    def toggleLook(self, key):
+        for number, look in enumerate((self.remote or {}).get("looks", [])):
+            if look["key"] == key:
+                self.expanded[key] = not self.expanded.get(key, number == 0 or look["running"])
+                self.refresh()
+                return
+
+    @Slot(str)
+    def tryNow(self, path):
+        if QMessageBox.question(
+                self, tr("Skip the waiting period?"),
+                tr("Only continue if this file is finished copying or downloading:\n\n{v0}\n\n"
+                   "Automation will run a normal look, but skip the waiting period for this file once. "
+                   "It may rename, move, or edit the file.").format(v0=path),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel) == QMessageBox.StandardButton.Yes:
+            self.send("try_now", path=path)
+
+    # The file list.
+
+    @Slot(str)
+    def toggleItem(self, identifier):
+        self.chosen ^= {identifier}
+        self.refresh()
+
+    @Slot(bool)
+    def chooseAll(self, chosen):
+        items = (self.remote or {}).get("items", [])
+        self.chosen = {item["id"] for item in items if not item["locked"]} if chosen else set()
+        self.refresh()
+
+    def chosen_items(self):
+        return [item["id"] for item in (self.remote or {}).get("items", []) if item["id"] in self.chosen and not item["locked"]]
+
+    @Slot()
+    def matchChosen(self):
+        if chosen := self.chosen_items():
+            self.send("match", items=chosen)
+
+    @Slot()
+    def applyChosen(self):
+        chosen = self.chosen_items()
+        name = (self.remote or {}).get("name", "")
+        if chosen and QMessageBox.question(
+                self, tr("Apply on {v0}?").format(v0=name),
+                plural(len(chosen), "Apply {v0} file on {v1}? It is renamed, tagged, and moved as set up there. Undo is there too.",
+                       "Apply {v0} files on {v1}? They are renamed, tagged, and moved as set up there. Undo is there too.").format(v0=len(chosen), v1=name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("apply", items=chosen)
+            self.chosen.clear()
+            self.refresh()
+
+    @Slot()
+    def removeChosen(self):
+        chosen = self.chosen_items()
+        name = (self.remote or {}).get("name", "")
+        if chosen and QMessageBox.question(
+                self, tr("Remove files"),
+                plural(len(chosen), "Remove {v0} file from the list on {v1} and discard its unapplied changes? The file on disk is not changed.",
+                       "Remove {v0} files from the list on {v1} and discard their unapplied changes? The files on disk are not changed.").format(v0=len(chosen), v1=name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("remove", items=chosen)
+            self.chosen.clear()
+            self.refresh()
+
+    # Plugins.
+
+    @Slot(str)
+    def pausePlugin(self, key):
+        self.send("pause_plugin", plugin=key)
+
+    @Slot(str)
+    def resumePlugin(self, key):
+        self.send("resume_plugin", plugin=key)
+
+    @Slot(str)
+    def stopPlugin(self, key):
+        if QMessageBox.question(self, tr("Stop?"), tr("Stop what this plugin is doing there? Finished files are kept."),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("stop_plugin", plugin=key)
+
+    # What plugins there let you see and do.
+
+    def panel(self):
+        """The plugin shown on the Plugins page: the one chosen, else the first."""
+        panels = (self.remote or {}).get("panels", [])
+        return next((entry for entry in panels if entry["id"] == self.panel_id), panels[0] if panels else None)
+
+    def panel_state(self, panel):
+        if panel is None:
+            return {"id": "", "name": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
+                    "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False}
+        items = panel.get("items", [])
+        return {"id": panel["id"], "name": panel["name"], "open": bool(panel.get("open")), "remote": bool(panel.get("remote")),
+                "summary": panel.get("summary", ""), "settings": panel.get("settings", []),
+                "actions": [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])],
+                "itemCount": len(items), "chosenCount": len(self.panel_chosen),
+                "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
+                "itemActions": any(action["items"] for action in panel.get("actions", []))}
+
+    def picker_state(self):
+        picker = self.picker
+        if picker is None:
+            return {"open": False, "title": "", "folder": False, "path": "", "parent": "", "problem": "", "loading": False,
+                    "more": False, "chosenCount": 0, "places": []}
+        listing = picker.get("listing") or {}
+        return {"open": True, "title": self.words["pickFolder"] if picker["action"]["pick"] == "folder" else self.words["pickFiles"],
+                "action": picker["action"]["label"], "folder": picker["action"]["pick"] == "folder",
+                "path": listing.get("path", picker["path"]), "parent": listing.get("parent", ""), "problem": picker["problem"],
+                "loading": picker["loading"], "more": bool(listing.get("more")), "chosenCount": len(picker["chosen"]),
+                "places": (self.remote or {}).get("places", [])}
+
+    def send_plugin(self, action, values):
+        panel = self.panel()
+        if panel is not None:
+            self.send(action, plugin=panel["id"], **values)
+
+    @Slot(str)
+    def choosePanel(self, identifier):
+        if identifier != self.panel_id:
+            self.panel_id = identifier
+            self.panel_chosen.clear()
+            self.picker = None
+            self.refresh()
+
+    @Slot()
+    def startPlugin(self):
+        self.send_plugin("start_plugin", {})
+
+    @Slot(str, "QVariant")
+    def changeSetting(self, key, value):
+        self.send_plugin("plugin_setting", {"key": key, "value": value})
+
+    @Slot(str)
+    def togglePanelItem(self, identifier):
+        self.panel_chosen ^= {identifier}
+        self.refresh()
+
+    @Slot(bool)
+    def choosePanelAll(self, chosen):
+        panel = self.panel()
+        self.panel_chosen = {item["id"] for item in panel["items"]} if chosen and panel else set()
+        self.refresh()
+
+    @Slot(str)
+    def runPluginAction(self, key):
+        panel = self.panel()
+        action = next((action for action in (panel or {}).get("actions", []) if action["key"] == key), None)
+        if action is None:
+            return
+        if action["pick"]:
+            places = (self.remote or {}).get("places", [])
+            self.picker = {"action": action, "path": places[0]["path"] if places else "", "listing": None, "chosen": set(),
+                           "problem": "", "loading": False}
+            self.browseTo(self.picker["path"])
+            return
+        self.finish_action(action, [])
+
+    def finish_action(self, action, paths):
+        if action["confirm"] and QMessageBox.question(
+                self, action["label"], action["confirm"], QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        items = [item["id"] for item in (self.panel() or {}).get("items", []) if item["id"] in self.panel_chosen] if action["items"] else []
+        self.send_plugin("plugin_action", {"key": action["key"], "paths": paths, "items": items})
+        if action["items"]:
+            self.panel_chosen.clear()
+            self.refresh()
+
+    # Browsing the other computer's folders for an action.
+
+    @Slot(str)
+    def browseTo(self, path):
+        if self.picker is None or self.client is None:
+            return
+        self.picker.update(loading=True, problem="")
+        self.client.browse(path, self.picker["action"]["extensions"])
+        self.refresh()
+
+    def browsed(self, ok, message, listing):
+        if self.picker is None:
+            return
+        if ok:
+            self.picker.update(listing=listing, path=listing.get("path", ""), chosen=set(), loading=False, problem="")
+        else:
+            self.picker.update(loading=False, problem=message)
+        self.refresh()
+
+    @Slot(str)
+    def togglePick(self, path):
+        if self.picker is not None:
+            self.picker["chosen"] ^= {path}
+            self.refresh()
+
+    @Slot()
+    def usePicked(self):
+        """Run the action with the files or folders chosen, or, choosing a folder, with the folder open when none is."""
+        picker = self.picker
+        if picker is None:
+            return
+        listing = picker.get("listing") or {}
+        shown = [entry["path"] for entry in listing.get("folders", []) + listing.get("files", [])]
+        paths = [path for path in shown if path in picker["chosen"]]
+        if not paths and picker["action"]["pick"] == "folder" and listing.get("path"):
+            paths = [listing["path"]]
+        if not paths:
+            return
+        self.picker = None
+        self.refresh()
+        self.finish_action(picker["action"], paths)
+
+    @Slot()
+    def closePicker(self):
+        self.picker = None
+        self.refresh()

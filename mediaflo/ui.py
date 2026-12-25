@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -52,6 +52,7 @@ from .ui_helpers import (LOW_CONFIDENCE, LOW_CONFIDENCE_BACKGROUND, QUEUE_FILTER
                          settings_link_html, settings_page, subtitle_pill, subtitle_problem_lines)
 from .ui_matching import Matching
 from .ui_naming import Naming
+from .ui_remote import RemoteControl
 from .ui_review import ReviewTabs
 
 # Other modules and tests import these helpers from here.
@@ -112,7 +113,7 @@ class TaskbarButtonFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
-class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
+class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject):
     """The main window. Main.qml draws all of it (see shell.py); this object keeps its state and logic, and offers the
     few window functions callers use (show, close, geometry, and so on), which act on the QML window."""
 
@@ -204,6 +205,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.restore_window_rect()
         self.refresh_key_banner()
         self.schedule_automation()
+        self.setup_remote()
         plugin_upload.activity_hub().changed.connect(self.sync_plugin_activity)
         if automate:
             # Transfers a plugin left unfinished when MediaFlo last quit carry on, once the window is up.
@@ -413,6 +415,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
         automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
+        remote_action = more_menu.addAction(tr("Remote MediaFlo…"), self.show_remote_window)
+        remote_action.setToolTip(tr("See and control MediaFlo on another of your computers over Tailscale."))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
         self.clear_queue_action.setToolTip(tr("Clear the list. Files on disk are not touched."))
@@ -421,7 +425,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
                              (self.reread_details_action, "info"), (self.health_action, "check"),
-                             (self.automation_action, "play"), (automation_activity, "history"), (self.clear_queue_action, "clear")):
+                             (self.automation_action, "play"), (automation_activity, "history"), (remote_action, "server"),
+                             (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
                                                    "or clear the queue"), parent=self)
@@ -823,15 +828,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         else:
             self.quitting = False
 
-    def run_automation(self, manual=False, *, bypass_settle=None):
+    def run_automation(self, manual=False, *, bypass_settle=None, quiet=False):
         """One look through the watched folders, in the background. Files in the list are left to you; a look waits
-        for the next interval if the window is busy or writing files."""
+        for the next interval if the window is busy or writing files. A `quiet` look, asked for from another computer,
+        opens nothing here."""
         if self.automation_worker is not None or not automation.options(self.settings).enabled or (self.automation_paused and not manual):
             return
         if self.automation_owned or not self.automate:
             self.check_plugin_watches()
         if self.busy or self.jobs.active:
-            if manual:
+            if manual and not quiet:
                 QMessageBox.information(None, tr("Automation"), tr("Wait until MediaFlo has finished writing files, then try again."))
             # The look waits for the next interval, which the status bar says.
             self.update_automation_status()
@@ -853,7 +859,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.automation_worker.signals.failed.connect(lambda message: self.automation_failed(message, look))
         self.statusBar().showMessage(tr("Automation is looking for new files…"))
         self.automation_worker.start(self.pool)
-        if manual and self.isVisible():
+        if manual and not quiet and self.isVisible():
             self.show_automation_activity()
 
     def look_again(self):
@@ -911,7 +917,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
-            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Settings"), "Ctrl+,", self.configure),
+            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Remote MediaFlo…"), "", self.show_remote_window),
+            (tr("Settings"), "Ctrl+,", self.configure),
             *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
         ]
 
@@ -1820,6 +1827,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
+            remote.save_options(self.settings, dialog.remote_enabled.isChecked(), dialog.remote_port.value(), dialog.remote_code,
+                                dialog.remote_plugins.isChecked())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
             if dialog.keep_in_tray.isChecked() != dialog.keep_in_tray_was:
                 self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
@@ -1841,6 +1850,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 QMessageBox.information(None, tr("Language"), tr("Restart MediaFlo to show the menus and messages in the new language."))
             self.settings.sync()
             self.schedule_automation()
+            self.update_remote_server()
             self.prepare_library()
             self.save_current()
             self.settings.setValue("naming/movie_template", dialog.movie_template.text().strip() or DEFAULT_TEMPLATES["movie"])
@@ -3110,6 +3120,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         event.accept()
         self.automation_timer.stop()
         self.automation_owner.release()
+        self.stop_remote()
 
     def save_session(self):
         """Save the file list and layout when the window is hidden to the tray, as closing it would."""

@@ -208,3 +208,18 @@ Some plugins can also be used on their own, as apps. Courier, for example, can b
 Only one MediaFlo runs at a time. Starting it again, from the app menu, a plugin's app entry, or the command line, brings the running MediaFlo forward or opens the plugin instead of starting a second copy. Only one MediaFlo runs automation and has the tray icon, so two never apply the same file; the icon's tooltip says what automation is doing. In a separately installed copy of MediaFlo, **Run automation now** says automation is running elsewhere. `mediaflo-cli watch` takes the same turn, and will not start while a window runs automation.
 
 Without the window, `mediaflo-cli watch` does the same, with the folders from Settings or ones you name, such as `mediaflo-cli watch ~/Downloads`; `--once` looks once and stops, for a scheduled task, and `--interval` and `--settle` change the timing.
+
+## Remote MediaFlo
+
+MediaFlo on one computer can see and control MediaFlo on another of your computers, such as a home server or a virtual machine, over [Tailscale](https://tailscale.com/). Both computers need MediaFlo 1.17.0 or later and to be on the same tailnet.
+
+On the computer to control, turn on **Let my other computers connect over Tailscale** under **Settings → Automation & history → Remote access**. It only listens on the computer's Tailscale address, on port 47823 unless you change **Port**, and waits while Tailscale is not running. Windows may ask once to let MediaFlo through its firewall. **Copy** puts the pairing code on the clipboard; anyone with it can control this MediaFlo, so keep it private. **New code** makes another, and computers using the old one have to be given it.
+
+On your computer, choose **More ▾ → Remote MediaFlo…** (or **Open Remote MediaFlo…** on the Remote access page) and **Add computer**: give it a name, its Tailscale name, such as `windows-vm`, or its `100.x` address, the port, and the pairing code. The window then shows that MediaFlo in three tabs:
+
+- **Automation**: its recent looks, file by file, as in Automation activity. Run a look now, look again at files set aside, pause or resume automation, clear the list, or **Try now** a file that is still waiting.
+- **File list**: the files in its list, with their proposed names and match scores. Match, apply, or remove the ones you select. A file that would replace one already at its destination is left to apply there.
+- **Plugins**: what its plugins are doing, with pause, resume, and stop. Choose a plugin to use it: a plugin that supports remote control shows its queue, a few of its settings, and its main actions, such as adding files, which you choose from that computer's folders, and starting work. **Start it there** opens a plugin that isn't running, out of sight. Turn off **Let them control plugins too** on the computer being controlled to only allow following, pausing, and stopping plugins.
+
+Questions a plugin or MediaFlo would ask on that computer, such as before clearing a queue, are asked on yours instead, since nobody may be at the other one.
+
