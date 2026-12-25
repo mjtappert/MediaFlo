@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.15.3
+
+- When an apply fails, its message now says which step failed, such as copying a video to its folder, writing its tags, or giving the copy its name, instead of only the system's error.
+- On Windows, opening a file MediaFlo has just written is tried again for a few seconds if it is refused, as happens while a virus scanner or a NAS briefly holds a new file.
+
 ## 1.15.2
 
 - Applying to a network share that hides files starting with a dot, such as a Synology NAS used from Windows, no longer fails with "Permission denied" on a `.mediaflo-` temporary file.

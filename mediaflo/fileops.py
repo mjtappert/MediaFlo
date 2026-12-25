@@ -10,11 +10,53 @@ import os
 import shutil
 import stat
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
 # How much is copied between progress reports.
 CHUNK = 16 * 1024 * 1024
+
+# Windows refuses to open a file while another program holds it, and calls that "Permission denied". A virus scanner,
+# or a NAS indexing new videos, can hold a file MediaFlo has just made for a moment, so opening it is tried again.
+RETRY_DELAYS = (0.2, 0.5, 1, 2, 3) if os.name == "nt" else ()
+
+
+def refused(error):
+    return isinstance(error, PermissionError) or any(isinstance(arg, PermissionError) for arg in getattr(error, "args", ()))
+
+
+def retry_refused(action, *args, **kwargs):
+    """Call `action`, trying again for a few seconds while it is refused with "Permission denied" on Windows."""
+    for delay in RETRY_DELAYS:
+        try:
+            return action(*args, **kwargs)
+        except Exception as error:
+            if not refused(error):
+                raise
+            time.sleep(delay)
+    return action(*args, **kwargs)
+
+
+@contextmanager
+def step(description):
+    """Name what was being done when an error is raised inside, so the message says which step failed."""
+    try:
+        yield
+    except Exception as error:
+        if not getattr(error, "mediaflo_step", ""):
+            try:
+                error.mediaflo_step = description
+            except AttributeError:
+                pass
+        raise
+
+
+def error_text(error):
+    """An error's message, after the step that failed when one was named."""
+    described = getattr(error, "mediaflo_step", "")
+    return f"{described}: {error}" if described else str(error)
 
 
 def taken(path):
@@ -50,7 +92,7 @@ def open_for_writing(path):
     """Open `path` to be written from the start, creating it if needed. Windows refuses to recreate an existing hidden
     file, and network shares such as Synology's show every name starting with a dot as hidden, so the temporary files
     MediaFlo makes beside a destination are opened as they are and emptied instead."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
+    descriptor = retry_refused(os.open, path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
     try:
         os.ftruncate(descriptor, 0)
         return os.fdopen(descriptor, "wb")

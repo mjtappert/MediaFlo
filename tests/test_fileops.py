@@ -99,6 +99,23 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"video")
         self.assertFalse(self.source.exists())
 
+    def test_a_copy_held_open_for_a_moment_by_another_program_is_written(self):
+        # On Windows a scanner or NAS indexer holding a new file makes opening it fail with "Permission denied".
+        temp = self.folder / ".mediaflo-copy.mp4"
+        real_open, refusals = os.open, []
+
+        def busy_open(path, flags, *args):
+            if Path(path) == temp and len(refusals) < 2:
+                refusals.append(path)
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args)
+
+        with patch("mediaflo.fileops.RETRY_DELAYS", (0, 0, 0)), patch("mediaflo.fileops.time.sleep"), \
+             patch("mediaflo.fileops.os.open", busy_open):
+            copy_file(self.source, temp)
+        self.assertEqual(len(refusals), 2)
+        self.assertEqual(temp.read_bytes(), b"video")
+
     def test_nothing_is_replaced_and_the_source_is_kept(self):
         target = self.folder / "target.mp4"
         target.write_bytes(b"existing")

@@ -566,6 +566,19 @@ class TaggingTests(unittest.TestCase):
         self.assertEqual(self.item.path, existing)
         self.assertFalse(self.source.exists())
 
+    def test_a_failed_apply_names_the_step_that_failed(self):
+        from mediaflo.fileops import error_text
+        from mediaflo.inplace import DoesNotFit
+        library = self.source.parent / "Library"
+        library.mkdir()
+        with patch("mediaflo.core.copy_file", side_effect=PermissionError(13, "Permission denied", "temp")), \
+             patch("mediaflo.core.write_fast_start", side_effect=DoesNotFit), self.assertRaises(PermissionError) as raised:
+            apply_item(self.item, destination=library)
+        self.assertEqual(error_text(raised.exception),
+                         f"Copying original.mp4 to {library}: [Errno 13] Permission denied: 'temp'")
+        self.assertTrue(self.source.exists())
+        self.assertEqual(list(library.iterdir()), [])
+
     def test_the_file_being_moved_is_never_replaced(self):
         from mediaflo.core import plan_apply
         # Another name for the same file, as a name differing only in case is on Windows and macOS.

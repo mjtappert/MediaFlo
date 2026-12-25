@@ -17,7 +17,7 @@ from . import custom_fields
 from .credits import MOVIE_INFO_ATOM, is_producer, joined_names, read_movie_info, write_movie_info
 from .i18n import plural, tr
 from .nfo import write_nfo
-from .fileops import add_name, claim, copy_file, move_file, same_drive
+from .fileops import add_name, claim, copy_file, move_file, retry_refused, same_drive, step
 from .inplace import MP4_SUFFIXES, DoesNotFit, fast_start as is_fast_start, reserve_padding, write_fast_start, write_in_place
 from .subtitle_check import check_subtitle_cached, subtitle_kind_cached, text_language_cached
 
@@ -2165,37 +2165,34 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
     the rare layouts that cannot be changed in place, the video is copied beside the target and the copy is tagged.
     `progress` follows that copy when it goes to another drive.
     """
-    from mutagen.mp4 import MP4
-
-    plan.target.parent.mkdir(parents=True, exist_ok=True)
+    with step(tr("Making the folder {v0}").format(v0=plan.target.parent)):
+        plan.target.parent.mkdir(parents=True, exist_ok=True)
     staged = StagedApply(None)
     if item.path.suffix.lower() in MKV_SUFFIXES:
         return stage_mkv(item, plan, staged, backup_folder, progress)
     try:
         if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES:
             try:
-                staged.backup = write_in_place(item.path, tag_changer(item), backup_folder, plan.fast_start)
+                with step(tr("Writing tags into {v0}").format(v0=item.path.name)):
+                    staged.backup = write_in_place(item.path, tag_changer(item), backup_folder, plan.fast_start)
             except DoesNotFit:
                 pass
         if staged.backup is None:
-            descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
-            os.close(descriptor)
-            staged.temp = Path(temp_name)
+            staged.temp = make_temp(item, plan)
             written = False
             if plan.fast_start and item.path.suffix.lower() in MP4_SUFFIXES:
                 # One pass that puts the updated moov first and copies the media data after it.
                 try:
-                    write_fast_start(item.path, staged.temp, tag_changer(item), progress)
+                    with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
+                        write_fast_start(item.path, staged.temp, tag_changer(item), progress)
                     written = True
                 except DoesNotFit:
                     pass
             if not written:
-                copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
-                audio = MP4(staged.temp)
-                if audio.tags is None:
-                    audio.add_tags()
-                tag_changer(item)(audio)
-                audio.save(padding=reserve_padding)
+                with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
+                    copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
+                with step(tr("Writing tags into the copy of {v0}").format(v0=item.path.name)):
+                    retry_refused(write_mp4_tags, staged.temp, tag_changer(item))
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
@@ -2203,17 +2200,38 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
     return staged
 
 
+def make_temp(item, plan):
+    """A new, empty temporary file beside the target, for the copy that will take its name."""
+    with step(tr("Making a temporary file in {v0}").format(v0=plan.target.parent)):
+        descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
+    os.close(descriptor)
+    return Path(temp_name)
+
+
+def write_mp4_tags(path, change_tags):
+    from mutagen.mp4 import MP4
+
+    audio = MP4(path)
+    if audio.tags is None:
+        audio.add_tags()
+    change_tags(audio)
+    audio.save(padding=reserve_padding)
+
+
 def stage_extras(item, plan, staged):
     """Stage the artwork sidecar and the renamed subtitles beside the target."""
     if plan.sidecar_path:
-        sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
-        staged.sidecar_temp = Path(sidecar_name)
-        with os.fdopen(sidecar_descriptor, "wb") as output:
-            output.write(item.artwork)
+        with step(tr("Writing the artwork {v0}").format(v0=plan.sidecar_path.name)):
+            sidecar_descriptor, sidecar_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=plan.sidecar_path.suffix, dir=plan.target.parent)
+            staged.sidecar_temp = Path(sidecar_name)
+            with os.fdopen(sidecar_descriptor, "wb") as output:
+                output.write(item.artwork)
     for old, new in plan.subtitle_moves:
         before = old.stat()
-        delete_replaced(new, plan)
-        if not add_name(old, new):
+        with step(tr("Putting {v0} beside the video").format(v0=new.name)):
+            delete_replaced(new, plan)
+            linked = add_name(old, new)
+        if not linked:
             # A copy rather than a hard link: remember the original so a later change to it can be noticed.
             staged.subtitle_stats[old] = before
         staged.subtitle_links.append(new)
@@ -2233,12 +2251,12 @@ def stage_mkv(item, plan, staged, backup_folder, progress=None):
                 staged.backup = MkvTagBackup(item.path, item.existing, item.existing_artwork, item.existing_artwork_data)
                 write_mkv_item(item, item.path)
         else:
-            descriptor, temp_name = tempfile.mkstemp(prefix=".mediaflo-", suffix=item.path.suffix, dir=plan.target.parent)
-            os.close(descriptor)
-            staged.temp = Path(temp_name)
-            copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
+            staged.temp = make_temp(item, plan)
+            with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
+                copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
             if writable:
-                write_mkv_item(item, staged.temp)
+                with step(tr("Writing tags into the copy of {v0}").format(v0=item.path.name)):
+                    write_mkv_item(item, staged.temp)
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
@@ -2265,17 +2283,20 @@ def delete_replaced(path, plan):
 def commit_apply(item, plan, staged, progress=None):
     """Make the staged video the destination. Raises before any original is removed if this fails. `progress` follows
     the copy when the video moves to another drive."""
-    delete_replaced(plan.target, plan)
+    with step(tr("Replacing {v0}").format(v0=plan.target)):
+        delete_replaced(plan.target, plan)
     if staged.temp is None:
         if not plan.same:
-            move_file(item.path, plan.target, progress)
+            with step(tr("Moving {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
+                move_file(item.path, plan.target, progress)
             if staged.backup is not None:
                 staged.backup.moved_to(plan.target)
         return
-    if plan.same:
-        os.replace(staged.temp, item.path)
-        return
-    claim(staged.temp, plan.target)
+    with step(tr("Giving the copy the name {v0}").format(v0=plan.target.name)):
+        if plan.same:
+            os.replace(staged.temp, item.path)
+            return
+        claim(staged.temp, plan.target)
     try:
         item.path.unlink()
     except OSError:
