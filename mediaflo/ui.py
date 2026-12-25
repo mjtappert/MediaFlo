@@ -30,7 +30,7 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import ISOLATE_KEY, ORDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin, tray_key, update_key
+from .plugins import ISOLATE_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin, tray_key, update_key
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -40,7 +40,8 @@ from .queue_store import QueueStore
 from .menus import Menu
 from .shell import Shell, Splitter
 from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
-from .updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, installer_name, is_newer
+from .updates import (download, fetch_latest, fetch_plugin_updates, folder_plugin_updates, install_plugin, install_plugin_archive,
+                      installer_name, is_newer, merge_plugin_updates)
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
 from .quick import dialog_parent
 from .theme import ThemeController
@@ -507,12 +508,24 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             QMessageBox.warning(None, tr("Update check failed"), tr("MediaFlo could not check for updates: {v0}").format(v0=message))
         self.start_plugin_update_check()
 
+    def plugin_update_job(self, folder=None, unreadable=None):
+        """A job finding plugin updates: newer releases on GitHub of plugins whose manifest names a repository, and
+        newer release .zip files of installed plugins in the plugin updates folder, `folder` or the saved one. None
+        when there is nowhere to look."""
+        folder = (self.settings.value(UPDATE_FOLDER_KEY, "", type=str) if folder is None else folder).strip()
+        plugins = [plugin for plugin in getattr(self, "plugins", []) if plugin.version]
+        online = [plugin for plugin in plugins if plugin.updates]
+        if not online and not (folder and plugins):
+            return None
+        return lambda: merge_plugin_updates(folder_plugin_updates(plugins, folder) if folder else [],
+                                            fetch_plugin_updates(online, unreadable=unreadable) if online else [])
+
     def start_plugin_update_check(self):
-        """After MediaFlo's own check, look for newer releases of plugins whose manifest names a GitHub repository."""
-        plugins = [plugin for plugin in getattr(self, "plugins", []) if plugin.updates and plugin.version]
-        if not plugins:
+        """After MediaFlo's own check, look for newer releases of plugins."""
+        job = self.plugin_update_job()
+        if job is None:
             return
-        self.plugin_update_worker = Worker(lambda: fetch_plugin_updates(plugins))
+        self.plugin_update_worker = Worker(job)
         self.plugin_update_worker.signals.finished.connect(self.plugin_updates_checked)
         self.plugin_update_worker.start()
 
@@ -554,8 +567,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         installable = [item for item in found if Path(item.get("folder", "")).resolve().parent == root]
         install_button = box.addButton(tr("Install update") if len(installable) == 1 else tr("Install updates"),
                                        QMessageBox.ButtonRole.AcceptRole) if installable else None
-        page_button = box.addButton(tr("Release page") if len(found) == 1 else tr("Release pages"),
-                                    QMessageBox.ButtonRole.ActionRole if installable else QMessageBox.ButtonRole.AcceptRole)
+        pages = [item for item in found if item.get("page")]
+        page_button = box.addButton(tr("Release page") if len(pages) == 1 else tr("Release pages"),
+                                    QMessageBox.ButtonRole.ActionRole if installable else QMessageBox.ButtonRole.AcceptRole) if pages else None
         box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if install_button is not None and box.clickedButton() is install_button:
@@ -565,9 +579,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                     installed(plugin, problem)
 
             for item in installable:
-                self.install_plugin_release(item["repository"], done)
-        elif box.clickedButton() is page_button:
-            for item in found:
+                if item.get("archive"):
+                    self.install_plugin_file(item["archive"], done)
+                else:
+                    self.install_plugin_release(item["repository"], done)
+        elif page_button is not None and box.clickedButton() is page_button:
+            for item in pages:
                 QDesktopServices.openUrl(QUrl(item["page"]))
 
     def plugin_update_installed(self, plugin, problem):
@@ -1085,16 +1102,20 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.settings.remove(f"plugins/last_offered/{plugin.identifier}")
         self.settings.remove(f"plugins/app_offered/{plugin.identifier}")
         # Plugin settings share the plugins/ group with MediaFlo's own plugin settings, which are never removed here.
-        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered", "app_offered", "destination", "upload", "order", "activity_indicator"):
+        if forget_settings and plugin.identifier not in ("enabled", "folder", "updates", "last_offered", "app_offered", "destination", "upload", "order", "activity_indicator", "update_folder"):
             self.settings.remove(f"plugins/{plugin.identifier}")
         self.load_configured_plugin()
         self.shell.bridge.schedule()
 
-    def check_plugin_updates_now(self, done):
-        """Look for newer plugin releases now, for Settings → Plugins; `done(found, unreadable, problem)` is told."""
-        plugins = [plugin for plugin in self.plugins if plugin.updates and plugin.version]
+    def check_plugin_updates_now(self, done, folder=None):
+        """Look for newer plugin releases now, on GitHub and in the plugin updates folder (`folder`, or the saved
+        one), for Settings → Plugins; `done(found, unreadable, problem)` is told."""
         unreadable = []
-        worker = Worker(lambda: fetch_plugin_updates(plugins, unreadable=unreadable))
+        job = self.plugin_update_job(folder, unreadable)
+        if job is None:
+            done([], [])
+            return
+        worker = Worker(job)
         self.plugin_check_worker = worker
 
         def finished(found):
@@ -1209,6 +1230,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 self.show_plugins(position, plugins, unlisted)
                 return
         self.show_plugins(position)
+
+    def show_plugin_activity(self, key, position):
+        """A plugin's pill in the status line was clicked: open that plugin, or its own menu with its encode controls.
+        `key` is the plugin's ID or its window's folder, as plugin_activity gives it."""
+        plugin = next((plugin for plugin in self.plugins if key in (plugin.identifier, str(plugin.entry.parent))), None)
+        if plugin is not None:
+            self.show_plugins(position, [plugin], unlisted=False)
+        elif Path(key) in self.plugin_dialogs:
+            # A plugin removed from Settings while its window still works.
+            self.show_plugins(position, [], unlisted=True)
+        else:
+            self.show_plugins(position)
 
     def show_plugins(self, position, plugins=None, unlisted=True):
         """Open the one plugin, or a menu of `plugins` (all of them by default) with controls for their encodes."""
@@ -1577,16 +1610,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         progress = plugin_upload.background_progress()
         for identifier, (name, activity) in plugin_upload.background_activity().items():
             known = identifier in progress
-            rows.append({"title": name, "icon": icons.get(identifier, ""), "detail": activity, "visible": True,
+            rows.append({"key": identifier, "title": name, "icon": icons.get(identifier, ""), "detail": activity, "visible": True,
                          "busy": not known, "value": progress.get(identifier, 0), "tip": activity, "status": activity, "file": "", "fileCount": "",
                          "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
-        for dialog in self.plugin_dialogs.values():
+        for folder, dialog in self.plugin_dialogs.items():
             state = dialog.state
             activity = state.get("pluginActivity", "")
             if not state["busy"]:
                 if activity:
                     fraction = state.get("activityProgress", -1)
-                    rows.append({"title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": activity, "visible": True,
+                    rows.append({"key": str(folder), "title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": activity, "visible": True,
                                  "busy": fraction < 0, "value": max(0, fraction), "tip": activity, "status": activity, "file": "", "fileCount": "",
                                  "filePercent": "", "fileProgress": 0, "paused": False, "elapsed": "", "left": "", "fps": ""})
                 continue
@@ -1601,7 +1634,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             stats = state.get("encodeStats") or {}
             encoding = state.get("encoding") and stats.get("elapsed", -1) >= 0
             remaining, fps = stats.get("remaining", -1), stats.get("fps", -1)
-            rows.append({"title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": detail, "visible": True,
+            rows.append({"key": str(folder), "title": dialog.windowTitle(), "icon": dialog.plugin_icon, "detail": detail, "visible": True,
                          "busy": progress < 0 and not state["paused"], "value": value, "tip": detail,
                          "status": state["status"], "file": stats.get("file", "") if encoding else "",
                          "fileCount": tr("File {v0} of {v1}").format(v0=state["batchIndex"], v1=total) if total else "",
@@ -1688,6 +1721,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("queue/remove_finished", dialog.remove_finished.isChecked())
             self.settings.setValue("plugins/enabled", dialog.plugin_enabled.isChecked())
             self.settings.setValue("plugins/folder", dialog.plugin_folder.text().strip())
+            self.settings.setValue(UPDATE_FOLDER_KEY, dialog.plugin_update_folder.text().strip())
             self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
             self.settings.setValue("plugins/suggest", dialog.plugin_suggest.isChecked())
             if dialog.plugins_isolated.isChecked() != plugins_isolated(self.settings):

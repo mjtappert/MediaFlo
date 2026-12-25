@@ -292,10 +292,10 @@ Item {
                 info: ({visible: job.visible, text: job.title ? job.title + " · " + job.detail : "", tip: job.tip})
                 progress: job
                 tipped: false
-                onHovered: (inside) => { var r = root.rect(pluginPill); footerBridge.hoverPlugins(inside, r[0], r[1], r[2], r[3]) }
+                onHovered: (inside) => { var r = root.rect(pluginPill); footerBridge.hoverPlugins(job.key || "", inside, r[0], r[1], r[2], r[3]) }
                 onClicked: {
                     var r = root.rect(pluginPill)
-                    footerBridge.openPlugins(r[0], r[1], r[2], r[3])
+                    footerBridge.openPlugins(job.key || "", r[0], r[1], r[2], r[3])
                 }
             }
         }

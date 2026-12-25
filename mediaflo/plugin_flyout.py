@@ -1,4 +1,4 @@
-"""The QML card over a plugin's status-line pill: each busy plugin's current file, progress, time spent, time left,
+"""The QML card over a plugin's status-line pill: that plugin's current file, progress, time spent, time left,
 and frames per second."""
 
 from PySide6.QtCore import Property, QObject, QRect, QTimer, Signal, Slot
@@ -51,7 +51,7 @@ class PluginFlyoutBridge(QObject):
         flyout = self.window.plugin_flyout
         anchor = QRect(flyout.anchor)
         flyout.hide()
-        self.window.show_plugins(self.window.footer_view.bridge.global_rect(
+        self.window.show_plugin_activity(flyout.key, self.window.footer_view.bridge.global_rect(
             anchor.x(), anchor.y(), anchor.width(), anchor.height()).topLeft())
 
     @Slot(bool)
@@ -76,16 +76,20 @@ class PluginFlyout(ScenePart):
         self.bridge.setParent(self)
         self.owner = window
         self.anchor = QRect()
+        # The pill's plugin, as plugin_activity keys it; the card shows only that plugin.
+        self.key = ""
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
         # Long enough to move the pointer from the status bar up onto the card.
         self.hide_timer.setInterval(400)
         self.hide_timer.timeout.connect(self.hide)
 
-    def hover(self, inside, anchor):
-        """The pointer moved onto (`inside`) or off the pill, whose QRect in the window is `anchor`."""
+    def hover(self, inside, anchor, key=""):
+        """The pointer moved onto (`inside`) or off the pill of the plugin `key`, whose QRect in the window is
+        `anchor`."""
         if inside:
             self.anchor = QRect(anchor)
+            self.key = key
             self.hide_timer.stop()
             self.popup()
         else:
@@ -110,8 +114,8 @@ class PluginFlyout(ScenePart):
         return self.bridge.get_shown()
 
     def refresh(self):
-        """Fill the card from the busy plugins, hiding it once none are; returns whether any are busy."""
-        rows = self.owner.plugin_activity()
+        """Fill the card from the pill's plugin, hiding it once it is no longer busy; returns whether it is."""
+        rows = [row for row in self.owner.plugin_activity() if not self.key or row.get("key") == self.key]
         self.bridge.set_state(plugins=rows, optionsText=tr("Click for plugin controls"))
         if not rows:
             self.hide()

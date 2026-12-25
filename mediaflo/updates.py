@@ -5,7 +5,9 @@ import shutil
 import stat
 import sys
 import re
+import json
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -110,6 +112,66 @@ def install_plugin(repository, installed, session=None, timeout=60):
                         raise ValueError(tr("The plugin is too large."))
                     output.write(chunk)
         return install_plugin_archive(archive, installed)
+
+
+def archive_manifest(archive):
+    """The manifest of the plugin .zip file `archive`, from its one plugin.json at its top or in one folder, or None
+    when it has none or can't be read."""
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            manifests = [name for name in bundle.namelist()
+                         if name.rstrip("/").split("/")[-1] == "plugin.json" and name.count("/") <= 1]
+            if len(manifests) != 1:
+                return None
+            manifest = json.loads(bundle.read(manifests[0]).decode("utf-8"))
+    except (OSError, ValueError, zipfile.BadZipFile, KeyError):
+        return None
+    return manifest if isinstance(manifest, dict) else None
+
+
+# A .zip file changed more recently than this may still be downloading, so it waits for the next check.
+SETTLE_SECONDS = 5
+
+
+def folder_plugin_updates(plugins, folder, now=None):
+    """Updates found as downloaded release .zip files directly in `folder` for the installed `plugins`, newest first:
+    a file counts when its plugin ID is installed and its version is newer. Files for plugins that aren't installed
+    are left alone, so a folder such as Downloads never installs anything new."""
+    now = time.time() if now is None else now
+    installed = {plugin.identifier: plugin for plugin in plugins if plugin.version}
+    best = {}
+    try:
+        archives = [path for path in Path(folder).expanduser().iterdir()
+                    if path.suffix.lower() == ".zip" and path.is_file()]
+    except OSError:
+        return []
+    for path in archives:
+        try:
+            if now - path.stat().st_mtime < SETTLE_SECONDS:
+                continue
+        except OSError:
+            continue
+        manifest = archive_manifest(path) or {}
+        plugin = installed.get(manifest.get("id"))
+        version = str(manifest.get("version") or "")
+        if plugin is None or not version or not is_newer(version, plugin.version):
+            continue
+        if plugin.identifier not in best or is_newer(version, best[plugin.identifier]["version"]):
+            best[plugin.identifier] = {"id": plugin.identifier, "name": plugin.name, "current": plugin.version,
+                                       "version": version, "archive": str(path), "page": "",
+                                       "repository": plugin.updates, "folder": str(plugin.entry.parent)}
+    return list(best.values())
+
+
+def merge_plugin_updates(*lists):
+    """One update per plugin from `lists`, keeping the newest version; on a tie, the first list's."""
+    merged = {}
+    for found in lists:
+        for item in found:
+            kept = merged.get(item["id"])
+            if kept is None or is_newer(item["version"], kept["version"]):
+                merged[item["id"]] = item
+    return list(merged.values())
 
 
 def install_plugin_archive(archive, installed):

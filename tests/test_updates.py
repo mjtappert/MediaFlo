@@ -17,7 +17,8 @@ from mediaflo import __version__
 from mediaflo.dialogs import SettingsDialog
 from mediaflo.ui import MainWindow
 from mediaflo.plugins import Plugin, load_plugin
-from mediaflo.updates import download, fetch_latest, fetch_plugin_updates, install_plugin, install_plugin_archive, is_newer, version_tuple
+from mediaflo.updates import (download, fetch_latest, fetch_plugin_updates, folder_plugin_updates, install_plugin,
+                              install_plugin_archive, is_newer, merge_plugin_updates, version_tuple)
 
 
 def response(payload=None, chunks=(), status=200):
@@ -194,6 +195,32 @@ class FetchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a valid .zip"):
                 install_plugin_archive(archive, root)
             self.assertTrue(plugin.entry.is_file())
+
+    def test_downloaded_zips_of_installed_plugins_are_found_as_updates(self):
+        import json
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+
+            def release(name, identifier, version, age=60):
+                manifest = {"api": 1, "id": identifier, "name": identifier, "entry": "P.qml", "version": version}
+                (folder / name).write_bytes(self.plugin_zip({f"{identifier}/plugin.json": json.dumps(manifest)}))
+                os.utime(folder / name, (time.time() - age,) * 2)
+
+            release("Example-0.2.0.zip", "example", "0.2.0")
+            release("Example-0.3.0.zip", "example", "0.3.0")
+            release("Example-0.1.0.zip", "example", "0.1.0")
+            release("Example-0.4.0.zip", "example", "0.4.0", age=0)  # Still downloading.
+            release("Other-9.0.0.zip", "other", "9.0.0")  # Not installed, so never offered.
+            (folder / "broken.zip").write_text("not a zip")
+            plugin = Plugin("Example", folder / "installed" / "P.qml", identifier="example", version="0.1.0")
+            found = folder_plugin_updates([plugin], folder)
+            self.assertEqual([(item["id"], item["version"], Path(item["archive"]).name) for item in found],
+                             [("example", "0.3.0", "Example-0.3.0.zip")])
+            self.assertEqual(folder_plugin_updates([plugin], folder / "missing"), [])
+            online = {"id": "example", "version": "0.3.0", "page": "https://example/release"}
+            self.assertEqual(merge_plugin_updates(found, [online]), found)
+            self.assertEqual(merge_plugin_updates(found, [dict(online, version="0.5.0")]), [dict(online, version="0.5.0")])
 
     def test_download_saves_the_archive_and_removes_partial_files(self):
         folder = Path(tempfile.mkdtemp())
@@ -436,6 +463,48 @@ class PromptRuleTests(unittest.TestCase):
             card = next(card for card in page["cards"] if card["title"] == "Installed plugins")
             self.assertIn(("Example", "0.1.1"), [(row["label"], row["labelDetail"]) for row in card["rows"]])
             self.assertEqual(dialog.plugin_check_status.text(), "Example 0.1.1 is installed.")
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            QApplication.processEvents()
+
+    def test_check_plugins_now_installs_an_update_from_the_updates_folder(self):
+        import io
+        import json
+        import time
+        import zipfile
+        self.window.settings.setValue("plugins/enabled", True)
+        self.window.settings.setValue("plugins/folder", "")
+        plugin_folder = self.window.installed_plugins_root() / "private"
+        self.addCleanup(shutil.rmtree, plugin_folder, True)
+        plugin_folder.mkdir(parents=True)
+        manifest = {"api": 1, "id": "private", "name": "Private", "entry": "Private.qml", "version": "0.1.0"}
+        (plugin_folder / "Private.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+        (plugin_folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.window.load_configured_plugin()
+        downloads = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, downloads, True)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            bundle.writestr("Private/plugin.json", json.dumps(dict(manifest, version="0.2.0")))
+            bundle.writestr("Private/Private.qml", "import QtQuick\nItem {}")
+        (downloads / "Private-0.2.0.zip").write_bytes(buffer.getvalue())
+        os.utime(downloads / "Private-0.2.0.zip", (time.time() - 60,) * 2)
+
+        dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+        try:
+            # The folder is used as typed, before Settings is saved.
+            dialog.plugin_update_folder.setText(str(downloads))
+            with patch.object(QMessageBox, "exec", lambda box: 0), \
+                 patch.object(QMessageBox, "clickedButton",
+                              lambda box: next(button for button in box.buttons() if button.text() == "Install update")):
+                dialog.check_plugins()
+                for _ in range(200):
+                    QTest.qWait(20)
+                    if "installed" in dialog.plugin_check_status.text():
+                        break
+            self.assertEqual(dialog.plugin_check_status.text(), "Private 0.2.0 is installed.")
+            self.assertEqual(load_plugin(plugin_folder).version, "0.2.0")
         finally:
             dialog.close()
             dialog.deleteLater()

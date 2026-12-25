@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.15.1
+
+- Each plugin's progress pill at the bottom left now opens that plugin's own controls, and hovering it shows only that plugin's card. Before, every pill listed all plugins.
+- A new **Updates folder** under Settings → Plugins. **Check plugins now**, and the update check at startup, also look there for release .zip files of plugins you have installed, and offer to install newer ones. Plugins from private repositories, which can't be checked on GitHub, stay up to date this way. Other .zip files there are left alone.
+- When a plugin can't be checked on GitHub, MediaFlo now says why and points to the updates folder.
+- When a plugin that backs up discs names the clips on a backup, such as marking them as episodes, encoding a disc backup uses those names for its files. It also encodes every named clip, including short ones it would otherwise leave out as extras. The disc's own files aren't changed.
+- Quitting while background work is finishing no longer logs a spurious error.
+
 ## 1.15.0
 
 - Plugins can send files they finish to another plugin, such as handing finished files on to be worked on next. Both sides are off until you turn them on: the sending plugin needs a place chosen to send to, and the receiving plugin must be set to accept files from other plugins. The status line says what was sent where.

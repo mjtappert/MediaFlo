@@ -117,14 +117,14 @@ class FooterBridge(QObject):
     def showAutomation(self):
         self.window.show_automation_activity()
 
-    @Slot(float, float, float, float)
-    def openPlugins(self, x, y, width, height):
+    @Slot(str, float, float, float, float)
+    def openPlugins(self, key, x, y, width, height):
         self.window.plugin_flyout.hide()
-        self.window.show_plugins(self.global_rect(x, y, width, height).topLeft())
+        self.window.show_plugin_activity(key, self.global_rect(x, y, width, height).topLeft())
 
-    @Slot(bool, float, float, float, float)
-    def hoverPlugins(self, inside, x, y, width, height):
-        self.window.plugin_flyout.hover(inside, QRect(round(x), round(y), round(width), round(height)))
+    @Slot(str, bool, float, float, float, float)
+    def hoverPlugins(self, key, inside, x, y, width, height):
+        self.window.plugin_flyout.hover(inside, QRect(round(x), round(y), round(width), round(height)), key)
 
     @Slot(float, float, float, float)
     def openJobs(self, x, y, width, height):
