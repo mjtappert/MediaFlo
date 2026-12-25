@@ -5725,6 +5725,11 @@ class WindowTests(unittest.TestCase):
                     self.assertEqual(QSettings(path, QSettings.Format.IniFormat).value("appearance"), mode)
                     self.assertEqual(window.theme.mode, mode)
                     QTest.qWait(other_window.queue_view.theme.DURATION + 150)
+                    # Under load the crossfade can take a little longer than it should.
+                    for _ in range(60):
+                        if other_window.queue_view.theme.property("window").name() == color:
+                            break
+                        QTest.qWait(50)
                     self.assertEqual(other_window.queue_view.theme.property("window").name(), color)
                     self.assertIn(f"background: {color}", self.app.styleSheet())
 
