@@ -424,6 +424,59 @@ Item {
                 dialog.deleteLater()
                 app.processEvents()
 
+    def test_plugin_tabs_report_the_chosen_tab_and_skip_disabled_ones(self):
+        app = QApplication.instance() or QApplication([])
+        from PySide6.QtQuick import QQuickItem
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            entry = root / "Plugin.qml"
+            entry.write_text("""import QtQuick
+import MediaFlo.PluginControls 1.0
+Item {
+    implicitWidth: 600; implicitHeight: 200
+    property var chosen: []
+    TabStrip {
+        objectName: "tabs"
+        width: 600
+        model: [{ text: "Queue", count: 4 }, "Video", { text: "Audio", enabled: false }, "Chapters"]
+        onActivated: index => parent.chosen = parent.chosen.concat([index])
+    }
+}
+""", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry), settings)
+            try:
+                self.assertEqual([error.toString() for error in dialog.view.errors()], [])
+                dialog.show()
+                app.processEvents()
+                tabs = dialog.view.root.findChild(QQuickItem, "tabs")
+                plugin = tabs.parentItem()
+                def walk(item):
+                    yield item
+                    for child in item.childItems():
+                        yield from walk(child)
+                named = {item.objectName(): item for item in walk(tabs)}
+                second = named["tabsTab1"]
+                self.assertEqual(second.width(), 150)
+                QTest.mouseClick(dialog.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                 second.mapToScene(second.boundingRect().center()).toPoint())
+                # The plugin owns the current tab, so a click only reports it.
+                self.assertEqual(plugin.property("chosen").toVariant(), [1])
+                self.assertEqual(tabs.property("currentIndex"), 0)
+                tabs.setProperty("currentIndex", 1)
+                tabs.forceActiveFocus()
+                for key in (Qt.Key.Key_Right, Qt.Key.Key_End, Qt.Key.Key_Home):
+                    QTest.keyClick(dialog.view, key)
+                tabs.setProperty("currentIndex", 0)
+                QTest.keyClick(dialog.view, Qt.Key.Key_Left)
+                # Right skips the disabled Audio tab, and Left from the first tab wraps to the last.
+                self.assertEqual(plugin.property("chosen").toVariant(), [1, 3, 3, 0, 3])
+                self.assertIn("4", [item.property("text") for item in walk(named["tabsTab0"])])
+            finally:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                app.processEvents()
+
     def test_a_plugin_can_resize_its_window_and_set_its_smallest_size(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:

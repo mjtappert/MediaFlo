@@ -1154,7 +1154,7 @@ def metadata_state(plugin, settings):
 PLUGIN_CONTROLS = ("FastWheel", "MediaScrollBar", "MediaProgressBar", "SplitPane", "StatusPill",
                    "plugin/Glyph", "plugin/Hint", "plugin/Labeled", "plugin/Card", "plugin/FormTextField",
                    "plugin/ActionButton", "plugin/FormSelect", "plugin/FormSwitch", "plugin/StatusDot",
-                   "plugin/EmptyState", "plugin/AboutButton", "plugin/HistoryList")
+                   "plugin/EmptyState", "plugin/AboutButton", "plugin/HistoryList", "plugin/TabStrip")
 MESSAGE_LEVELS = ("info", "good", "warning", "bad")
 
 
