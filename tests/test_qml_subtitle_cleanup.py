@@ -152,5 +152,23 @@ class QmlSubtitleCleanupTests(unittest.TestCase):
         self.assertEqual(window.result(), QDialog.DialogCode.Accepted)
 
 
+    def test_a_long_correction_puts_its_scroll_bar_along_the_right_edge(self):
+        window = CorrectionDialog(2, "J Song J", "\n".join(f"Line {n}" for n in range(30)))
+        self.addCleanup(window.deleteLater)
+        window.show()
+        self.app.processEvents()
+        pending, bars = [window.view.rootObject()], []
+        while pending:
+            item = pending.pop()
+            if item.metaObject().className().startswith("MediaScrollBar"):
+                bars.append(item)
+            pending.extend(item.childItems())
+        bar = bars[0]
+        area = bar.parentItem()
+        self.assertTrue(bar.isVisible())
+        self.assertEqual(bar.x() + bar.width(), area.width())
+        self.assertGreater(bar.height(), 2 * bar.width())
+
+
 if __name__ == "__main__":
     unittest.main()

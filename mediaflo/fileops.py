@@ -68,6 +68,12 @@ def exists_error(path):
 
 
 def same_drive(first, second):
+    """Whether a file can be renamed from one path to the other. On Windows, shared folders on one NAS volume report
+    the same device, yet a rename between two drive letters or two shares is refused, so those count as different."""
+    if os.name == "nt":
+        drives = {os.path.splitdrive(os.path.abspath(path))[0].casefold() for path in (first, second)}
+        if len(drives) > 1:
+            return False
     try:
         return os.stat(first).st_dev == os.stat(second).st_dev
     except OSError:

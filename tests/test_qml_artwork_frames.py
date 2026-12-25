@@ -6,8 +6,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mediaflo.art_tiles import ReplaceArtworkDialog
@@ -47,6 +48,14 @@ class QmlArtworkFramesTests(unittest.TestCase):
             self.app.processEvents()
             time.sleep(0.01)
         self.assertTrue(condition())
+
+    def drag_handle(self, dialog, slider, distance):
+        handle = slider.property("handle")
+        start = handle.mapToScene(QPointF(handle.width() / 2, handle.height() / 2)).toPoint()
+        QTest.mousePress(dialog.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+        for step in range(1, 11):
+            QTest.mouseMove(dialog.view, start + QPoint(distance * step // 10, 0))
+        QTest.mouseRelease(dialog.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start + QPoint(distance, 0))
 
     def test_square_crop_draws_the_square_python_keeps_and_auto_puts_it_back(self):
         dialog = SquareCropDialog(png(200, 300))
@@ -124,6 +133,24 @@ class QmlArtworkFramesTests(unittest.TestCase):
             self.assertFalse(dialog.state["canUse"])
             self.wait(lambda: dialog.result() == QDialog.DialogCode.Accepted)
         self.assertEqual(dialog.selection[1], "png")
+
+
+    def test_the_slider_handles_can_be_dragged(self):
+        with patch("mediaflo.dialogs.grab_frame", return_value=(png(48, 27), "png")):
+            dialog = FrameGrabDialog("/videos/episode.mkv", {"stream": {}, "duration": 200.0}, 1, 1)
+            self.addCleanup(dialog.deleteLater)
+            dialog.show()
+            self.app.processEvents()
+            self.drag_handle(dialog, self.find(dialog, "frameGrabSlider"), 150)
+            self.assertGreater(dialog.position, 100)
+            dialog.reject()
+        crop = SquareCropDialog(png(200, 300))
+        self.addCleanup(crop.deleteLater)
+        crop.resize(560, 760)
+        crop.show()
+        self.app.processEvents()
+        self.drag_handle(crop, self.find(crop, "squareCropSize"), -150)
+        self.assertLess(crop.state["size"], 100)
 
 
 if __name__ == "__main__":
