@@ -307,6 +307,9 @@ class ThemeController(QObject):
         self.watcher.directoryChanged.connect(self.schedule_reload)
         app.styleHints().colorSchemeChanged.connect(self.system_changed)
         app.setStyle(MenuStyle(QStyleFactory.create("Fusion")))
+        # Some platforms, such as Wayland, report no hover effects, which leaves QML buttons, MediaFlo's and plugins',
+        # without hover states or tooltips; a button showing only its icon then has nothing to name it.
+        app.styleHints().setUseHoverEffects(True)
         self.reload()
 
     def schedule_reload(self, path):

@@ -22,7 +22,7 @@ from .cards import set_banner
 from .footer_view import AppFooter
 from .header_view import AppHeader
 from .queue_view import QueueView
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog, save_button_labels
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
@@ -43,7 +43,7 @@ from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLi
 from .updates import (download, fetch_latest, fetch_plugin_updates, folder_plugin_updates, install_plugin, install_plugin_archive,
                       installer_name, is_newer, merge_plugin_updates)
 from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
-from .quick import dialog_parent
+from .quick import Theme, dialog_parent
 from .theme import ThemeController
 from .workers import Worker
 from .ui_apply import Applying
@@ -278,6 +278,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.update_episode_fields()
         self.footer_view.bridge.sync()
         self.shell.bridge.sync()
+        Theme.shared().buttonLabelsChanged.connect(self.shell.bridge.sync)
 
         self.quick_window = self.shell.load()
         self.quick_window.setTitle(self._title)
@@ -310,6 +311,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         return {
             "busy": self.busy,
             "pluginButtons": self.plugin_buttons(),
+            "pluginIcons": self.plugin_icons(),
             "pluginSetupLabel": tr("Add plugins"),
             "pluginSetupTip": tr("Open plugin settings. Enabled plugins will appear here."),
             "pluginSuggest": self.settings.value("plugins/suggest", True, type=bool),
@@ -322,7 +324,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                              "placeholder": self.queue_filter_text.placeholderText(), "clear": tr("Clear search")},
             "sort": {"text": self.sort_button.text(), "tip": self.sort_button.toolTip(), "accessible": self.sort_button.accessibleName()},
             "banner": {"visible": self.key_banner.isVisible(), "html": self.banner_text.text(), "open": tr("Open Settings"),
-                       "dismissTip": tr("Hide this until MediaFlo is opened again"), "dismissName": tr("Hide the key notice")},
+                       "dismissTip": tr("Hide"), "dismissName": tr("Hide the key notice")},
         }
 
     def statusBar(self):
@@ -345,8 +347,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def build_queue_pane(self):
         """The toolbar, the filter chips with the name filter and the sort menu, and the file list; QueuePane.qml
         draws them."""
-        self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo changes MediaFlo made to files"),
-                            "settings": tr("Settings"), "settingsTip": tr("Open settings (Ctrl+,)"), "review": tr("File review")}
+        self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo"),
+                            "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review")}
         add_menu = Menu(self)
         add_files = add_menu.addAction(tr("Add files"), self.add_files)
         add_files.setShortcut(QKeySequence("Ctrl+O"))
@@ -358,7 +360,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.add_button.role = "primary"
         self.add_button.setMenu(add_menu)
         self.remove_button = Button(tr("Remove"), tr("Remove the selected files from the list (Delete). Files on disk are not changed."),
-                                    "remove", parent=self)
+                                    "trash", parent=self)
         self.remove_button.clicked.connect(self.remove_selected)
         # The More menu is grouped by what each option touches: the selected files' details, the files on disk,
         # automation, and the list itself.
@@ -401,7 +403,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
                              (self.reread_details_action, "info"), (self.health_action, "check"),
-                             (self.automation_action, "play"), (automation_activity, "history"), (self.clear_queue_action, "trash")):
+                             (self.automation_action, "play"), (automation_activity, "history"), (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
                                                    "or clear the queue"), parent=self)
@@ -420,7 +422,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             button.clicked.connect(self.apply_queue_filter)
             self.filter_buttons[key] = button
             self.shell.bridge.watch(f"filter_{key}", button)
-        self.queue_filter_button = Button("", tr("Filter files by name (Ctrl+F)"), "search", parent=self)
+        self.queue_filter_button = Button("", tr("Search"), "search", parent=self)
         self.queue_filter_button.role = "chip"
         self.queue_filter_button.setCheckable(True)
         self.queue_filter_button.setAccessibleName(tr("Filter files by name"))
@@ -444,7 +446,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             action.triggered.connect(lambda _checked=False, value=value: self.choose_sort(value))
             self.sort_group.addAction(action)
             self.sort_actions[value] = action
-        self.sort_button = Button("", tr("Sort the list. Drag a row or use the row menu to move it."), "sort", parent=self)
+        self.sort_button = Button("", tr("Sort"), "sort", parent=self)
         self.sort_button.role = "chip"
         self.sort_button.setMenu(sort_menu)
         self.show_sort("original_asc")
@@ -476,6 +478,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         self.queue_view.bridge.addFilesRequested.connect(lambda: self.add_files())
         self.queue_view.bridge.scanFolderRequested.connect(lambda: self.add_folder())
         self.queue_view.bridge.pluginsRequested.connect(lambda: self.configure(page="plugins"))
+        self.queue_view.bridge.renameRequested.connect(self.rename_in_list)
         self.queue_view.bridge.set_plugin_hint(self.suggest_plugins())
 
     def start_update_check(self, manual=True):
@@ -1169,18 +1172,27 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def active_plugin_encodes(self):
         return {folder: dialog for folder, dialog in self.plugin_dialogs.items() if dialog.state["encoding"]}
 
-    # More plugins than this share one menu after the first plugin's button.
+    # More plugins than this share one menu after the first plugin's button; as icons, after the first three.
     PLUGIN_BUTTONS = 2
+    ICON_PLUGIN_BUTTONS = 3
+
+    def plugin_icons(self):
+        """Whether the header's plugin buttons show just their icons: see appsettings.plugin_icon_buttons."""
+        return appsettings.plugin_icon_buttons(self.settings, Theme.shared().buttonLabels)
 
     def plugin_button_groups(self):
         """(key, plugins, takes unlisted windows) for each plugin button in the header, in the chosen order. Windows
         of plugins no longer listed, such as one removed while encoding, are controlled from the last button."""
         if not self.plugins:
             return [("*", [], True)] if self.active_plugin_encodes() else []
-        if len(self.plugins) <= self.PLUGIN_BUTTONS:
+        # With labels, two plugins get their own buttons and from three, the first beside More. Icon buttons are
+        # small, so as icons the first three keep their own beside More once there are more than three.
+        icons = self.plugin_icons()
+        own = self.ICON_PLUGIN_BUTTONS if icons else self.PLUGIN_BUTTONS - 1
+        if len(self.plugins) <= (self.ICON_PLUGIN_BUTTONS if icons else self.PLUGIN_BUTTONS):
             return [(plugin.identifier, [plugin], index == len(self.plugins) - 1)
                     for index, plugin in enumerate(self.plugins)]
-        return [(self.plugins[0].identifier, [self.plugins[0]], False), ("*more", self.plugins[1:], True)]
+        return [(plugin.identifier, [plugin], False) for plugin in self.plugins[:own]] + [("*more", self.plugins[own:], True)]
 
     def plugin_windows(self, plugins, unlisted):
         """The open plugin windows belonging to `plugins`, plus those of unlisted plugins when `unlisted`."""
@@ -1199,7 +1211,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             active = any(dialog.state["busy"] for dialog in windows.values()) or any(plugin.identifier in background for plugin in plugins)
             color = ""
             if key == "*more":
-                text, icon, idle_tip = tr("More plugins ▾"), "", tr("Open {v0}").format(v0=", ".join(p.name for p in plugins))
+                more = tr("More ▾") if self.plugin_icons() else tr("More plugins ▾")
+                text, icon, idle_tip = more, "", tr("Open {v0}").format(v0=", ".join(p.name for p in plugins))
             elif key == "*":
                 text, icon, idle_tip = tr("Plugins ▾"), "", ""
             else:
@@ -1227,7 +1240,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         """A plugin button in the header was clicked."""
         for button, plugins, unlisted in self.plugin_button_groups():
             if button == key:
-                self.show_plugins(position, plugins, unlisted)
+                # More always opens its menu, even when it holds one plugin.
+                self.show_plugins(position, plugins, unlisted, menu=key == "*more")
                 return
         self.show_plugins(position)
 
@@ -1243,8 +1257,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         else:
             self.show_plugins(position)
 
-    def show_plugins(self, position, plugins=None, unlisted=True):
-        """Open the one plugin, or a menu of `plugins` (all of them by default) with controls for their encodes."""
+    def show_plugins(self, position, plugins=None, unlisted=True, menu=False, popup=True):
+        """Open the one plugin, or a menu of `plugins` (all of them by default) with controls for their encodes; a
+        menu even for one plugin when `menu`. Without `popup`, just refill the menu, already open."""
         if not self.plugins and not self.active_plugin_encodes():
             if not self.busy:
                 self.configure(page="plugins")
@@ -1253,7 +1268,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         encodes = {folder: dialog for folder, dialog in self.plugin_windows(plugins, unlisted).items()
                    if dialog.state["encoding"]}
         entries = {plugin.identifier: self.plugin_menu_entries(plugin) for plugin in plugins}
-        if len(plugins) == 1 and not encodes and not entries[plugins[0].identifier]:
+        if len(plugins) == 1 and not menu and not encodes and not entries[plugins[0].identifier]:
             self.open_plugin(plugins[0])
             return
         if not plugins and not encodes:
@@ -1261,8 +1276,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
         if not hasattr(self, "plugin_menu"):
             self.plugin_menu = Menu(self)
         self.plugin_menu.clear()
+        self.plugin_menu_more = menu
         for plugin in plugins:
-            label = tr("Open {v0}").format(v0=plugin.name) if encodes or len(plugins) == 1 else plugin.name
+            label = tr("Open {v0}").format(v0=plugin.name) if encodes or (len(plugins) == 1 and not menu) else plugin.name
             window = self.plugin_dialogs.get(plugin.entry.parent)
             if window is not None and window.state["busy"]:
                 # Shown at the right of the entry, where a shortcut would be.
@@ -1270,6 +1286,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                 label += "\t" + (tr("Paused") if state.get("paused") else tr("Encoding") if state.get("encoding")
                                  else tr("Working"))
             action = self.plugin_menu.addAction(label, lambda plugin=plugin: self.open_plugin(plugin))
+            if menu and len(self.plugins) > 1:
+                action.setProperty("dragKey", plugin.identifier)
             if plugin.icon or encodes:
                 action.setProperty("menuIcon", plugin.icon or "video")
             for identifier, text, icon in entries[plugin.identifier]:
@@ -1301,7 +1319,31 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
                                     lambda folder=folder: self.control_plugin_encode(folder, "stopEncoding"))
             action.setProperty("menuIcon", "stop")
             action.setEnabled(not state["stopping"])
-        self.plugin_menu.popup(position)
+        if popup:
+            self.plugin_menu.popup(position)
+
+    def move_plugin(self, identifier, index):
+        """A plugin's header button, or its entry in the More plugins menu, was dragged to `index` in the plugin order
+        without it. The order is saved as Settings → Plugins saves it, and the More menu, when open, is refilled."""
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        if plugin is None:
+            return
+        order = [other for other in self.plugins if other is not plugin]
+        order.insert(max(0, min(index, len(order))), plugin)
+        if order == self.plugins:
+            return
+        self.plugins = order
+        self.settings.setValue(ORDER_KEY, ",".join(plugin.identifier for plugin in order))
+        if getattr(self, "tray", None) is not None:
+            self.tray.plugins_changed(self.plugins)
+        self.shell.bridge.schedule()
+        menu = getattr(self, "plugin_menu", None)
+        if menu is not None and menu.isVisible() and getattr(self, "plugin_menu_more", False):
+            more = next((group for group in self.plugin_button_groups() if group[0] == "*more"), None)
+            if more is None:
+                menu.hide()
+            else:
+                self.show_plugins(None, more[1], more[2], menu=True, popup=False)
 
     def control_plugin_encode(self, folder, command):
         dialog = self.plugin_dialogs.get(folder)
@@ -1650,12 +1692,16 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def _configure_dialog(self, dialog, page, previous_theme):
         dialog.show_page(page)
         dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
+        labels = Theme.shared()
+        previous_labels = labels.buttonLabels
+        dialog.button_labels.currentIndexChanged.connect(lambda _: labels.set_button_labels(dialog.button_labels.currentData()))
         accepted = False
         try:
             accepted = dialog.exec() == QDialog.DialogCode.Accepted
         finally:
             if not accepted:
                 self.theme.preview_mode(previous_theme)
+                labels.set_button_labels(previous_labels)
         if accepted:
             options = dialog.options()
             previous = self.naming()
@@ -1725,6 +1771,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue(UPDATE_FOLDER_KEY, dialog.plugin_update_folder.text().strip())
             self.settings.setValue("plugins/activity_indicator", dialog.plugin_indicator.currentData())
             self.settings.setValue("plugins/suggest", dialog.plugin_suggest.isChecked())
+            if dialog.plugin_icons_choice is not None:
+                self.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, dialog.plugin_icons_choice)
             if dialog.plugins_isolated.isChecked() != plugins_isolated(self.settings):
                 self.set_plugins_isolated(dialog.plugins_isolated.isChecked())
             self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
@@ -1751,6 +1799,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
             self.settings.setValue("appearance/size_units", dialog.size_units.currentData())
             self.theme.set_mode(dialog.appearance.currentData())
+            save_button_labels(self.settings, dialog.button_labels.currentData())
             previous_language = self.settings.value("appearance/language", "system", type=str)
             self.settings.setValue("appearance/language", dialog.interface_language.currentData())
             if dialog.interface_language.currentData() != previous_language:
@@ -2433,8 +2482,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, QObject):
     def update_queue_filter_button(self, text):
         query = text.strip()
         self.queue_filter_button.setChecked(bool(query))
-        self.queue_filter_button.setToolTip(tr("Name filter: {v0} (Ctrl+F)").format(v0=query)
-                                           if query else tr("Filter files by name (Ctrl+F)"))
+        self.queue_filter_button.setToolTip(tr("Search: {v0}").format(v0=query)
+                                           if query else tr("Search"))
 
     def sort_queue(self, choice):
         self.save_current()

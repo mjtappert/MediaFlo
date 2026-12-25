@@ -1,5 +1,17 @@
 # Change notes
 
+## 1.15.5
+
+- A new **Button labels** setting in Settings → General → Appearance chooses how buttons look: **Icons and labels**, the default, **Icons only**, where each button's name shows in its tooltip, or **Adaptive**, which shows labels while they fit and drops them as the window narrows; the empty file list's add and scan buttons always show just their icons in it. Plugin windows follow it too. A button that opens a menu keeps a small ▾ beside its icon, so Match all and Add stay apart from plain buttons, and with plugin buttons as icons the top bar fits three plugins before **More ▾** instead of one. That is always so with Icons only, on by default with Adaptive, and can be turned on with labels too, with **Show plugin buttons as icons only** in Settings → Plugins.
+- Plugins can be reordered by dragging their buttons at the top of the window: sideways, onto More to move one into its menu, or out of the More menu, where entries can also be dragged up and down.
+- Buttons in MediaFlo and its plugins show their tooltips again on desktops that report no hover support, such as some Wayland sessions, so a button showing only its icon still names itself.
+- The tooltip of a button showing only its icon now gives just its name, such as **Remove**, **Sort**, or **Settings**, rather than a longer description.
+- The shared plugin buttons shorten a label that doesn't fit, ending it with an ellipsis.
+- **Remove** above the file list now shows a trash can instead of a cross, and **More ▾ → Clear queue** a trash can with lines beside it, so the two read apart when buttons show only icons. **Unmatch** in the Match tab gets a broken-link icon, so it also shows only its icon with Icons only and in a narrow window with Adaptive.
+- **Labels**, **Episode order**, and **Clean up subtitles** in the **More** menu no longer stay greyed out after the menu was opened while MediaFlo was busy, such as while it read files just added.
+- The welcome screen shown the first time MediaFlo opens now lets you pick the theme and button labels, with a preview of the buttons.
+- Double-click a file's name in the file list to change it. A file not matched yet is renamed on disk right away, with its matching subtitles when the Subtitles page renames them with videos, its search is read again from the new name, and Undo can put it back. For a matched file, this changes the name it will get when you apply. Enter or clicking away keeps the name, and Escape leaves it as it was.
+
 ## 1.15.4
 
 - Automation now picks up subtitles that turn up in a watched folder on their own, such as ones a plugin writes to a folder of its own after their video was put away. Each is matched like a video and moved beside its movie or episode in the library, under the same rules as videos. A subtitle beside its video in a watched folder still goes with that video.

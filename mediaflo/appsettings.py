@@ -34,6 +34,33 @@ def size_units(settings):
     return units if units in ("decimal", "binary") else "binary"
 
 
+# How buttons with an icon show their label: always, never (the label becomes the tooltip), or only while the window
+# is wide enough for them.
+BUTTON_LABELS = ("labels", "icons", "adaptive")
+BUTTON_LABELS_SETTING = "appearance/button_labels"
+
+
+def button_labels(settings):
+    """How buttons with an icon show their label, from BUTTON_LABELS: with their labels unless chosen otherwise."""
+    mode = settings.value(BUTTON_LABELS_SETTING, "labels", type=str)
+    return mode if mode in BUTTON_LABELS else "labels"
+
+
+PLUGIN_ICONS_SETTING = "plugins/icon_buttons"
+
+
+def plugin_icon_buttons(settings, labels=None):
+    """Whether the plugin buttons at the top of the main window show just their icons, which fits three before More.
+    Always with Icons only; otherwise as chosen in Settings → Plugins, on by default with Adaptive. `labels` is the
+    Button labels mode in use, the saved one by default."""
+    labels = labels or button_labels(settings)
+    if labels == "icons":
+        return True
+    if settings.contains(PLUGIN_ICONS_SETTING):
+        return settings.value(PLUGIN_ICONS_SETTING, False, type=bool)
+    return labels == "adaptive"
+
+
 def name_templates(settings):
     return {"movie": settings.value("naming/movie_template", DEFAULT_TEMPLATES["movie"], type=str),
             "tv": settings.value("naming/tv_template", DEFAULT_TEMPLATES["tv"], type=str)}

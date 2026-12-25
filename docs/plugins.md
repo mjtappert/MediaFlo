@@ -279,7 +279,7 @@ The short notes at the bottom of a plugin's window come from
 
 | Control | What it is |
 | --- | --- |
-| `ActionButton` | A button. `primary` fills it with the accent, `danger` draws it in the bad colour, `iconName` adds an icon; with an icon and no `text`, it is a square icon button named by `tip`. |
+| `ActionButton` | A button. `primary` fills it with the accent, `danger` draws it in the bad colour, `iconName` adds an icon; with an icon and no `text`, it is a square icon button named by `tip`. With an icon and `text`, it follows the user's **Button labels** setting (MediaFlo 1.15.5+): `labelHidden` is true when the label moves into the tooltip, under Icons only or under Adaptive while `roomy` is false. `roomy` defaults to the window being at least `theme.compactWidth` wide; bind it yourself to drop labels by fit instead. Text ending in ▾, or `opensMenu`, marks a button that opens a menu; with its label hidden, a small ▾ after the icon still says so. A label that doesn't fit the button's width is elided. |
 | `FormTextField`, `FormSelect`, `FormSwitch` | A text field, a drop-down (a list of strings, or of objects shown by `textRole`), and an on/off switch. |
 | `Card`, `Labeled`, `Hint` | A Settings card with a `title` and `description`; a muted label over its control; a short muted note. |
 | `Glyph` | One of MediaFlo's line icons by `iconName`, drawn in `ink`. |
@@ -550,6 +550,15 @@ For a custom `Popup`, use the `theme` colors so it matches: `theme.raised` for
 its fill, `theme.border` for its outline, `theme.text` and `theme.muted` for
 text, and `theme.selected` for the highlighted entry, with corners scaled by
 `theme.corner`.
+
+A plugin that draws its own buttons can follow the user's **Button labels**
+setting through `theme.buttonLabels` (MediaFlo 1.15.5+): `"labels"`, `"icons"`,
+or `"adaptive"`, which drops labels when the window is narrower than
+`theme.compactWidth`. When a label is hidden, put the button's name in its
+tooltip, and mark a button that opens a menu with a small ▾ after its icon.
+Set `hoverEnabled: true` on such buttons so the tooltip shows on desktops that
+report no hover support. Fall back to `"labels"` when `theme.buttonLabels` is
+undefined, on older hosts.
 
 Some newer encoding options are exposed behind state flags. For example,
 check `state.audioLanguageOverride` or `state.subtitleLanguageOverride`

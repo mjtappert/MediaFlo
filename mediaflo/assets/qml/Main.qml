@@ -28,8 +28,13 @@ ApplicationWindow {
         spacing: 10
 
         GridLayout {
+            id: headerGrid
             Layout.fillWidth: true
-            columns: width < header.compactWidth + headerActions.implicitWidth + columnSpacing ? 1 : 2
+            // In the adaptive label mode, the header's buttons keep their labels while they fit beside the step trail.
+            readonly property bool roomy: width >= header.compactWidth + headerActions.labelledWidth + columnSpacing
+            // Adaptive buttons change width as this layout is placed, so it goes by the widths they will have.
+            columns: width < header.compactWidth + columnSpacing + (theme.buttonLabels !== "adaptive" ? headerActions.implicitWidth
+                     : roomy ? headerActions.labelledWidth : headerActions.iconWidth) ? 1 : 2
             columnSpacing: 8
             rowSpacing: 4
             AppHeader {
@@ -44,6 +49,17 @@ ApplicationWindow {
                 id: headerActions
                 Layout.alignment: Qt.AlignRight
                 spacing: 8
+                readonly property real labelledWidth: buttonsWidth("labelledWidth")
+                readonly property real iconWidth: buttonsWidth("iconWidth")
+                function buttonsWidth(kind) {
+                    var total = undoButton[kind] + settingsButton[kind] + spacing
+                    for (var i = 0; i < pluginButtons.count; ++i) {
+                        var button = pluginButtons.itemAt(i)
+                        if (button)
+                            total += button[kind] + spacing
+                    }
+                    return total
+                }
 
                 Repeater {
                     id: pluginButtons
@@ -59,6 +75,8 @@ ApplicationWindow {
                             : ({key: "", text: window.s.pluginSetupLabel || "", icon: "add", tip: window.s.pluginSetupTip || "",
                                 emphasis: true, active: false, setup: true})
                         objectName: index === 0 ? "pluginButton" : "pluginButton" + index
+                        roomy: headerGrid.roomy
+                        alwaysIcon: !!window.s.pluginIcons && !modelData.setup
                         readonly property bool pluginActive: !!modelData.active
                         primary: !!modelData.primary
                         emphasis: !!modelData.emphasis
@@ -109,6 +127,17 @@ ApplicationWindow {
                                 NumberAnimation { from: 0.9; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
                             }
                         }
+                        // Dragged sideways to reorder the plugins, or onto More to move it into the menu.
+                        opacity: pluginDrag.key !== "" && pluginDrag.key === modelData.key ? 0.4 : 1
+                        DragHandler {
+                            objectName: "pluginDragHandler"
+                            target: null
+                            enabled: pluginDrag.movable(pluginButton.modelData)
+                            onActiveChanged: active ? pluginDrag.begin(pluginButton.modelData.key, pluginButton.name,
+                                                                       pluginButton.iconName, null)
+                                                    : pluginDrag.finish()
+                            onCentroidChanged: if (active) pluginDrag.update(pluginButton, centroid.position.x, centroid.position.y)
+                        }
                         onClicked: {
                             const point = mapToItem(window.contentItem, 0, height + 2)
                             if (modelData.setup)
@@ -119,7 +148,9 @@ ApplicationWindow {
                     }
                 }
                 DialogButton {
+                    id: undoButton
                     objectName: "undoButton"
+                    roomy: headerGrid.roomy
                     enabled: !window.busy
                     text: (s.words || {}).undo || ""
                     iconName: "undo"
@@ -127,7 +158,9 @@ ApplicationWindow {
                     onClicked: shell.undo()
                 }
                 DialogButton {
+                    id: settingsButton
                     objectName: "settingsButton"
+                    roomy: headerGrid.roomy
                     enabled: !window.busy
                     text: (s.words || {}).settings || ""
                     iconName: "settings"
@@ -301,10 +334,195 @@ ApplicationWindow {
         }
     }
 
+    // Dragging a plugin's header button, or its entry in the More plugins menu, to a new place in the plugin order.
+    // Points are in window.contentItem. `target` is where it goes in the order without it, or -1 for nowhere.
+    QtObject {
+        id: pluginDrag
+        objectName: "pluginDrag"
+        property string key: ""
+        property string text: ""
+        property string icon: ""
+        property var menu: null
+        property point point: Qt.point(0, 0)
+        property int target: -1
+        property bool overMore: false
+        // The line showing where it goes: upright between header buttons, flat between menu entries.
+        property rect marker: Qt.rect(0, 0, 0, 0)
+
+        function movable(button) {
+            return !!button.key && !button.key.startsWith("*") && !button.setup && (window.s.pluginButtons || []).length > 1
+        }
+        function begin(dragKey, dragText, dragIcon, fromMenu) {
+            key = dragKey
+            text = dragText
+            icon = dragIcon
+            menu = fromMenu
+            target = -1
+        }
+        function update(item, x, y) {
+            point = item.mapToItem(window.contentItem, x, y)
+            locate()
+        }
+        function finish() {
+            if (key !== "" && target >= 0) {
+                const moved = key, index = target
+                Qt.callLater(() => shell.movePlugin(moved, index))
+            }
+            key = ""
+            menu = null
+            target = -1
+            overMore = false
+            marker = Qt.rect(0, 0, 0, 0)
+        }
+        function headerButtons() {
+            const own = [], all = []
+            let more = null
+            for (let i = 0; i < pluginButtons.count; ++i) {
+                const button = pluginButtons.itemAt(i)
+                if (!button)
+                    continue
+                if (button.modelData.key === "*more")
+                    more = button
+                else if (movable(button.modelData) || button.modelData.key === key) {
+                    all.push(button)
+                    if (button.modelData.key !== key)
+                        own.push(button)
+                }
+            }
+            return { own: own, all: all, more: more }
+        }
+        function locate() {
+            target = -1
+            overMore = false
+            marker = Qt.rect(0, 0, 0, 0)
+            const header = headerButtons()
+            // Within the open More menu, between its plugins.
+            if (menu && menu.visible) {
+                const entries = []
+                for (let i = 0; i < menu.count; ++i) {
+                    const item = menu.itemAt(i)
+                    if (item && item.dragKey)
+                        entries.push(item)
+                }
+                if (entries.length) {
+                    const top = entries[0].mapToItem(window.contentItem, 0, 0)
+                    const last = entries[entries.length - 1]
+                    const bottom = last.mapToItem(window.contentItem, 0, last.height).y
+                    if (point.x >= top.x && point.x <= top.x + last.width && point.y >= top.y - 8 && point.y <= bottom + 8) {
+                        let above = 0, line = -1
+                        for (const item of entries) {
+                            if (item.dragKey === key)
+                                continue
+                            const place = item.mapToItem(window.contentItem, 0, 0)
+                            if (place.y + item.height / 2 < point.y) {
+                                ++above
+                                line = place.y + item.height
+                            } else if (line < 0) {
+                                line = place.y
+                            }
+                        }
+                        target = header.own.length + above
+                        marker = Qt.rect(top.x + 8, (line < 0 ? bottom : line) - 1, last.width - 16, 2)
+                        return
+                    }
+                }
+            }
+            // In the header, between plugin buttons or onto More.
+            if (!header.all.length)
+                return
+            const first = header.all[0].mapToItem(window.contentItem, 0, 0)
+            const end = header.more || header.all[header.all.length - 1]
+            const right = end.mapToItem(window.contentItem, end.width, 0).x
+            if (point.y < first.y - 16 || point.y > first.y + end.height + 16 || point.x < first.x - 24 || point.x > right + 24)
+                return
+            if (header.more && point.x >= header.more.mapToItem(window.contentItem, 0, 0).x - 4) {
+                // Onto More: the first plugin in its menu.
+                overMore = true
+                target = header.all.length
+                return
+            }
+            let before = 0
+            for (const button of header.own) {
+                if (button.mapToItem(window.contentItem, button.width / 2, 0).x < point.x)
+                    ++before
+            }
+            // From the menu, the last button's place is the furthest it can go and still have a button.
+            if (header.more && header.own.length === header.all.length)
+                before = Math.min(before, header.all.length - 1)
+            target = before
+            // The line goes before the button it lands in front of, or after the last.
+            const next = header.own[before]
+            const last = header.own[header.own.length - 1]
+            const x = next ? next.mapToItem(window.contentItem, 0, 0).x - 5
+                : last ? last.mapToItem(window.contentItem, last.width, 0).x + 3 : first.x - 5
+            marker = Qt.rect(x, first.y + 4, 2, end.height - 8)
+        }
+    }
+    // The dragged plugin under the pointer and the drop line, over any open menu.
+    Item {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 10000
+        visible: pluginDrag.key !== ""
+        Rectangle {
+            objectName: "pluginDropMarker"
+            x: pluginDrag.marker.x
+            y: pluginDrag.marker.y
+            width: pluginDrag.marker.width
+            height: pluginDrag.marker.height
+            radius: 1
+            color: theme.accent
+            visible: width > 0
+        }
+        Rectangle {
+            // Around More while dropping onto it.
+            readonly property var more: pluginDrag.key !== "" && pluginDrag.overMore ? pluginDrag.headerButtons().more : null
+            readonly property point place: more ? more.mapToItem(window.contentItem, 0, 0) : Qt.point(0, 0)
+            x: place.x - 2
+            y: place.y - 2
+            width: more ? more.width + 4 : 0
+            height: more ? more.height + 4 : 0
+            radius: 8 * theme.corner + 2
+            color: "transparent"
+            border.width: 2
+            border.color: theme.accent
+            visible: !!more
+        }
+        Rectangle {
+            x: pluginDrag.point.x + 12
+            y: pluginDrag.point.y + 8
+            width: ghost.implicitWidth + 20
+            height: 28
+            radius: 8 * theme.corner
+            color: theme.raised
+            border.width: 1
+            border.color: theme.accent
+            opacity: 0.92
+            Row {
+                id: ghost
+                anchors.centerIn: parent
+                spacing: 6
+                ButtonIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: pluginDrag.icon
+                    color: theme.text
+                    visible: pluginDrag.icon !== ""
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: pluginDrag.text
+                    color: theme.text
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
+    }
+
     // The app's menus (menus.py): the top one opens where Python asks, at the pointer when it gives no place.
     Component {
         id: menuComponent
-        AppMenu { }
+        AppMenu { dragHost: pluginDrag }
     }
     Connections {
         target: menus

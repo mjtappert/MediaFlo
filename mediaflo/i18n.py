@@ -44,7 +44,6 @@ def register(english, french):
 FRENCH.update({
     "MediaFlo logo": "Logo de MediaFlo",
     "Settings": "Paramètres",
-    "Open settings (Ctrl+,)": "Ouvrir les paramètres (Ctrl+,)",
     "Open Settings": "Ouvrir les paramètres",
     "App": "Application",
     "Media workflow": "Traitement des médias",
@@ -87,7 +86,6 @@ FRENCH.update({
     'Clear the list. Files on disk are not touched.': 'Vider la liste. Les fichiers sur le disque ne sont pas touchés.',
     "Batch rename…": "Renommer en lot…",
     "More ▾": "Plus ▾",
-    "Sort the list. Drag a row or use the row menu to move it.": "Trier la liste. Faites glisser une ligne ou utilisez son menu pour la déplacer.",
     'Drop videos, subtitles, thumbnails, or folders here. Drag rows to reorder.': 'Déposez ici des vidéos, sous-titres, vignettes ou dossiers. Faites glisser les lignes pour les réordonner.',
     "Match": "Correspondance",
     "Metadata": "Métadonnées",
@@ -262,8 +260,7 @@ FRENCH.update({
     "Match failed": "Échec de l'association",
     "Search again": "Relancer la recherche",
     "Undo…": "Annuler…",
-    "Undo changes MediaFlo made to files": "Annuler les modifications faites aux fichiers par MediaFlo",
-    "Hide this until MediaFlo is opened again": "Masquer jusqu'à la prochaine ouverture de MediaFlo",
+    "Hide": "Masquer",
     "Hide the key notice": "Masquer l'avis sur la clé",
     "Filter files…": "Filtrer les fichiers…",
     "Filter files by name": "Filtrer les fichiers par nom",
@@ -2109,8 +2106,10 @@ FRENCH.update({  # Searching the Undo changes window
 })
 
 FRENCH.update({  # The filter magnifier and the sort button above the file list
-    "Filter files by name (Ctrl+F)": "Filtrer les fichiers par nom (Ctrl+F)",
-    "Name filter: {v0} (Ctrl+F)": "Filtre par nom : {v0} (Ctrl+F)",
+    "Search: {v0}": "Recherche : {v0}",
+    "Show plugin buttons as icons only": "Afficher les boutons d’extension en icônes seules",
+    "Fits three plugins at the top of the window before More, each named in its tooltip. On by default with Adaptive button labels, and always with Icons only.":
+        "Place trois extensions en haut de la fenêtre avant Plus, chacune nommée dans son info-bulle. Activé par défaut avec les libellés adaptatifs, et toujours avec les icônes seules.",
     "Name A–Z": "Nom A–Z",
     "Name Z–A": "Nom Z–A",
     "New name A–Z": "Nouveau nom A–Z",
@@ -2361,8 +2360,8 @@ FRENCH.update({
         "Monter {v0}, pour que son bouton apparaisse plus tôt dans la fenêtre principale",
     "Move {v0} down, so its button comes later on the main window":
         "Descendre {v0}, pour que son bouton apparaisse plus tard dans la fenêtre principale",
-    "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share a More plugins menu.":
-        "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent un menu Autres extensions.",
+    "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share a More plugins menu; with plugin buttons as icons, the first three keep theirs from four plugins.":
+        "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent un menu Autres extensions ; avec des boutons d’extension en icônes, les trois premières gardent le leur à partir de quatre extensions.",
     "Wait for plugin work to finish or cancel it before closing MediaFlo.":
         "Attendez la fin du traitement de l’extension ou annulez-le avant de fermer MediaFlo.",
     "No video stream found.": "Aucun flux vidéo trouvé.",
@@ -2715,4 +2714,20 @@ FRENCH.update({
     'Making the folder {v0}': 'Création du dossier {v0}',
     'Writing the artwork {v0}': 'Écriture de l’illustration {v0}',
     'Putting {v0} beside the video': 'Placement de {v0} à côté de la vidéo',
+})
+
+FRENCH.update({
+    "Button labels": "Libellés des boutons",
+    "Icons and labels": "Icônes et libellés",
+    "Icons only": "Icônes seules",
+    "Adaptive": "Adaptatif",
+    "Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too.":
+        "Avec Icônes seules, chaque bouton est nommé dans son infobulle. Adaptatif retire les libellés quand la fenêtre se rétrécit. Les extensions suivent aussi ce choix.",
+    "Choose how MediaFlo looks. You can change this later in Settings → General.":
+        "Choisissez l’apparence de MediaFlo. Vous pourrez la modifier plus tard dans Paramètres → Général.",
+    "New name": "Nouveau nom",
+    "Double-click to change the name.": "Double-cliquez pour changer le nom.",
+    "{v0} is being written. Rename it once that is done.": "{v0} est en cours d’écriture. Renommez-le une fois l’écriture terminée.",
+    "A filename can't have unsupported characters, or start or end with a space or dot.":
+        "Un nom de fichier ne peut pas contenir de caractères non pris en charge, ni commencer ou finir par une espace ou un point.",
 })

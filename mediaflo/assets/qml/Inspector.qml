@@ -327,6 +327,7 @@ Item {
                     InspectorButton {
                         objectName: "matchSearchUnmatch"
                         label: qsTr("Unmatch")
+                        iconName: "unlink"
                         enabled: root.ui.enabled && root.ui.match.matched
                         onClicked: review.unmatch()
                     }

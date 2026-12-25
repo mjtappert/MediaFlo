@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// First-run welcome: the disclaimer, optional TMDB and TheTVDB keys, and the credits each metadata source asks for.
+// First-run welcome: the disclaimer, the theme and button labels, optional TMDB and TheTVDB keys, and the credits each
+// metadata source asks for.
 DialogPage {
     id: page
 
@@ -100,6 +101,80 @@ DialogPage {
                         color: theme.text
                         font.pixelSize: 13
                         wrapMode: Text.Wrap
+                    }
+                }
+
+                InspectorCard {
+                    objectName: "welcomeAppearance"
+                    width: cards.width
+                    title: words.appearance
+                    description: words.appearanceHint
+                    Repeater {
+                        model: [{key: "theme", label: words.theme, options: appearance.themes, selected: appearance.theme},
+                                {key: "buttonLabels", label: words.buttonLabels, options: appearance.labels, selected: appearance.buttonLabels}]
+                        RowLayout {
+                            required property var modelData
+                            width: parent ? parent.width : 0
+                            spacing: 12
+                            Text {
+                                Layout.preferredWidth: 110
+                                text: modelData.label
+                                textFormat: Text.PlainText
+                                color: theme.text
+                                font.pixelSize: 13
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
+                            InspectorSelect {
+                                objectName: "welcomeSelect_" + modelData.key
+                                Layout.fillWidth: true
+                                options: modelData.options
+                                selected: modelData.selected
+                                Accessible.role: Accessible.ComboBox
+                                Accessible.name: modelData.label
+                                onChosen: value => {
+                                    selected = value
+                                    if (modelData.key === "theme")
+                                        dialog.set_theme(value)
+                                    else
+                                        dialog.set_button_labels(value)
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        leftPadding: 122
+                        text: words.labelsHint
+                        textFormat: Text.PlainText
+                        color: theme.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                    }
+                    // A few of the main window's buttons, drawn as the choices above draw them.
+                    Flow {
+                        id: preview
+                        objectName: "welcomeButtonPreview"
+                        width: parent.width
+                        leftPadding: 122
+                        spacing: 8
+                        readonly property real labelledWidth: {
+                            var total = 0
+                            for (var i = 0; i < previewButtons.count; ++i)
+                                total += previewButtons.itemAt(i) ? previewButtons.itemAt(i).labelledWidth + (i > 0 ? spacing : 0) : 0
+                            return total
+                        }
+                        Repeater {
+                            id: previewButtons
+                            model: appearance.preview
+                            DialogButton {
+                                required property var modelData
+                                text: modelData.text
+                                iconName: modelData.icon
+                                focusPolicy: Qt.NoFocus
+                                roomy: preview.labelledWidth <= preview.width - preview.leftPadding
+                            }
+                        }
                     }
                 }
 

@@ -8,6 +8,8 @@ Menu {
     property string menuId: ""
     property var entries: []
     property bool submenu: false
+    // What takes entries dragged out of the menu to reorder them, such as the plugins in More plugins (Main.qml).
+    property var dragHost: null
 
     function clearEntries() {
         while (count > 0) {
@@ -37,7 +39,15 @@ Menu {
                 addMenu(submenu)
                 const holder = itemAt(count - 1)
                 if (holder) {
-                    holder.enabled = entry.enabled
+                    // Qt sets a submenu's entry to its submenu's enabled state, and the submenu, placed on that entry,
+                    // takes the entry's: once anything disables the menu for a moment, such as the window being busy,
+                    // each would keep the other disabled for good. So the entry is put back to what Python says.
+                    const wanted = entry.enabled
+                    holder.enabled = wanted
+                    holder.enabledChanged.connect(() => {
+                        if (wanted && !holder.enabled)
+                            Qt.callLater(() => { if (holder.menu === menu) holder.enabled = true })
+                    })
                     holder.leadWidth = lead
                     holder.checkWidth = checks
                     holder.iconName = entry.icon || ""
@@ -46,7 +56,7 @@ Menu {
                 }
             } else {
                 addItem(itemComponent.createObject(null, {
-                    entryId: entry.id, text: entry.text, shortcutText: entry.shortcut, enabled: entry.enabled,
+                    entryId: entry.id, dragKey: entry.dragKey || "", text: entry.text, shortcutText: entry.shortcut, enabled: entry.enabled,
                     checkable: entry.checkable, checked: entry.checked, tip: entry.tip,
                     iconName: entry.icon || "", logoLight: entry.logoLight || "", logoDark: entry.logoDark || "", leadWidth: lead, checkWidth: checks
                 }))
@@ -74,8 +84,18 @@ Menu {
     Component {
         id: itemComponent
         MenuItem {
+            id: item
             property string entryId: ""
+            property string dragKey: ""
             onTriggered: menus.trigger(entryId)
+            opacity: menu.dragHost && dragKey !== "" && menu.dragHost.key === dragKey ? 0.4 : 1
+            DragHandler {
+                target: null
+                enabled: item.dragKey !== "" && !!menu.dragHost
+                onActiveChanged: active ? menu.dragHost.begin(item.dragKey, item.text.split("\t")[0], item.iconName, menu)
+                                        : menu.dragHost.finish()
+                onCentroidChanged: if (active) menu.dragHost.update(item, centroid.position.x, centroid.position.y)
+            }
         }
     }
 
