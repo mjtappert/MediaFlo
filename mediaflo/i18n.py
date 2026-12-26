@@ -3058,4 +3058,12 @@ FRENCH.update({
     "Grab frame…": "Capturer une image…",
     "Take a frame from the video there as the artwork": "Prendre une image de la vidéo là-bas comme illustration",
     "Choose a moment in the video. The frame is taken there at full resolution.": "Choisissez un moment de la vidéo. L’image est prise là-bas en pleine résolution.",
+    "{v0} of {v1} saved": "{v0} sur {v1} enregistrés",
+    "Media server artwork": "Images pour serveur multimédia",
+    "Saved beside the files when they are applied, for media servers such as Plex. These are the choices in Settings → Artwork there, for every file.": "Enregistrées à côté des fichiers quand ils sont appliqués, pour les serveurs multimédias comme Plex. Ce sont les choix de Réglages → Images là-bas, pour tous les fichiers.",
+    "Show posters": "Affiches de série",
+    "Season posters": "Affiches de saison",
+    "{v0} are saved when files are applied.": "Les éléments « {v0} » sont enregistrés quand des fichiers sont appliqués.",
+    "{v0} are no longer saved when files are applied.": "Les éléments « {v0} » ne sont plus enregistrés quand des fichiers sont appliqués.",
+    "Choose a kind of artwork to save or not.": "Choisissez un type d’image à enregistrer ou non.",
 })

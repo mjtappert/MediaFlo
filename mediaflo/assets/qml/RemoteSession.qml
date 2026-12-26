@@ -1783,6 +1783,47 @@ Item {
                             }
                         }
 
+                        // Media server artwork saved beside the files, as the Artwork tab's Save switches.
+                        FoldCard {
+                            objectName: "remoteFileServerArt"
+                            visible: (filePage.d.serverArt || []).length > 0
+                            title: words.serverArtSection
+                            summary: filePage.sums.serverArt || ""
+                            open: filePage.open.serverArt === true
+                            onToggled: filePage.toggle("serverArt")
+                            Text { Layout.fillWidth: true; text: words.serverArtHint; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                            Repeater {
+                                model: filePage.d.serverArt || []
+                                RowLayout {
+                                    required property var modelData
+                                    objectName: "remoteFileServerArtKind"
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        Text { Layout.fillWidth: true; text: modelData.name; color: theme.text; font.pixelSize: 13 }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: [modelData.where, modelData.servers].filter(Boolean).join(" · ")
+                                            color: theme.muted
+                                            font.pixelSize: 11
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+                                    InspectorSwitch {
+                                        checked: modelData.on === true
+                                        enabled: filePage.editable && !root.ui.busy
+                                        onToggled: checked => remote.fileServerArt(modelData.key, checked)
+                                        HoverHandler { id: artHover }
+                                        ToolTip.visible: artHover.hovered && modelData.purpose !== ""
+                                        ToolTip.text: modelData.purpose || ""
+                                        ToolTip.delay: 500
+                                    }
+                                }
+                            }
+                        }
+
                         // Subtitles.
                         FoldCard {
                             objectName: "remoteFileSubtitles"

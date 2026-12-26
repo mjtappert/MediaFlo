@@ -112,6 +112,38 @@ def artwork(item):
             "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), "image": thumbnail(data)}
 
 
+def server_art(window, item):
+    """The Save switches of the Artwork tab for `item`: the show and season posters for TV, and the other kinds media
+    servers use, each with whether it is saved when files are applied and where it goes. These are Settings → Artwork's
+    choices, so they are the same for every file. [] for a file that is not matched, or a subtitle or image."""
+    from .appsettings import art_kinds, art_names, art_naming, poster_kinds
+    from .artwork import ART, ART_KINDS, art_place, naming_title
+
+    if not item.matched or item.kind not in ("tv", "movie") or item.tmdb_id is None or sidecar_kind(item.path):
+        return []
+    posters, kinds, names = poster_kinds(window.settings), art_kinds(window.settings), art_names(window.settings)
+    try:
+        target, layout = window.planned_target(item)
+    except (OSError, ValueError):
+        target, layout = None, None
+    keys = (["show", "season"] if item.kind == "tv" else []) + [kind.key for kind in ART_KINDS]
+    shown = []
+    for key in keys:
+        if key in ("show", "season"):
+            name = tr("Show poster") if key == "show" else tr("Season {v0} poster").format(v0=item.season)
+            servers, on, purpose, extension = naming_title(art_naming(window.settings)), key in posters, "", "jpg"
+        else:
+            kind = ART[key]
+            name, servers, on, purpose, extension = kind.name, kind.servers, key in kinds, kind.purpose, "png" if key == "logo" else "jpg"
+        try:
+            place = art_place(target, layout, key, names) if target is not None else None
+        except (OSError, ValueError):
+            place = None
+        shown.append({"key": key, "name": name, "on": on, "servers": servers, "purpose": purpose,
+                      "where": f"{place[0].name}/{place[1]}.{extension}" if place else ""})
+    return shown
+
+
 def details(window, item, search=None):
     """Everything MediaFlo Remote shows for one file before applying."""
     group, level, state = window.status_state(item, window.subtitle_cache.get(id(item), []))
@@ -131,6 +163,6 @@ def details(window, item, search=None):
         "newName": item.filename or item.path.name, "target": str(target) if target else "", "problem": problem,
         "steps": [{"kind": kind, "text": text, "level": LEVELS.get(kind, "")} for kind, text, _ in steps],
         "summary": change_summary(steps) if steps else "",
-        "fields": fields(item), "artwork": artwork(item), "subtitles": subtitle_rows(entries),
+        "fields": fields(item), "artwork": artwork(item), "subtitles": subtitle_rows(entries), "serverArt": server_art(window, item),
         "search": search or {"running": False, "error": "", "results": []},
     }

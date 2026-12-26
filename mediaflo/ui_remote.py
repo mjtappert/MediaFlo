@@ -228,7 +228,7 @@ class RemoteControl:
                    "files_search": self.remote_files_search, "files_review": self.remote_files_review,
                    "files_choose": self.remote_files_choose, "batch_rename_preview": self.remote_batch_rename_preview,
                    "batch_rename": self.remote_batch_rename, "file_frame": self.remote_file_frame,
-                   "file_frame_use": self.remote_file_frame_use}
+                   "file_frame_use": self.remote_file_frame_use, "server_art": self.remote_server_art}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -660,6 +660,18 @@ class RemoteControl:
         worker.start()
         self.remote_changed(item)
         return done(tr("Taking the frame from {v0}…").format(v0=item.path.name))
+
+    def remote_server_art(self, request):
+        """Save or stop saving one kind of media server artwork, such as show posters or backgrounds, when files are
+        applied, as the Save switch on the Artwork tab does. These are Settings → Artwork's choices, for every file."""
+        from .artwork import ART
+
+        key, on = request.get("kind"), request.get("on")
+        if key not in ("show", "season", *ART) or not isinstance(on, bool):
+            return refused(tr("Choose a kind of artwork to save or not."))
+        self.art_switched(key, on)
+        name = {"show": tr("Show posters"), "season": tr("Season posters")}.get(key) or ART[key].name
+        return done((tr("{v0} are saved when files are applied.") if on else tr("{v0} are no longer saved when files are applied.")).format(v0=name))
 
     def remote_file_editable(self, item):
         """Why `item` cannot be changed from another computer now, or ""."""

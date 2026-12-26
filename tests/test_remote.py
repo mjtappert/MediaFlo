@@ -555,6 +555,30 @@ class FileDetailTests(WindowCase):
         item.matched = False
         self.assertEqual((self.details()["poster"], self.details()["posterLoading"]), ("", False))
 
+    def test_server_artwork_is_saved_or_not_as_the_artwork_tab_says(self):
+        from mediaflo import appsettings
+        item = self.window.items[0]
+        item.kind, item.season, item.episode, item.tmdb_id, item.match_source = "tv", 1, 2, 1437, "tmdb"
+        item.values = {"series": "Firefly", "title": "The Train Job"}
+        shown = self.details()["serverArt"]
+        self.assertEqual([entry["key"] for entry in shown], ["show", "season", "background", "logo", "banner", "square", "landscape"])
+        self.assertEqual([entry["name"] for entry in shown[:2]], ["Show poster", "Season 1 poster"])
+        self.assertFalse(any(entry["on"] for entry in shown))
+        answer = self.window.remote_action({"action": "server_art", "kind": "season", "on": True})
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["message"], "Season posters are saved when files are applied.")
+        self.assertEqual(appsettings.poster_kinds(self.settings), ("season",))
+        self.assertTrue(self.window.remote_action({"action": "server_art", "kind": "logo", "on": True})["ok"])
+        self.assertEqual(appsettings.art_kinds(self.settings), ("logo",))
+        self.assertEqual([entry["key"] for entry in self.details()["serverArt"] if entry["on"]], ["season", "logo"])
+        self.assertFalse(self.window.remote_action({"action": "server_art", "kind": "everything", "on": True})["ok"])
+        self.assertFalse(self.window.remote_action({"action": "server_art", "kind": "logo", "on": "yes"})["ok"])
+        # Movies have no show or season posters.
+        item.kind = "movie"
+        self.assertEqual(self.details()["serverArt"][0]["key"], "background")
+        item.matched = False
+        self.assertEqual(self.details()["serverArt"], [])
+
     def test_grabs_a_frame_as_the_artwork(self):
         item = self.window.items[0]
         taken = []

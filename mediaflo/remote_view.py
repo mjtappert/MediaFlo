@@ -136,6 +136,8 @@ class RemoteWindow(WindowSizes, QDialog):
             "frameTitle": "Grab a frame", "frameSummary": "Choose a moment in the video. The frame is taken there at full resolution.",
             "frameLoading": "Loading preview…", "frameBack": "−5 s", "frameForward": "+5 s", "useFrame": "Use this frame",
             "takingFrame": "Taking the full-quality frame…", "position": "Moment in the video", "noPoster": "No poster",
+            "serverArtSection": "Media server artwork",
+            "serverArtHint": "Saved beside the files when they are applied, for media servers such as Plex. These are the choices in Settings → Artwork there, for every file.",
         }.items()}
         self.words["logo"] = LOGO.as_uri()
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
@@ -865,7 +867,15 @@ class RemoteWindow(WindowSizes, QDialog):
             "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
             "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
             "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
+            "serverArt": tr("{v0} of {v1} saved").format(v0=sum(bool(entry.get("on")) for entry in details.get("serverArt") or []),
+                                                         v1=len(details.get("serverArt") or [])),
         }
+
+    @Slot(str, bool)
+    def fileServerArt(self, kind, on):
+        """Save or stop saving one kind of media server artwork there, as the Artwork tab's Save switch does."""
+        self.send_file("server_art", kind=kind, on=on)
+        QTimer.singleShot(300, self, self.follow_open)
 
     # Grab frame, as on the phone: the previews and the frame are taken on the other computer.
 
