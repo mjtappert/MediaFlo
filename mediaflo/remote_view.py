@@ -74,8 +74,8 @@ class RemoteWindow(WindowSizes, QDialog):
             "add": "Add computer", "edit": "Edit…", "delete": "Remove…", "refresh": "Refresh", "computerMenu": "This computer",
             "refreshTip": "Ask it again what it is doing now.",
             "connecting": "Connecting…", "notConnected": "Not connected", "tryAgain": "Try again",
-            "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale name or address",
-            "addressPlaceholder": "windows-vm or 100.101.102.103", "port": "Port", "code": "Pairing code",
+            "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale or local address",
+            "addressPlaceholder": "windows-vm, 100.101.102.103, or 192.168.1.20", "port": "Port", "code": "Pairing code",
             "codePlaceholder": "From Settings → Remote access on that computer", "save": "Save and connect", "cancel": "Cancel",
             "automation": "Automation", "files": "File list", "plugins": "Plugins",
             "run": "Run now", "retry": "Look again", "clear": "Clear", "tryNow": "Try now",
@@ -198,12 +198,20 @@ class RemoteWindow(WindowSizes, QDialog):
             self.client.actionFinished.connect(self.action_finished)
             self.client.browsed.connect(self.browsed)
             self.client.answered.connect(self.answered)
+            self.client.pinned.connect(self.pinned)
             self.fetch()
             if self.isVisible():
                 self.timer.start()
         else:
             self.timer.stop()
         self.refresh()
+
+    def pinned(self, print_):
+        """Keep a local network computer's certificate, now that it has shown it knows the pairing code."""
+        session = self.session()
+        if session is not None:
+            session["fingerprint"] = print_
+            remote.save_sessions(self.settings, self.sessions)
 
     def fetch(self):
         if self.client is not None:
@@ -371,6 +379,11 @@ class RemoteWindow(WindowSizes, QDialog):
             self.refresh()
             return
         session = {"name": name.strip() or address, "address": address, "port": number, "code": code.strip()}
+        before = self.session()
+        # The certificate stays trusted while the computer is the same one, at the same address with the same code.
+        if not self.adding and before is not None and before.get("fingerprint") and \
+                (before["address"], before["port"], remote.clean_code(before["code"])) == (address, number, remote.clean_code(code)):
+            session["fingerprint"] = before["fingerprint"]
         if self.adding or self.session() is None:
             self.sessions.append(session)
             self.current = len(self.sessions) - 1

@@ -1,5 +1,12 @@
 # Change notes
 
+## 1.18.1
+
+- **Remote access on your local network.** Under **Settings → Remote access**, **Also let devices on my local network connect** lets phones, tablets, and computers on the same Wi-Fi or wired network connect, with or without Tailscale. These connections use HTTPS with a certificate MediaFlo makes for this computer. The QR code and pairing link carry the certificate's fingerprint, so MediaFlo Remote trusts only this computer. A device given the address by hand first asks this MediaFlo to prove, with the pairing code, that the certificate is its own, and sends the code only after that. Plain HTTP is still answered only over Tailscale, so older phones and computers keep working there. On Windows, **Allow through Windows Firewall** lets in the local network too once this is on.
+- The MediaFlo Remote window connects to a computer's local address, such as `192.168.1.20` or `nas.local`, over HTTPS in the same way.
+- MediaFlo Remote on a phone shows the **poster** of each matched file's show or movie, and of each search result in **Search again** and **Review matches**.
+- **Grab frame** from MediaFlo Remote on a phone: choose a moment in the video with a preview, and the frame is taken here at full resolution as the file's artwork, as **Grab frame…** does on the Artwork tab.
+
 ## 1.18.0
 
 - **MediaFlo Remote shows each file before it is applied.** Choose a file on the File list to see what it is matched to and from which source, with the same banner and card as the Match tab; what applying will change, as Review changes lists it; its new name; the metadata that will be written; its artwork; and its subtitles, named for the new name.
