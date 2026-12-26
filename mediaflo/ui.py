@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
                             QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
-from PySide6.QtGui import (QActionGroup, QCloseEvent, QCursor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
+from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
                            QPainter, QPixmap, QShortcut, QStandardItem)
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
@@ -1335,11 +1335,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                           "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header")}}
 
     def launcher_open_plugin(self, identifier):
-        """A tile in the launcher was chosen: open the plugin, or its menu while it encodes."""
+        """A tile in the launcher was chosen: open the plugin's window at its home, never a menu, even for a plugin
+        with menu entries of its own or an encode under way; its window has those controls."""
         self.hide_launcher()
         plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
         if plugin is not None:
-            self.show_plugins(QCursor.pos(), [plugin], unlisted=False)
+            self.open_plugin(plugin)
 
     def pin_plugin(self, identifier, pinned):
         """Give a plugin its own header button, in the last of those places, or move it back into the launcher."""

@@ -630,6 +630,17 @@ class FileDetailTests(WindowCase):
         item.matched = False
         self.assertEqual(self.details()["serverArt"], [])
 
+    def test_sends_automationflo(self):
+        self.settings.setValue("automation/folders", str(self.folder))
+        answer = self.window.remote_action({"action": "flow"})
+        self.assertTrue(answer["ok"], answer)
+        flow = answer["flow"]
+        self.assertEqual(len(flow["lanes"]), 5)
+        ids = [node["id"] for node in flow["nodes"]]
+        self.assertIn("mediaflo", ids)
+        self.assertIn("watch", ids)
+        self.assertIn({"from": "watch", "to": "mediaflo"}, [{"from": edge["from"], "to": edge["to"]} for edge in flow["edges"]])
+
     def test_grabs_a_frame_as_the_artwork(self):
         item = self.window.items[0]
         taken = []

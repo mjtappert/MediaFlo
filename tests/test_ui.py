@@ -2902,9 +2902,9 @@ class BatchWorkflowTests(unittest.TestCase):
         launch.assert_called_once_with(window.plugins[0])
         window.open_plugin_button("*more", window.quick_window.position())
         self.assertEqual([tile["name"] for tile in window.shell_state()["launcher"]["tiles"]], ["Gamma", "Alpha", "Beta"])
-        with patch.object(window, "show_plugins") as shown:
+        with patch.object(window, "open_plugin") as opened:
             window.launcher_open_plugin("beta")
-        self.assertEqual(shown.call_args.args[1], [window.plugins[2]])
+        opened.assert_called_once_with(window.plugins[2])
         self.assertFalse(window.shell_state()["launcher"]["open"])
 
         dialog = SettingsDialog(window.settings, "system", window.subtitle_options(), window)

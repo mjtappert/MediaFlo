@@ -272,7 +272,7 @@ class RemoteControl:
                    "files_search": self.remote_files_search, "files_review": self.remote_files_review,
                    "files_choose": self.remote_files_choose, "batch_rename_preview": self.remote_batch_rename_preview,
                    "batch_rename": self.remote_batch_rename, "file_frame": self.remote_file_frame,
-                   "file_frame_use": self.remote_file_frame_use, "server_art": self.remote_server_art}
+                   "file_frame_use": self.remote_file_frame_use, "server_art": self.remote_server_art, "flow": self.remote_flow}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -724,6 +724,15 @@ class RemoteControl:
         self.art_switched(key, on)
         name = {"show": tr("Show posters"), "season": tr("Season posters")}.get(key) or ART[key].name
         return done((tr("{v0} are saved when files are applied.") if on else tr("{v0} are no longer saved when files are applied.")).format(v0=name))
+
+    def remote_flow(self, _request):
+        """AutomationFlo for another computer or phone: the same graph this window draws (flow.py), without the links
+        that only work here, such as opening a folder."""
+        from . import flow
+        graph = flow.build(self)
+        for node in graph["nodes"]:
+            node["actions"] = [action for action in node["actions"] if action["kind"] != "folder"]
+        return {"ok": True, "message": "", "flow": graph}
 
     def remote_file_editable(self, item):
         """Why `item` cannot be changed from another computer now, or ""."""
