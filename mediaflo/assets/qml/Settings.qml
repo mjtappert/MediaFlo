@@ -740,11 +740,14 @@ Item {
                                                 Image {
                                                     visible: modelData.image !== ""
                                                     source: modelData.image || ""
-                                                    sourceSize.width: Math.min(72, modelData.width || 64)
-                                                    sourceSize.height: Math.min(64, modelData.height || 64)
+                                                    // A QR code is drawn at its own size and with hard edges, so a phone can scan it.
+                                                    readonly property bool qr: modelData.role === "qr"
+                                                    smooth: !qr
+                                                    sourceSize.width: qr ? modelData.width : Math.min(72, modelData.width || 64)
+                                                    sourceSize.height: qr ? modelData.height : Math.min(64, modelData.height || 64)
                                                     fillMode: Image.PreserveAspectFit
-                                                    Layout.preferredWidth: visible ? Math.min(72, modelData.width || 64) : 0
-                                                    Layout.preferredHeight: visible ? Math.min(64, modelData.height || 64) : 0
+                                                    Layout.preferredWidth: visible ? (qr ? modelData.width : Math.min(72, modelData.width || 64)) : 0
+                                                    Layout.preferredHeight: visible ? (qr ? modelData.height : Math.min(64, modelData.height || 64)) : 0
                                                 }
                                                 Text {
                                                     Layout.fillWidth: true

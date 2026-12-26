@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "plugin"
 
-// Remote MediaFlo (remote_view.py): the computers you connect to along the top, then the chosen one's automation, file
+// MediaFlo Remote (remote_view.py): the computers you connect to along the top, then the chosen one's automation, file
 // list, and plugins. `remote` is the window; `ui` its state.
 Item {
     id: root
@@ -64,7 +64,14 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
-            Glyph { iconName: "remote"; ink: theme.accent; width: 22; height: 22 }
+            Image {
+                objectName: "remoteLogo"
+                source: words.logo
+                sourceSize: Qt.size(26, 26)
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                Accessible.ignored: true
+            }
             Text {
                 Layout.fillWidth: true
                 text: words.title

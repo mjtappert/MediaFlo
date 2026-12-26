@@ -209,13 +209,13 @@ Only one MediaFlo runs at a time. Starting it again, from the app menu, a plugin
 
 Without the window, `mediaflo-cli watch` does the same, with the folders from Settings or ones you name, such as `mediaflo-cli watch ~/Downloads`; `--once` looks once and stops, for a scheduled task, and `--interval` and `--settle` change the timing.
 
-## Remote MediaFlo
+## MediaFlo Remote
 
 MediaFlo on one computer can see and control MediaFlo on another of your computers, such as a home server or a virtual machine, over [Tailscale](https://tailscale.com/). Both computers need MediaFlo 1.17.0 or later and to be on the same tailnet.
 
 On the computer to control, turn on **Let my other computers connect over Tailscale** under **Settings → Remote access**. It only listens on the computer's Tailscale address, on port 47823 unless you change **Port**, and waits while Tailscale is not running. On Windows, choose **Allow through Windows Firewall** too: Windows otherwise drops connections from other computers without saying so. It asks for an administrator's permission, then lets in only computers on your Tailscale network, on MediaFlo's port; choose it again after changing the port. Nothing needs to be opened or forwarded on your router, since Tailscale carries the connection between your computers. **Copy** puts the pairing code on the clipboard; anyone with it can control this MediaFlo, so keep it private. **New code** makes another, and computers using the old one have to be given it.
 
-On your computer, open Remote MediaFlo with its button beside **Undo** at the top of the main window, **Ctrl+Shift+R**, **More ▾ → Remote MediaFlo…**, or **Open Remote MediaFlo…** on the Remote access page. While other computers can connect to this MediaFlo, a green dot marks that button. Choose **Add computer**: give it a name, its Tailscale name, such as `windows-vm`, or its `100.x` address, the port, and the pairing code. The window then shows that MediaFlo in three tabs:
+On your computer, open MediaFlo Remote with its button beside **Undo** at the top of the main window, **Ctrl+Shift+R**, **More ▾ → MediaFlo Remote…**, or **Open MediaFlo Remote…** on the Remote access page. While other computers can connect to this MediaFlo, a green dot marks that button. Choose **Add computer**: give it a name, its Tailscale name, such as `windows-vm`, or its `100.x` address, the port, and the pairing code. The window then shows that MediaFlo in three tabs:
 
 - **Automation**: its recent looks, file by file, as in Automation activity. Run a look now, look again at files set aside, pause or resume automation, clear the list, or **Try now** a file that is still waiting.
 - **File list**: the files in its list, with their proposed names and match scores. Match, apply, or remove the ones you select. A file that would replace one already at its destination is left to apply there.
@@ -224,4 +224,10 @@ On your computer, open Remote MediaFlo with its button beside **Undo** at the to
 Refresh asks the other computer for its latest state right away, and the gear menu beside it edits or removes the computer. The button at the top right of the window switches between standard, large, small, and full-screen sizes.
 
 Questions a plugin or MediaFlo would ask on that computer, such as before clearing a queue, are asked on yours instead, since nobody may be at the other one.
+
+### On a phone or tablet
+
+**MediaFlo Remote** is also an app for iOS and Android, in testing at [MediaFlo-Remote](https://github.com/mjtappert/MediaFlo-Remote/releases). It shows the same three tabs, follows the phone's light or dark setting, and keeps each computer's pairing code in the phone's secure storage. The phone needs Tailscale too, signed in to the same tailnet.
+
+To add a computer, open **Settings → Remote access** on it and choose **Show QR code** under **Pair a phone or tablet**, then in the app choose **Add computer** and **Scan QR code**. **Copy link** copies the same details as a `mediaflo://pair` link to paste in the app instead, or the name, address, port, and code can be typed in. The QR code and link hold the pairing code, so they stay hidden until you show them; hide them again once your device has them. If you changed the port or made a new code, save first.
 

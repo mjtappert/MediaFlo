@@ -1,9 +1,12 @@
-"""Remote MediaFlo: a window showing MediaFlo on another of your computers, and controlling it (see remote.py).
+"""MediaFlo Remote: a window showing MediaFlo on another of your computers, and controlling it (see remote.py).
 
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
+from pathlib import Path
+
 from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
 from . import remote
@@ -15,6 +18,8 @@ from .quick import QuickPanel, RowModel, dialog_parent, keep_open
 from .window_sizes import WindowSizes
 
 POLL = 3000
+# MediaFlo's tile with the signal arcs of its remote icon, the same as the MediaFlo Remote phone app's icon.
+LOGO = Path(__file__).with_name("assets") / "mediaflo-remote.svg"
 
 
 class RemoteWindow(WindowSizes, QDialog):
@@ -27,7 +32,8 @@ class RemoteWindow(WindowSizes, QDialog):
         keep_open(self, window)
         self.window = window
         self.settings = window.settings
-        self.setWindowTitle(tr("Remote MediaFlo"))
+        self.setWindowTitle(tr("MediaFlo Remote"))
+        self.setWindowIcon(QIcon(str(LOGO)))
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         available = self.screen().availableGeometry()
@@ -57,7 +63,7 @@ class RemoteWindow(WindowSizes, QDialog):
         self.picker = None
         self._state = {}
         self.words = {key: tr(text) for key, text in {
-            "title": "Remote MediaFlo", "windowSize": "Window size",
+            "title": "MediaFlo Remote", "windowSize": "Window size",
             "addTitle": "Add a computer", "editTitle": "Change this computer",
             "addHint": "On the other computer, turn on Settings → Remote access and copy its pairing code. Both computers need Tailscale running.",
             "add": "Add computer", "edit": "Edit…", "delete": "Remove…", "refresh": "Refresh", "computerMenu": "This computer",
@@ -93,6 +99,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
             "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…",
         }.items()}
+        self.words["logo"] = LOGO.as_uri()
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
         self.item_rows = RowModel(("itemId", "name", "newName", "level", "state", "status", "score", "locked", "chosen"), self)
         self.plugin_rows = RowModel(("key", "title", "detail", "busy", "value", "paused", "canPause", "canResume", "canStop"), self)

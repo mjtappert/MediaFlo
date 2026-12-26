@@ -4,6 +4,7 @@ The dialog builds pages from SettingsCard rows that hold plain state controls (s
 them into the map Settings.qml draws and passes what QML changes back to those controls. No widgets are involved.
 """
 
+import hashlib
 import unicodedata
 from pathlib import Path
 
@@ -29,7 +30,8 @@ class Static:
 
 
 class Picture:
-    """An image drawn for the current theme and screen: a metadata source's logo, a fast-start bolt, or a file."""
+    """An image drawn for the current theme and screen: a metadata source's logo, a fast-start bolt, a QR code, or a
+    file."""
 
     def __init__(self, kind, *args):
         self.kind, self.args = kind, args
@@ -230,6 +232,11 @@ class SettingsBridge(QObject):
             if picture.kind == "logo":
                 source, height = picture.args
                 pixmap = logo_pixmap(source, height, dark, ratio)
+            elif picture.kind == "qr":
+                from .remote import qr_pixmap
+
+                text, size = picture.args
+                pixmap = qr_pixmap(text, size, ratio)
             else:
                 level, size = picture.args
                 pixmap = bolt_pixmap(level, size, ratio)
@@ -237,7 +244,9 @@ class SettingsBridge(QObject):
                 self._images[key] = ("", 0, 0)
             else:
                 size = pixmap.deviceIndependentSize()
-                name = "-".join(map(str, (picture.kind, *picture.args, int(dark), ratio)))
+                # A QR code's text holds the pairing code, and slashes would break the image's address: name it by a hash.
+                args = (hashlib.sha256(picture.args[0].encode()).hexdigest()[:16], *picture.args[1:]) if picture.kind == "qr" else picture.args
+                name = "-".join(map(str, (picture.kind, *args, int(dark), ratio)))
                 self._images[key] = (self.panel.images.put(name, pixmap.toImage()), round(size.width()), round(size.height()))
         return self._images[key]
 

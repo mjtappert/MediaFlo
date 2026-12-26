@@ -6,4 +6,5 @@ questionary>=2,<3
 pyspellchecker>=0.8,<1
 psutil>=7,<8
 paramiko>=3.4,<5
+qrcode>=7.4,<9
 pyobjc-framework-Cocoa>=10,<13; sys_platform == "darwin"

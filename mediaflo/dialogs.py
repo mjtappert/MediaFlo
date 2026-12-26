@@ -1432,7 +1432,7 @@ KEYBOARD_SHORTCUTS = (
     ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
     ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the selected files"))),
     ("Applying", (("Ctrl+Return", "Apply the selected files"),)),
-    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open Remote MediaFlo"))),
+    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open MediaFlo Remote"))),
 )
 
 TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{series}"), ("Season, two digits", "{season:02d}"),
@@ -1776,18 +1776,30 @@ class SettingsDialog(QDialog):
         new_code.clicked.connect(self.new_remote_code)
         sharing.add_text(self.remote_code_label, label=tr("Pairing code"))
         sharing.add_row("", copy_code, new_code,
-                        note=tr("Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private."))
+                        note=tr("Enter it on the other computer in MediaFlo Remote. Anyone with it can control this MediaFlo, so keep it private."))
         self.remote_plugins = Switch(tr("Let them control plugins too"), shared.plugins)
         sharing.add_row("", self.remote_plugins, note=tr(
             "Plugins that support it share their queue, settings, and actions, such as adding files and starting work. "
             "Off, other computers only see what plugins are doing and can pause or stop it."))
+        self.remote_pairing = SettingsCard(tr("Pair a phone or tablet"), tr(
+            "MediaFlo Remote on a phone or tablet adds this computer by scanning its QR code, or from its pairing link. "
+            "Both hold the pairing code, so show them only on your own devices."))
+        self.remote_qr_button = Button(tr("Show QR code"), tr("Show the QR code to scan with MediaFlo Remote"), icon="camera")
+        self.remote_qr_button.clicked.connect(self.toggle_remote_qr)
+        copy_link = Button(tr("Copy link"), tr("Copy the pairing link, to send to your phone or tablet"), icon="file")
+        copy_link.clicked.connect(self.copy_remote_link)
+        self.remote_pairing.add_row("", self.remote_qr_button, copy_link, note=tr(
+            "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. If you changed the port or made a "
+            "new code, save first."))
+        self.remote_port.valueChanged.connect(lambda _value: self.refresh_remote_qr())
         connecting = SettingsCard(tr("Connect to another MediaFlo"), tr(
-            "Remote MediaFlo, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's "
+            "MediaFlo Remote, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's "
             "MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins."))
-        open_remote = Button(tr("Open Remote MediaFlo…"), icon="remote")
+        open_remote = Button(tr("Open MediaFlo Remote…"), icon="remote")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
         connecting.add_row("", open_remote)
-        self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing, connecting)
+        self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing,
+                                        self.remote_pairing, connecting)
 
         # Filenames
         templates = SettingsCard(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
@@ -2324,7 +2336,48 @@ class SettingsDialog(QDialog):
     def new_remote_code(self):
         self.remote_code = remote.new_code()
         self.remote_code_label.setText(self.remote_code)
+        self.refresh_remote_qr()
         self.settings_bridge.sync()
+
+    def remote_link(self):
+        """The pairing link for this computer as Settings shows it now, or "" without a Tailscale address."""
+        addresses = remote.tailscale_addresses()
+        if not addresses:
+            return ""
+        return remote.pairing_link(remote.computer_name(), addresses[0], self.remote_port.value(), self.remote_code)
+
+    def copy_remote_link(self):
+        link = self.remote_link()
+        if link:
+            QGuiApplication.clipboard().setText(link)
+        else:
+            self.toggle_remote_qr(show=True)
+
+    def toggle_remote_qr(self, show=None):
+        """Show the QR code and link under the pairing buttons, or hide them again."""
+        shown = any(row.get("pairing") for row in self.remote_pairing.rows)
+        self.remote_qr_shown = (not shown) if show is None else show
+        self.refresh_remote_qr()
+
+    def refresh_remote_qr(self):
+        card = self.remote_pairing
+        card.rows = [row for row in card.rows if not row.get("pairing")]
+        if getattr(self, "remote_qr_shown", False):
+            link = self.remote_link()
+            if not link:
+                card._add(kind="static", static=(Static(tr("Tailscale isn't connected on this computer, so there is no address to "
+                                                          "put in the code. Start Tailscale, then show the code again."), role="hint"),),
+                          pairing=True)
+            elif remote.qr_matrix(link) is None:
+                card._add(kind="static", static=(Static(link, role="example"),), pairing=True,
+                          note=tr("This copy of MediaFlo can't draw QR codes. Copy the link and paste it in MediaFlo Remote instead."))
+            else:
+                card._add(kind="static", static=(Static(picture=Picture("qr", link, 220), role="qr"),), pairing=True)
+                card._add(kind="static", static=(Static(link, role="example"),), pairing=True,
+                          note=tr("Anyone with this code can control this MediaFlo. Hide it when your device has it."))
+        self.remote_qr_button.setText(tr("Hide QR code") if getattr(self, "remote_qr_shown", False) else tr("Show QR code"))
+        if hasattr(self, "settings_bridge"):
+            self.settings_bridge.sync()
 
     def automation_options(self):
         return automation.Options(

@@ -72,6 +72,23 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotEqual(code, remote.new_code())
         self.assertEqual(remote.clean_code(" k7qm 2hxp-9rtd-4wva "), remote.clean_code("K7QM-2HXP-9RTD-4WVA"))
 
+    def test_the_pairing_link_carries_what_mediaflo_remote_needs(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        link = remote.pairing_link("media server", "100.101.12.34", 47900, "K7QM-2HXP-9RTD-4WVA")
+        parts = urlsplit(link)
+        self.assertEqual((parts.scheme, parts.netloc), ("mediaflo", "pair"))
+        self.assertEqual({key: value[0] for key, value in parse_qs(parts.query).items()},
+                         {"name": "media server", "host": "100.101.12.34", "port": "47900", "code": "K7QM-2HXP-9RTD-4WVA"})
+
+    def test_the_pairing_link_becomes_a_qr_code(self):
+        matrix = remote.qr_matrix(remote.pairing_link("media-server", "100.101.12.34", 47823, "K7QM-2HXP-9RTD-4WVA"))
+        self.assertIsNotNone(matrix, "the qrcode package is in requirements.txt")
+        self.assertGreaterEqual(len(matrix), 21)
+        self.assertTrue(all(len(row) == len(matrix) for row in matrix))
+        with patch.dict("sys.modules", {"qrcode": None}):
+            self.assertIsNone(remote.qr_matrix("anything"))
+
     def test_answers_only_with_the_right_pairing_code(self):
         server, handler = self.serve()
         client, answers = self.client(server, "k7qm2hxp9rtd4wva")
@@ -214,11 +231,31 @@ class HostTests(WindowCase):
             seen["new"] = dialog.remote_code
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
             seen["shown"] = [item["text"] for card in page["cards"] for row in card["rows"] for item in row["static"]]
+            with patch.object(remote, "tailscale_addresses", return_value=["100.101.12.34"]):
+                dialog.toggle_remote_qr()
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
+            pairing = next(card for card in page["cards"] if card["title"] == "Pair a phone or tablet")
+            seen["qr"] = [item for row in pairing["rows"] for item in row["static"]]
+            seen["button"] = dialog.remote_qr_button.text()
+            dialog.toggle_remote_qr()
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
+            pairing = next(card for card in page["cards"] if card["title"] == "Pair a phone or tablet")
+            seen["hidden"] = [item for row in pairing["rows"] for item in row["static"]]
             return QDialog.DialogCode.Accepted
 
         with patch.object(SettingsDialog, "exec", share), patch.object(MainWindow, "update_remote_server") as update:
             self.window.configure(page="remote")
-        self.assertEqual(seen["cards"], ["Share this MediaFlo", "Connect to another MediaFlo"])
+        self.assertEqual(seen["cards"], ["Share this MediaFlo", "Pair a phone or tablet", "Connect to another MediaFlo"])
+        # The QR code and its link show the code as it is now, before saving, and hide again.
+        self.assertTrue(seen["qr"][0]["image"].startswith("image://"), seen["qr"])
+        self.assertNotIn(seen["new"], seen["qr"][0]["image"])
+        link = seen["qr"][1]["text"]
+        self.assertTrue(link.startswith("mediaflo://pair?"), link)
+        self.assertIn("host=100.101.12.34", link)
+        self.assertIn("port=48000", link)
+        self.assertIn("code=" + seen["new"], link)
+        self.assertEqual(seen["button"], "Hide QR code")
+        self.assertEqual(seen["hidden"], [])
         self.assertNotEqual(seen["code"], seen["new"])
         self.assertIn(seen["new"], seen["shown"])
         options = remote.options(self.settings)
@@ -331,6 +368,19 @@ class PluginTests(WindowCase):
 
     def panel(self):
         return next(panel for panel in self.window.remote_state()["panels"] if panel["id"] == "example")
+
+    def test_a_plugin_with_its_own_symbol_sends_the_drawing(self):
+        import json
+        self.assertEqual((self.panel()["icon"], self.panel()["symbol"]), ("video", ""))
+        (self.plugin / "symbol.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" stroke="currentColor">'
+                                                '<circle cx="8" cy="8" r="6"/></svg>', encoding="utf-8")
+        (self.plugin / "plugin.json").write_text(json.dumps(dict(api=1, id="example", name="Example", entry="Example.qml",
+                                                                 icon="video", symbol="symbol.svg")), encoding="utf-8")
+        self.window.load_configured_plugin()
+        panel = self.panel()
+        self.assertEqual(panel["icon"], "plugin-example")
+        self.assertIn('stroke="currentColor"', panel["symbol"])
+        self.assertNotIn("COLOR", panel["symbol"])
 
     def test_a_plugin_is_started_then_shares_its_queue_settings_and_actions(self):
         self.assertEqual(self.panel()["open"], False)

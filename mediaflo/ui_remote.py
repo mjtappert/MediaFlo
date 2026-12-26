@@ -15,6 +15,7 @@ from . import __version__, appsettings, automation, remote
 from .automation_activity import STATES, clock
 from .core import artwork_sidecar_path, path_key, plan_apply
 from .i18n import plural, tr
+from .icons import ICONS
 from .ui_helpers import display_status
 
 # How often to look again for a Tailscale address when there was none, as Tailscale may connect after MediaFlo opens.
@@ -78,7 +79,7 @@ class RemoteControl:
         return self.remote_problem
 
     def remote_button_state(self):
-        """The header's Remote MediaFlo button: its tooltip, and whether this MediaFlo is shared now."""
+        """The header's MediaFlo Remote button: its tooltip, and whether this MediaFlo is shared now."""
         server = getattr(self, "remote_server", None)
         shared = server is not None and server.listening
         tip = self.shell_words["remoteTip"] + " (Ctrl+Shift+R)"
@@ -167,7 +168,10 @@ class RemoteControl:
             folder = plugin.entry.parent
             dialog = self.plugin_dialogs.get(folder)
             panel = dialog.remote_panel if dialog is not None else None
-            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "color": plugin.color, "open": dialog is not None,
+            # A plugin's own symbol is registered only here, as plugin-<id>; send its drawing for computers without it.
+            symbol = ICONS.get(plugin.icon, "").replace("COLOR", "currentColor") if plugin.icon.startswith("plugin-") else ""
+            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "symbol": symbol,
+                           "color": plugin.color, "open": dialog is not None,
                            "remote": panel is not None, "activity": [str(folder), plugin.identifier],
                            **(panel or {"summary": "", "items": [], "settings": [], "actions": []})})
         return panels

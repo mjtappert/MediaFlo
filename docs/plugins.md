@@ -1185,7 +1185,7 @@ later; leave it out, or pass -1, when the plugin cannot say.
 ## Remote control
 
 MediaFlo 1.17.0 can be seen and controlled from MediaFlo on another of the
-user's computers, through **Remote MediaFlo** (see the README). Any plugin's
+user's computers, through **MediaFlo Remote** (see the README). Any plugin's
 background work shows there with Pause, Resume, and Stop, as it does in the
 footer. A plugin can also offer its queue, a few settings, and its main actions,
 so the user can, for example, add files on that computer and start the work

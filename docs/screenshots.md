@@ -36,7 +36,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Automation activity:** Follow the current run and see what earlier runs applied or left for review. [Automation activity in light mode](screenshots/automation-activity-light.png) · [Automation activity in dark mode](screenshots/automation-activity-dark.png)
 - **About:** Find provider credits and see which tools are available. [About in light mode](screenshots/about-light.png) · [About in dark mode](screenshots/about-dark.png)
 
-## Remote MediaFlo
+## MediaFlo Remote
 
 - **Remote access settings:** Share this MediaFlo with your other computers over Tailscale and copy its pairing code. [Remote access in light mode](screenshots/remote-settings-light.png) · [Remote access in dark mode](screenshots/remote-settings-dark.png)
 - **Automation on another computer:** Follow another computer's automation and run or pause it. [Remote automation in light mode](screenshots/remote-window-light.png) · [Remote automation in dark mode](screenshots/remote-window-dark.png)

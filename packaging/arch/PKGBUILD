@@ -17,7 +17,7 @@ pkgdesc='Review, rename, and tag your movie and TV files'
 arch=('any')
 url='https://github.com/mjtappert/MediaFlo'
 license=('MIT')
-depends=('ffmpeg' 'hicolor-icon-theme' 'pyside6' 'python' 'python-keyring' 'python-mutagen' 'python-paramiko' 'python-psutil' 'python-pyspellchecker'
+depends=('ffmpeg' 'hicolor-icon-theme' 'pyside6' 'python' 'python-keyring' 'python-mutagen' 'python-paramiko' 'python-psutil' 'python-pyspellchecker' 'python-qrcode'
          'python-requests' 'qt6-svg' 'qt6-wayland')
 optdepends=('mkvtoolnix-cli: change the tags and tracks of MKV files'
             'python-questionary: choose matches by hand in mediaflo-cli, from the AUR; without it mediaflo-cli works as with --auto')

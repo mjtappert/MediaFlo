@@ -89,6 +89,55 @@ def save_options(settings, enabled, port, code, plugins=True):
     settings.setValue(CODE, code)
 
 
+PAIRING = "mediaflo://pair"
+
+
+def pairing_link(name, host, port, code):
+    """What MediaFlo Remote on a phone or tablet scans or pastes to add this computer:
+    mediaflo://pair?name=media-server&host=100.101.12.34&port=47823&code=K7QM-2HXP-9RTD-4WVA."""
+    from urllib.parse import urlencode
+
+    return f"{PAIRING}?{urlencode({'name': name, 'host': host, 'port': int(port), 'code': code})}"
+
+
+def qr_matrix(text):
+    """`text` as a QR code's rows of dark (True) and light modules, without the quiet zone around it; None when the
+    qrcode package is not installed."""
+    try:
+        import qrcode
+        from qrcode.constants import ERROR_CORRECT_M
+    except ImportError:
+        return None
+    code = qrcode.QRCode(border=0, error_correction=ERROR_CORRECT_M)
+    code.add_data(text)
+    code.make(fit=True)
+    return code.get_matrix()
+
+
+def qr_pixmap(text, size, ratio=1.0):
+    """`text` as a QR code `size` logical pixels square, dark on white with the quiet zone scanners need, whatever the
+    theme; None without the qrcode package."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+
+    matrix = qr_matrix(text)
+    if not matrix:
+        return None
+    modules = len(matrix) + 8
+    pixels = max(modules, round(size * ratio))
+    pixmap = QPixmap(pixels, pixels)
+    pixmap.fill(QColor("white"))
+    painter = QPainter(pixmap)
+    step = pixels / modules
+    for row, line in enumerate(matrix):
+        for column, dark in enumerate(line):
+            if dark:
+                painter.fillRect(QRectF((column + 4) * step, (row + 4) * step, step + 0.5, step + 0.5), QColor("black"))
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
+
+
 def computer_name():
     return QSysInfo.machineHostName() or tr("This computer")
 
