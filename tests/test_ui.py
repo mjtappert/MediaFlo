@@ -2778,34 +2778,39 @@ class BatchWorkflowTests(unittest.TestCase):
         window.settings.setValue("plugins/folder", str(self.folder))
         window.settings.setValue("plugins/order", ",".join(name.lower() for name in names))
         window.load_configured_plugin()
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "More plugins ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Plugins ▾"])
         from mediaflo.quick import Theme
         self.addCleanup(Theme.shared().set_button_labels, Theme.shared().buttonLabels)
         Theme.shared().set_button_labels("icons")
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "Plugins ▾"])
         # Turning plugin icons off doesn't apply with icons only.
         from mediaflo import appsettings
         window.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, False)
         self.assertEqual(len(window.plugin_buttons()), 4)
         # Adaptive shows plugins as icons by default, unless turned off.
         Theme.shared().set_button_labels("adaptive")
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "More plugins ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Plugins ▾"])
         window.settings.remove(appsettings.PLUGIN_ICONS_SETTING)
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "Plugins ▾"])
         # With labels, plugin buttons can be icons too, and then show only their icons in the header.
         Theme.shared().set_button_labels("labels")
         self.assertEqual(len(window.plugin_buttons()), 2)
         window.settings.setValue(appsettings.PLUGIN_ICONS_SETTING, True)
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "More ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Alpha", "Beta", "Gamma", "Plugins ▾"])
         window.shell.bridge.sync()
         QTest.qWait(20)
         button = scene_item(window, "pluginButton")
         self.assertTrue(button.property("labelHidden"))
         self.assertEqual(button.property("name"), "Alpha")
         self.assertFalse(scene_item(window, "settingsButton").property("labelHidden"))
+        # The button of the plugins without their own shows their icons, and opens the launcher of every plugin.
+        more = window.plugin_buttons()[-1]
+        self.assertEqual((more["stack"], more["extra"]), ([{"icon": "settings", "color": "", "busy": False}], 0))
         window.open_plugin_button("*more", window.quick_window.position())
-        self.assertEqual([entry["text"] for entry in window.plugin_menu.entries()], ["Delta"])
-        window.plugin_menu.hide()
+        launcher = window.shell_state()["launcher"]
+        self.assertEqual([(tile["name"], tile["pinned"]) for tile in launcher["tiles"]],
+                         [("Alpha", True), ("Beta", True), ("Gamma", True), ("Delta", False)])
+        window.hide_launcher()
         # Three plugins all fit as icons, without a menu.
         window.settings.setValue("plugins/order", "alpha,beta,gamma")
         (self.folder / "delta" / "plugin.json").unlink()
@@ -2855,23 +2860,11 @@ class BatchWorkflowTests(unittest.TestCase):
         # Onto More, into its menu.
         drag(scene_point(scene_item(window, "pluginButton")), scene_point(scene_item(window, "pluginButton3")))
         self.assertEqual(order(), ["echo", "beta", "gamma", "alpha", "delta"])
-        # Out of the More menu, in front of the first button; the third button's plugin goes into the menu.
-        more = scene_item(window, "pluginButton3")
-        QTest.mouseClick(window.quick_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, scene_point(more))
-        QTest.qWait(100)
-        self.assertTrue(window.plugin_menu.isVisible())
-        self.assertEqual([entry["dragKey"] for entry in window.plugin_menu.entries()], ["alpha", "delta"])
-        entry = next(item for item in self.menu_items(window) if item.property("dragKey") == "delta")
-        drag(scene_point(entry), scene_point(scene_item(window, "pluginButton"), 4))
-        self.assertEqual(order(), ["delta", "echo", "beta", "gamma", "alpha"])
-        self.assertEqual([entry["dragKey"] for entry in window.plugin_menu.entries()], ["gamma", "alpha"])
-        # Within the menu, below the next entry.
-        QTest.qWait(100)
-        items = sorted((item for item in self.menu_items(window) if item.property("dragKey")),
-                       key=lambda item: item.mapToScene(QPointF(0, 0)).y())
-        drag(scene_point(items[0]), scene_point(items[1], None, items[1].height() - 3))
-        self.assertEqual(order(), ["delta", "echo", "beta", "alpha", "gamma"])
-        window.plugin_menu.hide()
+        # Pinned in the launcher, a plugin takes the last of the header's places; unpinned, it goes back to the end.
+        window.pin_plugin("delta", True)
+        self.assertEqual(order(), ["echo", "beta", "delta", "gamma", "alpha"])
+        window.pin_plugin("echo", False)
+        self.assertEqual(order(), ["beta", "delta", "gamma", "alpha", "echo"])
 
     def menu_items(self, window):
         """The items of the open menus, which sit in the window's overlay rather than under Main.qml's root."""
@@ -2897,7 +2890,7 @@ class BatchWorkflowTests(unittest.TestCase):
         window.settings.setValue("plugins/order", "gamma,alpha")
         window.load_configured_plugin()
         self.assertEqual([plugin.identifier for plugin in window.plugins], ["gamma", "alpha", "beta"])
-        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Gamma", "More plugins ▾"])
+        self.assertEqual([button["text"] for button in window.plugin_buttons()], ["Gamma", "Plugins ▾"])
         # A plugin with its own color gets a soft wash of it instead of the accent fill.
         window.shell.bridge.sync()
         QTest.qWait(20)
@@ -2908,8 +2901,11 @@ class BatchWorkflowTests(unittest.TestCase):
             window.open_plugin_button("gamma", window.quick_window.position())
         launch.assert_called_once_with(window.plugins[0])
         window.open_plugin_button("*more", window.quick_window.position())
-        self.assertEqual([entry["text"] for entry in window.plugin_menu.entries()], ["Alpha", "Beta"])
-        window.plugin_menu.hide()
+        self.assertEqual([tile["name"] for tile in window.shell_state()["launcher"]["tiles"]], ["Gamma", "Alpha", "Beta"])
+        with patch.object(window, "show_plugins") as shown:
+            window.launcher_open_plugin("beta")
+        self.assertEqual(shown.call_args.args[1], [window.plugins[2]])
+        self.assertFalse(window.shell_state()["launcher"]["open"])
 
         dialog = SettingsDialog(window.settings, "system", window.subtitle_options(), window)
         self.addCleanup(dialog.deleteLater)
@@ -3747,7 +3743,7 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertIn("Not shared", entries[1].text())
             entries[1].trigger()
         show.assert_called_once()
-        self.window.flow_menu.close()
+        self.window.flow_menu.hide() if hasattr(self.window.flow_menu, "hide") else None
 
     def test_settings_button_opens_one_tabbed_dialog(self):
         settings_button = scene_item(self.window, "settingsButton")

@@ -85,6 +85,8 @@ ApplicationWindow {
                         text: modelData.text || ""
                         iconName: modelData.icon || ""
                         tip: modelData.tip || ""
+                        stack: modelData.stack || []
+                        extra: modelData.extra || 0
                         Accessible.description: tip
                         readonly property string activityStyle: window.s.pluginIndicator || "ring"
                         Rectangle {
@@ -551,6 +553,118 @@ ApplicationWindow {
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                 }
+            }
+        }
+    }
+
+    // The plugin launcher, from the header's button of the plugins without one of their own: every plugin as a tile
+    // with what it is doing and a pin for a header button, and the ways to Settings → Plugins and AutomationFlo.
+    Popup {
+        id: launcher
+        objectName: "pluginLauncher"
+        readonly property var l: s.launcher || ({ open: false })
+        readonly property var w: l.words || ({})
+        visible: l.open === true
+        x: Math.max(8, Math.min((l.x || 0) - width + 40, window.width - width - 8))
+        y: Math.max(8, Math.min(l.y || 0, window.height - height - 8))
+        width: Math.min(460, window.width - 16)
+        padding: 14
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: if (l.open) shell.closeLauncher()
+        background: Rectangle {
+            radius: 14 * theme.corner
+            color: theme.window
+            border.color: theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: launcher.w.title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 8
+                rowSpacing: 8
+                Repeater {
+                    model: launcher.l.tiles || []
+                    Rectangle {
+                        id: tile
+                        required property var modelData
+                        readonly property color brand: (modelData.color || "") !== "" ? modelData.color : theme.accent
+                        objectName: "launcherTile_" + modelData.id
+                        Layout.fillWidth: true
+                        implicitHeight: 58
+                        radius: 10 * theme.corner
+                        color: tileMouse.containsMouse ? theme.raised : theme.panel
+                        border.color: modelData.busy ? theme.accent : theme.border
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.name + ", " + modelData.status
+                        MouseArea { id: tileMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: shell.launchPlugin(modelData.id) }
+                        RowLayout {
+                            anchors { fill: parent; leftMargin: 10; rightMargin: 6 }
+                            spacing: 10
+                            Rectangle {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: 8 * theme.corner
+                                color: Qt.rgba(tile.brand.r, tile.brand.g, tile.brand.b, theme.dark ? 0.24 : 0.14)
+                                border.color: Qt.rgba(tile.brand.r, tile.brand.g, tile.brand.b, theme.dark ? 0.5 : 0.35)
+                                ButtonIcon {
+                                    anchors.centerIn: parent
+                                    name: modelData.icon || "apps"
+                                    color: theme.dark ? Qt.lighter(tile.brand, 1.35) : Qt.darker(tile.brand, 1.15)
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text { Layout.fillWidth: true; text: modelData.name; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.pinned ? (launcher.w.pinned || "") + " · " + modelData.status : modelData.status
+                                    color: modelData.busy ? theme.accent : theme.muted
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            // The pin: a header button of its own, or back into this launcher.
+                            Rectangle {
+                                objectName: "launcherPin_" + modelData.id
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                radius: 7 * theme.corner
+                                color: pinMouse.containsMouse ? theme.selected : "transparent"
+                                ButtonIcon {
+                                    anchors.centerIn: parent
+                                    name: "pin"
+                                    color: modelData.pinned ? theme.accent : theme.muted
+                                    opacity: modelData.pinned || pinMouse.containsMouse ? 1 : 0.55
+                                }
+                                MouseArea {
+                                    id: pinMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: shell.pinPlugin(modelData.id, !modelData.pinned)
+                                }
+                                ToolTip.visible: pinMouse.containsMouse
+                                ToolTip.text: modelData.pinned ? launcher.w.unpin || "" : launcher.w.pin || ""
+                                ToolTip.delay: 400
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.checked: modelData.pinned === true
+                                Accessible.name: launcher.w.pin || ""
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                DialogButton { objectName: "launcherManage"; iconName: "settings"; text: launcher.w.manage || ""; onClicked: shell.launcherManage() }
+                DialogButton { objectName: "launcherFlow"; iconName: "flow"; text: launcher.w.flow || ""; onClicked: shell.launcherFlow() }
+                Item { Layout.fillWidth: true }
             }
         }
     }

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
                             QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
-from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
+from PySide6.QtGui import (QActionGroup, QCloseEvent, QCursor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
                            QPainter, QPixmap, QShortcut, QStandardItem)
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
@@ -339,6 +339,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             "words": self.shell_words,
             "remote": self.remote_button_state(),
             "flow": self.flow_button_state(),
+            "launcher": self.launcher_state(),
             "toolbar": toolbar,
             "filters": filters,
             "filterButton": {"checked": self.queue_filter_button.isChecked(), "tip": self.queue_filter_button.toolTip(),
@@ -1255,8 +1256,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             active = any(dialog.state["busy"] for dialog in windows.values()) or any(plugin.identifier in background for plugin in plugins)
             color = ""
             if key == "*more":
-                more = tr("More ▾") if self.plugin_icons() else tr("More plugins ▾")
-                text, icon, idle_tip = more, "", tr("Open {v0}").format(v0=", ".join(p.name for p in plugins))
+                # The plugins in the launcher, as their own icons, a few overlapping with a count of the rest.
+                text, icon, idle_tip = tr("Plugins ▾"), "apps", tr("Plugins: {v0}").format(v0=", ".join(p.name for p in plugins))
             elif key == "*":
                 text, icon, idle_tip = tr("Plugins ▾"), "", ""
             else:
@@ -1265,8 +1266,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 color = plugins[0].color
             tip = (tr("Open plugin and encoding controls") if encoding else tr("Plugin work is in progress")) if active \
                 else idle_tip
-            buttons.append({"key": key, "text": text, "icon": icon, "active": active, "tip": tip, "primary": key != "*more" and not color,
-                            "color": color})
+            entry = {"key": key, "text": text, "icon": icon, "active": active, "tip": tip, "primary": key != "*more" and not color,
+                     "color": color}
+            if key == "*more":
+                busy = self.busy_plugin_ids()
+                entry["stack"] = [{"icon": plugin.icon or "apps", "color": plugin.color, "busy": plugin.identifier in busy}
+                                  for plugin in plugins[:3]]
+                entry["extra"] = max(0, len(plugins) - 3)
+            buttons.append(entry)
         return buttons
 
     def plugin_menu_entries(self, plugin):
@@ -1281,13 +1288,65 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 if when == "" or (when == "uploadReady" and ready)]
 
     def open_plugin_button(self, key, position):
-        """A plugin button in the header was clicked."""
+        """A plugin button in the header was clicked; the button of the plugins without their own opens the launcher."""
+        if key == "*more":
+            self.show_launcher(position)
+            return
         for button, plugins, unlisted in self.plugin_button_groups():
             if button == key:
-                # More always opens its menu, even when it holds one plugin.
-                self.show_plugins(position, plugins, unlisted, menu=key == "*more")
+                self.show_plugins(position, plugins, unlisted)
                 return
         self.show_plugins(position)
+
+    # The plugin launcher: every plugin as a tile with what it is doing, a pin for its own header button, and the ways
+    # to Settings → Plugins and AutomationFlo. Main.qml draws it from shell_state()["launcher"].
+
+    def busy_plugin_ids(self):
+        from .flow import busy_plugins
+        return busy_plugins(self)
+
+    def show_launcher(self, position=None):
+        self.launcher_open = True
+        if position is not None:
+            point = self.shell.window.mapFromGlobal(position)
+            self.launcher_at = (point.x(), point.y())
+        self.shell.bridge.schedule()
+
+    def hide_launcher(self):
+        self.launcher_open = False
+        self.shell.bridge.schedule()
+
+    def launcher_state(self):
+        """What the plugin launcher shows: each plugin with its icon, color, what it is doing, and whether it is pinned."""
+        if not getattr(self, "launcher_open", False):
+            return {"open": False}
+        own = {key for key, _plugins, _unlisted in self.plugin_button_groups() if key not in ("*more", "*")}
+        busy = self.busy_plugin_ids()
+        activity = {row["key"]: row["detail"] for row in self.plugin_activity()}
+        tiles = []
+        for plugin in self.plugins:
+            status = activity.get(plugin.identifier) or activity.get(str(plugin.entry.parent)) or ""
+            tiles.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon or "apps", "color": plugin.color,
+                          "status": status or (tr("Working") if plugin.identifier in busy else tr("Ready")),
+                          "busy": plugin.identifier in busy, "pinned": plugin.identifier in own})
+        x, y = getattr(self, "launcher_at", (0, 0))
+        return {"open": True, "x": x, "y": y, "tiles": tiles,
+                "words": {"title": tr("Plugins"), "pin": tr("Give it a button in the header"), "unpin": tr("Keep it in Plugins"),
+                          "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header")}}
+
+    def launcher_open_plugin(self, identifier):
+        """A tile in the launcher was chosen: open the plugin, or its menu while it encodes."""
+        self.hide_launcher()
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        if plugin is not None:
+            self.show_plugins(QCursor.pos(), [plugin], unlisted=False)
+
+    def pin_plugin(self, identifier, pinned):
+        """Give a plugin its own header button, in the last of those places, or move it back into the launcher."""
+        own = len([key for key, _plugins, _unlisted in self.plugin_button_groups() if key not in ("*more", "*")])
+        index = self.ICON_PLUGIN_BUTTONS - 1 if self.plugin_icons() else self.PLUGIN_BUTTONS - 2
+        self.move_plugin(identifier, max(0, min(index, own)) if pinned else len(self.plugins))
+        self.shell.bridge.schedule()
 
     def show_plugin_activity(self, key, position):
         """A plugin's pill in the status line was clicked: open that plugin, or its own menu with its encode controls.

@@ -297,6 +297,29 @@ class ShellBridge(QObject):
     def remote(self):
         self.window.show_remote_window()
 
+    @Slot(str)
+    def launchPlugin(self, identifier):
+        self.window.launcher_open_plugin(identifier)
+
+    @Slot(str, bool)
+    def pinPlugin(self, identifier, pinned):
+        self.window.pin_plugin(identifier, pinned)
+
+    @Slot()
+    def closeLauncher(self):
+        self.window.hide_launcher()
+
+    @Slot()
+    def launcherManage(self):
+        self.window.hide_launcher()
+        if not self.window.busy:
+            self.window.configure(page="plugins")
+
+    @Slot()
+    def launcherFlow(self):
+        self.window.hide_launcher()
+        self.window.show_flow_window()
+
     @Slot(float, float)
     def flowMenu(self, x, y):
         self.window.show_flow_menu(self.window.shell.window.mapToGlobal(QPoint(round(x), round(y))))
