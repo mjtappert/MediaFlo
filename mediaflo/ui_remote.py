@@ -15,6 +15,7 @@ from . import __version__, appsettings, automation, remote
 from .automation_activity import STATES, clock
 from .core import artwork_sidecar_path, path_key, plan_apply
 from .i18n import plural, tr
+from .icons import ICONS
 from .ui_helpers import display_status
 
 # How often to look again for a Tailscale address when there was none, as Tailscale may connect after MediaFlo opens.
@@ -78,7 +79,7 @@ class RemoteControl:
         return self.remote_problem
 
     def remote_button_state(self):
-        """The header's Remote MediaFlo button: its tooltip, and whether this MediaFlo is shared now."""
+        """The header's MediaFlo Remote button: its tooltip, and whether this MediaFlo is shared now."""
         server = getattr(self, "remote_server", None)
         shared = server is not None and server.listening
         tip = self.shell_words["remoteTip"] + " (Ctrl+Shift+R)"
@@ -167,7 +168,10 @@ class RemoteControl:
             folder = plugin.entry.parent
             dialog = self.plugin_dialogs.get(folder)
             panel = dialog.remote_panel if dialog is not None else None
-            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "color": plugin.color, "open": dialog is not None,
+            # A plugin's own symbol is registered only here, as plugin-<id>; send its drawing for computers without it.
+            symbol = ICONS.get(plugin.icon, "").replace("COLOR", "currentColor") if plugin.icon.startswith("plugin-") else ""
+            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "symbol": symbol,
+                           "color": plugin.color, "open": dialog is not None,
                            "remote": panel is not None, "activity": [str(folder), plugin.identifier],
                            **(panel or {"summary": "", "items": [], "settings": [], "actions": []})})
         return panels
@@ -188,6 +192,7 @@ class RemoteControl:
                    "remove": self.remote_remove, "pause_plugin": self.remote_plugin, "resume_plugin": self.remote_plugin,
                    "stop_plugin": self.remote_plugin, "start_plugin": self.remote_start_plugin,
                    "plugin_action": self.remote_plugin_request, "plugin_setting": self.remote_plugin_request,
+                   "plugin_browse": self.remote_plugin_request,
                    "browse": self.remote_browse}
         action = actions.get(request["action"])
         if action is None:
@@ -378,6 +383,8 @@ class RemoteControl:
             return refused(tr("That plugin is not open here."))
         if request["action"] == "plugin_setting":
             asked = {"setting": str(request.get("key", "")), "value": request.get("value")}
+        elif request["action"] == "plugin_browse":
+            asked = {"browse": str(request.get("key", "")), "path": request.get("path")}
         else:
             asked = {"action": str(request.get("key", "")), "paths": request.get("paths"), "items": request.get("items")}
         ok, message = dialog.remote_request(asked)

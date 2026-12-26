@@ -427,7 +427,7 @@ FRENCH.update({
     "Match every unmatched file": "Associer tous les fichiers non associés",
     "Edit fields in the selected files": "Modifier les champs des fichiers sélectionnés",
     "Open settings": "Ouvrir les paramètres",
-    "Open Remote MediaFlo": "Ouvrir MediaFlo à distance",
+    "Open MediaFlo Remote": "Ouvrir MediaFlo Remote",
     "Keyboard shortcuts": "Raccourcis clavier",
     "{v0} of {v1} readable files differ from the most common tracks.": "{v0} fichiers lisibles sur {v1} diffèrent des pistes les plus courantes.",
     "Most common audio: {v0}. Most common subtitles: {v1}.": "Audio le plus courant : {v0}. Sous-titres les plus courants : {v1}.",
@@ -2757,15 +2757,15 @@ FRENCH.update({
         "Créer un nouveau code d’association. Les ordinateurs qui utilisent l’ancien devront recevoir le nouveau.",
     "Pairing code": "Code d’association",
     "Connect to another MediaFlo": "Se connecter à un autre MediaFlo",
-    "Remote MediaFlo, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins.":
-        "MediaFlo à distance, avec son bouton à côté d’Annuler dans la fenêtre principale ou Ctrl+Maj+R, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et d’utiliser ses modules.",
-    "Open Remote MediaFlo…": "Ouvrir MediaFlo à distance…",
+    "MediaFlo Remote, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins.":
+        "MediaFlo Remote, avec son bouton à côté d’Annuler dans la fenêtre principale ou Ctrl+Maj+R, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et d’utiliser ses modules.",
+    "Open MediaFlo Remote…": "Ouvrir MediaFlo Remote…",
     "Remote access": "Accès à distance",
     "See and control MediaFlo on your other computers.": "Voir et contrôler MediaFlo sur vos autres ordinateurs.",
     "Other computers use this port with this computer's Tailscale name or address.":
         "Les autres ordinateurs utilisent ce port avec le nom ou l’adresse Tailscale de cet ordinateur.",
-    "Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private.":
-        "Saisissez-le sur l’autre ordinateur dans MediaFlo à distance. Quiconque le possède peut contrôler ce MediaFlo : gardez-le privé.",
+    "Enter it on the other computer in MediaFlo Remote. Anyone with it can control this MediaFlo, so keep it private.":
+        "Saisissez-le sur l’autre ordinateur dans MediaFlo Remote. Quiconque le possède peut contrôler ce MediaFlo : gardez-le privé.",
     "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected.":
         "Désactivé par défaut. Fonctionne tant que MediaFlo s’exécute ici, dans sa fenêtre ou la zone de notification, et que Tailscale est connecté.",
     "The pairing code for {v0} does not match. Copy it again from Settings → Remote access on that computer.":
@@ -2785,7 +2785,7 @@ FRENCH.update({
     "{v0} did not answer.": "{v0} n’a pas répondu.",
     "{v0} runs a different version of MediaFlo. Update MediaFlo on both computers.":
         "{v0} utilise une autre version de MediaFlo. Mettez à jour MediaFlo sur les deux ordinateurs.",
-    "Remote MediaFlo": "MediaFlo à distance",
+    "MediaFlo Remote": "MediaFlo Remote",
     "Enter the other computer's Tailscale name or address.": "Saisissez le nom ou l’adresse Tailscale de l’autre ordinateur.",
     "Not connected": "Non connecté",
     "The port is a number from 1 to 65535.": "Le port est un nombre entre 1 et 65535.",
@@ -2807,7 +2807,7 @@ FRENCH.update({
         "Retirer {v0} fichier de la liste sur {v1} et abandonner ses modifications non appliquées ? Le fichier sur le disque n’est pas modifié.",
     "Remove {v0} files from the list on {v1} and discard their unapplied changes? The files on disk are not changed.":
         "Retirer {v0} fichiers de la liste sur {v1} et abandonner leurs modifications non appliquées ? Les fichiers sur le disque ne sont pas modifiés.",
-    "Remote MediaFlo…": "MediaFlo à distance…",
+    "MediaFlo Remote…": "MediaFlo Remote…",
     "See and control MediaFlo on another of your computers over Tailscale.":
         "Voir et contrôler MediaFlo sur un autre de vos ordinateurs via Tailscale.",
     "Waiting for Tailscale. Other computers can connect once it is running here.":
@@ -2937,4 +2937,23 @@ FRENCH.update({
     "Use chosen": "Utiliser la sélection",
     "Nothing to choose here": "Rien à choisir ici",
     "Only the first 2000 are listed.": "Seuls les 2000 premiers sont listés.",
+    "Pair a phone or tablet": "Associer un téléphone ou une tablette",
+    "MediaFlo Remote on a phone or tablet adds this computer by scanning its QR code, or from its pairing link. Both hold the pairing code, so show them only on your own devices.":
+        "MediaFlo Remote sur un téléphone ou une tablette ajoute cet ordinateur en scannant son code QR, ou à partir de son lien d’association. Tous deux contiennent le code d’association : ne les montrez que sur vos propres appareils.",
+    "Show QR code": "Afficher le code QR",
+    "Hide QR code": "Masquer le code QR",
+    "Show the QR code to scan with MediaFlo Remote": "Afficher le code QR à scanner avec MediaFlo Remote",
+    "Copy link": "Copier le lien",
+    "Copy the pairing link, to send to your phone or tablet": "Copier le lien d’association, pour l’envoyer à votre téléphone ou tablette",
+    "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. If you changed the port or made a new code, save first.":
+        "Dans MediaFlo Remote, choisissez Ajouter un ordinateur, puis Scanner le code QR ou Coller le lien. Si vous avez changé le port ou créé un nouveau code, enregistrez d’abord.",
+    "This copy of MediaFlo can't draw QR codes. Copy the link and paste it in MediaFlo Remote instead.":
+        "Cette copie de MediaFlo ne peut pas dessiner de codes QR. Copiez le lien et collez-le plutôt dans MediaFlo Remote.",
+    "Anyone with this code can control this MediaFlo. Hide it when your device has it.":
+        "Quiconque possède ce code peut contrôler ce MediaFlo. Masquez-le une fois votre appareil associé.",
+    "Tailscale isn't connected on this computer, so there is no address to put in the code. Start Tailscale, then show the code again.":
+        "Tailscale n’est pas connecté sur cet ordinateur : il n’y a donc pas d’adresse à mettre dans le code. Démarrez Tailscale, puis affichez de nouveau le code.",
+    "Browse…": "Parcourir…",
+    "Choose the folder from the ones the plugin can see there": "Choisir le dossier parmi ceux que le module voit là-bas",
+    "{v0} cannot list folders now.": "{v0} ne peut pas lister de dossiers pour le moment.",
 })

@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.17.5
+
+- Remote MediaFlo is now **MediaFlo Remote**, with its own icon: MediaFlo's tile with the signal arcs of the remote button in its corner.
+- **MediaFlo Remote for phones and tablets**: an app for iOS and Android that does what the MediaFlo Remote window does, in testing at [MediaFlo-Remote](https://github.com/mjtappert/MediaFlo-Remote/releases). Under **Settings → Remote access**, **Pair a phone or tablet** shows a QR code to scan with it, and **Copy link** copies the same pairing link to paste or send to your device. Both hold the pairing code, so the QR code stays hidden until you show it.
+- Plugins with their own symbol show it in MediaFlo Remote on other computers and phones, even where the plugin isn't installed.
+- Plugins can share a folder only they can see, such as on their server, for MediaFlo Remote to browse: **Browse…** beside it lists the folders there to choose from. Courier 0.6.5 uses this for its upload folder. See Remote control in the plugin guide.
+- MediaFlo Remote shows what an action changed as soon as it is done, instead of on its next look a few seconds later.
+
 ## 1.17.4
 
 - Remote MediaFlo shows plugins in their own colors and icons when the other computer runs an older MediaFlo, using the same plugins installed here, instead of showing them all in blue.

@@ -1185,7 +1185,7 @@ later; leave it out, or pass -1, when the plugin cannot say.
 ## Remote control
 
 MediaFlo 1.17.0 can be seen and controlled from MediaFlo on another of the
-user's computers, through **Remote MediaFlo** (see the README). Any plugin's
+user's computers, through **MediaFlo Remote** (see the README). Any plugin's
 background work shows there with Pause, Resume, and Stop, as it does in the
 footer. A plugin can also offer its queue, a few settings, and its main actions,
 so the user can, for example, add files on that computer and start the work
@@ -1227,7 +1227,7 @@ Component.onCompleted: if (transcoder.state.remoteControl) transcoder.setRemote(
 | --- | --- |
 | `summary` | One line about where the plugin is, shown beside its name. |
 | `items` | Up to 500 rows, usually the queue: `id` (unique, often the path), `title`, `detail`, `status`, `level` (`good`, `warning`, `bad`, `info`, `remote`, or `muted`), and `progress` from 0 to 1 (leave it out when there is none). |
-| `settings` | Up to 40, each with a `key` (letters, digits, `_`, `.`, or `-`), a `type`, a `label`, and optionally a `note` and `enabled: false`. `switch` has a true or false `value`. `choice` has `options`, each `{value, label}`; values are sent back as text. `number` has a whole-number `value`, `minimum`, `maximum`, and `suffix`. `text` has a `value` and a `placeholder`. |
+| `settings` | Up to 40, each with a `key` (letters, digits, `_`, `.`, or `-`), a `type`, a `label`, and optionally a `note` and `enabled: false`. `switch` has a true or false `value`. `choice` has `options`, each `{value, label}`; values are sent back as text. `number` has a whole-number `value`, `minimum`, `maximum`, and `suffix`. `text` has a `value` and a `placeholder`. `folder` (MediaFlo 1.17.5 and later; check `transcoder.state.remoteFolders`) is a folder only the plugin can see, such as on its server: a `value` and a `placeholder`, and `browse: true` to let the user choose it by browsing. While they browse, put what you found in its `listing`, `{path, parent, folders: [{name, path}], more, loading, problem}`. |
 | `actions` | Up to 12 buttons, each with a `key`, a `label`, and optionally `note` (its tooltip), `enabled: false`, `primary: true`, and `confirm` (a question the user answers first). `pick: "files"` or `"folder"` lets the user choose files or a folder on the plugin's computer first, with `extensions` limiting the files shown. `items: true` sends the rows the user selected. |
 
 Anything malformed is left out. Share only what is useful from a distance;
@@ -1235,8 +1235,9 @@ passwords and other secrets should never be in the description.
 
 What the user does arrives in `transcoder.state.remoteRequest`, `{serial,
 kind, key, value, paths, items}`, with a larger `serial` each time. `kind` is
-`"setting"`, with the new `value`, or `"action"`, with the chosen `paths` or
-selected `items`. MediaFlo has already checked it against the description: the
+`"setting"`, with the new `value`; `"action"`, with the chosen `paths` or
+selected `items`; or `"browse"`, asking a browsable `folder` setting to list
+the folder in `value` (empty for where to start). MediaFlo has already checked it against the description: the
 key exists and is enabled, the value is one the setting takes, the paths exist
 on this computer, and the items are rows in the list. Do it as if the user had
 done it in the window, then answer with `transcoder.remoteDone(serial, ok,
@@ -1271,7 +1272,17 @@ function handleRemote(request) {
 ```
 
 Answer while handling the request, not later, so the other computer hears how
-it went. Do not open dialogs in answer to a remote request: nobody may be at
+it went. A `"browse"` request is answered as soon as the listing has started:
+set the setting's `listing` with `loading: true`, then with the folders, or a
+`problem`, once you have them. The other computer asks again until `loading`
+is false, and choosing a folder there sends it as a `"setting"` request.
+
+```qml
+// In the description's settings, where MediaFlo can browse it (and a text box on older MediaFlo):
+transcoder.state.remoteFolders
+    ? { key: "folder", type: "folder", label: qsTr("Upload folder"), value: folder, browse: true, listing: remoteListing }
+    : { key: "folder", type: "text", label: qsTr("Upload folder"), value: folder }
+``` Do not open dialogs in answer to a remote request: nobody may be at
 this computer, and the window may be hidden. MediaFlo's own questions, such as
 the one `transcoder.clearQueue()` asks, are taken as answered while a remote
 request is handled; give the action a `confirm` so the user is asked there

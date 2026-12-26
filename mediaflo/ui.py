@@ -370,7 +370,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         draws them."""
         self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo"),
                             "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review"),
-                            "remote": tr("Remote MediaFlo"),
+                            "remote": tr("MediaFlo Remote"),
                             "remoteTip": tr("See and control MediaFlo on another of your computers over Tailscale.")}
         add_menu = Menu(self)
         add_files = add_menu.addAction(tr("Add files"), self.add_files)
@@ -418,7 +418,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
         automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
-        remote_action = more_menu.addAction(tr("Remote MediaFlo…"), self.show_remote_window)
+        remote_action = more_menu.addAction(tr("MediaFlo Remote…"), self.show_remote_window)
         remote_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
         remote_action.setToolTip(tr("See and control MediaFlo on another of your computers over Tailscale."))
         more_menu.addSeparator()
@@ -922,7 +922,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
-            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Remote MediaFlo…"), "Ctrl+Shift+R", self.show_remote_window),
+            (tr("Automation activity…"), "", self.show_automation_activity), (tr("MediaFlo Remote…"), "Ctrl+Shift+R", self.show_remote_window),
             (tr("Settings"), "Ctrl+,", self.configure),
             *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
         ]

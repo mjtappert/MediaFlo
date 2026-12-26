@@ -147,7 +147,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                // Remote MediaFlo: just its icon, with a dot while this MediaFlo is shared with other computers.
+                // MediaFlo Remote: just its icon, with a dot while this MediaFlo is shared with other computers.
                 DialogButton {
                     id: remoteButton
                     objectName: "remoteButton"

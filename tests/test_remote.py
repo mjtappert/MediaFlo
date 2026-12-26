@@ -72,6 +72,23 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotEqual(code, remote.new_code())
         self.assertEqual(remote.clean_code(" k7qm 2hxp-9rtd-4wva "), remote.clean_code("K7QM-2HXP-9RTD-4WVA"))
 
+    def test_the_pairing_link_carries_what_mediaflo_remote_needs(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        link = remote.pairing_link("media server", "100.101.12.34", 47900, "K7QM-2HXP-9RTD-4WVA")
+        parts = urlsplit(link)
+        self.assertEqual((parts.scheme, parts.netloc), ("mediaflo", "pair"))
+        self.assertEqual({key: value[0] for key, value in parse_qs(parts.query).items()},
+                         {"name": "media server", "host": "100.101.12.34", "port": "47900", "code": "K7QM-2HXP-9RTD-4WVA"})
+
+    def test_the_pairing_link_becomes_a_qr_code(self):
+        matrix = remote.qr_matrix(remote.pairing_link("media-server", "100.101.12.34", 47823, "K7QM-2HXP-9RTD-4WVA"))
+        self.assertIsNotNone(matrix, "the qrcode package is in requirements.txt")
+        self.assertGreaterEqual(len(matrix), 21)
+        self.assertTrue(all(len(row) == len(matrix) for row in matrix))
+        with patch.dict("sys.modules", {"qrcode": None}):
+            self.assertIsNone(remote.qr_matrix("anything"))
+
     def test_answers_only_with_the_right_pairing_code(self):
         server, handler = self.serve()
         client, answers = self.client(server, "k7qm2hxp9rtd4wva")
@@ -214,11 +231,31 @@ class HostTests(WindowCase):
             seen["new"] = dialog.remote_code
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
             seen["shown"] = [item["text"] for card in page["cards"] for row in card["rows"] for item in row["static"]]
+            with patch.object(remote, "tailscale_addresses", return_value=["100.101.12.34"]):
+                dialog.toggle_remote_qr()
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
+            pairing = next(card for card in page["cards"] if card["title"] == "Pair a phone or tablet")
+            seen["qr"] = [item for row in pairing["rows"] for item in row["static"]]
+            seen["button"] = dialog.remote_qr_button.text()
+            dialog.toggle_remote_qr()
+            page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
+            pairing = next(card for card in page["cards"] if card["title"] == "Pair a phone or tablet")
+            seen["hidden"] = [item for row in pairing["rows"] for item in row["static"]]
             return QDialog.DialogCode.Accepted
 
         with patch.object(SettingsDialog, "exec", share), patch.object(MainWindow, "update_remote_server") as update:
             self.window.configure(page="remote")
-        self.assertEqual(seen["cards"], ["Share this MediaFlo", "Connect to another MediaFlo"])
+        self.assertEqual(seen["cards"], ["Share this MediaFlo", "Pair a phone or tablet", "Connect to another MediaFlo"])
+        # The QR code and its link show the code as it is now, before saving, and hide again.
+        self.assertTrue(seen["qr"][0]["image"].startswith("image://"), seen["qr"])
+        self.assertNotIn(seen["new"], seen["qr"][0]["image"])
+        link = seen["qr"][1]["text"]
+        self.assertTrue(link.startswith("mediaflo://pair?"), link)
+        self.assertIn("host=100.101.12.34", link)
+        self.assertIn("port=48000", link)
+        self.assertIn("code=" + seen["new"], link)
+        self.assertEqual(seen["button"], "Hide QR code")
+        self.assertEqual(seen["hidden"], [])
         self.assertNotEqual(seen["code"], seen["new"])
         self.assertIn(seen["new"], seen["shown"])
         options = remote.options(self.settings)
@@ -274,13 +311,17 @@ Item {
     property var queue: ["%s"]
     property bool fast: false
     property string preset: "1080"
+    property string folder: "/srv"
+    property var listing: null
     readonly property var remoteDescription: ({
         summary: queue.length + " queued",
         items: queue.map(path => ({ id: path, title: path.split("/").pop(), status: "Waiting", level: "muted", progress: 0.25 })),
         settings: [
             { key: "fast", type: "switch", label: "Fast", value: fast },
             { key: "preset", type: "choice", label: "Preset", value: preset,
-              options: [{ value: "1080", label: "1080p" }, { value: "4k", label: "4K" }] }
+              options: [{ value: "1080", label: "1080p" }, { value: "4k", label: "4K" }] },
+            { key: "folder", type: "folder", label: "Upload folder", value: folder, browse: transcoder.state.remoteFolders === true,
+              listing: listing }
         ],
         actions: [
             { key: "add", label: "Add videos", pick: "files", extensions: ["mkv"] },
@@ -298,7 +339,13 @@ Item {
         if (!request || request.serial <= handled)
             return
         handled = request.serial
-        if (request.kind === "setting" && request.key === "fast")
+        if (request.kind === "browse") {
+            const path = request.value || folder
+            listing = { path: path, parent: path === "/" ? "" : "/", loading: false,
+                        folders: path === "/srv" ? [{ name: "Movies", path: "/srv/Movies" }, { name: "TV", path: "/srv/TV" }] : [] }
+        } else if (request.kind === "setting" && request.key === "folder")
+            folder = request.value
+        else if (request.kind === "setting" && request.key === "fast")
             fast = request.value
         else if (request.kind === "setting" && request.key === "preset")
             preset = request.value
@@ -332,6 +379,19 @@ class PluginTests(WindowCase):
     def panel(self):
         return next(panel for panel in self.window.remote_state()["panels"] if panel["id"] == "example")
 
+    def test_a_plugin_with_its_own_symbol_sends_the_drawing(self):
+        import json
+        self.assertEqual((self.panel()["icon"], self.panel()["symbol"]), ("video", ""))
+        (self.plugin / "symbol.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" stroke="currentColor">'
+                                                '<circle cx="8" cy="8" r="6"/></svg>', encoding="utf-8")
+        (self.plugin / "plugin.json").write_text(json.dumps(dict(api=1, id="example", name="Example", entry="Example.qml",
+                                                                 icon="video", symbol="symbol.svg")), encoding="utf-8")
+        self.window.load_configured_plugin()
+        panel = self.panel()
+        self.assertEqual(panel["icon"], "plugin-example")
+        self.assertIn('stroke="currentColor"', panel["symbol"])
+        self.assertNotIn("COLOR", panel["symbol"])
+
     def test_a_plugin_is_started_then_shares_its_queue_settings_and_actions(self):
         self.assertEqual(self.panel()["open"], False)
         answer = self.window.remote_action({"action": "start_plugin", "plugin": "example"})
@@ -340,7 +400,8 @@ class PluginTests(WindowCase):
         self.assertTrue(panel["remote"])
         self.assertEqual(panel["summary"], "1 queued")
         self.assertEqual([(item["title"], item["progress"]) for item in panel["items"]], [("Alpha.mkv", 0.25)])
-        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]], [("fast", False), ("preset", "1080")])
+        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]],
+                         [("fast", False), ("preset", "1080"), ("folder", "/srv")])
         self.assertEqual([(action["key"], action["pick"], action["items"]) for action in panel["actions"]],
                          [("add", "files", False), ("remove", "", True), ("start", "", False)])
 
@@ -351,7 +412,7 @@ class PluginTests(WindowCase):
         self.assertTrue(act(action="plugin_setting", key="preset", value="4k")["ok"])
         self.assertFalse(act(action="plugin_setting", key="preset", value="8k")["ok"])
         self.assertFalse(act(action="plugin_setting", key="speed", value=1)["ok"])
-        self.assertEqual([setting["value"] for setting in self.panel()["settings"]], [True, "4k"])
+        self.assertEqual([setting["value"] for setting in self.panel()["settings"]], [True, "4k", "/srv"])
 
         self.assertFalse(act(action="plugin_action", key="add", paths=["/not/here.mkv"])["ok"])
         self.assertFalse(act(action="plugin_action", key="add", paths=["relative.mkv"])["ok"])
@@ -419,7 +480,56 @@ class PluginTests(WindowCase):
         self.assertEqual(viewer.state["noteLevel"], "ready")
 
 
+    def test_a_plugins_own_folders_are_browsed_from_another_computer(self):
+        self.window.remote_action({"action": "start_plugin", "plugin": "example"})
+        refused = self.window.remote_action({"action": "plugin_browse", "plugin": "example", "key": "preset", "path": "/"})
+        self.assertFalse(refused["ok"])
+        answer = self.window.remote_action({"action": "plugin_browse", "plugin": "example", "key": "folder", "path": ""})
+        self.assertTrue(answer["ok"], answer)
+        listing = next(setting for setting in self.panel()["settings"] if setting["key"] == "folder")["listing"]
+        self.assertEqual((listing["path"], listing["loading"]), ("/srv", False))
+        self.assertEqual([folder["name"] for folder in listing["folders"]], ["Movies", "TV"])
+
+    def test_remote_window_chooses_a_plugin_folder_by_browsing(self):
+        server = remote.Server(self.window, self.window)
+        server.code = "K7QM-2HXP-9RTD-4WVA"
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        remote.save_sessions(self.settings, [{"name": "VM", "address": "127.0.0.1", "port": server.port(), "code": server.code}])
+        self.window.remote_action({"action": "start_plugin", "plugin": "example"})
+        viewer = RemoteWindow(self.window)
+        self.addCleanup(lambda: viewer.client and viewer.client.close())
+        self.addCleanup(viewer.deleteLater)
+        self.assertTrue(wait_until(lambda: viewer.state["connected"] and viewer.state["panel"]["remote"]), viewer.state)
+
+        viewer.browseSetting("folder")
+        self.assertTrue(viewer.state["picker"]["open"])
+        self.assertEqual(viewer.state["picker"]["places"], [])
+        self.assertTrue(wait_until(lambda: [row["name"] for row in viewer.picker_rows.rows] == ["Movies", "TV"]), viewer.picker_rows.rows)
+        viewer.browseTo("/srv/TV")
+        self.assertTrue(wait_until(lambda: viewer.state["picker"]["path"] == "/srv/TV" and not viewer.picker_rows.rows),
+                        viewer.state["picker"])
+        viewer.usePicked()
+        self.assertFalse(viewer.state["picker"]["open"])
+        self.assertTrue(wait_until(lambda: next(setting["value"] for setting in viewer.state["panel"]["settings"]
+                                                if setting["key"] == "folder") == "/srv/TV"), viewer.state["panel"]["settings"])
+
+
 class PanelTests(unittest.TestCase):
+    def test_keeps_a_plugins_browsable_folder_and_what_it_listed(self):
+        panel = remote.clean_panel({"settings": [
+            {"key": "folder", "type": "folder", "label": "Upload folder", "value": "/srv", "browse": True,
+             "listing": {"path": "/srv", "parent": "/", "loading": "yes", "problem": "  ",
+                         "folders": [{"name": "Movies", "path": "/srv/Movies"}, {"name": "no path"}, "junk"]}},
+            {"key": "other", "type": "folder", "label": "Other", "value": 5, "listing": "not a listing"}]})
+        folder, other = panel["settings"]
+        self.assertEqual((folder["type"], folder["value"], folder["browse"]), ("folder", "/srv", True))
+        self.assertEqual(folder["listing"], {"path": "/srv", "parent": "/", "folders": [{"name": "Movies", "path": "/srv/Movies"}],
+                                             "more": False, "loading": False, "problem": ""})
+        self.assertEqual((other["value"], other["browse"], other["listing"]), ("", False, None))
+        self.assertEqual(remote.setting_value(folder, "/srv/TV"), "/srv/TV")
+        self.assertIsNone(remote.setting_value(folder, 7))
+
     def test_keeps_only_what_a_plugin_may_describe(self):
         panel = remote.clean_panel({
             "summary": "  2 queued ",
