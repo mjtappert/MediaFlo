@@ -311,13 +311,17 @@ Item {
     property var queue: ["%s"]
     property bool fast: false
     property string preset: "1080"
+    property string folder: "/srv"
+    property var listing: null
     readonly property var remoteDescription: ({
         summary: queue.length + " queued",
         items: queue.map(path => ({ id: path, title: path.split("/").pop(), status: "Waiting", level: "muted", progress: 0.25 })),
         settings: [
             { key: "fast", type: "switch", label: "Fast", value: fast },
             { key: "preset", type: "choice", label: "Preset", value: preset,
-              options: [{ value: "1080", label: "1080p" }, { value: "4k", label: "4K" }] }
+              options: [{ value: "1080", label: "1080p" }, { value: "4k", label: "4K" }] },
+            { key: "folder", type: "folder", label: "Upload folder", value: folder, browse: transcoder.state.remoteFolders === true,
+              listing: listing }
         ],
         actions: [
             { key: "add", label: "Add videos", pick: "files", extensions: ["mkv"] },
@@ -335,7 +339,13 @@ Item {
         if (!request || request.serial <= handled)
             return
         handled = request.serial
-        if (request.kind === "setting" && request.key === "fast")
+        if (request.kind === "browse") {
+            const path = request.value || folder
+            listing = { path: path, parent: path === "/" ? "" : "/", loading: false,
+                        folders: path === "/srv" ? [{ name: "Movies", path: "/srv/Movies" }, { name: "TV", path: "/srv/TV" }] : [] }
+        } else if (request.kind === "setting" && request.key === "folder")
+            folder = request.value
+        else if (request.kind === "setting" && request.key === "fast")
             fast = request.value
         else if (request.kind === "setting" && request.key === "preset")
             preset = request.value
@@ -390,7 +400,8 @@ class PluginTests(WindowCase):
         self.assertTrue(panel["remote"])
         self.assertEqual(panel["summary"], "1 queued")
         self.assertEqual([(item["title"], item["progress"]) for item in panel["items"]], [("Alpha.mkv", 0.25)])
-        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]], [("fast", False), ("preset", "1080")])
+        self.assertEqual([(setting["key"], setting["value"]) for setting in panel["settings"]],
+                         [("fast", False), ("preset", "1080"), ("folder", "/srv")])
         self.assertEqual([(action["key"], action["pick"], action["items"]) for action in panel["actions"]],
                          [("add", "files", False), ("remove", "", True), ("start", "", False)])
 
@@ -401,7 +412,7 @@ class PluginTests(WindowCase):
         self.assertTrue(act(action="plugin_setting", key="preset", value="4k")["ok"])
         self.assertFalse(act(action="plugin_setting", key="preset", value="8k")["ok"])
         self.assertFalse(act(action="plugin_setting", key="speed", value=1)["ok"])
-        self.assertEqual([setting["value"] for setting in self.panel()["settings"]], [True, "4k"])
+        self.assertEqual([setting["value"] for setting in self.panel()["settings"]], [True, "4k", "/srv"])
 
         self.assertFalse(act(action="plugin_action", key="add", paths=["/not/here.mkv"])["ok"])
         self.assertFalse(act(action="plugin_action", key="add", paths=["relative.mkv"])["ok"])
@@ -469,7 +480,56 @@ class PluginTests(WindowCase):
         self.assertEqual(viewer.state["noteLevel"], "ready")
 
 
+    def test_a_plugins_own_folders_are_browsed_from_another_computer(self):
+        self.window.remote_action({"action": "start_plugin", "plugin": "example"})
+        refused = self.window.remote_action({"action": "plugin_browse", "plugin": "example", "key": "preset", "path": "/"})
+        self.assertFalse(refused["ok"])
+        answer = self.window.remote_action({"action": "plugin_browse", "plugin": "example", "key": "folder", "path": ""})
+        self.assertTrue(answer["ok"], answer)
+        listing = next(setting for setting in self.panel()["settings"] if setting["key"] == "folder")["listing"]
+        self.assertEqual((listing["path"], listing["loading"]), ("/srv", False))
+        self.assertEqual([folder["name"] for folder in listing["folders"]], ["Movies", "TV"])
+
+    def test_remote_window_chooses_a_plugin_folder_by_browsing(self):
+        server = remote.Server(self.window, self.window)
+        server.code = "K7QM-2HXP-9RTD-4WVA"
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        remote.save_sessions(self.settings, [{"name": "VM", "address": "127.0.0.1", "port": server.port(), "code": server.code}])
+        self.window.remote_action({"action": "start_plugin", "plugin": "example"})
+        viewer = RemoteWindow(self.window)
+        self.addCleanup(lambda: viewer.client and viewer.client.close())
+        self.addCleanup(viewer.deleteLater)
+        self.assertTrue(wait_until(lambda: viewer.state["connected"] and viewer.state["panel"]["remote"]), viewer.state)
+
+        viewer.browseSetting("folder")
+        self.assertTrue(viewer.state["picker"]["open"])
+        self.assertEqual(viewer.state["picker"]["places"], [])
+        self.assertTrue(wait_until(lambda: [row["name"] for row in viewer.picker_rows.rows] == ["Movies", "TV"]), viewer.picker_rows.rows)
+        viewer.browseTo("/srv/TV")
+        self.assertTrue(wait_until(lambda: viewer.state["picker"]["path"] == "/srv/TV" and not viewer.picker_rows.rows),
+                        viewer.state["picker"])
+        viewer.usePicked()
+        self.assertFalse(viewer.state["picker"]["open"])
+        self.assertTrue(wait_until(lambda: next(setting["value"] for setting in viewer.state["panel"]["settings"]
+                                                if setting["key"] == "folder") == "/srv/TV"), viewer.state["panel"]["settings"])
+
+
 class PanelTests(unittest.TestCase):
+    def test_keeps_a_plugins_browsable_folder_and_what_it_listed(self):
+        panel = remote.clean_panel({"settings": [
+            {"key": "folder", "type": "folder", "label": "Upload folder", "value": "/srv", "browse": True,
+             "listing": {"path": "/srv", "parent": "/", "loading": "yes", "problem": "  ",
+                         "folders": [{"name": "Movies", "path": "/srv/Movies"}, {"name": "no path"}, "junk"]}},
+            {"key": "other", "type": "folder", "label": "Other", "value": 5, "listing": "not a listing"}]})
+        folder, other = panel["settings"]
+        self.assertEqual((folder["type"], folder["value"], folder["browse"]), ("folder", "/srv", True))
+        self.assertEqual(folder["listing"], {"path": "/srv", "parent": "/", "folders": [{"name": "Movies", "path": "/srv/Movies"}],
+                                             "more": False, "loading": False, "problem": ""})
+        self.assertEqual((other["value"], other["browse"], other["listing"]), ("", False, None))
+        self.assertEqual(remote.setting_value(folder, "/srv/TV"), "/srv/TV")
+        self.assertIsNone(remote.setting_value(folder, 7))
+
     def test_keeps_only_what_a_plugin_may_describe(self):
         panel = remote.clean_panel({
             "summary": "  2 queued ",

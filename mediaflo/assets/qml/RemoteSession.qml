@@ -967,6 +967,39 @@ Item {
                                                 value: setting.modelData.type === "number" ? setting.modelData.value : 0
                                                 onAccepted: value => remote.changeSetting(setting.modelData.key, value)
                                             }
+                                            // A folder the plugin can see, such as on its server, typed or chosen with Browse….
+                                            Text {
+                                                Layout.fillWidth: true
+                                                visible: setting.modelData.type === "folder"
+                                                text: setting.modelData.label
+                                                color: theme.text
+                                                font.pixelSize: 13
+                                                wrapMode: Text.Wrap
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                visible: setting.modelData.type === "folder"
+                                                spacing: 8
+                                                InspectorTextField {
+                                                    objectName: "remotePluginFolder"
+                                                    Layout.fillWidth: true
+                                                    text: setting.modelData.type === "folder" ? String(setting.modelData.value) : ""
+                                                    placeholder: setting.modelData.placeholder || ""
+                                                    accessibleName: setting.modelData.label
+                                                    onAccepted: value => {
+                                                        if (value !== String(setting.modelData.value))
+                                                            remote.changeSetting(setting.modelData.key, value)
+                                                    }
+                                                }
+                                                DialogButton {
+                                                    objectName: "remotePluginBrowse"
+                                                    visible: setting.modelData.browse === true
+                                                    iconName: "folder"
+                                                    text: words.browse
+                                                    tip: words.browseTip
+                                                    onClicked: remote.browseSetting(setting.modelData.key)
+                                                }
+                                            }
                                             Text {
                                                 Layout.fillWidth: true
                                                 visible: setting.modelData.type === "text"

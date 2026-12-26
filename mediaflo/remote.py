@@ -217,7 +217,7 @@ def save_sessions(settings, sessions):
 
 # Plugins describe what other computers may see and do with transcoder.setRemote(); see docs/plugins.md.
 LEVELS = ("good", "warning", "bad", "info", "remote", "muted")
-SETTING_TYPES = ("switch", "choice", "number", "text")
+SETTING_TYPES = ("switch", "choice", "number", "text", "folder")
 PICKS = ("", "files", "folder")
 KEY = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 MAX_PANEL_ITEMS = 500
@@ -292,6 +292,12 @@ def clean_panel(description):
             value = _number(raw.get("value"))
             setting.update(minimum=minimum, maximum=maximum, suffix=_text(raw.get("suffix"), 20),
                            value=min(maximum, max(minimum, int(value))) if value is not None else minimum)
+        elif kind == "folder":
+            # A folder somewhere the plugin can see, such as on its server. With `browse`, other computers can ask the
+            # plugin to list a folder there, and see what it found in `listing`.
+            setting.update(value=raw.get("value")[:500] if isinstance(raw.get("value"), str) else "",
+                           placeholder=_text(raw.get("placeholder"), 120), browse=raw.get("browse") is True,
+                           listing=clean_listing(raw.get("listing")))
         else:
             setting.update(value=raw.get("value")[:500] if isinstance(raw.get("value"), str) else "",
                            placeholder=_text(raw.get("placeholder"), 120))
@@ -313,6 +319,24 @@ def clean_panel(description):
                         "confirm": _text(raw.get("confirm"), 300), "pick": raw.get("pick") if raw.get("pick") in PICKS else "",
                         "extensions": extensions, "items": raw.get("items") is True})
     return {"summary": _text(description.get("summary"), 300), "items": items, "settings": settings, "actions": actions}
+
+
+def _path(value):
+    return value[:2000] if isinstance(value, str) else ""
+
+
+def clean_listing(listing):
+    """A plugin's listing of a folder for a browsable folder setting: {"path", "parent", "folders": [{"name", "path"}],
+    "more", "loading", "problem"}, or None when it sent none."""
+    if not isinstance(listing, dict):
+        return None
+    folders = []
+    for entry in list(listing.get("folders") or [])[:MAX_LISTING]:
+        if isinstance(entry, dict) and _path(entry.get("path")):
+            folders.append({"name": _text(entry.get("name"), 300) or _path(entry.get("path")), "path": _path(entry.get("path"))})
+    return {"path": _path(listing.get("path")), "parent": _path(listing.get("parent")), "folders": folders,
+            "more": listing.get("more") is True or len(list(listing.get("folders") or [])) > MAX_LISTING,
+            "loading": listing.get("loading") is True, "problem": _text(listing.get("problem"), 300)}
 
 
 def setting_value(setting, value):
@@ -525,6 +549,7 @@ class Client(QObject):
         self.session = dict(session)
         self.network = QNetworkAccessManager(self)
         self.fetching = None
+        self.again = False
         self.pending = set()
 
     def url(self, path):
@@ -541,9 +566,13 @@ class Client(QObject):
         return request
 
     def fetch_state(self):
-        """Ask what the other MediaFlo is doing; one request at a time, so a slow answer is not asked for twice."""
+        """Ask what the other MediaFlo is doing; one request at a time, so a slow answer is not asked for twice. Asked
+        while one is on its way, as right after an action, it asks again once that answer is in, so what the action
+        changed is not missed."""
         if self.fetching is not None:
+            self.again = True
             return
+        self.again = False
         self.fetching = self.network.get(self.request("/api/v1/state"))
         self.pending.add(self.fetching)
         self.fetching.finished.connect(lambda reply=self.fetching: self._state_finished(reply))
@@ -577,6 +606,7 @@ class Client(QObject):
             reply.deleteLater()
         self.pending.clear()
         self.fetching = None
+        self.again = False
         self.deleteLater()
 
     def _answer(self, reply):
@@ -610,6 +640,8 @@ class Client(QObject):
 
     def _state_finished(self, reply):
         self.fetching = None
+        if self.again:
+            QTimer.singleShot(0, self, self.fetch_state)
         status, answer, problem = self._answer(reply)
         if problem or answer is None or status != 200:
             self.failed.emit(problem or tr("{v0} did not answer.").format(v0=self.session["name"]))

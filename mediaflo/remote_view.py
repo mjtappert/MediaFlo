@@ -97,7 +97,8 @@ class RemoteWindow(WindowSizes, QDialog):
             "moreActions": "More", "moreActionsTip": "More of what this plugin can do there",
             "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
             "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
-            "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…",
+            "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…", "browse": "Browse…",
+            "browseTip": "Choose the folder from the ones the plugin can see there",
         }.items()}
         self.words["logo"] = LOGO.as_uri()
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
@@ -195,6 +196,8 @@ class RemoteWindow(WindowSizes, QDialog):
         self.refresh()
 
     def refresh(self):
+        # What a plugin listed for the folder being browsed comes first, so the picker shows it in this same refresh.
+        self.follow_plugin_listing()
         session = self.session()
         shown = self.remote or {}
         automation = shown.get("automation", {})
@@ -541,7 +544,7 @@ class RemoteWindow(WindowSizes, QDialog):
                 "path": listing.get("path", picker["path"]), "parent": listing.get("parent", ""), "problem": picker["problem"],
                 "loading": picker["loading"], "more": bool(listing.get("more")), "chosenCount": len(picker["chosen"]),
                 "chosenText": tr("{v0} selected").format(v0=len(picker["chosen"])),
-                "places": (self.remote or {}).get("places", [])}
+                "places": [] if picker.get("setting") else (self.remote or {}).get("places", [])}
 
     def send_plugin(self, action, values):
         panel = self.panel()
@@ -602,8 +605,49 @@ class RemoteWindow(WindowSizes, QDialog):
 
     # Browsing the other computer's folders for an action.
 
+    # Browsing a plugin's folders, such as on Courier's server, for a folder setting it lets other computers browse:
+    # the plugin is asked to list a folder, and what it found comes back with its panel on the next refresh.
+
+    def plugin_setting(self, key):
+        return next((setting for setting in (self.panel() or {}).get("settings", []) if setting["key"] == key), None)
+
+    @Slot(str)
+    def browseSetting(self, key):
+        setting = self.plugin_setting(key)
+        if setting is None or setting["type"] != "folder" or not setting.get("browse"):
+            return
+        self.picker = {"action": {"label": setting["label"], "pick": "folder", "extensions": []}, "setting": key,
+                       "path": setting["value"], "listing": None, "chosen": set(), "problem": "", "loading": True}
+        self.send_plugin("plugin_browse", {"key": key, "path": setting["value"]})
+        self.refresh()
+
+    def follow_plugin_listing(self):
+        """Show what the plugin listed for the folder being browsed, and ask again soon while it is still listing."""
+        picker = self.picker
+        if picker is None or not picker.get("setting"):
+            return
+        setting = self.plugin_setting(picker["setting"])
+        listing = (setting or {}).get("listing")
+        if setting is None:
+            self.picker = None
+            return
+        if listing is None:
+            return
+        shown = {"path": listing["path"], "parent": listing["parent"], "folders": listing["folders"], "files": [],
+                 "more": listing["more"]}
+        if shown != picker.get("listing"):
+            picker.update(chosen=set())
+        picker.update(listing=shown, path=listing["path"] or picker["path"], loading=listing["loading"], problem=listing["problem"])
+        if listing["loading"] and self.client is not None:
+            QTimer.singleShot(700, self.fetch)
+
     @Slot(str)
     def browseTo(self, path):
+        if self.picker is not None and self.picker.get("setting"):
+            self.picker.update(loading=True, problem="")
+            self.send_plugin("plugin_browse", {"key": self.picker["setting"], "path": path})
+            self.refresh()
+            return
         if self.picker is None or self.client is None:
             return
         self.picker.update(loading=True, problem="")
@@ -640,6 +684,9 @@ class RemoteWindow(WindowSizes, QDialog):
             return
         self.picker = None
         self.refresh()
+        if picker.get("setting"):
+            self.changeSetting(picker["setting"], paths[0])
+            return
         self.finish_action(picker["action"], paths)
 
     @Slot()

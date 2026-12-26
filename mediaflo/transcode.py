@@ -1344,7 +1344,7 @@ class TranscoderDialog(WindowSizes, QuickDialog):
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
                        canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
-                       remoteControl=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
+                       remoteControl=True, remoteFolders=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
@@ -1477,7 +1477,16 @@ class TranscoderDialog(WindowSizes, QuickDialog):
         if panel is None:
             return False, tr("This version of {v0} cannot be controlled from another computer. Update {v0}.").format(v0=name)
         serial = self.state["remoteRequest"]["serial"] + 1
-        if "setting" in request:
+        if "browse" in request:
+            setting = next((setting for setting in panel["settings"] if setting["key"] == request["browse"]), None)
+            if setting is None or setting["type"] != "folder" or not setting.get("browse") or not setting["enabled"]:
+                return False, tr("{v0} cannot list folders now.").format(v0=name)
+            path = request.get("path")
+            if not isinstance(path, str) or len(path) > 2000:
+                return False, tr("Choose a folder by its full path.")
+            payload = {"serial": serial, "kind": "browse", "key": setting["key"], "value": path, "paths": [], "items": []}
+            done = ""
+        elif "setting" in request:
             setting = next((setting for setting in panel["settings"] if setting["key"] == request["setting"]), None)
             if setting is None or not setting["enabled"]:
                 return False, tr("{v0} cannot change that now.").format(v0=name)

@@ -2953,4 +2953,7 @@ FRENCH.update({
         "Quiconque possède ce code peut contrôler ce MediaFlo. Masquez-le une fois votre appareil associé.",
     "Tailscale isn't connected on this computer, so there is no address to put in the code. Start Tailscale, then show the code again.":
         "Tailscale n’est pas connecté sur cet ordinateur : il n’y a donc pas d’adresse à mettre dans le code. Démarrez Tailscale, puis affichez de nouveau le code.",
+    "Browse…": "Parcourir…",
+    "Choose the folder from the ones the plugin can see there": "Choisir le dossier parmi ceux que le module voit là-bas",
+    "{v0} cannot list folders now.": "{v0} ne peut pas lister de dossiers pour le moment.",
 })
