@@ -311,7 +311,7 @@ To hand files to another plugin (MediaFlo 1.15.0; check
 For work on files that is not an upload, such as reading subtitles from a
 video, name a Python file in the manifest's `"worker"` field (MediaFlo 1.14.7
 or later). It may define `action(name, options, host)` (worker thread),
-`query(name, options, host)` (main thread, quick), and `resume(options, host)`,
+`query(name, options, host)` (a worker thread, two seconds at most), and `resume(options, host)`,
 with the same `host` as the upload adapter. The plugin does not become an
 upload target. A manifest names `upload` or `worker`, not both.
 
