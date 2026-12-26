@@ -89,7 +89,6 @@ than in QML properties; `host.memory` is kept.
 
 ## The QML window
 
-
 The `transcoder` object a plugin window calls is MediaFlo's plugin host API, kept
 together in [plugin_host.py](../mediaflo/plugin_host.py).
 
