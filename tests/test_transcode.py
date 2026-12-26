@@ -63,6 +63,9 @@ class PluginTests(unittest.TestCase):
                 "        import json\n"
                 "        return json.dumps([kind, host.subtitle_suffix('eng', kind['captions'], kind['forced']),\n"
                 "                           sorted(host.subtitle_settings())])\n"
+                "    if name == 'slow':\n"
+                "        import time\n"
+                "        time.sleep(1)\n"
                 "    return host.tool('ffprobe') + '|' + host.tool('sh') if name == 'tools' else 'idle'\n",
                 encoding="utf-8")
             (root / "upload.py").write_text("def upload(files, options, host):\n    return None\n", encoding="utf-8")
@@ -80,6 +83,14 @@ class PluginTests(unittest.TestCase):
                 self.assertFalse(dialog.state["canUpload"])
                 self.assertTrue(dialog.state["canRunActions"])
                 self.assertEqual(dialog.queryAction("state", {}), "idle")
+                # A plugin slow to answer is not waited for, so MediaFlo's window never freezes on it.
+                import time
+                from mediaflo import plugin_upload
+                with patch.object(plugin_upload, "QUERY_TIMEOUT", 0.2):
+                    started = time.monotonic()
+                    self.assertEqual(dialog.queryAction("slow", {}), "")
+                    self.assertLess(time.monotonic() - started, 0.9)
+                self.assertIn("did not answer in time", dialog.state["status"])
                 self.assertEqual(dialog.queryAction("tools", {}), (bundled_or_installed("ffprobe") or "") + "|")
                 keys = ["defaultLanguage", "renameCaptions", "renameStandard"]
 
@@ -856,6 +867,31 @@ Item {
             with self.assertRaisesRegex(ValueError, "Future 2.0 needs MediaFlo 999.0.0 or later"):
                 load_plugin(root / "future")
             self.assertEqual([item.identifier for item in load_plugins(root)], ["current"])
+
+    def test_a_plugin_for_a_newer_plugin_api_is_told_to_update_mediaflo(self):
+        from mediaflo.plugins import NeedsNewerMediaFlo
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Plugin.qml").touch()
+            (root / "plugin.json").write_text(json.dumps(dict(api=2, id="later", name="Later", entry="Plugin.qml")), encoding="utf-8")
+            with self.assertRaisesRegex(NeedsNewerMediaFlo, "Later uses plugin API 2"):
+                load_plugin(root)
+            (root / "plugin.json").write_text(json.dumps(dict(api=0, id="older", name="Older", entry="Plugin.qml")), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported API version"):
+                load_plugin(root)
+
+    def test_a_plugin_window_is_told_which_mediaflo_and_plugin_api_it_runs_in(self):
+        from mediaflo import __version__
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Plugin.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (root / "plugin.json").write_text(json.dumps(dict(api=1, id="told", name="Told", entry="Plugin.qml")), encoding="utf-8")
+            dialog = TranscoderDialog(load_plugin(root), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                self.assertEqual((dialog.state["mediafloVersion"], dialog.state["pluginApi"]), (__version__, 1))
+            finally:
+                dialog.close()
+                dialog.deleteLater()
 
     def test_manifest_loads_only_an_entry_inside_the_plugin_folder(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -5,6 +5,7 @@ with at least search() and details(); every other method MediaFlo calls on a sou
 A plugin source's ID is its plugin ID, which is what matches, undo history, and .nfo files remember it by.
 """
 
+import logging
 import importlib.util
 import re
 import sys
@@ -410,6 +411,7 @@ def title_url(identifier, kind, item_id):
         return ""
     try:
         url = method(kind, item_id)
-    except Exception:
+    except Exception:  # noqa: BLE001  A plugin's code; its link is left out.
+        logging.getLogger(__name__).warning("%s's title_url() failed", identifier, exc_info=True)
         return ""
     return url if isinstance(url, str) and re.fullmatch(r"https?://\S+", url) else ""

@@ -5,6 +5,7 @@ Everything here is read from the window's own state on the main thread, as the i
 sees what this one would show."""
 
 import base64
+import hashlib
 from dataclasses import replace
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
@@ -12,7 +13,7 @@ from PySide6.QtGui import QImage
 
 from . import appsettings
 from .core import FIELDS, SOURCE_NAMES, change_summary, plan_apply, sidecar_kind, subtitle_entries
-from .i18n import tr
+from .i18n import plural, tr
 from .subtitle_cards import content_level
 from .ui_helpers import match_banner, match_card, match_url
 
@@ -102,6 +103,26 @@ def fields(item):
     return shown
 
 
+# The small copies of artwork already made, by the artwork's SHA-1, so a file looked at every second is not scaled and
+# compressed again each time; the newest few are kept.
+_THUMBNAILS = {}
+THUMBNAILS_KEPT = 48
+
+
+def artwork_thumbnail(data):
+    """(key, small JPEG data URI) for artwork bytes: the key names the image, so a device can say it already has it."""
+    if not data:
+        return "", ""
+    key = hashlib.sha1(data).hexdigest()
+    image = _THUMBNAILS.pop(key, None)
+    if image is None:
+        image = thumbnail(data)
+    _THUMBNAILS[key] = image
+    while len(_THUMBNAILS) > THUMBNAILS_KEPT:
+        _THUMBNAILS.pop(next(iter(_THUMBNAILS)))
+    return key, image
+
+
 def artwork(item):
     """The artwork that applying leaves embedded, and where it comes from."""
     if item.lock_artwork or item.artwork_choice == "keep":
@@ -112,7 +133,7 @@ def artwork(item):
         data, what = item.artwork, "new" if item.artwork else ("existing" if item.existing_artwork else "none")
         data = data or item.existing_artwork_data
     return {"choice": item.artwork_choice, "locked": item.lock_artwork, "shows": what, "source": item.artwork_source,
-            "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), "image": thumbnail(data)}
+            "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), **dict(zip(("imageKey", "image"), artwork_thumbnail(data)))}
 
 
 def server_art(window, item):
@@ -145,6 +166,26 @@ def server_art(window, item):
         shown.append({"key": key, "name": name, "on": on, "servers": servers, "purpose": purpose,
                       "where": f"{place[0].name}/{place[1]}.{extension}" if place else ""})
     return shown
+
+
+def summaries(details):
+    """What each card on MediaFlo Remote's file page says while folded, the same on the phone and in the window."""
+    fields = details.get("fields") or []
+    changed = sum(bool(field.get("changed")) for field in fields)
+    art = details.get("artwork") or {}
+    chosen = "keep" if art.get("locked") else art.get("choice", "auto")
+    labels = {"auto": tr("The match's"), "custom": tr("The one you chose"), "keep": tr("The file's own"), "remove": tr("None")}
+    subtitles = len(details.get("subtitles") or [])
+    kinds = details.get("serverArt") or []
+    return {
+        "match": (details.get("banner") or {}).get("headline", ""),
+        "changes": details.get("problem") or details.get("summary", ""),
+        "name": details.get("newName", ""),
+        "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
+        "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
+        "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
+        "serverArt": tr("{v0} of {v1} saved").format(v0=sum(bool(kind.get("on")) for kind in kinds), v1=len(kinds)),
+    }
 
 
 def details(window, item, search=None):

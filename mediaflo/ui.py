@@ -663,10 +663,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             if not latest.get("installer_url"):
                 QDesktopServices.openUrl(QUrl(latest["page"]))
                 return
-            self.run_worker(lambda: download(latest["installer_url"], folder, latest["version"], name=installer_name(latest["version"])),
+            self.run_worker(lambda: download(latest["installer_url"], folder, latest["version"], name=installer_name(latest["version"]),
+                                             sha256=latest.get("installer_sha256", "")),
                             self.installer_downloaded, message=tr("Downloading the update…"))
             return
-        self.run_worker(lambda: download(latest["zip_url"], folder, latest["version"]),
+        self.run_worker(lambda: download(latest["zip_url"], folder, latest["version"], sha256=latest.get("zip_sha256", "")),
                         self.update_downloaded, message="Downloading the update…")
 
     def installer_downloaded(self, path):

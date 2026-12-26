@@ -59,6 +59,8 @@ DRAWINGS = {
     "remove": '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
     "rename": '<rect x="1.75" y="5" width="9.5" height="6" rx="1"/><path d="M13.75 3v10M12.5 3h2.5M12.5 13h2.5"/>',
     "search": '<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25l3.25 3.25"/>',
+    # Two thirds of a circle with an arrowhead, for asking again.
+    "refresh": '<path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M11.54 1.5v2.96H8.58"/>',
     "settings": _gear(),
     "sort": '<path d="M5 13V3M2.75 5.25L5 3l2.25 2.25"/><path d="M11 3v10M8.75 10.75L11 13l2.25-2.25"/>',
     "stop": '<rect x="4" y="4" width="8" height="8" rx="1"/>',

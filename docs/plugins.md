@@ -89,6 +89,9 @@ than in QML properties; `host.memory` is kept.
 
 ## The QML window
 
+The `transcoder` object a plugin window calls is MediaFlo's plugin host API, kept
+together in [plugin_host.py](../mediaflo/plugin_host.py).
+
 MediaFlo loads the manifest's `entry` as a QML component. The host supplies
 `dialog`, `theme`, `icons`, and `transcoder` context objects. Use the shared
 theme colors and icon map so the window follows the user's appearance and
@@ -818,7 +821,7 @@ Python file in the manifest's `worker` field (MediaFlo 1.14.7 or later):
 def action(name, options, host):         # optional, worker thread
     host.report("Reading subtitles", 0.4)
     return "Done"
-def query(name, options, host):          # optional, main thread, quick
+def query(name, options, host):          # optional, a worker thread, quick (2 s at most)
     return "{}"
 def resume(options, host):               # optional, once at start, off the main thread
     ...
@@ -835,6 +838,12 @@ time; `runAction` returns false while another is running.
 `transcoder.state.canRunActions` is true when the plugin has a worker or an
 upload adapter. Check `typeof transcoder.runAction === "function"` or set
 `"mediaflo": "1.14.7"` in the manifest.
+
+From MediaFlo 1.18.3, `query()` runs on a MediaFlo worker thread rather than
+the window's, and MediaFlo waits at most two seconds for its answer. A query
+that takes longer gets `""` and is left to finish on its own, so keep queries
+quick and do long work in `action()`. Code that `query()` shares with the
+plugin's other threads must be thread-safe.
 
 ## Plugins that make subtitles
 
@@ -1328,9 +1337,29 @@ yet.
 
 Plugins should treat optional host features as capabilities: test the
 corresponding state flag or method before exposing a control or calling it.
+
+The manifest's `"api"` is the plugin API it is written for; MediaFlo speaks
+API 1, and a plugin for a newer API is refused with a message to update
+MediaFlo. Features added within API 1 are dated by the manifest's `"mediaflo"`
+field, the oldest MediaFlo the plugin works with, which MediaFlo checks when it
+installs or loads the plugin. In the window, `transcoder.state.mediafloVersion`
+(such as `"1.18.3"`) and `transcoder.state.pluginApi` (MediaFlo 1.18.3 and
+later) say what the plugin is running in.
 Keep source files unchanged, validate user input, and only publish completed
-outputs. Do not silently overwrite an existing destination. Since plugins run
-with the user's permissions, install only plugins you trust.
+outputs. Do not silently overwrite an existing destination.
+
+**Plugins are trusted code.** A plugin's QML runs in MediaFlo's window, and its
+Python adapters run inside MediaFlo with the user's permissions: they can read
+and write the user's files and reach the network. Install only plugins you
+trust, from repositories you know.
+
+MediaFlo checks what it downloads: a plugin release's `.zip` file, and
+MediaFlo's own updates, must match the SHA-256 GitHub records for the file when
+it is uploaded, shown beside each file on the release page. A file that does not
+match is removed and refused. This catches a damaged or swapped download; it
+cannot vouch for a release its author's account published, so the trust above
+still applies. Attach your plugin's `.zip` file to each release, rather than
+relying on GitHub's source archive, which has no SHA-256 to check.
 
 ## Further reading
 

@@ -1,6 +1,7 @@
 """Hand the files Apply and Automation just wrote to a plugin's upload adapter, which copies them somewhere else, such
 as to a server. Undo changes only the files on this computer; uploaded copies stay where the plugin put them."""
 
+import concurrent.futures
 import importlib.util
 import os
 import re
@@ -207,6 +208,11 @@ def subtitle_settings(settings):
     options = appsettings.subtitle_options(settings)
     return {"defaultLanguage": options.default_language, "renameStandard": options.rename_standard,
             "renameCaptions": options.rename_captions}
+
+
+# Plugins' query() calls run here, away from the window, and are given this many seconds to answer.
+QUERIES = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="plugin-query")
+QUERY_TIMEOUT = 2.0
 
 
 class UploadHost:

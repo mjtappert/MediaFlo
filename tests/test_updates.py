@@ -50,7 +50,8 @@ class FetchTests(unittest.TestCase):
         session.get.return_value = response(payload)
         latest = fetch_latest(session)
         self.assertEqual(latest, {"version": "9.9.9", "tag": "v9.9.9", "page": "https://example/release",
-                                  "notes": "Notes", "zip_url": "https://example/zip", "installer_url": ""})
+                                  "notes": "Notes", "zip_url": "https://example/zip", "installer_url": "",
+                                  "zip_sha256": "", "installer_sha256": ""})
         self.assertIn("api.github.com", session.get.call_args.args[0])
 
     def test_the_app_package_is_preferred_over_the_source_archive(self):
@@ -162,6 +163,25 @@ class FetchTests(unittest.TestCase):
             self.assertFalse((root / "example" / "Stale.qml").exists())
             self.assertEqual(sorted(path.name for path in root.iterdir()), ["example"])
 
+    def test_a_plugin_release_is_checked_against_the_sha256_github_lists_for_it(self):
+        import hashlib
+        manifest = {"api": 1, "id": "example", "name": "Example", "entry": "Example.qml", "version": "0.2.0"}
+        files = {"Example/plugin.json": manifest, "Example/Example.qml": "Item {}"}
+        import json
+        archive = self.plugin_zip({name: json.dumps(text) if isinstance(text, dict) else text for name, text in files.items()})
+        right = hashlib.sha256(archive).hexdigest()
+        for digest, installs in ((f"sha256:{right}", True), ("sha256:" + "0" * 64, False)):
+            release = {"tag_name": "v0.2.0", "assets": [{"name": "Example-0.2.0.zip", "digest": digest,
+                                                          "browser_download_url": "https://example.test/Example-0.2.0.zip"}]}
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder) / "plugins"
+                if installs:
+                    self.assertEqual(self.install_from(root, files, release).identifier, "example")
+                else:
+                    with self.assertRaisesRegex(ValueError, "SHA-256"):
+                        self.install_from(root, files, release)
+                    self.assertEqual([path.name for path in root.iterdir() if not path.name.startswith(".")], [])
+
     def test_a_plugin_release_that_is_unsafe_or_not_a_plugin_is_refused_and_changes_nothing(self):
         manifest = {"api": 1, "id": "example", "name": "Example", "entry": "Example.qml"}
         with tempfile.TemporaryDirectory() as folder:
@@ -235,6 +255,22 @@ class FetchTests(unittest.TestCase):
         session.get.return_value = response(chunks=[b"exe"])
         self.assertEqual(download("https://example/setup", folder, "9.9.9", session, name="MediaFlo-9.9.9-Setup.exe").name,
                          "MediaFlo-9.9.9-Setup.exe")
+        # A file that does not match the SHA-256 the release lists is removed and refused.
+        import hashlib
+        session.get.return_value = response(chunks=[b"good"])
+        self.assertTrue(download("https://example/zip", folder, "9.9.11", session, sha256=hashlib.sha256(b"good").hexdigest()).is_file())
+        session.get.return_value = response(chunks=[b"tampered"])
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            download("https://example/zip", folder, "9.9.12", session, sha256=hashlib.sha256(b"good").hexdigest())
+        self.assertFalse((folder / "MediaFlo-9.9.12.zip").exists())
+
+    def test_the_latest_release_says_the_sha256_of_its_files(self):
+        payload = {"tag_name": "v9.9.9", "assets": [
+            {"name": "MediaFlo-9.9.9.zip", "browser_download_url": "https://example/MediaFlo-9.9.9.zip", "digest": "sha256:" + "ab" * 32},
+            {"name": "other.zip", "browser_download_url": "https://example/other.zip", "digest": "md5:123"}]}
+        session = MagicMock()
+        session.get.return_value = response(payload)
+        self.assertEqual(fetch_latest(session)["zip_sha256"], "ab" * 32)
 
 
 class PromptRuleTests(unittest.TestCase):

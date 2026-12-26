@@ -26,13 +26,55 @@ from .i18n import plural, tr
 from .icons import ICONS
 from .ui_helpers import display_status
 
+logger = logging.getLogger(__name__)
+
 # How often to look again for a Tailscale address when there was none, as Tailscale may connect after MediaFlo opens.
 RETRY = 30_000
+# The most files the remote state lists, so a long queue does not make each device's look every few seconds slow;
+# the state says how many there are in all.
+MAX_REMOTE_ITEMS = 500
 PLUGIN_KEYS = ("key", "title", "detail", "busy", "value", "paused", "status", "file", "fileCount", "filePercent", "fileProgress",
                "elapsed", "left", "fps")
 
 
+class RemoteWork:
+    """What other computers asked this MediaFlo for that is under way or kept for them to see, by file: searches and
+    their results, artwork options, Grab frame's previews and the frames being taken, the matches being reviewed, the
+    last batch rename, and the posters looked up for each title. Files are known by their path, and what was kept for
+    files that have left the list is forgotten (see forget_gone), so a file added later never shows another's."""
+
+    def __init__(self):
+        self.searches = {}
+        self.artwork = {}
+        self.frames = {}
+        self.taking = set()
+        self.frame_errors = {}
+        self.posters = {}
+        self.review = None
+        self.renamed = None
+
+    @staticmethod
+    def key(item):
+        return str(item.path)
+
+    def forget_gone(self, items):
+        """Forget what was kept for files no longer in `items`."""
+        listed = {self.key(item) for item in items}
+        for found in (self.searches, self.artwork, self.frames, self.frame_errors):
+            for key in [key for key in found if key not in listed]:
+                del found[key]
+        self.taking &= listed
+
+
 class RemoteControl:
+    @property
+    def remote_work(self):
+        """This window's RemoteWork, made the first time it is needed."""
+        work = self.__dict__.get("_remote_work")
+        if work is None:
+            work = self.__dict__["_remote_work"] = RemoteWork()
+        return work
+
     def setup_remote(self):
         self.remote_server = None
         self.remote_problem = ""
@@ -145,6 +187,8 @@ class RemoteControl:
     # What is shared.
 
     def remote_state(self):
+        # Asked every few seconds by each device, so what was kept for files that have left the list goes here.
+        self.remote_work.forget_gone(self.items)
         level, headline, details, words = self.automation_status()
         log = self.automation_log
         enabled = automation.options(self.settings).enabled
@@ -164,7 +208,7 @@ class RemoteControl:
             looks.append({"key": str(id(look)), "time": clock(look.started), "summary": summary, "level": look.level,
                           "running": look.running, "files": files})
         items = []
-        for item in self.items:
+        for item in self.items[:MAX_REMOTE_ITEMS]:
             group, item_level, state = self.status_state(item, self.subtitle_cache.get(id(item), []))
             items.append({"id": str(item.path), "name": item.path.name, "newName": item.filename or item.path.name,
                           "level": item_level, "state": state, "status": display_status(item.status), "group": group,
@@ -183,8 +227,8 @@ class RemoteControl:
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
-                "looks": looks, "items": items, "plugins": plugins, "panels": self.remote_panels(),
-                "renamed": getattr(self, "remote_renamed", None),
+                "looks": looks, "items": items, "itemTotal": len(self.items), "plugins": plugins, "panels": self.remote_panels(),
+                "renamed": self.remote_work.renamed,
                 "places": remote.places(automation.options(self.settings).folders)}
 
     def remote_panels(self):
@@ -457,7 +501,7 @@ class RemoteControl:
         return next((item for item in self.items if str(item.path) == wanted), None) if isinstance(wanted, str) else None
 
     def remote_file_search_state(self, item):
-        search = getattr(self, "remote_searches", {}).get(id(item))
+        search = self.remote_work.searches.get(RemoteWork.key(item))
         if search is None:
             return None
         return {"running": search["running"], "error": search["error"], "query": search["query"],
@@ -478,12 +522,17 @@ class RemoteControl:
         details = remote_files.details(self, item, self.remote_file_search_state(item))
         details["artworkOptions"] = self.remote_artwork_state(item)
         details["poster"], details["posterLoading"] = self.remote_poster(item)
-        details["frame"] = {"available": self.remote_can_grab(item), "running": id(item) in getattr(self, "remote_frames_taking", set()),
-                            "error": getattr(self, "remote_frame_errors", {}).get(id(item), "")}
+        # A device that already has this artwork, by its key, is not sent it again on every look.
+        artwork = details["artwork"]
+        if artwork.get("imageKey") and request.get("artworkKey") == artwork["imageKey"]:
+            artwork["image"], artwork["imageSame"] = "", True
+        details["summaries"] = remote_files.summaries(details)
+        details["frame"] = {"available": self.remote_can_grab(item), "running": RemoteWork.key(item) in self.remote_work.taking,
+                            "error": self.remote_work.frame_errors.get(RemoteWork.key(item), "")}
         return {"ok": True, "message": "", "details": details}
 
     def remote_artwork_state(self, item):
-        found = getattr(self, "remote_artwork", {}).get(id(item))
+        found = self.remote_work.artwork.get(RemoteWork.key(item))
         if found is None:
             return {"running": False, "error": "", "options": []}
         return {"running": found["running"], "error": found["error"],
@@ -503,13 +552,15 @@ class RemoteControl:
             return refused(loader)
         source, key, signature, load_options = loader
         found = {"running": True, "error": "", "options": [], "source": source, "key": key, "signature": signature}
-        self.__dict__.setdefault("remote_artwork", {})[id(item)] = found
+        self.remote_work.artwork[RemoteWork.key(item)] = found
 
         def load():
             try:
                 return rank_artwork_options(load_options() or [], preferred_language=make_client(source, key, *self.language_settings()).artwork_language), ""
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
-                return [], make_client(source, key, *self.language_settings()).redact(error)
+                message = make_client(source, key, *self.language_settings()).redact(error)
+                logger.warning("Artwork options for another computer failed: %s", message)
+                return [], message
 
         def loaded(result):
             options, error = result
@@ -529,7 +580,7 @@ class RemoteControl:
             return "", False
         source = item.match_source or self.metadata_source()
         key = (source, item.kind, item.tmdb_id)
-        posters = self.__dict__.setdefault("remote_posters", {})
+        posters = self.remote_work.posters
         if key in posters:
             return posters[key] or "", posters[key] is None
         posters[key] = None
@@ -544,7 +595,8 @@ class RemoteControl:
                     options = [{**option, "source": source} for option in client.artwork_options("movie", item.tmdb_id)]
                 ranked = rank_artwork_options(options, preferred_language=client.artwork_language) if options else []
                 return next((url for url in (remote_files.thumbnail_url(option) for option in ranked) if url), "")
-            except Exception:  # noqa: BLE001  A missing poster only leaves the tile plain.
+            except Exception as error:  # noqa: BLE001  A missing poster only leaves the tile plain.
+                logger.debug("No poster for %s %s: %s", source, item.tmdb_id, type(error).__name__)
                 return ""
 
         def found(url):
@@ -569,12 +621,12 @@ class RemoteControl:
             return refused(tr("That file is no longer in the list."))
         if not self.remote_can_grab(item):
             return refused(tr("Grab frame is unavailable for this file."))
-        frames = self.__dict__.setdefault("remote_frames", {})
-        frame = frames.get(id(item))
+        frames = self.remote_work.frames
+        frame = frames.get(RemoteWork.key(item))
         if frame is None or frame["path"] != item.path:
             frame = {"path": item.path, "info": None, "duration": 0.0, "seconds": 0.0, "asked": None, "shown": None,
                      "preview": "", "running": False, "error": ""}
-            frames[id(item)] = frame
+            frames[RemoteWork.key(item)] = frame
         seconds = request.get("seconds")
         if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds >= 0:
             frame["asked"] = float(seconds)
@@ -629,12 +681,12 @@ class RemoteControl:
         seconds = request.get("seconds")
         if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
             return refused(tr("Choose a moment in the video first."))
-        taking = self.__dict__.setdefault("remote_frames_taking", set())
-        if id(item) in taking:
+        taking = self.remote_work.taking
+        if RemoteWork.key(item) in taking:
             return refused(tr("A frame is already being taken from this file."))
-        taking.add(id(item))
-        errors = self.__dict__.setdefault("remote_frame_errors", {})
-        errors.pop(id(item), None)
+        taking.add(RemoteWork.key(item))
+        errors = self.remote_work.frame_errors
+        errors.pop(RemoteWork.key(item), None)
         path, seconds = item.path, float(seconds)
 
         def take():
@@ -643,15 +695,15 @@ class RemoteControl:
             return moment, grab_frame(path, moment, info["stream"])
 
         def taken(result):
-            taking.discard(id(item))
+            taking.discard(RemoteWork.key(item))
             moment, picture = result
             if item in self.items and not item.lock_artwork:
                 self.use_frame(item, picture, moment)
             self.remote_changed(item)
 
         def failed(error):
-            taking.discard(id(item))
-            errors[id(item)] = tr("The frame could not be taken: {v0}").format(v0=tr(error))
+            taking.discard(RemoteWork.key(item))
+            errors[RemoteWork.key(item)] = tr("The frame could not be taken: {v0}").format(v0=tr(error))
             self.remote_changed(item)
 
         worker = Worker(take)
@@ -712,9 +764,9 @@ class RemoteControl:
             if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9999:
                 asked[name] = value
         probe = replace(item, **asked)
-        searches = self.__dict__.setdefault("remote_searches", {})
+        searches = self.remote_work.searches
         search = {"running": True, "error": "", "query": asked["query"], "asked": asked, "candidates": []}
-        searches[id(item)] = search
+        searches[RemoteWork.key(item)] = search
         keys, languages, by_title = self.source_keys(), self.language_settings(), self.match_episodes_by_title()
 
         def search_one():
@@ -722,6 +774,7 @@ class RemoteControl:
                 _, candidates, error = gather_candidates(make_clients(keys, languages), probe, by_title)
                 return candidates, error
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("A search for another computer failed: %s", error)
                 return [], str(error)
 
         def found(result):
@@ -740,7 +793,7 @@ class RemoteControl:
         item = self.remote_file(request)
         if problem := self.remote_file_editable(item):
             return refused(problem)
-        search = getattr(self, "remote_searches", {}).get(id(item))
+        search = self.remote_work.searches.get(RemoteWork.key(item))
         index = request.get("result")
         if search is None or search["running"] or not isinstance(index, int) or isinstance(index, bool) \
                 or not 0 <= index < len(search["candidates"]):
@@ -762,6 +815,7 @@ class RemoteControl:
                 return [(item, candidate, fetch_candidate(client, item, candidate, appsettings.tvmaze_stills(self.settings, languages),
                                                           orders, kind))]
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("Matching a file for another computer failed: %s", client.redact(error))
                 return [(item, candidate, client.redact(error))]
 
         def fetched(outcomes):
@@ -786,11 +840,11 @@ class RemoteControl:
             return refused(tr("Add a metadata API key in Settings → Matching & metadata on {v0} first.").format(v0=remote.computer_name()))
         self.save_current()
         keys, languages, by_title = self.source_keys(), self.language_settings(), self.match_episodes_by_title()
-        searches = self.__dict__.setdefault("remote_searches", {})
+        searches = self.remote_work.searches
         for item in items:
-            searches[id(item)] = {"running": True, "error": "", "query": item.query, "candidates": []}
+            searches[RemoteWork.key(item)] = {"running": True, "error": "", "query": item.query, "candidates": []}
         review = {"running": True, "done": 0, "items": items}
-        self.remote_review = review
+        self.remote_work.review = review
 
         def search_all(control):
             clients = make_clients(keys, languages)
@@ -803,6 +857,7 @@ class RemoteControl:
                 try:
                     _, candidates, error = gather_candidates(clients, item, by_title)
                 except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                    logger.warning("A search for another computer failed: %s", error)
                     candidates, error = [], str(error)
                 rows.append((item, candidates, error))
             control.report(len(items), len(items))
@@ -810,11 +865,11 @@ class RemoteControl:
 
         def found(rows):
             for item, candidates, error in rows:
-                searches[id(item)].update(running=False, candidates=list(candidates or []),
+                searches[RemoteWork.key(item)].update(running=False, candidates=list(candidates or []),
                                           error=error or ("" if candidates else tr("No matches found")))
             for item in items:
-                if searches[id(item)]["running"]:
-                    searches[id(item)].update(running=False, error=tr("Cancelled"))
+                if searches[RemoteWork.key(item)]["running"]:
+                    searches[RemoteWork.key(item)].update(running=False, error=tr("Cancelled"))
             review.update(running=False, done=len(items))
             self.refresh()
 
@@ -823,7 +878,7 @@ class RemoteControl:
 
     def remote_files_review(self, _request):
         """What the last files_search found for each file, for choosing a result for each before matching them."""
-        review = getattr(self, "remote_review", None)
+        review = self.remote_work.review
         if review is None:
             return {"ok": True, "message": "", "review": {"running": False, "done": 0, "total": 0, "items": []}}
         listed = {id(item) for item in self.items}
@@ -845,14 +900,14 @@ class RemoteControl:
         as Review matches does."""
         if self.busy:
             return refused(tr("MediaFlo is busy. Try again once it has finished."))
-        searches = getattr(self, "remote_searches", {})
+        searches = self.remote_work.searches
         chosen, keys = [], self.source_keys()
         given = request.get("choices")
         for choice in given if isinstance(given, list) else []:
             if not isinstance(choice, dict):
                 continue
             item = self.remote_file(choice)
-            search = searches.get(id(item)) if item is not None else None
+            search = searches.get(RemoteWork.key(item)) if item is not None else None
             index = choice.get("result")
             if item is None or self.jobs.locked(item) or search is None or search["running"] or not isinstance(index, int) \
                     or isinstance(index, bool) or not 0 <= index < len(search["candidates"]):
@@ -880,13 +935,14 @@ class RemoteControl:
                 try:
                     outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze, orders, kind)))
                 except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                    logger.warning("Matching a file for another computer failed: %s", client.redact(error))
                     outcomes.append((item, candidate, client.redact(error)))
             control.report(len(chosen), len(chosen))
             return outcomes
 
         def fetched(outcomes):
             for item, _candidate, _outcome in outcomes:
-                searches.get(id(item), {})["candidates"] = []
+                searches.get(RemoteWork.key(item), {})["candidates"] = []
             self.batch_matched(outcomes, quiet=True)
             self.refresh()
 
@@ -954,7 +1010,7 @@ class RemoteControl:
             plan = rename_plan(items, pattern, step, self.subtitles.isChecked(), self.subtitle_options(), self.items, share)
         except (ValueError, OSError) as error:
             return refused(str(error))
-        self.remote_renamed = None
+        self.remote_work.renamed = None
         self.rename_files(plan, quiet=True)
         return done(plural(len(plan), "Renaming {v0} file…", "Renaming {v0} files…").format(v0=len(plan)))
 
@@ -1024,7 +1080,7 @@ class RemoteControl:
         return done("")
 
     def remote_file_artwork_option(self, item, index):
-        found = getattr(self, "remote_artwork", {}).get(id(item))
+        found = self.remote_work.artwork.get(RemoteWork.key(item))
         if found is None or found["running"] or not isinstance(index, int) or isinstance(index, bool) \
                 or not 0 <= index < len(found["options"]):
             return refused(tr("Load the artwork options again, then choose one."))
@@ -1039,6 +1095,7 @@ class RemoteControl:
                 data, image_type = client.artwork(option["file_path"])
                 return data, image_type, client.source, ""
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("Artwork for another computer could not be downloaded: %s", client.redact(error))
                 return None, "", client.source, client.redact(error)
 
         def downloaded(result):

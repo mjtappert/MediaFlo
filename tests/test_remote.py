@@ -1,4 +1,5 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import json
 import os
 import re
 import tempfile
@@ -406,6 +407,16 @@ class FileDetailTests(WindowCase):
         self.assertEqual(details["search"], {"running": False, "error": "", "results": []})
         self.assertFalse(self.window.remote_action({"action": "file_details", "item": "/not/listed.mkv"})["ok"])
 
+    def test_says_what_each_card_shows_while_folded(self):
+        item = self.window.items[0]
+        item.values = {"title": "Alpha", "date": "2020-05-01"}
+        item.match_confidence, item.match_source = "exact", "tmdb"
+        summaries = self.details()["summaries"]
+        self.assertEqual(summaries["metadata"], "2 of 2 fields change")
+        self.assertEqual(summaries["name"], "Alpha (2020).mkv")
+        self.assertEqual(summaries["subtitles"], "None")
+        self.assertIn("Rename", summaries["changes"])
+
     def test_artwork_is_sent_small(self):
         from PySide6.QtGui import QColor, QImage
         image = QImage(1000, 1500, QImage.Format.Format_RGB32)
@@ -425,6 +436,30 @@ class FileDetailTests(WindowCase):
         self.assertEqual(self.details()["artwork"]["shows"], "none")
         self.assertFalse(self.window.remote_action({"action": "file_artwork", "item": str(self.videos[0]), "choice": "keep"})["ok"])
         self.assertTrue(self.window.remote_action({"action": "file_artwork", "item": str(self.videos[0]), "choice": "auto"})["ok"])
+
+    def test_artwork_a_device_already_has_is_not_sent_again(self):
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QImage
+        image = QImage(600, 900, QImage.Format.Format_RGB32)
+        image.fill(QColor("tomato"))
+        raw = QByteArray()
+        buffer = QBuffer(raw)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        self.window.items[0].tmdb_artwork = bytes(raw.data())
+        first = self.details()["artwork"]
+        self.assertRegex(first["imageKey"], r"^[0-9a-f]{40}$")
+        self.assertTrue(first["image"].startswith("data:image/jpeg"))
+        again = self.window.remote_action({"action": "file_details", "item": str(self.videos[0]), "artworkKey": first["imageKey"]})["details"]["artwork"]
+        self.assertEqual((again["image"], again.get("imageSame")), ("", True))
+        stale = self.window.remote_action({"action": "file_details", "item": str(self.videos[0]), "artworkKey": "0" * 40})["details"]["artwork"]
+        self.assertEqual(stale["image"], first["image"])
+
+    def test_a_long_queue_is_listed_up_to_a_limit_with_how_many_there_are(self):
+        from mediaflo import ui_remote
+        with patch.object(ui_remote, "MAX_REMOTE_ITEMS", 1):
+            state = self.window.remote_state()
+        self.assertEqual((len(state["items"]), state["itemTotal"]), (1, 2))
 
     def test_renames_the_file_it_will_apply_to(self):
         answer = self.window.remote_action({"action": "file_rename", "item": str(self.videos[0]), "filename": " Alpha Prime (2020).mkv "})
@@ -554,6 +589,22 @@ class FileDetailTests(WindowCase):
                          ["https://image.tmdb.org/t/p/w342/ff.jpg", "https://static.tvmaze.com/ff.jpg", ""])
         item.matched = False
         self.assertEqual((self.details()["poster"], self.details()["posterLoading"]), ("", False))
+
+    def test_what_was_kept_for_a_file_is_forgotten_once_it_leaves_the_list(self):
+        from mediaflo.core import Candidate
+        found = [Candidate({"id": 7, "title": "Alpha"}, "exact", source="tvmaze", score=95)]
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
+                patch("mediaflo.ui_remote.gather_candidates", return_value=(self.window.items[0], found, "")):
+            self.window.remote_action({"action": "file_search", "item": str(self.videos[0])})
+            self.assertTrue(wait_until(lambda: not self.details()["search"]["running"]))
+        self.assertEqual(len(self.details()["search"]["results"]), 1)
+        self.assertTrue(self.window.remote_action({"action": "remove", "items": [str(self.videos[0])]})["ok"])
+        self.window.remote_state()
+        self.assertEqual(self.window.remote_work.searches, {})
+        # A file added later at another path, or even at the same one, starts with nothing kept.
+        self.window.items.insert(0, Item(self.videos[0]))
+        self.window.refresh()
+        self.assertEqual(self.details()["search"], {"running": False, "error": "", "results": []})
 
     def test_server_artwork_is_saved_or_not_as_the_artwork_tab_says(self):
         from mediaflo import appsettings
@@ -1216,6 +1267,55 @@ class LocalNetworkTests(unittest.TestCase):
         remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},
                                              {"name": "vm", "address": "vm", "port": 47823, "code": "X", "fingerprint": "not hex"}])
         self.assertEqual([session.get("fingerprint") for session in remote.load_sessions(self.settings)], ["a" * 64, None])
+
+
+class SecretTests(unittest.TestCase):
+    """Pairing codes and the certificate's key are kept in the keyring, as the metadata keys are."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+        self.ring = {}
+
+        class Ring:
+            def get_password(_self, service, account):
+                return self.ring.get((service, account))
+
+            def set_password(_self, service, account, value):
+                self.ring[(service, account)] = value
+
+            def delete_password(_self, service, account):
+                self.ring.pop((service, account), None)
+
+        patcher = patch("mediaflo.keystore._keyring", return_value=Ring())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_pairing_code_and_certificate_key_go_in_the_keyring(self):
+        remote.save_options(self.settings, True, 47823, "K7QM-2HXP-9RTD-4WVA", lan=True)
+        self.assertEqual(self.settings.value(remote.CODE, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-pairing-code")], "K7QM-2HXP-9RTD-4WVA")
+        self.assertEqual(remote.options(self.settings).code, "K7QM-2HXP-9RTD-4WVA")
+        pem, key = remote.certificate(self.settings)
+        self.assertEqual(self.settings.value(remote.CERTIFICATE_KEY, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-certificate-key")], key)
+        self.assertEqual(remote.certificate(self.settings), (pem, key))
+
+    def test_a_code_left_in_settings_from_before_moves_into_the_keyring(self):
+        self.settings.setValue(remote.CODE, "AAAA-BBBB-CCCC-DDDD")
+        self.assertEqual(remote.options(self.settings).code, "AAAA-BBBB-CCCC-DDDD")
+        self.assertEqual(self.settings.value(remote.CODE, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-pairing-code")], "AAAA-BBBB-CCCC-DDDD")
+
+    def test_other_computers_codes_go_in_the_keyring(self):
+        remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X1"}])
+        self.assertNotIn("X1", self.settings.value(remote.SESSIONS, ""))
+        self.assertEqual(remote.load_sessions(self.settings)[0]["code"], "X1")
+        # A list saved by an earlier MediaFlo still has its codes in it.
+        self.settings.setValue(remote.SESSIONS, json.dumps([{"name": "vm", "address": "vm", "port": 47823, "code": "OLD"}]))
+        self.ring.clear()
+        self.assertEqual(remote.load_sessions(self.settings)[0]["code"], "OLD")
 
 
 class ScrollingTests(unittest.TestCase):

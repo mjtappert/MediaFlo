@@ -9,7 +9,7 @@ from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
-from . import remote
+from . import remote, remote_files
 from .i18n import plural, tr
 from .icons import ICONS
 from .plugins import COLOR
@@ -241,7 +241,8 @@ class RemoteWindow(WindowSizes, QDialog):
         if self.client is None:
             return
         if self.file is not None:
-            self.client.ask("file_details", item=self.file["id"])
+            known = ((self.file.get("details") or {}).get("artwork") or {}).get("imageKey", "")
+            self.client.ask("file_details", item=self.file["id"], **({"artworkKey": known} if known else {}))
         if self.review is not None:
             self.client.ask("files_review")
 
@@ -283,7 +284,8 @@ class RemoteWindow(WindowSizes, QDialog):
                            "canPause": bool(automation.get("canPause")), "paused": bool(automation.get("paused")),
                            "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
             "canClear": any(not look.get("running") for look in shown.get("looks", [])),
-            "fileCount": plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)), "itemCount": len(items),
+            "fileCount": (plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
+                          else tr("The first {v0} of {v1} files").format(v0=len(items), v1=shown["itemTotal"])), "itemCount": len(items),
             "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
@@ -813,6 +815,11 @@ class RemoteWindow(WindowSizes, QDialog):
         if action == "file_details" and self.file is not None:
             details = answer.get("details")
             if isinstance(details, dict) and details.get("id") == self.file["id"]:
+                # Artwork already shown is not sent again; keep it.
+                shown = (self.file.get("details") or {}).get("artwork") or {}
+                artwork = details.get("artwork") or {}
+                if artwork.get("imageSame") and shown.get("imageKey") == artwork.get("imageKey"):
+                    artwork["image"] = shown.get("image", "")
                 self.file.update(details=details, problem="")
                 busy = (details.get("search") or {}).get("running") or (details.get("artworkOptions") or {}).get("running") \
                     or (details.get("frame") or {}).get("running") or details.get("posterLoading")
@@ -851,25 +858,11 @@ class RemoteWindow(WindowSizes, QDialog):
                 "details": details, "summaries": self.file_summaries(details),
                 "frame": {"open": self.frame is not None, **(self.frame or {})}}
 
-    def file_summaries(self, details):
-        """What each card on the file page says while folded, as on the phone."""
-        fields = details.get("fields") or []
-        changed = sum(bool(field.get("changed")) for field in fields)
-        art = details.get("artwork") or {}
-        chosen = "keep" if art.get("locked") else art.get("choice", "auto")
-        labels = {"auto": self.words["artworkMatch"], "custom": self.words["artworkChosen"], "keep": self.words["artworkOwn"],
-                  "remove": self.words["artworkNone"]}
-        subtitles = len(details.get("subtitles") or [])
-        return {
-            "match": (details.get("banner") or {}).get("headline", ""),
-            "changes": details.get("problem") or details.get("summary", ""),
-            "name": details.get("newName", ""),
-            "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
-            "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
-            "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
-            "serverArt": tr("{v0} of {v1} saved").format(v0=sum(bool(entry.get("on")) for entry in details.get("serverArt") or []),
-                                                         v1=len(details.get("serverArt") or [])),
-        }
+    @staticmethod
+    def file_summaries(details):
+        """What each card on the file page says while folded, as that computer words it; worked out here for a
+        MediaFlo from before 1.18.3, which does not send them."""
+        return details.get("summaries") or remote_files.summaries(details)
 
     @Slot(str, bool)
     def fileServerArt(self, kind, on):

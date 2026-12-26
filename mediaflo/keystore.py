@@ -1,5 +1,7 @@
-"""Keep the metadata API keys in the operating system keyring when one is available."""
+"""Keep the metadata API keys, and Remote access's pairing codes and certificate key, in the operating system keyring
+when one is available, falling back to local settings when there is none."""
 
+import logging
 import re
 import sys
 
@@ -79,40 +81,54 @@ def storage_name():
     return tr("system keyring") if _keyring() else tr("local settings (no keyring available)")
 
 
-def load_key(settings, source="tmdb"):
-    """Return the saved key, moving a key from the older plain-text setting into the keyring when possible."""
-    account, legacy_setting = ACCOUNTS[source]
-    legacy = settings.value(legacy_setting, "", type=str)
+def load_private(settings, account, setting):
+    """A secret kept under `account` in the keyring, or in the local setting `setting` when there is no keyring. A
+    value still in the setting from before is moved into the keyring."""
+    legacy = settings.value(setting, "", type=str)
     keyring = _keyring()
     if keyring is None:
         return legacy
     try:
-        key = keyring.get_password(SERVICE, account) or ""
+        value = keyring.get_password(SERVICE, account) or ""
         if legacy:
-            if not key:
+            if not value:
                 keyring.set_password(SERVICE, account, legacy)
-                key = legacy
-            settings.remove(legacy_setting)
-        return key
-    except Exception:
+                value = legacy
+            settings.remove(setting)
+        return value
+    except Exception as error:  # noqa: BLE001  The keyring can fail in many ways; MediaFlo still opens.
+        logging.getLogger(__name__).warning("The keyring could not be read for %s: %s", account, type(error).__name__)
         return legacy
+
+
+def save_private(settings, account, setting, value):
+    """Keep `value` under `account` in the keyring when there is one, otherwise in the local setting `setting`. An
+    empty value removes it."""
+    keyring = _keyring()
+    if keyring is not None:
+        try:
+            if value:
+                keyring.set_password(SERVICE, account, value)
+            elif keyring.get_password(SERVICE, account):
+                keyring.delete_password(SERVICE, account)
+            settings.remove(setting)
+            return
+        except Exception as error:  # noqa: BLE001  Kept in local settings instead, and said so in the log.
+            logging.getLogger(__name__).warning("The keyring could not keep %s, so it is in local settings: %s", account,
+                                                type(error).__name__)
+    settings.setValue(setting, value)
+
+
+def load_key(settings, source="tmdb"):
+    """Return the saved key, moving a key from the older plain-text setting into the keyring when possible."""
+    account, legacy_setting = ACCOUNTS[source]
+    return load_private(settings, account, legacy_setting)
 
 
 def save_key(settings, key, source="tmdb"):
     """Store the key in the keyring when available, otherwise in local settings."""
     account, legacy_setting = ACCOUNTS[source]
-    keyring = _keyring()
-    if keyring is not None:
-        try:
-            if key:
-                keyring.set_password(SERVICE, account, key)
-            elif keyring.get_password(SERVICE, account):
-                keyring.delete_password(SERVICE, account)
-            settings.remove(legacy_setting)
-            return
-        except Exception:
-            pass
-    settings.setValue(legacy_setting, key)
+    save_private(settings, account, legacy_setting, key)
 
 
 def secrets_available():

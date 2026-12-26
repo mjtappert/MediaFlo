@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import difflib
 import os
 import re
@@ -1274,7 +1275,8 @@ def tvmaze_still_url(tvmaze, series, season, episode):
             return None
         stills = [option for option in tvmaze.artwork_options("tv", shows[0]["id"], season, episode) if option.get("label") == "Episode still"]
         return stills[0]["file_path"] if stills else None
-    except Exception:
+    except Exception as error:  # noqa: BLE001  The still is optional; the match's own artwork is used without it.
+        logging.getLogger(__name__).debug("No TVmaze still for %s S%02dE%02d: %s", series, season, episode, type(error).__name__)
         return None
 
 
@@ -1283,7 +1285,8 @@ def tvmaze_still(tvmaze, series, season, episode):
     url = tvmaze_still_url(tvmaze, series, season, episode)
     try:
         return tvmaze.artwork(url) if url else (None, "")
-    except Exception:
+    except Exception as error:  # noqa: BLE001  The still is optional.
+        logging.getLogger(__name__).debug("TVmaze still could not be downloaded: %s", type(error).__name__)
         return None, ""
 
 
@@ -1294,7 +1297,8 @@ def tvmaze_still_option(tvmaze, series, season, episode):
         return None
     try:
         data, _ = tvmaze.artwork(url)
-    except Exception:
+    except Exception as error:  # noqa: BLE001  The still is optional.
+        logging.getLogger(__name__).debug("TVmaze still could not be downloaded: %s", type(error).__name__)
         return None
     width, height = image_size(data) or (None, None)
     return {"file_path": url, "width": width, "height": height, "iso_639_1": None, "label": "TVmaze episode still", "source": "tvmaze"}
