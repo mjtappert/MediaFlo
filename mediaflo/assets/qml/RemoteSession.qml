@@ -1259,7 +1259,7 @@ Item {
                     Layout.fillWidth: true
                     implicitHeight: foldHead.implicitHeight + 26
                     radius: fold.radius
-                    color: foldMouse.containsMouse ? theme.hover : "transparent"
+                    color: foldMouse.containsMouse ? theme.raised : "transparent"
                     RowLayout {
                         id: foldHead
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 15; rightMargin: 14 }

@@ -3,6 +3,7 @@
 ## 1.18.3
 
 - **Refresh** in the MediaFlo Remote window has a refresh icon instead of the search one.
+- On the MediaFlo Remote window's file page, a card's title no longer turns white when the pointer is over it; it lightens a little, as other lists in MediaFlo do.
 
 ## 1.18.2
 
