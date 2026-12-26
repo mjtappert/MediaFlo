@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "plugin"
 
 DialogPage {
     id: page
@@ -204,19 +205,33 @@ DialogPage {
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: MediaScrollBar { id: stepBar }
                     FastWheel { flickable: stepList }
-                    delegate: Text {
+                    // Each change with a dot in its color, as MediaFlo Remote lists them: blue for a change, orange
+                    // for a warning, red for what replaces a file already there.
+                    delegate: RowLayout {
                         required property var model
+                        objectName: "applyStep"
                         width: stepList.width - stepBar.implicitWidth
-                        leftPadding: 14
-                        rightPadding: 14
-                        topPadding: 4
-                        bottomPadding: 4
-                        text: model.text
-                        textFormat: Text.PlainText
-                        color: model.level ? theme[model.level] : theme.text
-                        font.pixelSize: 13
-                        font.weight: model.bold ? Font.Bold : Font.Normal
-                        wrapMode: Text.Wrap
+                        spacing: 10
+                        StatusDot {
+                            objectName: "applyStepDot"
+                            Layout.leftMargin: 14
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 10
+                            level: model.level || "info"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            rightPadding: 14
+                            topPadding: 4
+                            bottomPadding: 4
+                            text: model.text
+                            textFormat: Text.PlainText
+                            color: model.level === "red" ? theme.red : theme.text
+                            font.pixelSize: 13
+                            font.weight: model.bold ? Font.Bold : Font.Normal
+                            lineHeight: 1.2
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
             }
