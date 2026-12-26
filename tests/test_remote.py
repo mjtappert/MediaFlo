@@ -1,4 +1,5 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
+import json
 import os
 import re
 import tempfile
@@ -1232,6 +1233,55 @@ class LocalNetworkTests(unittest.TestCase):
         remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},
                                              {"name": "vm", "address": "vm", "port": 47823, "code": "X", "fingerprint": "not hex"}])
         self.assertEqual([session.get("fingerprint") for session in remote.load_sessions(self.settings)], ["a" * 64, None])
+
+
+class SecretTests(unittest.TestCase):
+    """Pairing codes and the certificate's key are kept in the keyring, as the metadata keys are."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+        self.ring = {}
+
+        class Ring:
+            def get_password(_self, service, account):
+                return self.ring.get((service, account))
+
+            def set_password(_self, service, account, value):
+                self.ring[(service, account)] = value
+
+            def delete_password(_self, service, account):
+                self.ring.pop((service, account), None)
+
+        patcher = patch("mediaflo.keystore._keyring", return_value=Ring())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_pairing_code_and_certificate_key_go_in_the_keyring(self):
+        remote.save_options(self.settings, True, 47823, "K7QM-2HXP-9RTD-4WVA", lan=True)
+        self.assertEqual(self.settings.value(remote.CODE, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-pairing-code")], "K7QM-2HXP-9RTD-4WVA")
+        self.assertEqual(remote.options(self.settings).code, "K7QM-2HXP-9RTD-4WVA")
+        pem, key = remote.certificate(self.settings)
+        self.assertEqual(self.settings.value(remote.CERTIFICATE_KEY, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-certificate-key")], key)
+        self.assertEqual(remote.certificate(self.settings), (pem, key))
+
+    def test_a_code_left_in_settings_from_before_moves_into_the_keyring(self):
+        self.settings.setValue(remote.CODE, "AAAA-BBBB-CCCC-DDDD")
+        self.assertEqual(remote.options(self.settings).code, "AAAA-BBBB-CCCC-DDDD")
+        self.assertEqual(self.settings.value(remote.CODE, ""), "")
+        self.assertEqual(self.ring[("MediaFlo", "remote-pairing-code")], "AAAA-BBBB-CCCC-DDDD")
+
+    def test_other_computers_codes_go_in_the_keyring(self):
+        remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X1"}])
+        self.assertNotIn("X1", self.settings.value(remote.SESSIONS, ""))
+        self.assertEqual(remote.load_sessions(self.settings)[0]["code"], "X1")
+        # A list saved by an earlier MediaFlo still has its codes in it.
+        self.settings.setValue(remote.SESSIONS, json.dumps([{"name": "vm", "address": "vm", "port": 47823, "code": "OLD"}]))
+        self.ring.clear()
+        self.assertEqual(remote.load_sessions(self.settings)[0]["code"], "OLD")
 
 
 class ScrollingTests(unittest.TestCase):

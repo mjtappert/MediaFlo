@@ -88,19 +88,32 @@ def clean_code(code):
     return "".join(char for char in str(code or "").upper() if char.isalnum())
 
 
+# The pairing codes and the certificate's key are kept in the keyring, as the metadata keys are (see keystore.py).
+CODE_ACCOUNT = "remote-pairing-code"
+CERTIFICATE_KEY_ACCOUNT = "remote-certificate-key"
+SESSION_CODES_ACCOUNT = "remote-computers"
+SESSION_CODES = "remote/session_codes"
+
+
+def load_code(settings):
+    from . import keystore
+    return keystore.load_private(settings, CODE_ACCOUNT, CODE)
+
+
 def options(settings):
     port = settings.value(PORT, DEFAULT_PORT, type=int)
     return Options(enabled=settings.value(ENABLED, False, type=bool), port=port if 1024 <= port <= 65535 else DEFAULT_PORT,
-                   code=settings.value(CODE, "", type=str), plugins=settings.value(PLUGINS, True, type=bool),
+                   code=load_code(settings), plugins=settings.value(PLUGINS, True, type=bool),
                    lan=settings.value(LAN, False, type=bool))
 
 
 def ensure_code(settings):
     """This computer's pairing code, made the first time it is needed."""
-    code = settings.value(CODE, "", type=str)
+    from . import keystore
+    code = load_code(settings)
     if not clean_code(code):
         code = new_code()
-        settings.setValue(CODE, code)
+        keystore.save_private(settings, CODE_ACCOUNT, CODE, code)
     return code
 
 
@@ -110,7 +123,8 @@ def save_options(settings, enabled, port, code, plugins=True, lan=None):
         settings.setValue(LAN, bool(lan))
     settings.setValue(PLUGINS, bool(plugins))
     settings.setValue(PORT, int(port))
-    settings.setValue(CODE, code)
+    from . import keystore
+    keystore.save_private(settings, CODE_ACCOUNT, CODE, code)
 
 
 PAIRING = "mediaflo://pair"
@@ -131,7 +145,8 @@ def pairing_link(name, host, port, code, lan="", fingerprint=""):
 def certificate(settings):
     """(certificate PEM, private key PEM) this computer serves HTTPS on the local network with, made the first time:
     a self-signed P-256 certificate. Devices trust it by its fingerprint, so it needs no authority or host name."""
-    pem, key = settings.value(CERTIFICATE, "", type=str), settings.value(CERTIFICATE_KEY, "", type=str)
+    from . import keystore
+    pem, key = settings.value(CERTIFICATE, "", type=str), keystore.load_private(settings, CERTIFICATE_KEY_ACCOUNT, CERTIFICATE_KEY)
     if pem and key and not QSslCertificate(QByteArray(pem.encode("ascii"))).isNull():
         return pem, key
     import datetime
@@ -153,7 +168,7 @@ def certificate(settings):
     key = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                 serialization.NoEncryption()).decode("ascii")
     settings.setValue(CERTIFICATE, pem)
-    settings.setValue(CERTIFICATE_KEY, key)
+    keystore.save_private(settings, CERTIFICATE_KEY_ACCOUNT, CERTIFICATE_KEY, key)
     return pem, key
 
 
@@ -322,21 +337,33 @@ def allow_through_firewall(port, lan=False):
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port, lan), None, 0) > 32
 
 
+def _session_key(session):
+    return f"{session.get('address', '')}:{session.get('port', DEFAULT_PORT)}"
+
+
 def load_sessions(settings):
     """The other MediaFlos this one connects to, as [{"name", "address", "port", "code"}], with "fingerprint" for one
-    reached on the local network once its certificate is trusted."""
+    reached on the local network once its certificate is trusted. Their pairing codes are kept in the keyring, by
+    address and port; a code still in the list from before is moved there when the list is next saved."""
+    from . import keystore
     try:
         sessions = json.loads(settings.value(SESSIONS, "[]", type=str) or "[]")
     except ValueError:
         return []
+    try:
+        codes = json.loads(keystore.load_private(settings, SESSION_CODES_ACCOUNT, SESSION_CODES) or "{}")
+    except ValueError:
+        codes = {}
+    codes = codes if isinstance(codes, dict) else {}
     kept = []
     for session in sessions if isinstance(sessions, list) else []:
         if isinstance(session, dict) and str(session.get("address", "")).strip():
             port = session.get("port", DEFAULT_PORT)
-            kept.append({"name": str(session.get("name", "")).strip() or str(session["address"]).strip(),
-                         "address": str(session["address"]).strip(),
-                         "port": port if isinstance(port, int) and 1 <= port <= 65535 else DEFAULT_PORT,
-                         "code": str(session.get("code", ""))})
+            entry = {"name": str(session.get("name", "")).strip() or str(session["address"]).strip(),
+                     "address": str(session["address"]).strip(),
+                     "port": port if isinstance(port, int) and 1 <= port <= 65535 else DEFAULT_PORT}
+            entry["code"] = str(codes.get(_session_key(session)) or codes.get(_session_key(entry)) or session.get("code", ""))
+            kept.append(entry)
             print_ = session.get("fingerprint")
             if isinstance(print_, str) and re.fullmatch(r"[0-9a-f]{64}", print_):
                 kept[-1]["fingerprint"] = print_
@@ -344,7 +371,12 @@ def load_sessions(settings):
 
 
 def save_sessions(settings, sessions):
-    settings.setValue(SESSIONS, json.dumps(sessions))
+    """Keep the other MediaFlos, their pairing codes in the keyring when there is one."""
+    from . import keystore
+    sessions = [session for session in sessions if isinstance(session, dict)]
+    codes = {_session_key(session): session.get("code", "") for session in sessions if session.get("code")}
+    keystore.save_private(settings, SESSION_CODES_ACCOUNT, SESSION_CODES, json.dumps(codes) if codes else "")
+    settings.setValue(SESSIONS, json.dumps([{key: value for key, value in session.items() if key != "code"} for session in sessions]))
 
 
 # Plugins describe what other computers may see and do with transcoder.setRemote(); see docs/plugins.md.
