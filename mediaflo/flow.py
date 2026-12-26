@@ -263,6 +263,8 @@ def build(window):
             add_route(graph, plugin, identifier, route, True, by_id, isolated, settings, busy)
         for route in flow.get("outputs", []):
             add_route(graph, plugin, identifier, route, False, by_id, isolated, settings, busy)
+        # The folders it reads from and saves to, on its own card too, so they can be opened from there.
+        node["folders"] = plugin_folders(flow, watched)
         if plugin.receives and not accepts_files(settings, plugin):
             node["note"] = node["note"] or tr("Not taking files from other plugins")
     route_gaps(graph)
@@ -327,6 +329,25 @@ def add_route(graph, plugin, identifier, route, incoming, by_id, isolated, setti
     else:
         graph.edge(identifier, node["id"], {"beside": tr("beside the video"), "server": tr("sends")}.get(kind, tr("saves")), off=off,
                    manual=manual, moving=plugin.identifier in busy)
+
+
+def plugin_folders(flow, watched):
+    """A plugin's folders for its card: its watch folder, and each folder its flow takes files from or saves them to,
+    with what it is for, such as "Rips"."""
+    found, seen = [], set()
+    if watched.get("enabled") and watched.get("folder"):
+        found.append(folder_entry(watched["folder"], tr("Watch folder")))
+    for side in ("inputs", "outputs"):
+        for route in flow.get(side, []):
+            path = str(route["path"] or "") if route["kind"] == "folder" and route["on"] else ""
+            if path:
+                found.append(folder_entry(path, route["label"] if isinstance(route["label"], str) else ""))
+    unique = []
+    for entry in found:
+        if entry["path"] not in seen:
+            seen.add(entry["path"])
+            unique.append(entry)
+    return unique
 
 
 def watched_folder(path, settings):

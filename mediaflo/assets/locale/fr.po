@@ -7777,3 +7777,6 @@ msgstr "{v0} utilise l’API de module {v1}, que ce MediaFlo n’a pas encore. M
 
 msgid "This plugin"
 msgstr "Ce module"
+
+msgid "Watch folder"
+msgstr "Dossier surveillé"

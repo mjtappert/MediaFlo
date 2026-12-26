@@ -73,6 +73,17 @@ class FlowTests(unittest.TestCase):
         self.assertIn(("plugin:tme", "watch", "Encodes"), [(edge["from"], edge["to"], edge["label"]) for edge in graph.edges])
         self.assertNotIn("plugin:tme:encodes", [node["id"] for node in graph.nodes])
 
+    def test_a_plugins_card_lists_its_watch_folder_and_the_folders_its_flow_names_once_each(self):
+        self.settings.setValue("plugins/subtext/settings", {"outputFolder": "/media/subs"})
+        subtext = plugin("subtext", {"outputs": [
+            {"id": "folder", "kind": "folder", "label": "Subtitles", "path": {"setting": "outputFolder", "default": "~/Subs"}},
+            {"id": "again", "kind": "folder", "label": "Again", "path": "/media/subs"},
+            {"id": "off", "kind": "folder", "label": "Off", "path": "/media/off", "on": False},
+            {"id": "beside", "kind": "beside", "label": "Beside"}]})
+        folders = flow.plugin_folders(flow.plugin_flow(self.settings, subtext), {"enabled": True, "folder": "/media/inbox"})
+        self.assertEqual([(entry["path"], entry["note"]) for entry in folders],
+                         [("/media/inbox", "Watch folder"), ("/media/subs", "Subtitles")])
+
     def test_plugins_that_hand_files_on_sit_one_under_the_next_after_those_that_dont(self):
         self.settings.setValue("plugins/spindle/settings", {"sendTo": "tme"})
         subtext = plugin("subtext", {}, receives=True)
