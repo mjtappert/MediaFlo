@@ -3730,6 +3730,15 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.textEdited.emit(edited)
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
+    def test_header_remote_button_opens_remote_mediaflo_and_shows_when_this_one_is_shared(self):
+        button = scene_item(self.window, "remoteButton")
+        self.assertTrue(button.property("labelHidden"))
+        self.assertIn("Ctrl+Shift+R", button.property("tip"))
+        self.assertFalse(self.window.shell_state()["remote"]["shared"])
+        with patch.object(self.window, "show_remote_window") as show:
+            click_item(self.window, button)
+        show.assert_called_once()
+
     def test_settings_button_opens_one_tabbed_dialog(self):
         settings_button = scene_item(self.window, "settingsButton")
         self.assertEqual(settings_button.property("text"), "Settings")
@@ -3739,7 +3748,7 @@ class BatchWorkflowTests(unittest.TestCase):
                           "Artwork", "Automation", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
-        self.assertEqual(len(shortcuts), 10)
+        self.assertEqual(len(shortcuts), 11)
         toolbar = [scene_item(self.window, f"toolbar_{key}") for key in ("add", "search", "match_all", "remove")]
         self.assertEqual(len({button.height() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")

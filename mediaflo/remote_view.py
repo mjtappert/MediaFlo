@@ -3,19 +3,24 @@
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
-from PySide6.QtCore import Property, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
 from . import remote
 from .i18n import plural, tr
+from .icons import ICONS
+from .plugins import COLOR
 from .properties import size_text
 from .quick import QuickPanel, RowModel, dialog_parent, keep_open
+from .window_sizes import WindowSizes
 
 POLL = 3000
 
 
-class RemoteWindow(QDialog):
+class RemoteWindow(WindowSizes, QDialog):
     changed = Signal()
+    # Buttons and menus shown for a plugin's actions besides its main ones; the rest go in a More menu.
+    ACTION_BUTTONS = 3
 
     def __init__(self, window):
         super().__init__(dialog_parent(window))
@@ -23,8 +28,17 @@ class RemoteWindow(QDialog):
         self.window = window
         self.settings = window.settings
         self.setWindowTitle(tr("Remote MediaFlo"))
-        self.resize(1000, 680)
-        self.setMinimumSize(640, 480)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        available = self.screen().availableGeometry()
+        self.standard_size = QSize(min(1080, int(available.width() * 0.8)), min(760, int(available.height() * 0.85)))
+        self.setMinimumSize(min(640, self.standard_size.width()), min(480, self.standard_size.height()))
+        rect = QRect(0, 0, self.standard_size.width(), self.standard_size.height())
+        rect.moveCenter(available.center())
+        self.setGeometry(rect)
+        self.view = None
+        self.window_state = {"windowSize": "standard", "windowSizes": self.window_size_choices(), "fullScreen": False,
+                             "maximized": False}
         self.sessions = remote.load_sessions(self.settings)
         self.current = 0 if self.sessions else -1
         self.client = None
@@ -43,9 +57,12 @@ class RemoteWindow(QDialog):
         self.picker = None
         self._state = {}
         self.words = {key: tr(text) for key, text in {
-            "title": "Remote MediaFlo",
-            "intro": "See and control MediaFlo on another of your computers. Turn on Settings → Remote access there, then add it here with its pairing code.",
-            "computer": "Computer", "add": "Add computer", "edit": "Edit", "delete": "Remove", "refresh": "Refresh",
+            "title": "Remote MediaFlo", "windowSize": "Window size",
+            "addTitle": "Add a computer", "editTitle": "Change this computer",
+            "addHint": "On the other computer, turn on Settings → Remote access and copy its pairing code. Both computers need Tailscale running.",
+            "add": "Add computer", "edit": "Edit…", "delete": "Remove…", "refresh": "Refresh", "computerMenu": "This computer",
+            "refreshTip": "Ask it again what it is doing now.",
+            "connecting": "Connecting…", "notConnected": "Not connected", "tryAgain": "Try again",
             "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale name or address",
             "addressPlaceholder": "windows-vm or 100.101.102.103", "port": "Port", "code": "Pairing code",
             "codePlaceholder": "From Settings → Remote access on that computer", "save": "Save and connect", "cancel": "Cancel",
@@ -55,9 +72,10 @@ class RemoteWindow(QDialog):
             "retryTip": "Look now, trying the files earlier looks set aside as if they were new.",
             "clearTip": "Remove the finished looks from the list there. Files and Undo are not changed.",
             "tryNowTip": "Skip the waiting period for this file once. Only if it has finished copying or downloading.",
-            "noLooks": "No looks yet. Each look that finds new files is listed here.",
-            "noFiles": "The file list there is empty.",
-            "noPlugins": "No plugin is working on anything there now.",
+            "noLooksTitle": "No looks yet", "noLooks": "Each look that finds new files is listed here.",
+            "noFilesTitle": "The file list there is empty",
+            "noFiles": "Files added to MediaFlo on that computer are listed here, to match and apply from this one.",
+            "noPanelsTitle": "No plugins to control",
             "selectAll": "Select all", "match": "Match", "apply": "Apply", "remove": "Remove from list",
             "matchTip": "Match the selected files there with the top result, as Match all does.",
             "applyTip": "Apply the selected files there. Files that would replace one already at the destination are left to do there.",
@@ -68,9 +86,11 @@ class RemoteWindow(QDialog):
             "notOpen": "Not running there", "noRemote": "Cannot be controlled from here",
             "noRemoteDetails": "This version of the plugin does not offer remote control. Update it on that computer.",
             "pluginSettings": "Settings", "pluginFiles": "Queue", "noPluginFiles": "Nothing is queued.",
+            "noPluginFilesHint": "Add files with the buttons above, or on that computer.",
             "noPanels": "No plugins are on there, or controlling them from other computers is turned off in its Settings → Remote access.",
+            "moreActions": "More", "moreActionsTip": "More of what this plugin can do there",
             "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
-            "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here.",
+            "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
             "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…",
         }.items()}
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
@@ -84,7 +104,7 @@ class RemoteWindow(QDialog):
         self.refresh()
         self.view = QuickPanel("RemoteSession", "remote", {
             "remote": self, "lookRows": self.look_rows, "itemRows": self.item_rows, "pluginRows": self.plugin_rows,
-            "panelRows": self.panel_rows, "pickerRows": self.picker_rows, "words": self.words,
+            "panelRows": self.panel_rows, "pickerRows": self.picker_rows, "words": self.words, "dialog": self,
         }, self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -94,6 +114,20 @@ class RemoteWindow(QDialog):
     @Property("QVariantMap", notify=changed)
     def state(self):
         return self._state
+
+    def set_state(self, **values):
+        """The window size, kept for WindowSizeButton (window_sizes.WindowSizes)."""
+        self.window_state.update(values)
+        self.refresh()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.WindowStateChange:
+            self._queue_window_state()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._queue_window_state()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -160,25 +194,27 @@ class RemoteWindow(QDialog):
         connected = self.remote is not None
         if connected:
             title = tr("{v0} · MediaFlo {v1}").format(v0=shown.get("name", ""), v1=shown.get("version", ""))
-        elif self.problem:
-            title = tr("Not connected")
         elif session is not None and not self.editing:
-            title = tr("Connecting to {v0}…").format(v0=session["name"])
+            title = session["name"]
         else:
             title = ""
+        where = f"{session['address']}:{session['port']}" if session is not None else ""
         form = (self.draft or session if session is not None and not self.adding
                 else self.draft or {"name": "", "address": "", "port": remote.DEFAULT_PORT, "code": ""})
         items = shown.get("items", [])
         state = {
             "sessions": [entry["name"] for entry in self.sessions], "current": self.current, "editing": self.editing,
             "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
-            "note": self.note, "noteLevel": self.note_level, "message": shown.get("message", ""),
+            "note": self.note, "noteLevel": self.note_level, "message": shown.get("message", ""), "where": where,
+            "connectionLevel": "ready" if connected else "red" if self.problem else "orange",
+            "connecting": session is not None and not connected and not self.problem and not self.editing,
             "automation": {"level": automation.get("level", "muted"), "headline": automation.get("headline", ""),
                            "details": automation.get("details", ""), "canRun": bool(automation.get("canRun")),
-                           "canPause": bool(automation.get("canPause")),
+                           "canPause": bool(automation.get("canPause")), "paused": bool(automation.get("paused")),
                            "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
             "canClear": any(not look.get("running") for look in shown.get("looks", [])),
-            "fileCount": plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)),
+            "fileCount": plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)), "itemCount": len(items),
+            "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
         }
@@ -192,7 +228,7 @@ class RemoteWindow(QDialog):
         panels = shown.get("panels", [])
         panel = self.panel()
         activity = {row["key"]: row for row in shown.get("plugins", [])}
-        state["panels"] = [{"id": entry["id"], "name": entry["name"], "busy": any(key in activity for key in entry.get("activity", [])),
+        state["panels"] = [{"id": entry["id"], "name": entry["name"], **self.panel_glyph(entry), "busy": any(key in activity for key in entry.get("activity", [])),
                             "summary": entry.get("summary", "") or next((activity[key]["detail"] for key in entry.get("activity", []) if key in activity), "")}
                            for entry in panels]
         state["panel"] = self.panel_state(panel)
@@ -217,6 +253,7 @@ class RemoteWindow(QDialog):
                         if self.picker["action"]["pick"] != "folder"]
         if picker_rows != self.picker_rows.rows:
             self.picker_rows.set_rows(picker_rows)
+        state.update(self.window_state)
         if state != self._state:
             self._state = state
             self.changed.emit()
@@ -416,15 +453,67 @@ class RemoteWindow(QDialog):
         panels = (self.remote or {}).get("panels", [])
         return next((entry for entry in panels if entry["id"] == self.panel_id), panels[0] if panels else None)
 
+    def action_bar(self, actions):
+        """A plugin's actions as the remote window shows them: its main actions as buttons, actions whose labels start
+        with the same word (Rip selected titles, Rip all titles) as one menu named for that word, and past
+        ACTION_BUTTONS other buttons and menus, the rest in a More menu. Each entry is {menu, label, actions, enabled}."""
+        def lead(action):
+            words = action["label"].split()
+            return words[0].casefold() if len(words) > 1 and not action["primary"] else ""
+        leads = {}
+        for action in actions:
+            if lead(action):
+                leads[lead(action)] = leads.get(lead(action), 0) + 1
+        entries, menus = [], {}
+        for action in actions:
+            word = lead(action)
+            if leads.get(word, 0) > 1:
+                if word in menus:
+                    menus[word]["actions"].append(action)
+                    continue
+                menus[word] = {"menu": True, "label": action["label"].split()[0], "actions": [action]}
+                entries.append(menus[word])
+            else:
+                entries.append({"menu": False, "label": action["label"], "actions": [action]})
+        shown, rest, others = [], [], 0
+        for entry in entries:
+            if not entry["menu"] and entry["actions"][0]["primary"]:
+                shown.append(entry)
+            elif others < self.ACTION_BUTTONS:
+                shown.append(entry)
+                others += 1
+            else:
+                rest.extend(entry["actions"])
+        if rest:
+            shown.append({"menu": True, "label": self.words["moreActions"], "actions": rest, "more": True})
+        for entry in shown:
+            entry["enabled"] = any(action["enabled"] and not action["needsItems"] for action in entry["actions"])
+            entry.setdefault("more", False)
+        return shown
+
+    @staticmethod
+    def panel_glyph(panel):
+        """A plugin's icon and brand color from the other computer, left out unless they are ones MediaFlo can draw."""
+        icon, color = panel.get("icon"), panel.get("color")
+        return {"icon": icon if isinstance(icon, str) and icon in ICONS else "",
+                "color": color if isinstance(color, str) and COLOR.fullmatch(color) else ""}
+
     def panel_state(self, panel):
         if panel is None:
-            return {"id": "", "name": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
-                    "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False}
+            return {"id": "", "name": "", "icon": "", "color": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
+                    "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": ""}
         items = panel.get("items", [])
-        return {"id": panel["id"], "name": panel["name"], "open": bool(panel.get("open")), "remote": bool(panel.get("remote")),
+        actions = [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])]
+        bar = self.action_bar(actions)
+        # Why a button cannot be used now; a menu's items say so in their tooltips.
+        notes = [f"{entry['label']} — {entry['actions'][0]['note']}" for entry in bar
+                 if not entry["menu"] and not entry["enabled"] and entry["actions"][0]["note"]]
+        return {"id": panel["id"], "name": panel["name"], **self.panel_glyph(panel), "open": bool(panel.get("open")), "remote": bool(panel.get("remote")),
                 "summary": panel.get("summary", ""), "settings": panel.get("settings", []),
-                "actions": [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])],
+                "actions": actions, "actionBar": bar, "actionNotes": notes,
                 "itemCount": len(items), "chosenCount": len(self.panel_chosen),
+                "countText": (tr("{v0} selected").format(v0=len(self.panel_chosen))
+                              if self.panel_chosen else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items))),
                 "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
                 "itemActions": any(action["items"] for action in panel.get("actions", []))}
 
@@ -432,12 +521,13 @@ class RemoteWindow(QDialog):
         picker = self.picker
         if picker is None:
             return {"open": False, "title": "", "folder": False, "path": "", "parent": "", "problem": "", "loading": False,
-                    "more": False, "chosenCount": 0, "places": []}
+                    "more": False, "chosenCount": 0, "chosenText": "", "places": []}
         listing = picker.get("listing") or {}
         return {"open": True, "title": self.words["pickFolder"] if picker["action"]["pick"] == "folder" else self.words["pickFiles"],
                 "action": picker["action"]["label"], "folder": picker["action"]["pick"] == "folder",
                 "path": listing.get("path", picker["path"]), "parent": listing.get("parent", ""), "problem": picker["problem"],
                 "loading": picker["loading"], "more": bool(listing.get("more")), "chosenCount": len(picker["chosen"]),
+                "chosenText": tr("{v0} selected").format(v0=len(picker["chosen"])),
                 "places": (self.remote or {}).get("places", [])}
 
     def send_plugin(self, action, values):

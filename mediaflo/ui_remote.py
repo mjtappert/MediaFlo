@@ -38,6 +38,7 @@ class RemoteControl:
         background shares, never one opened by tests. A problem sharing is shown in Settings, never stops MediaFlo."""
         try:
             self._update_remote_server()
+            self.refresh_remote_button()
         except Exception as error:  # noqa: BLE001  Sharing is optional; MediaFlo must still open.
             logging.getLogger(__name__).exception("Could not share this MediaFlo")
             if self.remote_server is not None:
@@ -75,6 +76,20 @@ class RemoteControl:
         if server is not None and server.listening:
             return tr("Shared at {v0} ({v1}), port {v2}.").format(v0=remote.computer_name(), v1=server.address(), v2=server.port())
         return self.remote_problem
+
+    def remote_button_state(self):
+        """The header's Remote MediaFlo button: its tooltip, and whether this MediaFlo is shared now."""
+        server = getattr(self, "remote_server", None)
+        shared = server is not None and server.listening
+        tip = self.shell_words["remoteTip"] + " (Ctrl+Shift+R)"
+        if shared:
+            tip += "\n" + self.remote_status()
+        return {"shared": shared, "tip": tip}
+
+    def refresh_remote_button(self):
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.bridge.schedule()
 
     def stop_remote(self):
         self.remote_retry.stop()
@@ -152,7 +167,7 @@ class RemoteControl:
             folder = plugin.entry.parent
             dialog = self.plugin_dialogs.get(folder)
             panel = dialog.remote_panel if dialog is not None else None
-            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "open": dialog is not None,
+            panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "color": plugin.color, "open": dialog is not None,
                            "remote": panel is not None, "activity": [str(folder), plugin.identifier],
                            **(panel or {"summary": "", "items": [], "settings": [], "actions": []})})
         return panels

@@ -49,7 +49,7 @@ Icons only (light: [full size](docs/screenshots/button-labels-icons-light.png) �
 
 Plugin windows follow the same setting, and **Settings → Plugins → Show plugin buttons as icons only** decides on its own how the plugin buttons in the main window's header look. It is on by default with Adaptive, always on with Icons only, and can be turned on with Icons and labels.
 
-[Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, and automation. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
+[Browse more screenshots](docs/screenshots.md) for subtitles, track comparison, episode order, settings, automation, and Remote MediaFlo. MediaFlo can follow your desktop theme or use a fixed light or dark theme.
 
 ## Plugins
 
@@ -205,9 +205,23 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 ## Remote MediaFlo
 
-Run MediaFlo on a home server or virtual machine and control it from your desktop over [Tailscale](https://tailscale.com/). On the computer to control, turn on **Settings → Automation & history → Remote access** and copy its pairing code. On yours, choose **More ▾ → Remote MediaFlo…**, add the computer by its Tailscale name (such as `windows-vm`) or `100.x` address, keep port 47823, and paste the code. On Windows, also choose **Allow through Windows Firewall** on that page; nothing needs to be opened on your router, since Tailscale carries the connection.
+Run MediaFlo on a home server or virtual machine and control it from your desktop over [Tailscale](https://tailscale.com/), from anywhere your tailnet reaches. Nothing is opened to the internet, and nothing needs forwarding on your router: Tailscale carries the connection, and MediaFlo only listens on the computer's Tailscale address and only answers to its pairing code.
 
-From there you can follow its automation, run or pause it, match, apply, and remove files in its list, and use its plugins: add files from its folders, change their main settings, and start their work. See [Remote MediaFlo](docs/user-guide.md#remote-mediaflo) in the user guide.
+1. Install Tailscale on both computers and sign them in to the same tailnet. Both need MediaFlo 1.17.0 or later.
+2. On the computer to control, open **Settings → Remote access**, turn on **Let my other computers connect over Tailscale**, and **Copy** the pairing code. On Windows, also choose **Allow through Windows Firewall**, which lets in only computers on your tailnet, on MediaFlo's port (47823 unless you change it).
+3. On your computer, open **Remote MediaFlo** with the button beside **Undo** at the top of the window, or **Ctrl+Shift+R**. Choose **Add computer** and enter its Tailscale name (such as `media-server`) or `100.x` address, the port, and the code.
+
+[![Settings → Remote access with sharing over Tailscale turned on, the port, the pairing code with Copy and New code, Let them control plugins too, and Open Remote MediaFlo](docs/screenshots/remote-settings-light.png)](docs/screenshots/remote-settings-light.png)
+
+The Remote MediaFlo window then shows the other computer in three tabs: **Automation**, to follow its looks and run or pause it; **File list**, to match, apply, and remove files in its list; and **Plugins**, to follow, pause, and stop their work and, for plugins that support it, add files from that computer's folders, change their main settings, and start their work. Related plugin actions share a menu, such as **Rip ▾**, and the rest wait in **More ▾**. The button at the top right switches the window between standard, large, small, and full-screen sizes. While others can connect to this MediaFlo, a green dot marks the Remote MediaFlo button.
+
+[![Remote MediaFlo connected to a media server, showing its automation: the next look, Run now, Pause automation, Look again, and Clear, and the files it set aside](docs/screenshots/remote-window-light.png)](docs/screenshots/remote-window-light.png)
+
+[![Remote MediaFlo's Plugins tab with a plugin ripping a disc: its progress with Pause and Stop, Start, the Rip menu open with Rip selected titles, Rip main feature, and Rip all titles, Read disc, Look for drives, and More, its settings, and its titles](docs/screenshots/remote-plugins-light.png)](docs/screenshots/remote-plugins-light.png)
+
+Settings (light: [full size](docs/screenshots/remote-settings-light.png) · dark: [full size](docs/screenshots/remote-settings-dark.png)) · Automation (light: [full size](docs/screenshots/remote-window-light.png) · dark: [full size](docs/screenshots/remote-window-dark.png)) · File list (light: [full size](docs/screenshots/remote-files-light.png) · dark: [full size](docs/screenshots/remote-files-dark.png)) · Plugins (light: [full size](docs/screenshots/remote-plugins-light.png) · dark: [full size](docs/screenshots/remote-plugins-dark.png))
+
+See [Remote MediaFlo](docs/user-guide.md#remote-mediaflo) in the user guide.
 
 ## Learn more
 

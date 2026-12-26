@@ -52,7 +52,7 @@ ApplicationWindow {
                 readonly property real labelledWidth: buttonsWidth("labelledWidth")
                 readonly property real iconWidth: buttonsWidth("iconWidth")
                 function buttonsWidth(kind) {
-                    var total = undoButton[kind] + settingsButton[kind] + spacing
+                    var total = remoteButton[kind] + undoButton[kind] + settingsButton[kind] + 2 * spacing
                     for (var i = 0; i < pluginButtons.count; ++i) {
                         var button = pluginButtons.itemAt(i)
                         if (button)
@@ -145,6 +145,26 @@ ApplicationWindow {
                             else
                                 shell.openPluginButton(modelData.key, point.x, point.y)
                         }
+                    }
+                }
+                // Remote MediaFlo: just its icon, with a dot while this MediaFlo is shared with other computers.
+                DialogButton {
+                    id: remoteButton
+                    objectName: "remoteButton"
+                    alwaysIcon: true
+                    text: (s.words || {}).remote || ""
+                    iconName: "remote"
+                    tip: (s.remote || {}).tip || ""
+                    Accessible.description: tip
+                    onClicked: shell.remote()
+                    Rectangle {
+                        objectName: "remoteSharedDot"
+                        anchors { top: parent.top; right: parent.right; margins: 4 }
+                        width: 6
+                        height: width
+                        radius: width / 2
+                        color: theme.ready
+                        visible: !!(s.remote || {}).shared
                     }
                 }
                 DialogButton {

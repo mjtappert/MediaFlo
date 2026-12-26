@@ -337,6 +337,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             "pluginSuggest": self.settings.value("plugins/suggest", True, type=bool),
             "pluginIndicator": self.settings.value("plugins/activity_indicator", "ring", type=str),
             "words": self.shell_words,
+            "remote": self.remote_button_state(),
             "toolbar": toolbar,
             "filters": filters,
             "filterButton": {"checked": self.queue_filter_button.isChecked(), "tip": self.queue_filter_button.toolTip(),
@@ -368,7 +369,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         """The toolbar, the filter chips with the name filter and the sort menu, and the file list; QueuePane.qml
         draws them."""
         self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo"),
-                            "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review")}
+                            "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review"),
+                            "remote": tr("Remote MediaFlo"),
+                            "remoteTip": tr("See and control MediaFlo on another of your computers over Tailscale.")}
         add_menu = Menu(self)
         add_files = add_menu.addAction(tr("Add files"), self.add_files)
         add_files.setShortcut(QKeySequence("Ctrl+O"))
@@ -416,6 +419,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
         automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
         remote_action = more_menu.addAction(tr("Remote MediaFlo…"), self.show_remote_window)
+        remote_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
         remote_action.setToolTip(tr("See and control MediaFlo on another of your computers over Tailscale."))
         more_menu.addSeparator()
         self.clear_queue_action = more_menu.addAction(tr("Clear queue"), self.clear_queue)
@@ -425,7 +429,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
                              (self.reread_details_action, "info"), (self.health_action, "check"),
-                             (self.automation_action, "play"), (automation_activity, "history"), (remote_action, "server"),
+                             (self.automation_action, "play"), (automation_activity, "history"), (remote_action, "remote"),
                              (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
@@ -896,7 +900,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
     def build_shortcuts(self):
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
-                          ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette)):
+                          ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette),
+                          ("Ctrl+Shift+R", self.show_remote_window)):
             shortcut = QShortcut(QKeySequence(key), self.quick_window)
             shortcut.activated.connect(slot)
         QShortcut(QKeySequence.StandardKey.Find, self.quick_window, self.open_queue_filter)
@@ -917,7 +922,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
-            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Remote MediaFlo…"), "", self.show_remote_window),
+            (tr("Automation activity…"), "", self.show_automation_activity), (tr("Remote MediaFlo…"), "Ctrl+Shift+R", self.show_remote_window),
             (tr("Settings"), "Ctrl+,", self.configure),
             *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
         ]

@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.17.3
+
+- Remote MediaFlo has its own button beside Undo at the top of the main window, and **Ctrl+Shift+R** opens it. A green dot on the button shows that other computers can connect to this MediaFlo.
+- The Remote MediaFlo window was redesigned to match the rest of MediaFlo. Its buttons no longer get cut off in the standard size, empty and connecting states have proper cards, and a button at the top right switches between standard, large, small, and full-screen sizes, as in other MediaFlo windows.
+- Refresh and a menu for editing or removing the computer replace the row of buttons over the other computer's name.
+- On the Plugins tab, related plugin actions share a menu, such as **Rip ▾** for ripping selected titles, the main feature, or all titles, and actions beyond the first few wait in **More ▾**. Actions that can't be used yet say why beneath the buttons.
+- Each plugin on the Plugins tab shows its icon in its own color, as on its button in the main window.
+- Text on the Plugins tab wraps instead of being cut off: plugin names and status, the activity, settings, and queue. In a narrow window, the plugin list becomes a row across the top.
+- Under Settings → Remote access, the pairing code has its own labeled line.
+
 ## 1.17.2
 
 - Fixed MediaFlo 1.17.0 and 1.17.1 not opening once **Let my other computers connect over Tailscale** was turned on. A problem sharing this MediaFlo is now shown under Settings → Remote access instead of stopping MediaFlo from opening.
