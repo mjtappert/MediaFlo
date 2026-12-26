@@ -591,6 +591,67 @@ class FileDetailTests(WindowCase):
         self.assertEqual(matched.call_args.args[0], [(self.window.items[0], found[0], "outcome")])
         self.assertEqual([message for message in messages if "RemoteSession.qml" in message], [])
 
+    def test_batch_rename_previews_then_renames_on_disk(self):
+        for item in self.window.items:
+            self.window.item_baselines[id(item)] = self.window.item_state(item)
+        items = [str(self.videos[1]), str(self.videos[0])]
+        preview = self.window.remote_action({"action": "batch_rename_preview", "items": items, "pattern": "Show - S01E<Inc Nr:01>"})["preview"]
+        self.assertTrue(preview["ready"], preview)
+        self.assertEqual([(row["original"], row["target"]) for row in preview["rows"]],
+                         [("Beta.mkv", "Show - S01E01.mkv"), ("Alpha.mkv", "Show - S01E02.mkv")])
+        bad = self.window.remote_action({"action": "batch_rename_preview", "items": items, "pattern": "Show <Nope>"})["preview"]
+        self.assertFalse(bad["ready"])
+        self.assertIn("token", bad["problem"])
+        (self.folder / "Taken.mkv").write_bytes(b"x")
+        clash = self.window.remote_action({"action": "batch_rename_preview", "items": items[:1], "pattern": "Taken"})["preview"]
+        self.assertIn("already exists", clash["problem"])
+
+        with patch.object(QMessageBox, "information") as info, patch.object(QMessageBox, "warning") as warning:
+            answer = self.window.remote_action({"action": "batch_rename", "items": items, "pattern": "Show - S01E<Inc Nr:01>", "step": 1})
+            self.assertTrue(answer["ok"], answer)
+            self.assertTrue(wait_until(lambda: (self.folder / "Show - S01E02.mkv").exists() and self.window.remote_state()["renamed"]
+                                       and not self.window.jobs.active))
+        info.assert_not_called()
+        warning.assert_not_called()
+        self.assertTrue((self.folder / "Show - S01E01.mkv").exists())
+        self.assertFalse(self.videos[0].exists())
+        renamed = self.window.remote_state()["renamed"]
+        self.assertTrue(renamed["ok"], renamed)
+        self.assertEqual(renamed["summary"], "Renamed 2 of 2 files.")
+        # Recorded for Undo here, as Batch rename is.
+        self.assertIn("Renamed 2 files", [batch.get("description") for batch in self.window.history.batches()])
+
+    def test_remote_window_batch_renames_in_the_order_chosen(self):
+        for item in self.window.items:
+            self.window.item_baselines[id(item)] = self.window.item_state(item)
+        viewer, messages = self.viewer()
+        viewer.chooseAll(True)
+        viewer.batchRename()
+        self.assertTrue(wait_until(lambda: viewer.state["rename"]["problem"] != "" or viewer.state["rename"]["ready"]), viewer.state["rename"])
+        viewer.setRenamePattern("Show - E<Inc Nr:01>")
+        self.assertTrue(wait_until(lambda: viewer.state["rename"]["ready"]), viewer.state["rename"])
+        self.assertEqual([(row["original"], row["target"]) for row in viewer.state["rename"]["rows"]],
+                         [("Alpha.mkv", "Show - E01.mkv"), ("Beta.mkv", "Show - E02.mkv")])
+        viewer.sortRename("original_desc")
+        self.assertTrue(wait_until(lambda: viewer.state["rename"]["rows"][0]["target"] == "Show - E01.mkv"
+                                   and viewer.state["rename"]["rows"][0]["original"] == "Beta.mkv"), viewer.state["rename"])
+        viewer.selectRename(1)
+        viewer.moveRename(-1)
+        self.assertTrue(wait_until(lambda: viewer.state["rename"]["rows"][0]["original"] == "Alpha.mkv"
+                                   and viewer.state["rename"]["rows"][0]["target"] == "Show - E01.mkv"), viewer.state["rename"])
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            viewer.renameFiles()
+        self.assertFalse(viewer.state["rename"]["open"])
+        self.assertTrue(wait_until(lambda: (self.folder / "Show - E02.mkv").exists() and not self.window.jobs.active))
+        self.assertTrue((self.folder / "Show - E01.mkv").exists())
+        self.assertEqual([message for message in messages if "RemoteSession.qml" in message], [])
+
+    def test_batch_rename_refuses_what_it_cannot_do(self):
+        self.assertFalse(self.window.remote_action({"action": "batch_rename", "items": [], "pattern": "x"})["ok"])
+        self.assertFalse(self.window.remote_action({"action": "batch_rename", "items": [str(self.videos[0])], "pattern": "x", "step": 0})["ok"])
+        self.assertFalse(self.window.remote_action({"action": "batch_rename", "items": [str(self.videos[0])], "pattern": "a/b"})["ok"])
+        self.assertTrue(self.videos[0].exists())
+
     def test_a_file_being_written_is_not_changed(self):
         with patch.object(type(self.window.jobs), "locked", return_value=True):
             answer = self.window.remote_action({"action": "file_rename", "item": str(self.videos[0]), "filename": "x.mkv"})

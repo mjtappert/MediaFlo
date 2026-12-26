@@ -14,6 +14,7 @@ from .i18n import plural, tr
 from .icons import ICONS
 from .plugins import COLOR
 from .properties import size_text
+from .dialogs import natural_filename_key
 from .quick import QuickPanel, RowModel, dialog_parent, keep_open
 from .window_sizes import WindowSizes
 
@@ -64,6 +65,7 @@ class RemoteWindow(WindowSizes, QDialog):
         # The file open on the File list page, with what the other computer said about it, and the matches being reviewed.
         self.file = None
         self.review = None
+        self.renaming = None
         self._state = {}
         self.words = {key: tr(text) for key, text in {
             "title": "MediaFlo Remote", "windowSize": "Window size",
@@ -117,6 +119,14 @@ class RemoteWindow(WindowSizes, QDialog):
             "reviewTitle": "Review matches", "reviewHint": "Choose the match for each file. Nothing is written until you apply.",
             "skip": "Leave as it is", "useThese": "Use these", "searching": "Searching…",
             "needsNewer": "File details need MediaFlo 1.18.0 or later on that computer.",
+            "batchRename": "Batch rename…", "batchRenameTip": "Rename the selected files there from one pattern with a counter",
+            "renameTitle": "Rename selected files", "pattern": "Pattern",
+            "renameSummary": "Files are numbered in the order shown. Leave out the extension; each file keeps its own. Tags are not changed.",
+            "start": "Start", "digits": "Digits", "step": "Step", "insertCounter": "Insert counter",
+            "insertOriginal": "Insert original name",
+            "shareNumbers": "Give a title's subtitles in each language, and its thumbnail, one number",
+            "sortFiles": "Sort files", "moveUp": "Move up", "moveDown": "Move down", "original": "Original", "new": "New name",
+            "renameFiles": "Rename files",
             "browseTip": "Choose the folder from the ones the plugin can see there",
         }.items()}
         self.words["logo"] = LOGO.as_uri()
@@ -178,7 +188,7 @@ class RemoteWindow(WindowSizes, QDialog):
         self.chosen.clear()
         self.expanded.clear()
         self.panel_id, self.picker = "", None
-        self.file, self.review = None, None
+        self.file, self.review, self.renaming = None, None, None
         self.panel_chosen.clear()
         session = self.session()
         if session is not None and not self.editing:
@@ -278,6 +288,7 @@ class RemoteWindow(WindowSizes, QDialog):
         state["picker"] = self.picker_state()
         state["file"] = self.file_state()
         state["review"] = self.review_state()
+        state["rename"] = self.rename_state()
         shown_activity = [activity[key] for key in panel.get("activity", []) if key in activity] if panel else [] if panels else shown.get("plugins", [])
         plugin_rows = [{"key": row["key"], "title": row["title"], "detail": row["detail"], "busy": bool(row["busy"]),
                         "value": float(row["value"] or 0), "paused": bool(row["paused"]), "canPause": bool(row.get("canPause")),
@@ -742,6 +753,17 @@ class RemoteWindow(WindowSizes, QDialog):
                     QTimer.singleShot(1000, self, self.follow_open)
             elif self.file.get("details") is None:
                 self.file["problem"] = message or self.words["needsNewer"]
+        elif action == "batch_rename_preview" and self.renaming is not None:
+            preview = answer.get("preview")
+            if isinstance(preview, dict) and answer.get("serial") is None:
+                renaming = self.renaming
+                renaming["preview"] = preview
+                # It starts from the show's name the files give, as Batch rename does here.
+                suggestion = preview.get("suggestion") or {}
+                if not renaming["suggested"] and not renaming["pattern"] and suggestion.get("pattern"):
+                    renaming.update(suggested=True, pattern=suggestion["pattern"], start=int(suggestion.get("start") or 1))
+                    self.preview_rename()
+                renaming["suggested"] = True
         elif action == "files_review" and self.review is not None:
             review = answer.get("review")
             if isinstance(review, dict):
@@ -874,4 +896,145 @@ class RemoteWindow(WindowSizes, QDialog):
     @Slot()
     def closeReview(self):
         self.review = None
+        self.refresh()
+
+    # Batch rename, as More ▾ → Batch rename… does on the other computer.
+
+    SORTS = (("Original name: A–Z", "original_asc"), ("Original name: Z–A", "original_desc"), ("New name: A–Z", "new_asc"),
+             ("New name: Z–A", "new_desc"), ("Original queue order", "queue"))
+
+    def rename_state(self):
+        renaming = self.renaming
+        if renaming is None:
+            return {"open": False, "rows": [], "pattern": "", "ready": False, "problem": "", "sorts": [], "current": -1,
+                    "start": 1, "digits": 2, "step": 1, "share": True, "subtitles": False}
+        preview = renaming.get("preview") or {}
+        by_id = {row["id"]: row for row in preview.get("rows", [])}
+        names = {item["id"]: item["name"] for item in (self.remote or {}).get("items", [])}
+        rows = []
+        for number, identifier in enumerate(renaming["items"], 1):
+            row = by_id.get(identifier, {})
+            subtitles = ", ".join(f"{entry['from']} → {entry['to']}" for entry in row.get("subtitles", []))
+            rows.append({"id": identifier, "number": str(number), "original": row.get("original") or names.get(identifier, identifier),
+                         "target": row.get("target", ""), "subtitles": subtitles})
+        return {"open": True, "rows": rows, "pattern": renaming["pattern"], "ready": bool(preview.get("ready")),
+                "problem": preview.get("problem", ""), "current": renaming["current"], "start": renaming["start"],
+                "digits": renaming["digits"], "step": renaming["step"], "share": renaming["share"],
+                "subtitles": bool(preview.get("subtitles")),
+                "sorts": [{"label": tr(label), "value": value} for label, value in self.SORTS]}
+
+    def preview_rename(self):
+        renaming = self.renaming
+        if renaming is not None and self.client is not None:
+            self.client.ask("batch_rename_preview", items=renaming["items"], pattern=renaming["pattern"], step=renaming["step"],
+                            share=renaming["share"])
+
+    @Slot()
+    def batchRename(self):
+        chosen = self.chosen_items()
+        if not chosen:
+            return
+        self.renaming = {"items": chosen, "queue": list(chosen), "pattern": "", "start": 1, "digits": 2, "step": 1, "share": True,
+                         "preview": None, "current": -1, "suggested": False}
+        self.preview_rename()
+        self.refresh()
+
+    @Slot(str)
+    def setRenamePattern(self, text):
+        if self.renaming is not None and text != self.renaming["pattern"]:
+            self.renaming["pattern"] = text
+            self.preview_rename()
+            self.refresh()
+
+    @Slot(str, int)
+    def setRenameNumber(self, name, value):
+        if self.renaming is not None and name in ("start", "digits", "step") and value >= (1 if name == "step" else 0):
+            self.renaming[name] = value
+            if name == "step":
+                self.preview_rename()
+            self.refresh()
+
+    @Slot(bool)
+    def setRenameShare(self, on):
+        if self.renaming is not None:
+            self.renaming["share"] = on
+            self.preview_rename()
+            self.refresh()
+
+    def insert_rename(self, text, start, end):
+        renaming = self.renaming
+        if renaming is None:
+            return
+        pattern = renaming["pattern"]
+        if start < 0:
+            start = end = len(pattern)
+        start, end = sorted((min(start, len(pattern)), min(max(end, 0), len(pattern))))
+        self.setRenamePattern(pattern[:start] + text + pattern[end:])
+
+    @Slot(int, int)
+    def insertRenameCounter(self, start, end):
+        if self.renaming is not None:
+            self.insert_rename(f"<Inc Nr:{str(self.renaming['start']).zfill(self.renaming['digits'])}>", start, end)
+
+    @Slot(int, int)
+    def insertRenameOriginal(self, start, end):
+        self.insert_rename("<Original>", start, end)
+
+    @Slot(int)
+    def selectRename(self, row):
+        if self.renaming is not None:
+            self.renaming["current"] = row if 0 <= row < len(self.renaming["items"]) else -1
+            self.refresh()
+
+    @Slot(int)
+    def moveRename(self, direction):
+        renaming = self.renaming
+        if renaming is None:
+            return
+        row, items = renaming["current"], renaming["items"]
+        if row < 0 or not 0 <= row + direction < len(items):
+            return
+        items.insert(row + direction, items.pop(row))
+        renaming["current"] = row + direction
+        self.preview_rename()
+        self.refresh()
+
+    @Slot(str)
+    def sortRename(self, choice):
+        renaming = self.renaming
+        if renaming is None:
+            return
+        if choice == "queue":
+            renaming["items"] = list(renaming["queue"])
+        else:
+            rows = {row["id"]: row for row in self.rename_state()["rows"]}
+            column = "original" if choice.startswith("original") else "target"
+            if column == "target" and not self.rename_state()["ready"]:
+                self.note, self.note_level = tr("Enter a valid pattern before sorting by new name."), "orange"
+                self.refresh()
+                return
+            renaming["items"].sort(key=lambda identifier: natural_filename_key(rows[identifier][column]), reverse=choice.endswith("desc"))
+        self.preview_rename()
+        self.refresh()
+
+    @Slot()
+    def renameFiles(self):
+        renaming, name = self.renaming, (self.remote or {}).get("name", "")
+        if renaming is None or not self.rename_state()["ready"]:
+            return
+        count = len(renaming["items"])
+        if QMessageBox.question(
+                self, tr("Rename files"),
+                plural(count, "Rename {v0} selected file on {v1}, and the subtitles shown? Tags are not changed. Undo is there too.",
+                       "Rename {v0} selected files on {v1}, and the subtitles shown? Tags are not changed. Undo is there too.").format(v0=count, v1=name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.send("batch_rename", items=renaming["items"], pattern=renaming["pattern"], step=renaming["step"], share=renaming["share"])
+        self.renaming = None
+        self.chosen.clear()
+        self.refresh()
+
+    @Slot()
+    def closeRename(self):
+        self.renaming = None
         self.refresh()

@@ -6,6 +6,7 @@
 - From there you can **search again** with another search, kind, season, or episode and use another result, **rename** the file, choose **the match's artwork, the file's own, none, or another image** the source has, and fix a subtitle's **language, CC/SDH, or forced** flag. Nothing is written until the file is applied, and looking at search results leaves its match alone until you use one.
 - **Match ▾ → Review matches…** on the File list searches the selected files and lets you choose the match for each, from every source, before using them, as Match selected does here. **Match top results** matches them with the top result, as before.
 - The File list in MediaFlo Remote says which source each match came from beside its score.
+- **Batch rename…** on MediaFlo Remote's File list renames the selected files there from one pattern with a counter, as Batch rename does here: insert the counter or the original name, set its start, digits, and step, sort or move the files to number them in order, and see every new name and subtitle before renaming. It starts from the show's name the files give, renames in the write queue, and is recorded for Undo on that computer.
 - Searching or downloading artwork from another computer never opens a message on this one: problems are told to the other computer instead.
 
 ## 1.17.5

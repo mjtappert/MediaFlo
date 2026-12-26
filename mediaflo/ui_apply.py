@@ -407,8 +407,9 @@ class Applying:
             return
         self.rename_files(plan)
 
-    def rename_files(self, plan):
-        """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo."""
+    def rename_files(self, plan, quiet=False):
+        """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo. A `quiet`
+        rename, asked for from another computer, keeps its results for that computer instead of showing them here."""
         def rename_all(control):
             done = []
             for index, entry in enumerate(plan):
@@ -427,9 +428,9 @@ class Applying:
             return done
 
         self.run_job(plural(len(plan), "Rename {v0} file", "Rename {v0} files").format(v0=len(plan)), [entry.item for entry in plan],
-                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled))
+                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled, quiet))
 
-    def renamed(self, plan, done, cancelled):
+    def renamed(self, plan, done, cancelled, quiet=False):
         rows = []
         rename_logs = []
         completed = 0
@@ -457,7 +458,11 @@ class Applying:
         if rename_logs:
             self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(plan))
-        if any(outcome != tr("Renamed") for _, outcome, _ in rows):
+        if quiet:
+            self.remote_renamed = {"summary": summary, "ok": completed == len(plan),
+                                   "rows": [{"name": name, "outcome": outcome, "detail": detail} for name, outcome, detail in rows]}
+            self.toast(summary, "good" if completed == len(plan) else "warning")
+        elif any(outcome != tr("Renamed") for _, outcome, _ in rows):
             self.show_results("Batch rename results", summary, rows)
         else:
             self.toast(summary)

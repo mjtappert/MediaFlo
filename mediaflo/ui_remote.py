@@ -14,8 +14,9 @@ from PySide6.QtCore import QTimer
 
 from . import __version__, appsettings, automation, remote, remote_files
 from .automation_activity import STATES, clock
-from .core import SOURCE_NAMES, artwork_sidecar_path, fetch_candidate, path_key, plan_apply, sidecar_kind
+from .core import SOURCE_NAMES, artwork_sidecar_path, safe_component, fetch_candidate, path_key, plan_apply, sidecar_kind
 from .artwork import rank_artwork_options
+from .batch_rename import pattern_names, rename_plan, show_from_names
 from .matching import gather_candidates, make_clients
 from .providers import make_client
 from .i18n import plural, tr
@@ -162,6 +163,7 @@ class RemoteControl:
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
                 "looks": looks, "items": items, "plugins": plugins, "panels": self.remote_panels(),
+                "renamed": getattr(self, "remote_renamed", None),
                 "places": remote.places(automation.options(self.settings).folders)}
 
     def remote_panels(self):
@@ -203,7 +205,8 @@ class RemoteControl:
                    "file_rename": self.remote_file_rename, "file_subtitle": self.remote_file_subtitle,
                    "file_artwork": self.remote_file_artwork, "file_artwork_options": self.remote_file_artwork_options,
                    "files_search": self.remote_files_search, "files_review": self.remote_files_review,
-                   "files_choose": self.remote_files_choose}
+                   "files_choose": self.remote_files_choose, "batch_rename_preview": self.remote_batch_rename_preview,
+                   "batch_rename": self.remote_batch_rename}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -698,6 +701,71 @@ class RemoteControl:
 
         self.run_worker(fetch_all, fetched, message=tr("Fetching metadata and artwork…"), progress=True)
         return done(plural(len(chosen), "Matching {v0} file…", "Matching {v0} files…").format(v0=len(chosen)))
+
+    # Batch rename, as More ▾ → Batch rename… does: the files a request names, in the order it names them.
+
+    def remote_rename_request(self, request):
+        """(items in the order asked, pattern, step, share numbers) for a batch rename, or a refusal."""
+        given = request.get("items")
+        wanted = [path for path in given if isinstance(path, str)] if isinstance(given, list) else []
+        by_path = {str(item.path): item for item in self.items}
+        items = [by_path[path] for path in dict.fromkeys(wanted) if path in by_path]
+        if not items:
+            return refused(tr("Select the files you want to rename."))
+        locked = [item.path.name for item in items if self.jobs.locked(item)]
+        if locked:
+            return refused(tr("{v0} is being written. Try again once it is done.").format(v0=locked[0]))
+        pattern = request.get("pattern")
+        step = request.get("step", 1)
+        if not isinstance(pattern, str) or len(pattern) > 500:
+            return refused(tr("Enter a filename pattern."))
+        if not isinstance(step, int) or isinstance(step, bool) or not 1 <= step <= 1000:
+            return refused(tr("The counter step must be at least 1."))
+        return items, pattern, step, request.get("share", True) is not False
+
+    def remote_batch_rename_preview(self, request):
+        """What the pattern would name each file, and its subtitles, before anything is renamed; with no pattern, the one
+        Batch rename would start with, from the show's name the files give."""
+        asked = self.remote_rename_request(request)
+        if isinstance(asked, dict):
+            return asked
+        items, pattern, step, share = asked
+        self.save_current()
+        options, include = self.subtitle_options(), self.subtitles.isChecked()
+        suggestion = {"pattern": "", "start": 1}
+        found = show_from_names(items)
+        if found is not None:
+            name, season, first = found
+            suggestion = {"pattern": f"{safe_component(name)} - S{season:02d}E<Inc Nr:{first:02d}>", "start": first}
+        rows = [{"id": str(item.path), "original": item.path.name, "target": "", "subtitles": []} for item in items]
+        try:
+            names = pattern_names(items, pattern, step, options, share)
+            plan = rename_plan(items, pattern, step, include, options, self.items, share)
+        except (ValueError, OSError) as error:
+            return {"ok": True, "message": "", "preview": {"ready": False, "problem": str(error), "rows": rows, "suggestion": suggestion,
+                                                           "subtitles": include}}
+        for row, name, entry in zip(rows, names, plan):
+            row.update(target=name, subtitles=[{"from": old.name, "to": new.name} for old, new in entry.subtitles])
+        return {"ok": True, "message": "", "preview": {"ready": True, "problem": "", "rows": rows, "suggestion": suggestion,
+                                                       "subtitles": include}}
+
+    def remote_batch_rename(self, request):
+        """Rename the files with the pattern, in the write queue and recorded for Undo here, as Batch rename does; what
+        happened comes with file_list state as `renamed`."""
+        if self.busy:
+            return refused(tr("MediaFlo is busy. Try again once it has finished."))
+        asked = self.remote_rename_request(request)
+        if isinstance(asked, dict):
+            return asked
+        items, pattern, step, share = asked
+        self.save_current()
+        try:
+            plan = rename_plan(items, pattern, step, self.subtitles.isChecked(), self.subtitle_options(), self.items, share)
+        except (ValueError, OSError) as error:
+            return refused(str(error))
+        self.remote_renamed = None
+        self.rename_files(plan, quiet=True)
+        return done(plural(len(plan), "Renaming {v0} file…", "Renaming {v0} files…").format(v0=len(plan)))
 
     def remote_file_rename(self, request):
         """Change the name `item` gets when it is applied, as typing in the inspector's filename does."""
