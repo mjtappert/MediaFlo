@@ -241,7 +241,8 @@ class RemoteWindow(WindowSizes, QDialog):
         if self.client is None:
             return
         if self.file is not None:
-            self.client.ask("file_details", item=self.file["id"])
+            known = ((self.file.get("details") or {}).get("artwork") or {}).get("imageKey", "")
+            self.client.ask("file_details", item=self.file["id"], **({"artworkKey": known} if known else {}))
         if self.review is not None:
             self.client.ask("files_review")
 
@@ -283,7 +284,8 @@ class RemoteWindow(WindowSizes, QDialog):
                            "canPause": bool(automation.get("canPause")), "paused": bool(automation.get("paused")),
                            "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
             "canClear": any(not look.get("running") for look in shown.get("looks", [])),
-            "fileCount": plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)), "itemCount": len(items),
+            "fileCount": (plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
+                          else tr("The first {v0} of {v1} files").format(v0=len(items), v1=shown["itemTotal"])), "itemCount": len(items),
             "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
@@ -813,6 +815,11 @@ class RemoteWindow(WindowSizes, QDialog):
         if action == "file_details" and self.file is not None:
             details = answer.get("details")
             if isinstance(details, dict) and details.get("id") == self.file["id"]:
+                # Artwork already shown is not sent again; keep it.
+                shown = (self.file.get("details") or {}).get("artwork") or {}
+                artwork = details.get("artwork") or {}
+                if artwork.get("imageSame") and shown.get("imageKey") == artwork.get("imageKey"):
+                    artwork["image"] = shown.get("image", "")
                 self.file.update(details=details, problem="")
                 busy = (details.get("search") or {}).get("running") or (details.get("artworkOptions") or {}).get("running") \
                     or (details.get("frame") or {}).get("running") or details.get("posterLoading")

@@ -28,6 +28,9 @@ from .ui_helpers import display_status
 
 # How often to look again for a Tailscale address when there was none, as Tailscale may connect after MediaFlo opens.
 RETRY = 30_000
+# The most files the remote state lists, so a long queue does not make each device's look every few seconds slow;
+# the state says how many there are in all.
+MAX_REMOTE_ITEMS = 500
 PLUGIN_KEYS = ("key", "title", "detail", "busy", "value", "paused", "status", "file", "fileCount", "filePercent", "fileProgress",
                "elapsed", "left", "fps")
 
@@ -203,7 +206,7 @@ class RemoteControl:
             looks.append({"key": str(id(look)), "time": clock(look.started), "summary": summary, "level": look.level,
                           "running": look.running, "files": files})
         items = []
-        for item in self.items:
+        for item in self.items[:MAX_REMOTE_ITEMS]:
             group, item_level, state = self.status_state(item, self.subtitle_cache.get(id(item), []))
             items.append({"id": str(item.path), "name": item.path.name, "newName": item.filename or item.path.name,
                           "level": item_level, "state": state, "status": display_status(item.status), "group": group,
@@ -222,7 +225,7 @@ class RemoteControl:
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
-                "looks": looks, "items": items, "plugins": plugins, "panels": self.remote_panels(),
+                "looks": looks, "items": items, "itemTotal": len(self.items), "plugins": plugins, "panels": self.remote_panels(),
                 "renamed": self.remote_work.renamed,
                 "places": remote.places(automation.options(self.settings).folders)}
 
@@ -517,6 +520,10 @@ class RemoteControl:
         details = remote_files.details(self, item, self.remote_file_search_state(item))
         details["artworkOptions"] = self.remote_artwork_state(item)
         details["poster"], details["posterLoading"] = self.remote_poster(item)
+        # A device that already has this artwork, by its key, is not sent it again on every look.
+        artwork = details["artwork"]
+        if artwork.get("imageKey") and request.get("artworkKey") == artwork["imageKey"]:
+            artwork["image"], artwork["imageSame"] = "", True
         details["frame"] = {"available": self.remote_can_grab(item), "running": RemoteWork.key(item) in self.remote_work.taking,
                             "error": self.remote_work.frame_errors.get(RemoteWork.key(item), "")}
         return {"ok": True, "message": "", "details": details}

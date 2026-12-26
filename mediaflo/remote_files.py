@@ -5,6 +5,7 @@ Everything here is read from the window's own state on the main thread, as the i
 sees what this one would show."""
 
 import base64
+import hashlib
 from dataclasses import replace
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
@@ -102,6 +103,26 @@ def fields(item):
     return shown
 
 
+# The small copies of artwork already made, by the artwork's SHA-1, so a file looked at every second is not scaled and
+# compressed again each time; the newest few are kept.
+_THUMBNAILS = {}
+THUMBNAILS_KEPT = 48
+
+
+def artwork_thumbnail(data):
+    """(key, small JPEG data URI) for artwork bytes: the key names the image, so a device can say it already has it."""
+    if not data:
+        return "", ""
+    key = hashlib.sha1(data).hexdigest()
+    image = _THUMBNAILS.pop(key, None)
+    if image is None:
+        image = thumbnail(data)
+    _THUMBNAILS[key] = image
+    while len(_THUMBNAILS) > THUMBNAILS_KEPT:
+        _THUMBNAILS.pop(next(iter(_THUMBNAILS)))
+    return key, image
+
+
 def artwork(item):
     """The artwork that applying leaves embedded, and where it comes from."""
     if item.lock_artwork or item.artwork_choice == "keep":
@@ -112,7 +133,7 @@ def artwork(item):
         data, what = item.artwork, "new" if item.artwork else ("existing" if item.existing_artwork else "none")
         data = data or item.existing_artwork_data
     return {"choice": item.artwork_choice, "locked": item.lock_artwork, "shows": what, "source": item.artwork_source,
-            "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), "image": thumbnail(data)}
+            "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), **dict(zip(("imageKey", "image"), artwork_thumbnail(data)))}
 
 
 def server_art(window, item):

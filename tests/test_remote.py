@@ -427,6 +427,30 @@ class FileDetailTests(WindowCase):
         self.assertFalse(self.window.remote_action({"action": "file_artwork", "item": str(self.videos[0]), "choice": "keep"})["ok"])
         self.assertTrue(self.window.remote_action({"action": "file_artwork", "item": str(self.videos[0]), "choice": "auto"})["ok"])
 
+    def test_artwork_a_device_already_has_is_not_sent_again(self):
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QImage
+        image = QImage(600, 900, QImage.Format.Format_RGB32)
+        image.fill(QColor("tomato"))
+        raw = QByteArray()
+        buffer = QBuffer(raw)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        self.window.items[0].tmdb_artwork = bytes(raw.data())
+        first = self.details()["artwork"]
+        self.assertRegex(first["imageKey"], r"^[0-9a-f]{40}$")
+        self.assertTrue(first["image"].startswith("data:image/jpeg"))
+        again = self.window.remote_action({"action": "file_details", "item": str(self.videos[0]), "artworkKey": first["imageKey"]})["details"]["artwork"]
+        self.assertEqual((again["image"], again.get("imageSame")), ("", True))
+        stale = self.window.remote_action({"action": "file_details", "item": str(self.videos[0]), "artworkKey": "0" * 40})["details"]["artwork"]
+        self.assertEqual(stale["image"], first["image"])
+
+    def test_a_long_queue_is_listed_up_to_a_limit_with_how_many_there_are(self):
+        from mediaflo import ui_remote
+        with patch.object(ui_remote, "MAX_REMOTE_ITEMS", 1):
+            state = self.window.remote_state()
+        self.assertEqual((len(state["items"]), state["itemTotal"]), (1, 2))
+
     def test_renames_the_file_it_will_apply_to(self):
         answer = self.window.remote_action({"action": "file_rename", "item": str(self.videos[0]), "filename": " Alpha Prime (2020).mkv "})
         self.assertTrue(answer["ok"], answer)
