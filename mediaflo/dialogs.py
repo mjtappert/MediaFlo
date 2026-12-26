@@ -1761,14 +1761,21 @@ class SettingsDialog(QDialog):
         status = getattr(parent, "remote_status", lambda: "")() if shared.enabled else ""
         sharing.add_row("", self.remote_enabled, note=status or tr(
             "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected."))
+        self.remote_lan = Switch(tr("Also let devices on my local network connect"), shared.lan)
+        sharing.add_row("", self.remote_lan, note=tr(
+            "For phones, tablets, and computers on the same Wi-Fi or wired network, with or without Tailscale. These "
+            "connections are encrypted with this computer's own certificate, and the QR code and link carry its "
+            "fingerprint, so MediaFlo Remote trusts only this computer."))
+        self.remote_lan.toggled.connect(lambda _on: self.refresh_remote_qr())
         self.remote_port = Number(shared.port, 1024, 65535)
-        sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address."))
+        sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address, or its local network address."))
         if sys.platform == "win32":
             firewall = Button(tr("Allow through Windows Firewall"), icon="server")
-            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value()))
+            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value(), self.remote_lan.isChecked()))
             sharing.add_row("", firewall, note=tr("Windows blocks other computers until MediaFlo is allowed. This asks for an "
                                                   "administrator's permission and lets in only computers on your Tailscale network, "
-                                                  "on this port. Choose it again after changing the port."))
+                                                  "and your local network when that is on, on this port. Choose it again after "
+                                                  "changing the port or turning local network access on."))
         self.remote_code_label = Label(self.remote_code, role="example")
         copy_code = Button(tr("Copy"), tr("Copy the pairing code"), icon="file")
         copy_code.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))
@@ -2340,11 +2347,15 @@ class SettingsDialog(QDialog):
         self.settings_bridge.sync()
 
     def remote_link(self):
-        """The pairing link for this computer as Settings shows it now, or "" without a Tailscale address."""
+        """The pairing link for this computer as Settings shows it now, or "" with no address to put in it: its
+        Tailscale address, and with local network access on, its local address and certificate fingerprint."""
         addresses = remote.tailscale_addresses()
-        if not addresses:
+        lan = remote.lan_addresses() if self.remote_lan.isChecked() else []
+        if not addresses and not lan:
             return ""
-        return remote.pairing_link(remote.computer_name(), addresses[0], self.remote_port.value(), self.remote_code)
+        print_ = remote.fingerprint(remote.certificate(self.settings)[0]) if lan else ""
+        return remote.pairing_link(remote.computer_name(), addresses[0] if addresses else "", self.remote_port.value(), self.remote_code,
+                                   lan[0] if lan else "", print_)
 
     def copy_remote_link(self):
         link = self.remote_link()
@@ -2366,7 +2377,8 @@ class SettingsDialog(QDialog):
             link = self.remote_link()
             if not link:
                 card._add(kind="static", static=(Static(tr("Tailscale isn't connected on this computer, so there is no address to "
-                                                          "put in the code. Start Tailscale, then show the code again."), role="hint"),),
+                                                          "put in the code. Start Tailscale, or turn on local network access, then "
+                                                          "show the code again."), role="hint"),),
                           pairing=True)
             elif remote.qr_matrix(link) is None:
                 card._add(kind="static", static=(Static(link, role="example"),), pairing=True,

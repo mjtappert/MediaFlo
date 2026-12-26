@@ -16,7 +16,7 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 - **Handle artwork, subtitles, and tracks in batches.** Embed tags and cover art, export artwork and `.nfo` files for media servers, and link, rename, or clean up subtitles. Compare tracks across a season and correct their language labels.
 - **Automate when you're ready.** Optional watch folders process confident matches and leave uncertain files for you to review. Run automation from the desktop or with `mediaflo-cli` on a headless server.
 - **Extend it with plugins.** Install plugins from GitHub or a .zip file, keep them updated alongside MediaFlo, and follow their progress from the main window. [Learn about plugins](#plugins).
-- **Control it from anywhere on your tailnet.** Run MediaFlo on a home server and drive it from the built-in **MediaFlo Remote** window on another computer, or from the [MediaFlo Remote app](https://github.com/mjtappert/MediaFlo-Remote) for iOS and Android, over [Tailscale](https://tailscale.com/). [Learn about MediaFlo Remote](#mediaflo-remote).
+- **Control it from another computer or your phone.** Run MediaFlo on a home server and drive it from the built-in **MediaFlo Remote** window on another computer, or from the [MediaFlo Remote app](https://github.com/mjtappert/MediaFlo-Remote) for iOS and Android, over [Tailscale](https://tailscale.com/) or on your local network. [Learn about MediaFlo Remote](#mediaflo-remote).
 
 ## Screenshots
 
@@ -206,7 +206,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 
 ## MediaFlo Remote
 
-Run MediaFlo on a home server or virtual machine and control it from another computer, or from your phone or tablet, over [Tailscale](https://tailscale.com/), from anywhere your tailnet reaches. Nothing is opened to the internet, and nothing needs forwarding on your router: Tailscale carries the connection, and MediaFlo only listens on the computer's Tailscale address and only answers to its pairing code.
+Run MediaFlo on a home server or virtual machine and control it from another computer, or from your phone or tablet, over [Tailscale](https://tailscale.com/) from anywhere your tailnet reaches, or on your local network. Nothing is opened to the internet, and nothing needs forwarding on your router: Tailscale carries the connection, MediaFlo answers only your tailnet (and your local network, if you turn that on), and only to its pairing code.
 
 1. Install Tailscale on both computers and sign them in to the same tailnet. Both need MediaFlo 1.17.0 or later; opening one file, reviewing matches, and batch rename need 1.18.0 or later on the computer you control.
 2. On the computer to control, open **Settings → Remote access**, turn on **Let my other computers connect over Tailscale**, and **Copy** the pairing code. On Windows, also choose **Allow through Windows Firewall**, which lets in only computers on your tailnet, on MediaFlo's port (47823 unless you change it).
@@ -222,11 +222,13 @@ The MediaFlo Remote window then shows the other computer in three tabs: **Automa
 
 Settings (light: [full size](docs/screenshots/remote-settings-light.png) · dark: [full size](docs/screenshots/remote-settings-dark.png)) · Automation (light: [full size](docs/screenshots/remote-window-light.png) · dark: [full size](docs/screenshots/remote-window-dark.png)) · File list (light: [full size](docs/screenshots/remote-files-light.png) · dark: [full size](docs/screenshots/remote-files-dark.png)) · Plugins (light: [full size](docs/screenshots/remote-plugins-light.png) · dark: [full size](docs/screenshots/remote-plugins-dark.png))
 
+**On your local network:** turn on **Also let devices on my local network connect** under **Settings → Remote access** (MediaFlo 1.18.1 or later) to connect from the same Wi-Fi or wired network, with or without Tailscale. Those connections use HTTPS with a certificate MediaFlo makes for that computer; the QR code and link carry its fingerprint, so MediaFlo Remote trusts only that computer. On Windows, choose **Allow through Windows Firewall** again after turning it on.
+
 ### MediaFlo Remote for iOS and Android
 
-The [MediaFlo Remote app](https://github.com/mjtappert/MediaFlo-Remote) does the same on a phone or tablet: automation, the file list with each file's page, review matches, batch rename, plugins, and several computers to switch between. It follows MediaFlo's look, in light and dark.
+The [MediaFlo Remote app](https://github.com/mjtappert/MediaFlo-Remote) does the same on a phone or tablet: automation, the file list with each file's page, poster, and Grab frame, review matches, batch rename, plugins, and several computers to switch between. It follows MediaFlo's look, in light and dark.
 
-1. Install Tailscale on your phone or tablet and sign in to the same tailnet.
+1. Install Tailscale on your phone or tablet and sign in to the same tailnet, or turn on local network access as above.
 2. Download the app from its [releases page](https://github.com/mjtappert/MediaFlo-Remote/releases/latest): `MediaFlo-Remote-<version>-arm64.apk` for nearly every Android phone (`-arm32.apk` for older 32-bit phones), or the unsigned `.ipa` for iOS, which you sign and install with [Sideloadly](https://sideloadly.io/) or [AltStore](https://altstore.io/).
 3. On the computer to control, open **Settings → Remote access** and choose **Show QR code** under **Pair a phone or tablet** (MediaFlo 1.17.5 or later). In the app, choose **Add computer**, then **Scan QR code**. You can also paste the `mediaflo://pair` link from **Copy link**, or type the name, port, and code.
 

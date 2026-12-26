@@ -10,6 +10,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, QThreadPool
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mediaflo import remote
@@ -505,6 +506,91 @@ class FileDetailTests(WindowCase):
         self.assertIn("match changed", refused["message"])
         self.assertEqual(remote_files.thumbnail_url({"file_path": "relative.jpg", "source": "plugin"}), "")
 
+    def test_sends_the_poster_of_the_show_and_of_each_result(self):
+        from mediaflo.core import Candidate
+        item = self.window.items[0]
+        item.matched, item.tmdb_id, item.match_source, item.kind = True, 1437, "tmdb", "tv"
+
+        class Client:
+            artwork_language = "en"
+
+        posters = [{"file_path": "/de.jpg", "iso_639_1": "de", "source": "tmdb"}, {"file_path": "/en.jpg", "iso_639_1": "en", "source": "tmdb"}]
+        with patch.object(MainWindow, "source_keys", return_value={"tmdb": "key"}), \
+                patch("mediaflo.ui_remote.make_clients", return_value={"tmdb": Client()}), \
+                patch("mediaflo.ui_remote.poster_options", return_value=posters) as options:
+            first = self.details()
+            self.assertEqual((first["poster"], first["posterLoading"]), ("", True))
+            self.assertTrue(wait_until(lambda: self.details()["poster"]))
+        self.assertEqual(self.details()["poster"], "https://image.tmdb.org/t/p/w342/en.jpg")
+        self.assertFalse(self.details()["posterLoading"])
+        self.assertEqual(options.call_count, 1)
+        # Each search result carries its own poster.
+        found = [Candidate({"id": 7, "name": "Firefly", "poster_path": "/ff.jpg"}, "exact", source="tmdb", score=96),
+                 Candidate({"id": 8, "name": "Firefly", "poster_path": "https://static.tvmaze.com/ff.jpg"}, "close", source="tvmaze", score=60),
+                 Candidate({"id": 9, "name": "Firefly"}, "close", source="tvmaze", score=50)]
+        with patch.object(MainWindow, "source_keys", return_value={"tmdb": "key"}), \
+                patch("mediaflo.ui_remote.gather_candidates", return_value=(item, found, "")):
+            self.assertTrue(self.window.remote_action({"action": "file_search", "item": str(self.videos[0])})["ok"])
+            self.assertTrue(wait_until(lambda: not self.details()["search"]["running"]))
+        self.assertEqual([result["poster"] for result in self.details()["search"]["results"]],
+                         ["https://image.tmdb.org/t/p/w342/ff.jpg", "https://static.tvmaze.com/ff.jpg", ""])
+        item.matched = False
+        self.assertEqual((self.details()["poster"], self.details()["posterLoading"]), ("", False))
+
+    def test_grabs_a_frame_as_the_artwork(self):
+        item = self.window.items[0]
+        taken = []
+
+        def grab(path, seconds, stream, preview_width=None):
+            taken.append((seconds, preview_width))
+            from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+            from PySide6.QtGui import QColor, QImage
+            image = QImage(preview_width or 1920, (preview_width or 1920) * 9 // 16, QImage.Format.Format_RGB32)
+            image.fill(QColor("orange"))
+            raw = QByteArray()
+            buffer = QBuffer(raw)
+            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            image.save(buffer, "JPEG" if preview_width else "PNG")
+            return bytes(raw.data()), "jpeg" if preview_width else "png"
+
+        info = {"duration": 600.0, "stream": {"codec_type": "video"}}
+        with patch("mediaflo.ui_remote.ffmpeg_executable", return_value="/usr/bin/ffmpeg"), \
+                patch("mediaflo.ui_remote.video_info", return_value=info), patch("mediaflo.ui_remote.grab_frame", side_effect=grab):
+            self.assertTrue(self.details()["frame"]["available"])
+            ask = {"action": "file_frame", "item": str(self.videos[0])}
+            self.assertTrue(self.window.remote_action(ask)["ok"])
+            self.assertTrue(wait_until(lambda: self.window.remote_action(ask)["frame"]["preview"]))
+            frame = self.window.remote_action(ask)["frame"]
+            # It starts a fifth of the way in, as the Grab a frame window does, with a small preview.
+            self.assertEqual((frame["duration"], frame["seconds"]), (600.0, 120.0))
+            self.assertTrue(frame["preview"].startswith("data:image/jpeg;base64,"))
+            self.assertEqual(taken, [(120.0, 480)])
+            self.window.remote_action({**ask, "seconds": 900})
+            self.assertTrue(wait_until(lambda: self.window.remote_action(ask)["frame"]["seconds"] == 599.0))
+            self.assertFalse(self.window.remote_action({"action": "file_frame_use", "item": str(self.videos[0])})["ok"])
+            self.assertTrue(self.window.remote_action({"action": "file_frame_use", "item": str(self.videos[0]), "seconds": 75})["ok"])
+            self.assertTrue(self.details()["frame"]["running"])
+            self.assertTrue(wait_until(lambda: item.artwork_choice == "custom"))
+        self.assertEqual(taken[-1], (75.0, None))
+        self.assertEqual((item.custom_artwork_type, item.custom_artwork_source), ("png", "Frame at 01:15"))
+        self.assertFalse(self.details()["frame"]["running"])
+        item.lock_artwork = True
+        with patch("mediaflo.ui_remote.ffmpeg_executable", return_value="/usr/bin/ffmpeg"):
+            self.assertFalse(self.details()["frame"]["available"])
+            self.assertFalse(self.window.remote_action({"action": "file_frame", "item": str(self.videos[0])})["ok"])
+
+    def test_a_frame_that_cannot_be_taken_is_told_to_the_other_computer(self):
+        with patch("mediaflo.ui_remote.ffmpeg_executable", return_value="/usr/bin/ffmpeg"), \
+                patch("mediaflo.ui_remote.video_info", side_effect=RuntimeError("This file has no video to take a frame from.")), \
+                patch.object(QMessageBox, "warning") as warning:
+            ask = {"action": "file_frame", "item": str(self.videos[0])}
+            self.window.remote_action(ask)
+            self.assertTrue(wait_until(lambda: self.window.remote_action(ask)["frame"]["error"]))
+            self.assertTrue(self.window.remote_action({"action": "file_frame_use", "item": str(self.videos[0]), "seconds": 5})["ok"])
+            self.assertTrue(wait_until(lambda: self.details()["frame"]["error"]))
+        self.assertIn("no video", self.details()["frame"]["error"])
+        warning.assert_not_called()
+
     def test_reviews_matches_for_several_files_before_using_them(self):
         from mediaflo.core import Candidate
         found = {self.videos[0]: [Candidate({"id": 1, "title": "Alpha"}, "exact", source="tvmaze", score=95),
@@ -933,6 +1019,137 @@ class WindowLayoutTests(unittest.TestCase):
         self.assertEqual(viewer.state["windowSize"], "small")
         viewer.setWindowSize("standard")
         self.assertEqual(viewer.state["windowSize"], "standard")
+
+
+class LocalNetworkTests(unittest.TestCase):
+    """Remote access on the local network: HTTPS with this computer's own certificate, trusted by its fingerprint."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+
+    def serve(self, code="K7QM-2HXP-9RTD-4WVA"):
+        handler = Handler()
+        server = remote.Server(handler)
+        server.code, server.lan = code, True
+        server.use_certificate(*remote.certificate(self.settings))
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        return server, handler
+
+    def client(self, server, code="K7QM-2HXP-9RTD-4WVA", **session):
+        client = remote.Client({"name": "nas", "address": "127.0.0.1", "port": server.port(), "code": code, **session})
+        # 127.0.0.1 stands in for a local network address here.
+        client.secure = True
+        self.addCleanup(lambda: (client.close(), QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)))
+        answers = []
+        client.stateReceived.connect(lambda state: answers.append(("state", state)))
+        client.failed.connect(lambda problem: answers.append(("failed", problem)))
+        client.actionFinished.connect(lambda ok, message: answers.append(("action", ok, message)))
+        client.pinned.connect(lambda print_: answers.append(("pinned", print_)))
+        return client, answers
+
+    def test_local_network_computers_may_connect_only_when_it_is_on_and_only_over_https(self):
+        for address in ("192.168.1.5", "10.0.0.2", "172.20.1.1", "::ffff:192.168.0.9", "fd12:3456::1"):
+            self.assertFalse(remote.allowed_peer(address), address)
+            self.assertTrue(remote.allowed_peer(address, lan=True), address)
+            self.assertTrue(remote.needs_tls(address), address)
+        for address in ("8.8.8.8", "172.32.0.1", "fe80::1%eth0", "nonsense"):
+            self.assertFalse(remote.allowed_peer(address, lan=True), address)
+        for address in ("100.101.1.2", "127.0.0.1", "::1"):
+            self.assertTrue(remote.allowed_peer(address, lan=True), address)
+            self.assertFalse(remote.needs_tls(address), address)
+        # MediaFlo Remote uses HTTPS for local addresses and names, and plain HTTP over Tailscale, as before.
+        self.assertEqual([remote.secure_host(host) for host in ("192.168.1.20", "[fd00::5]", "nas.local", "NAS.lan.", "100.64.0.1",
+                                                                "media-server", "media-server.tail1234.ts.net")],
+                         [True, True, True, True, False, False, False])
+
+    def test_finds_this_computers_local_addresses_home_networks_first(self):
+        from PySide6.QtNetwork import QHostAddress
+        found = [QHostAddress(text) for text in ("127.0.0.1", "10.0.0.4", "100.81.191.87", "192.168.1.20", "169.254.3.3", "fd00::1")]
+        with patch.object(remote.QNetworkInterface, "allAddresses", return_value=found):
+            self.assertEqual(remote.lan_addresses(), ["192.168.1.20", "10.0.0.4"])
+
+    def test_makes_its_certificate_once_and_the_link_carries_its_fingerprint(self):
+        from urllib.parse import parse_qs, urlsplit
+        pem, key = remote.certificate(self.settings)
+        self.assertIn("BEGIN CERTIFICATE", pem)
+        self.assertIn("PRIVATE KEY", key)
+        self.assertEqual(remote.certificate(self.settings), (pem, key))
+        print_ = remote.fingerprint(pem)
+        self.assertRegex(print_, r"^[0-9a-f]{64}$")
+        link = remote.pairing_link("nas", "", 47823, "K7QM-2HXP-9RTD-4WVA", "192.168.1.20", print_)
+        values = {name: value[0] for name, value in parse_qs(urlsplit(link).query, keep_blank_values=True).items()}
+        self.assertEqual(values, {"name": "nas", "host": "", "port": "47823", "code": "K7QM-2HXP-9RTD-4WVA", "lan": "192.168.1.20", "fp": print_})
+        self.assertNotIn("lan=", remote.pairing_link("nas", "100.64.0.1", 47823, "K7QM-2HXP-9RTD-4WVA"))
+        self.assertIsNotNone(remote.qr_matrix(link))
+
+    def test_a_device_given_the_address_trusts_the_certificate_once_it_proves_it_knows_the_code(self):
+        server, handler = self.serve()
+        client, answers = self.client(server)
+        client.fetch_state()
+        client.send("run_automation")
+        self.assertTrue(wait_until(lambda: len(answers) == 3), answers)
+        self.assertEqual(answers[0], ("pinned", server.print))
+        self.assertIn(("action", True, "said run_automation"), answers)
+        self.assertEqual([answer[0] for answer in answers].count("state"), 1)
+        self.assertEqual(client.session["fingerprint"], server.print)
+        # Later connections trust only that certificate, with no hello.
+        again, later = self.client(server, fingerprint=server.print)
+        again.fetch_state()
+        self.assertTrue(wait_until(lambda: later))
+        self.assertEqual(later[0][0], "state")
+
+    def test_a_computer_that_does_not_know_the_code_gets_no_code(self):
+        server, handler = self.serve(code="AAAA-BBBB-CCCC-DDDD")
+        client, answers = self.client(server)
+        client.fetch_state()
+        client.send("run_automation")
+        self.assertTrue(wait_until(lambda: answers))
+        QTest.qWait(200)
+        self.assertEqual([answer[0] for answer in answers], ["failed"])
+        self.assertIn("could not show", answers[0][1])
+        self.assertNotIn("fingerprint", client.session)
+        self.assertEqual(handler.requests, [])
+        # Nor does one with another certificate than the one trusted.
+        other, refused = self.client(server, code="AAAA-BBBB-CCCC-DDDD", fingerprint="0" * 64)
+        other.fetch_state()
+        self.assertTrue(wait_until(lambda: refused))
+        self.assertEqual(refused[0][0], "failed")
+        self.assertIn("different certificate", refused[0][1])
+        self.assertEqual(handler.requests, [])
+
+    def test_hello_answers_only_over_https(self):
+        server, _handler = self.serve()
+        nonce = "ab" * 16
+        self.assertEqual(server.handle("GET", f"/api/v1/hello?nonce={nonce}", {}, b"", "192.168.1.5")[0], 400)
+        status, answer = server.handle("GET", f"/api/v1/hello?nonce={nonce}", {}, b"", "192.168.1.5", True)
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["proof"], remote.hello_proof("K7QM-2HXP-9RTD-4WVA", nonce, server.print))
+        self.assertEqual(server.handle("GET", "/api/v1/hello?nonce=short", {}, b"", "192.168.1.5", True)[0], 400)
+
+    def test_plain_http_still_works_over_the_tailnet_with_local_access_on(self):
+        server, _handler = self.serve()
+        client = remote.Client({"name": "vm", "address": "127.0.0.1", "port": server.port(), "code": "K7QM-2HXP-9RTD-4WVA"})
+        self.addCleanup(lambda: (client.close(), QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)))
+        states = []
+        client.stateReceived.connect(states.append)
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: states))
+
+    def test_the_firewall_rule_takes_in_the_local_subnet_when_asked(self):
+        self.assertIn("remoteip=100.64.0.0/10,LocalSubnet", remote.firewall_command(47823, lan=True))
+        self.assertTrue(remote.firewall_command(47823).endswith("remoteip=100.64.0.0/10"))
+
+    def test_saved_computers_keep_their_trusted_certificate(self):
+        remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},
+                                             {"name": "vm", "address": "vm", "port": 47823, "code": "X", "fingerprint": "not hex"}])
+        self.assertEqual([session.get("fingerprint") for session in remote.load_sessions(self.settings)], ["a" * 64, None])
 
 
 class AddressTests(unittest.TestCase):

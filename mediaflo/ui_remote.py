@@ -16,6 +16,9 @@ from . import __version__, appsettings, automation, remote, remote_files
 from .automation_activity import STATES, clock
 from .core import SOURCE_NAMES, artwork_sidecar_path, safe_component, fetch_candidate, path_key, plan_apply, sidecar_kind
 from .artwork import rank_artwork_options
+from .frames import ffmpeg_executable, grab_frame, video_info
+from .posters import poster_options
+from .workers import Worker
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .matching import gather_candidates, make_clients
 from .providers import make_client
@@ -62,6 +65,20 @@ class RemoteControl:
         if self.remote_server is None:
             self.remote_server = remote.Server(self, self)
         self.remote_server.code = chosen.code
+        if chosen.lan:
+            # The local network is answered over HTTPS, on every address, so a new network needs nothing more.
+            self.remote_server.use_certificate(*remote.certificate(self.settings))
+            self.remote_server.lan = True
+            if self.remote_server.listening and self.remote_server.address() in ("0.0.0.0", "::") and self.remote_server.port() == chosen.port:
+                return
+            self.remote_server.close()
+            if self.remote_server.listen("", chosen.port):
+                self.remote_problem = ""
+            else:
+                self.remote_problem = tr("Port {v0} could not be used: {v1}").format(v0=chosen.port, v1=self.remote_server.error())
+                self.remote_retry.start(RETRY)
+            return
+        self.remote_server.lan = False
         addresses = remote.tailscale_addresses()
         if self.remote_server.listening and self.remote_server.address() in addresses and self.remote_server.port() == chosen.port:
             return
@@ -80,6 +97,10 @@ class RemoteControl:
         """What Settings → Remote access says about sharing this MediaFlo now."""
         server = self.remote_server
         if server is not None and server.listening:
+            if server.lan:
+                addresses = [*remote.tailscale_addresses(), *remote.lan_addresses()]
+                return tr("Shared at {v0} ({v1}), port {v2}.").format(v0=remote.computer_name(), v1=", ".join(addresses) or tr("no network yet"),
+                                                                       v2=server.port())
             return tr("Shared at {v0} ({v1}), port {v2}.").format(v0=remote.computer_name(), v1=server.address(), v2=server.port())
         return self.remote_problem
 
@@ -206,7 +227,8 @@ class RemoteControl:
                    "file_artwork": self.remote_file_artwork, "file_artwork_options": self.remote_file_artwork_options,
                    "files_search": self.remote_files_search, "files_review": self.remote_files_review,
                    "files_choose": self.remote_files_choose, "batch_rename_preview": self.remote_batch_rename_preview,
-                   "batch_rename": self.remote_batch_rename}
+                   "batch_rename": self.remote_batch_rename, "file_frame": self.remote_file_frame,
+                   "file_frame_use": self.remote_file_frame_use}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -432,7 +454,9 @@ class RemoteControl:
                              "score": candidate.score, "confidence": candidate.confidence,
                              "overview": (candidate.result.get("overview") or "")[:300],
                              "episode": f"S{candidate.inferred[2]:02d}E{candidate.inferred[3]:02d}" if candidate.inferred else "",
-                             "reasons": [str(reason) for reason in candidate.reasons][:4]}
+                             "reasons": [str(reason) for reason in candidate.reasons][:4],
+                             "poster": remote_files.thumbnail_url({"file_path": candidate.result.get("poster_path") or "",
+                                                                   "source": candidate.source})}
                             for index, candidate in enumerate(search["candidates"])]}
 
     def remote_file_details(self, request):
@@ -442,6 +466,9 @@ class RemoteControl:
         self.save_current()
         details = remote_files.details(self, item, self.remote_file_search_state(item))
         details["artworkOptions"] = self.remote_artwork_state(item)
+        details["poster"], details["posterLoading"] = self.remote_poster(item)
+        details["frame"] = {"available": self.remote_can_grab(item), "running": id(item) in getattr(self, "remote_frames_taking", set()),
+                            "error": getattr(self, "remote_frame_errors", {}).get(id(item), "")}
         return {"ok": True, "message": "", "details": details}
 
     def remote_artwork_state(self, item):
@@ -481,6 +508,147 @@ class RemoteControl:
 
         self.run_worker(load, loaded, key, tr("Loading artwork options…"))
         return done("")
+
+    # The poster of a matched file's show or movie, and Grab frame.
+
+    def remote_poster(self, item):
+        """(the poster's public address, whether it is still being looked up) for a matched file's show or movie, as
+        the phone shows at the top of the file. Each title's poster is looked up once, away from the window."""
+        if not item.matched or item.tmdb_id is None or sidecar_kind(item.path):
+            return "", False
+        source = item.match_source or self.metadata_source()
+        key = (source, item.kind, item.tmdb_id)
+        posters = self.__dict__.setdefault("remote_posters", {})
+        if key in posters:
+            return posters[key] or "", posters[key] is None
+        posters[key] = None
+        keys, languages = self.source_keys(), self.language_settings()
+
+        def look():
+            try:
+                client = make_clients(keys, languages)[source]
+                if item.kind == "tv":
+                    options = poster_options(client, item.tmdb_id)
+                else:
+                    options = [{**option, "source": source} for option in client.artwork_options("movie", item.tmdb_id)]
+                ranked = rank_artwork_options(options, preferred_language=client.artwork_language) if options else []
+                return next((url for url in (remote_files.thumbnail_url(option) for option in ranked) if url), "")
+            except Exception:  # noqa: BLE001  A missing poster only leaves the tile plain.
+                return ""
+
+        def found(url):
+            posters[key] = url
+            self.remote_changed(item)
+
+        worker = Worker(look)
+        worker.signals.finished.connect(found)
+        worker.signals.failed.connect(lambda _error: found(""))
+        worker.start()
+        return "", True
+
+    def remote_can_grab(self, item):
+        return item is not None and not item.lock_artwork and not sidecar_kind(item.path) and bool(ffmpeg_executable())
+
+    def remote_file_frame(self, request):
+        """Grab frame's preview for `item` at `seconds`, or how the one asked for is coming along, as the Grab a frame
+        window does: {"duration", "seconds", "preview" (a small JPEG), "running", "error"}. Previews are taken away
+        from the window, the latest asked for last."""
+        item = self.remote_file(request)
+        if item is None:
+            return refused(tr("That file is no longer in the list."))
+        if not self.remote_can_grab(item):
+            return refused(tr("Grab frame is unavailable for this file."))
+        frames = self.__dict__.setdefault("remote_frames", {})
+        frame = frames.get(id(item))
+        if frame is None or frame["path"] != item.path:
+            frame = {"path": item.path, "info": None, "duration": 0.0, "seconds": 0.0, "asked": None, "shown": None,
+                     "preview": "", "running": False, "error": ""}
+            frames[id(item)] = frame
+        seconds = request.get("seconds")
+        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds >= 0:
+            frame["asked"] = float(seconds)
+        self.remote_frame_next(item, frame)
+        return {"ok": True, "message": "", "frame": {key: frame[key] for key in ("duration", "seconds", "preview", "running", "error")}}
+
+    def remote_frame_next(self, item, frame):
+        """Start reading the video, or the preview asked for, unless one is under way."""
+        if frame["running"]:
+            return
+        path = item.path
+        if frame["info"] is None:
+            def read():
+                return video_info(path)
+
+            def read_done(info):
+                frame.update(info=info, duration=info["duration"], running=False, error="")
+                if frame["asked"] is None:
+                    frame["asked"] = info["duration"] * 0.2
+                self.remote_frame_next(item, frame)
+        elif frame["asked"] is not None and frame["asked"] != frame["shown"]:
+            seconds = min(frame["asked"], max(frame["duration"] - 1, 0))
+            frame["asked"] = seconds
+            stream = frame["info"]["stream"]
+
+            def read():
+                return seconds, grab_frame(path, seconds, stream, 480)[0]
+
+            def read_done(result):
+                taken, data = result
+                frame.update(seconds=taken, shown=taken, preview=remote_files.thumbnail(data, 480), running=False, error="")
+                self.remote_frame_next(item, frame)
+        else:
+            return
+
+        def failed(error):
+            frame.update(running=False, error=tr(error), shown=frame["asked"])
+
+        frame["running"] = True
+        worker = Worker(read)
+        worker.signals.finished.connect(read_done)
+        worker.signals.failed.connect(failed)
+        worker.start()
+
+    def remote_file_frame_use(self, request):
+        """Take the frame at `seconds` at full quality and use it as `item`'s artwork, as Use this frame does."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        if not self.remote_can_grab(item):
+            return refused(tr("Grab frame is unavailable for this file."))
+        seconds = request.get("seconds")
+        if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds < 0:
+            return refused(tr("Choose a moment in the video first."))
+        taking = self.__dict__.setdefault("remote_frames_taking", set())
+        if id(item) in taking:
+            return refused(tr("A frame is already being taken from this file."))
+        taking.add(id(item))
+        errors = self.__dict__.setdefault("remote_frame_errors", {})
+        errors.pop(id(item), None)
+        path, seconds = item.path, float(seconds)
+
+        def take():
+            info = video_info(path)
+            moment = min(seconds, max(info["duration"] - 1, 0))
+            return moment, grab_frame(path, moment, info["stream"])
+
+        def taken(result):
+            taking.discard(id(item))
+            moment, picture = result
+            if item in self.items and not item.lock_artwork:
+                self.use_frame(item, picture, moment)
+            self.remote_changed(item)
+
+        def failed(error):
+            taking.discard(id(item))
+            errors[id(item)] = tr("The frame could not be taken: {v0}").format(v0=tr(error))
+            self.remote_changed(item)
+
+        worker = Worker(take)
+        worker.signals.finished.connect(taken)
+        worker.signals.failed.connect(failed)
+        worker.start()
+        self.remote_changed(item)
+        return done(tr("Taking the frame from {v0}…").format(v0=item.path.name))
 
     def remote_file_editable(self, item):
         """Why `item` cannot be changed from another computer now, or ""."""

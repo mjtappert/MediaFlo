@@ -1,12 +1,22 @@
-"""Remote access: one MediaFlo shows and controls another over Tailscale.
+"""Remote access: one MediaFlo shows and controls another over Tailscale, or on the local network.
 
-The MediaFlo shared listens on its Tailscale address only, answers only computers on the tailnet, and asks each request
-for its pairing code. Tailscale encrypts the connection, so the requests are plain HTTP with JSON:
+The MediaFlo shared listens on its Tailscale address, answers only computers on the tailnet, and asks each request for
+its pairing code. Tailscale encrypts the connection, so the requests are plain HTTP with JSON:
 
     GET  /api/v1/state    what automation, the file list, and plugins are doing (see RemoteControl.remote_state)
     POST /api/v1/action   {"action": name, ...} to run automation, match, apply, and so on
 
-Requests carry the code as `Authorization: Bearer <code>`. The window that shows the other MediaFlo is RemoteWindow,
+Requests carry the code as `Authorization: Bearer <code>`.
+
+With local network access on too, it listens on every address and also answers private ones (192.168.x.x, 10.x.x.x,
+172.16–31.x.x, fd00::/8). Nothing encrypts those, so they must use HTTPS, with this computer's own certificate (see
+certificate()). The pairing link carries the certificate's SHA-256 fingerprint, so the other device trusts only it; a
+device given the address by hand asks GET /api/v1/hello?nonce=… first, and trusts the certificate it saw only when the
+proof that comes back, an HMAC of the nonce and that fingerprint keyed with the pairing code, shows this computer knows
+the code. Only then does it send the code. One port serves both: a connection that starts a TLS handshake is answered
+over TLS, any other as plain HTTP, which only the tailnet and this computer may use.
+
+The window that shows the other MediaFlo is RemoteWindow,
 in remote_view.py; what the shared one answers with is in ui_remote.py.
 """
 
@@ -23,8 +33,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QObject, QSysInfo, QTimer, QUrl, Signal
-from PySide6.QtNetwork import QHostAddress, QNetworkAccessManager, QNetworkInterface, QNetworkReply, QNetworkRequest, QTcpServer
+import shiboken6
+from PySide6.QtCore import QByteArray, QCryptographicHash, QDir, QObject, QSysInfo, QTimer, QUrl, Signal
+from PySide6.QtNetwork import (QHostAddress, QNetworkAccessManager, QNetworkInterface, QNetworkReply, QNetworkRequest,
+                               QSsl, QSslCertificate, QSslConfiguration, QSslError, QSslKey, QSslSocket, QTcpServer)
 
 from .i18n import tr
 
@@ -36,9 +48,17 @@ ENABLED = "remote/enabled"
 PORT = "remote/port"
 CODE = "remote/code"
 PLUGINS = "remote/plugins"
+LAN = "remote/lan"
+CERTIFICATE = "remote/certificate"
+CERTIFICATE_KEY = "remote/certificate_key"
 SESSIONS = "remote/sessions"
 # Tailscale gives each computer an address in these ranges.
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+# Addresses on a home or office network.
+LOCAL = (ipaddress.ip_network("10.0.0.0/8"), ipaddress.ip_network("172.16.0.0/12"), ipaddress.ip_network("192.168.0.0/16"),
+         ipaddress.ip_network("fd00::/8"))
+# Names a local network gives, as opposed to Tailscale's.
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal")
 # Letters and digits that cannot be mistaken for one another when read off one screen and typed on another.
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_REQUEST = 256 * 1024
@@ -54,6 +74,7 @@ class Options:
     port: int = DEFAULT_PORT
     code: str = ""
     plugins: bool = True
+    lan: bool = False
 
 
 def new_code():
@@ -70,7 +91,8 @@ def clean_code(code):
 def options(settings):
     port = settings.value(PORT, DEFAULT_PORT, type=int)
     return Options(enabled=settings.value(ENABLED, False, type=bool), port=port if 1024 <= port <= 65535 else DEFAULT_PORT,
-                   code=settings.value(CODE, "", type=str), plugins=settings.value(PLUGINS, True, type=bool))
+                   code=settings.value(CODE, "", type=str), plugins=settings.value(PLUGINS, True, type=bool),
+                   lan=settings.value(LAN, False, type=bool))
 
 
 def ensure_code(settings):
@@ -82,8 +104,10 @@ def ensure_code(settings):
     return code
 
 
-def save_options(settings, enabled, port, code, plugins=True):
+def save_options(settings, enabled, port, code, plugins=True, lan=None):
     settings.setValue(ENABLED, bool(enabled))
+    if lan is not None:
+        settings.setValue(LAN, bool(lan))
     settings.setValue(PLUGINS, bool(plugins))
     settings.setValue(PORT, int(port))
     settings.setValue(CODE, code)
@@ -92,12 +116,56 @@ def save_options(settings, enabled, port, code, plugins=True):
 PAIRING = "mediaflo://pair"
 
 
-def pairing_link(name, host, port, code):
+def pairing_link(name, host, port, code, lan="", fingerprint=""):
     """What MediaFlo Remote on a phone or tablet scans or pastes to add this computer:
-    mediaflo://pair?name=media-server&host=100.101.12.34&port=47823&code=K7QM-2HXP-9RTD-4WVA."""
+    mediaflo://pair?name=media-server&host=100.101.12.34&port=47823&code=K7QM-2HXP-9RTD-4WVA, and with local network
+    access on, &lan=192.168.1.20&fp=<the certificate's SHA-256 fingerprint>. `host` may be "" with only a local address."""
     from urllib.parse import urlencode
 
-    return f"{PAIRING}?{urlencode({'name': name, 'host': host, 'port': int(port), 'code': code})}"
+    values = {"name": name, "host": host, "port": int(port), "code": code}
+    if lan and fingerprint:
+        values.update(lan=lan, fp=fingerprint)
+    return f"{PAIRING}?{urlencode(values)}"
+
+
+def certificate(settings):
+    """(certificate PEM, private key PEM) this computer serves HTTPS on the local network with, made the first time:
+    a self-signed P-256 certificate. Devices trust it by its fingerprint, so it needs no authority or host name."""
+    pem, key = settings.value(CERTIFICATE, "", type=str), settings.value(CERTIFICATE_KEY, "", type=str)
+    if pem and key and not QSslCertificate(QByteArray(pem.encode("ascii"))).isNull():
+        return pem, key
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    private = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"MediaFlo on {computer_name()}"[:64])])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    made = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(private.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=365 * 30))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(private, hashes.SHA256()))
+    pem = made.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    key = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption()).decode("ascii")
+    settings.setValue(CERTIFICATE, pem)
+    settings.setValue(CERTIFICATE_KEY, key)
+    return pem, key
+
+
+def fingerprint(certificate_pem):
+    """A certificate's SHA-256 fingerprint as lowercase hex, as the pairing link carries it."""
+    found = QSslCertificate(QByteArray(certificate_pem.encode("ascii")) if isinstance(certificate_pem, str) else certificate_pem)
+    return bytes(found.digest(QCryptographicHash.Algorithm.Sha256).toHex().data()).decode("ascii") if not found.isNull() else ""
+
+
+def hello_proof(code, nonce, print_):
+    """What answers GET /api/v1/hello: proof that whoever holds the certificate `print_` also knows the pairing code."""
+    return hmac.new(clean_code(code).encode("ascii"), f"mediaflo-hello:{nonce}:{print_}".encode("ascii"), "sha256").hexdigest()
 
 
 def qr_matrix(text):
@@ -153,15 +221,44 @@ def tailnet_address(text):
     return any(address in network for network in TAILNET if network.version == address.version)
 
 
-def allowed_peer(text):
-    """Whether a computer at `text` may connect: one on the tailnet, or this one."""
+def _address(text):
     try:
         address = ipaddress.ip_address(str(text).split("%")[0])
     except ValueError:
-        return False
+        return None
     if address.version == 6 and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
-    return address.is_loopback or tailnet_address(str(address))
+    return address
+
+
+def local_address(text):
+    """Whether `text`, an IP address, is one on a home or office network, not Tailscale's."""
+    address = _address(text)
+    return address is not None and any(address in network for network in LOCAL if network.version == address.version) \
+        and not tailnet_address(str(address))
+
+
+def allowed_peer(text, lan=False):
+    """Whether a computer at `text` may connect: one on the tailnet, this one, or with `lan`, one on the local network."""
+    address = _address(text)
+    if address is None:
+        return False
+    return address.is_loopback or tailnet_address(str(address)) or (lan and local_address(str(address)))
+
+
+def needs_tls(text):
+    """Whether a computer at `text` must use HTTPS: any but the tailnet and this computer."""
+    address = _address(text)
+    return address is None or not (address.is_loopback or tailnet_address(str(address)))
+
+
+def secure_host(host):
+    """Whether MediaFlo Remote reaches `host` over HTTPS: a local network address or name. Tailscale addresses and
+    names use plain HTTP, which Tailscale encrypts, and which MediaFlo before 1.18.1 only answers."""
+    host = str(host).strip().strip("[]").lower().rstrip(".")
+    if _address(host) is not None:
+        return local_address(host)
+    return host.endswith(LOCAL_SUFFIXES)
 
 
 def tailscale_addresses():
@@ -174,28 +271,40 @@ def tailscale_addresses():
     return found
 
 
+def lan_addresses():
+    """This computer's local network IPv4 addresses, home networks' 192.168.x.x first; none off a network."""
+    found = []
+    for address in QNetworkInterface.allAddresses():
+        text = address.toString()
+        if "." in text and ":" not in text and local_address(text):
+            found.append(text)
+    return sorted(found, key=lambda text: (not text.startswith("192.168."), text))
+
+
 FIREWALL_RULE = "MediaFlo Remote access"
 
 
-def firewall_command(port):
-    """The command that lets computers on the tailnet reach `port` through Windows Firewall, replacing the rule an
-    earlier port made."""
+def firewall_command(port, lan=False):
+    """The command that lets computers on the tailnet, and with `lan` the local network's, reach `port` through
+    Windows Firewall, replacing the rule an earlier port made."""
     rule = f'name="{FIREWALL_RULE}"'
+    remote = "100.64.0.0/10,LocalSubnet" if lan else "100.64.0.0/10"
     return (f"/c netsh advfirewall firewall delete rule {rule} >nul & netsh advfirewall firewall add rule {rule} "
-            f"dir=in action=allow protocol=TCP localport={int(port)} remoteip=100.64.0.0/10")
+            f"dir=in action=allow protocol=TCP localport={int(port)} remoteip={remote}")
 
 
-def allow_through_firewall(port):
-    """Ask Windows, with its administrator prompt, to let other computers on the tailnet reach `port`. Whether the
-    prompt opened; the rule is only made if the user agrees there."""
+def allow_through_firewall(port, lan=False):
+    """Ask Windows, with its administrator prompt, to let other computers on the tailnet, and with `lan` on the local
+    network, reach `port`. Whether the prompt opened; the rule is only made if the user agrees there."""
     if sys.platform != "win32":
         return False
     import ctypes
-    return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port), None, 0) > 32
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port, lan), None, 0) > 32
 
 
 def load_sessions(settings):
-    """The other MediaFlos this one connects to, as [{"name", "address", "port", "code"}]."""
+    """The other MediaFlos this one connects to, as [{"name", "address", "port", "code"}], with "fingerprint" for one
+    reached on the local network once its certificate is trusted."""
     try:
         sessions = json.loads(settings.value(SESSIONS, "[]", type=str) or "[]")
     except ValueError:
@@ -208,6 +317,9 @@ def load_sessions(settings):
                          "address": str(session["address"]).strip(),
                          "port": port if isinstance(port, int) and 1 <= port <= 65535 else DEFAULT_PORT,
                          "code": str(session.get("code", ""))})
+            print_ = session.get("fingerprint")
+            if isinstance(print_, str) and re.fullmatch(r"[0-9a-f]{64}", print_):
+                kept[-1]["fingerprint"] = print_
     return kept
 
 
@@ -409,6 +521,17 @@ REASONS = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found",
            409: "Conflict", 413: "Payload Too Large", 429: "Too Many Requests", 500: "Internal Server Error"}
 
 
+class _TlsListener(QTcpServer):
+    """A listener whose connections are QSslSockets, so each can start TLS once its first byte says it wants it."""
+
+    def incomingConnection(self, handle):  # noqa: N802  Qt's name.
+        socket = QSslSocket(self)
+        if socket.setSocketDescriptor(handle):
+            self.addPendingConnection(socket)
+        else:
+            socket.deleteLater()
+
+
 class Server(QObject):
     """Answers other MediaFlos. `handler` gives remote_state() and remote_action(request), which run on the main
     thread like everything else the window does, so they can use its state directly."""
@@ -417,10 +540,23 @@ class Server(QObject):
         super().__init__(parent)
         self.handler = handler
         self.code = ""
-        self.server = QTcpServer(self)
+        self.lan = False
+        self.certificate = None
+        self.key = None
+        self.print = ""
+        self.server = _TlsListener(self)
         self.server.newConnection.connect(self._connected)
         self.buffers = {}
+        # Every connection still open, and those that have sent their first byte, so are known to be plain HTTP or TLS.
+        self.sockets = set()
+        self.decided = set()
         self.failures = {}
+
+    def use_certificate(self, pem, key):
+        """Serve HTTPS with this certificate and key (PEM)."""
+        self.certificate = QSslCertificate(QByteArray(pem.encode("ascii")))
+        self.key = QSslKey(QByteArray(key.encode("ascii")), QSsl.KeyAlgorithm.Ec)
+        self.print = fingerprint(pem)
 
     @property
     def listening(self):
@@ -433,36 +569,79 @@ class Server(QObject):
         return self.server.serverPort() if self.listening else 0
 
     def listen(self, address, port):
-        """Listen on `address`, such as this computer's Tailscale address. False, with error() saying why, if it cannot."""
+        """Listen on `address`, such as this computer's Tailscale address, or "" for every address. False, with error()
+        saying why, if it cannot."""
         self.close()
-        return self.server.listen(QHostAddress(address), port)
+        host = QHostAddress(QHostAddress.SpecialAddress.Any) if not address else QHostAddress(address)
+        return self.server.listen(host, port)
 
     def error(self):
         return self.server.errorString()
 
     def close(self):
+        """Stop listening, and drop the connections still open, quietly."""
         if self.server.isListening():
             self.server.close()
+        for socket in list(self.sockets):
+            if shiboken6.isValid(socket):
+                socket.disconnected.disconnect()
+                socket.readyRead.disconnect()
+                socket.abort()
+                socket.deleteLater()
+        self.sockets.clear()
+        self.buffers.clear()
+        self.decided.clear()
 
     def _connected(self):
         while self.server.hasPendingConnections():
             socket = self.server.nextPendingConnection()
-            if not allowed_peer(socket.peerAddress().toString()):
+            if not allowed_peer(socket.peerAddress().toString(), self.lan):
                 logger.info("Remote access refused a connection from %s, which is not on the tailnet", socket.peerAddress().toString())
                 socket.abort()
                 socket.deleteLater()
                 continue
             self.buffers[socket] = b""
+            self.sockets.add(socket)
             socket.readyRead.connect(lambda socket=socket: self._read(socket))
             socket.disconnected.connect(lambda socket=socket: self._gone(socket))
+            if isinstance(socket, QSslSocket):
+                socket.sslErrors.connect(lambda _errors, socket=socket: socket.abort())
             QTimer.singleShot(REQUEST_TIMEOUT, socket, socket.abort)
+
+    def _decide(self, socket):
+        """On a connection's first byte: start TLS for a handshake, keep plain HTTP from the tailnet or this computer,
+        and drop plain HTTP from anywhere else. False while it is still undecided or was dropped."""
+        if socket in self.decided:
+            return True
+        first = bytes(socket.peek(1).data())
+        if not first:
+            return False
+        self.decided.add(socket)
+        if first == b"\x16" and isinstance(socket, QSslSocket) and self.certificate is not None:
+            configuration = QSslConfiguration.defaultConfiguration()
+            configuration.setLocalCertificate(self.certificate)
+            configuration.setPrivateKey(self.key)
+            configuration.setPeerVerifyMode(QSslSocket.PeerVerifyMode.VerifyNone)
+            configuration.setProtocol(QSsl.SslProtocol.TlsV1_2OrLater)
+            socket.setSslConfiguration(configuration)
+            socket.startServerEncryption()
+            return False
+        if needs_tls(socket.peerAddress().toString()):
+            logger.info("Remote access refused plain HTTP from %s, which is not on the tailnet", socket.peerAddress().toString())
+            socket.abort()
+            return False
+        return True
 
     def _gone(self, socket):
         self.buffers.pop(socket, None)
-        socket.deleteLater()
+        self.decided.discard(socket)
+        self.sockets.discard(socket)
+        # A socket closed as the listener goes is already being deleted with it.
+        if shiboken6.isValid(socket):
+            socket.deleteLater()
 
     def _read(self, socket):
-        if socket not in self.buffers:
+        if socket not in self.buffers or not self._decide(socket):
             return
         data = self.buffers[socket] + bytes(socket.readAll().data())
         self.buffers[socket] = data
@@ -486,12 +665,16 @@ class Server(QObject):
         if len(body) < length:
             return
         del self.buffers[socket]
-        status, answer = self.handle(method, target, headers, body[:length], socket.peerAddress().toString())
+        secure = isinstance(socket, QSslSocket) and socket.isEncrypted()
+        status, answer = self.handle(method, target, headers, body[:length], socket.peerAddress().toString(), secure)
         self._respond(socket, status, answer)
 
-    def handle(self, method, target, headers, body, peer):
-        """(status, JSON answer) for one request."""
+    def handle(self, method, target, headers, body, peer, secure=False):
+        """(status, JSON answer) for one request. `secure` says it came over this computer's TLS."""
         peer = peer.split("%")[0]
+        path, _, query = target.partition("?")
+        if path == "/api/v1/hello":
+            return self.hello(method, query, secure)
         now = time.monotonic()
         recent = [moment for moment in self.failures.get(peer, []) if now - moment < FAILURE_WINDOW]
         self.failures[peer] = recent
@@ -503,7 +686,6 @@ class Server(QObject):
             recent.append(now)
             return 401, {"error": "The pairing code does not match."}
         self.failures.pop(peer, None)
-        path = target.split("?", 1)[0]
         try:
             if path == "/api/v1/state":
                 if method != "GET":
@@ -525,6 +707,18 @@ class Server(QObject):
             return 500, {"error": "MediaFlo could not answer. See its log for details."}
         return 404, {"error": "Not found"}
 
+    def hello(self, method, query, secure):
+        """Proof for a device given this address by hand that the certificate it was shown is this computer's, which
+        knows the pairing code. Only over TLS: plain HTTP has no certificate to vouch for."""
+        from urllib.parse import parse_qs
+
+        if method != "GET":
+            return 405, {"error": "Use GET"}
+        nonce = (parse_qs(query).get("nonce") or [""])[0]
+        if not secure or not self.print or not re.fullmatch(r"[0-9a-f]{32,128}", nonce) or not clean_code(self.code):
+            return 400, {"error": "Ask over HTTPS with a nonce"}
+        return 200, {"api": API, "fingerprint": self.print, "proof": hello_proof(self.code, nonce, self.print)}
+
     def _respond(self, socket, status, answer):
         self.buffers.pop(socket, None)
         body = json.dumps(answer).encode("utf-8")
@@ -545,20 +739,29 @@ class Client(QObject):
     answered = Signal(str, bool, str, dict)
     browsed = Signal(bool, str, dict)
     failed = Signal(str)
+    # A local network computer's certificate fingerprint, once it has shown it knows the pairing code.
+    pinned = Signal(str)
 
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.session = dict(session)
         self.network = QNetworkAccessManager(self)
+        self.network.sslErrors.connect(self._ssl_errors)
         self.fetching = None
         self.again = False
         self.pending = set()
+        # A local network address is reached over HTTPS, trusting only the certificate it has been shown to have.
+        self.secure = secure_host(self.session["address"])
+        self.waiting = []
+        self.greeting = None
+        self.seen = ""
+        self.nonce = ""
 
     def url(self, path):
         host = self.session["address"]
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
-        return QUrl(f"http://{host}:{self.session['port']}{path}")
+        return QUrl(f"{'https' if self.secure else 'http'}://{host}:{self.session['port']}{path}")
 
     def request(self, path):
         request = QNetworkRequest(self.url(path))
@@ -566,6 +769,53 @@ class Client(QObject):
         request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         request.setTransferTimeout(10_000)
         return request
+
+    def _go(self, start):
+        """Send a request now, or once the certificate is trusted: the pairing code is never sent before."""
+        if not self.secure or self.session.get("fingerprint"):
+            start()
+            return
+        self.waiting.append(start)
+        if self.greeting is None:
+            self.nonce = secrets.token_hex(16)
+            request = QNetworkRequest(self.url(f"/api/v1/hello?nonce={self.nonce}"))
+            request.setTransferTimeout(10_000)
+            self.greeting = self.network.get(request)
+            self.pending.add(self.greeting)
+            self.greeting.finished.connect(lambda reply=self.greeting: self._greeted(reply))
+
+    @staticmethod
+    def _print(reply):
+        return bytes(reply.sslConfiguration().peerCertificate().digest(QCryptographicHash.Algorithm.Sha256).toHex().data()).decode("ascii")
+
+    def _ssl_errors(self, reply, _errors):
+        """Accept this computer's own certificate: the one it was paired with, or for the first hello, any, until the
+        proof says whether to trust it."""
+        print_ = self._print(reply)
+        if reply is self.greeting:
+            self.seen = print_
+            reply.ignoreSslErrors()
+        elif print_ and hmac.compare_digest(print_, self.session.get("fingerprint", "")):
+            reply.ignoreSslErrors()
+
+    def _greeted(self, reply):
+        self.greeting = None
+        status, answer, problem = self._answer(reply)
+        waiting, self.waiting = self.waiting, []
+        proof = str((answer or {}).get("proof", ""))
+        if not problem and status == 200 and self.seen and \
+                hmac.compare_digest(proof, hello_proof(self.session["code"], self.nonce, self.seen)):
+            self.session["fingerprint"] = self.seen
+            self.pinned.emit(self.seen)
+            for start in waiting:
+                start()
+            return
+        if self.fetching is True:
+            self.fetching = None
+        if not problem and status == 404:
+            problem = tr("{v0} runs a different version of MediaFlo. Update MediaFlo on both computers.").format(v0=self.session["name"])
+        self.failed.emit(problem or tr("{v0} could not show that it is the computer with this pairing code. Check the address and "
+                                       "the code, and that local network access is on in its Settings → Remote access.").format(v0=self.session["name"]))
 
     def fetch_state(self):
         """Ask what the other MediaFlo is doing; one request at a time, so a slow answer is not asked for twice. Asked
@@ -575,20 +825,25 @@ class Client(QObject):
             self.again = True
             return
         self.again = False
+        self.fetching = True
+        self._go(self._fetch)
+
+    def _fetch(self):
         self.fetching = self.network.get(self.request("/api/v1/state"))
         self.pending.add(self.fetching)
         self.fetching.finished.connect(lambda reply=self.fetching: self._state_finished(reply))
 
     def send(self, action, **values):
-        reply = self.network.post(self.request("/api/v1/action"), json.dumps({"action": action, **values}).encode("utf-8"))
+        self._go(lambda: self._post({"action": action, **values}, self._action_finished))
+
+    def _post(self, body, finished):
+        reply = self.network.post(self.request("/api/v1/action"), json.dumps(body).encode("utf-8"))
         self.pending.add(reply)
-        reply.finished.connect(lambda: self._action_finished(reply))
+        reply.finished.connect(lambda: finished(reply))
 
     def ask(self, action, **values):
         """Run `action` there and hand back its whole answer with `answered`, for actions that send more than a message."""
-        reply = self.network.post(self.request("/api/v1/action"), json.dumps({"action": action, **values}).encode("utf-8"))
-        self.pending.add(reply)
-        reply.finished.connect(lambda: self._asked(action, reply))
+        self._go(lambda: self._post({"action": action, **values}, lambda reply: self._asked(action, reply)))
 
     def _asked(self, action, reply):
         status, answer, problem = self._answer(reply)
@@ -599,10 +854,7 @@ class Client(QObject):
 
     def browse(self, path, extensions=()):
         """Ask for the folders and files in `path` on the other computer; `browsed` says what is there."""
-        body = json.dumps({"action": "browse", "path": path, "extensions": list(extensions)}).encode("utf-8")
-        reply = self.network.post(self.request("/api/v1/action"), body)
-        self.pending.add(reply)
-        reply.finished.connect(lambda: self._browse_finished(reply))
+        self._go(lambda: self._post({"action": "browse", "path": path, "extensions": list(extensions)}, self._browse_finished))
 
     def _browse_finished(self, reply):
         _status, answer, problem = self._answer(reply)
@@ -620,6 +872,8 @@ class Client(QObject):
             reply.abort()
             reply.deleteLater()
         self.pending.clear()
+        self.waiting.clear()
+        self.greeting = None
         self.fetching = None
         self.again = False
         self.deleteLater()
@@ -644,6 +898,9 @@ class Client(QObject):
         if status and answer is not None:
             return status, answer, "" if status in (200, 409) else str(answer.get("error", ""))
         error = reply.error()
+        if error == QNetworkReply.NetworkError.SslHandshakeFailedError:
+            return status, None, tr("{v0} answered with a different certificate than before, so MediaFlo did not send it the pairing "
+                                    "code. If MediaFlo was set up again there, remove the computer here and add it again.").format(v0=name)
         if error == QNetworkReply.NetworkError.ConnectionRefusedError:
             return status, None, tr("{v0} is not accepting connections. Check that MediaFlo is running there with Remote access turned on in its Settings.").format(v0=name)
         if error == QNetworkReply.NetworkError.HostNotFoundError:
