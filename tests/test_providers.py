@@ -271,4 +271,17 @@ class InterfaceLanguageTests(unittest.TestCase):
                 for argument in node.args[:1] if node.func.id == "tr" else node.args[1:3]:
                     if isinstance(argument, ast.Constant) and isinstance(argument.value, str) and argument.value not in i18n.FRENCH:
                         missing.append(f"{path.name}: {argument.value}")
-        self.assertEqual(missing, [])
+        self.assertEqual(missing, [], "Add a msgid and msgstr for each to mediaflo/assets/locale/fr.po")
+
+    def test_the_french_catalog_reads_as_gettext_writes_it(self):
+        import tempfile
+        from pathlib import Path
+        from mediaflo import i18n
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fr.po"
+            path.write_text('msgid ""\nmsgstr ""\n"Language: fr\\n"\n\n'
+                            '# A comment\nmsgid "Say \\"hi\\""\nmsgstr "Dites \\"salut\\""\n\n'
+                            'msgid ""\n"Two "\n"lines\\n"\nmsgstr "Deux "\n"lignes\\n"\n\n'
+                            'msgid "Not yet"\nmsgstr ""\n', encoding="utf-8")
+            self.assertEqual(i18n.read_catalog(path), {'Say "hi"': 'Dites "salut"', "Two lines\n": "Deux lignes\n"})
+        self.assertGreater(len(i18n.FRENCH), 2000)
