@@ -1434,6 +1434,22 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(150, dialog, lambda: dialog.configureRequested.emit(key))
         return True
 
+    def show_flow_window(self):
+        """Open AutomationFlo in its own window, or bring it forward."""
+        from .flow_view import FlowWindow
+
+        if getattr(self, "flow_window", None) is None:
+            self.flow_window = FlowWindow(self)
+            self.flow_window.finished.connect(self.flow_window_closed)
+        self.flow_window.show()
+        self.flow_window.raise_()
+        self.flow_window.activateWindow()
+
+    def flow_window_closed(self, _result=0):
+        if getattr(self, "flow_window", None) is not None:
+            self.flow_window.deleteLater()
+            self.flow_window = None
+
     def flow_changed(self):
         """A plugin said something new about its flow: AutomationFlo, where it is open, draws it again."""
         window = getattr(self, "flow_window", None)

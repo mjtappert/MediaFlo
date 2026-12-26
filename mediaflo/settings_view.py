@@ -329,6 +329,10 @@ class SettingsBridge(QObject):
                                   for name, field, suffix, toggle in row["entries"]]
         elif kind == "pair":
             result["pair"] = True
+        elif kind == "diagram":
+            # AutomationFlo's schematic, drawn small, with a way into its own window (flow.py).
+            result["flowDiagram"] = True
+            result["flow"] = row.get("flow") or {}
         elif kind == "credit":
             result["sourceCredit"] = True
         elif kind == "header":
@@ -361,6 +365,30 @@ class SettingsBridge(QObject):
             self.dialog.show_page(key)
         else:
             QDesktopServices.openUrl(QUrl(link))
+
+    # AutomationFlo's links from the Settings page: a folder, another Settings page, a plugin, or its own window.
+
+    @Slot(str)
+    def openFlowFolder(self, path):
+        if path and Path(path).expanduser().is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).expanduser())))
+
+    @Slot(str)
+    def openFlowSettings(self, page):
+        self.dialog.show_page(page)
+
+    @Slot(str, str)
+    def openFlowPlugin(self, identifier, key):
+        main = getattr(self.dialog, "main", None)
+        if hasattr(main, "configure_plugin"):
+            self.dialog.reject()
+            QTimer.singleShot(0, main, lambda: main.configure_plugin(identifier, key))
+
+    @Slot()
+    def openFlowWindow(self):
+        main = getattr(self.dialog, "main", None)
+        if hasattr(main, "show_flow_window"):
+            main.show_flow_window()
 
     @Slot(int)
     def selectPage(self, index):

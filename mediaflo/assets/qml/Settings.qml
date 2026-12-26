@@ -491,6 +491,44 @@ Item {
                                             }
                                         }
 
+                                        // AutomationFlo, drawn small, and the way into its own window.
+                                        Column {
+                                            objectName: "settingsFlow"
+                                            visible: modelData.flowDiagram === true
+                                            width: parent.width
+                                            height: visible ? implicitHeight : 0
+                                            spacing: 10
+                                            AutomationFlo {
+                                                width: parent.width
+                                                height: modelData.flowDiagram === true ? 380 : 0
+                                                visible: modelData.flowDiagram === true
+                                                compact: true
+                                                flow: modelData.flow || ({ nodes: [], edges: [], lanes: [] })
+                                                controller: settings
+                                                labels: ({ logo: modelData.flowDiagram === true ? (modelData.flow.logo || "") : "",
+                                                           missing: modelData.flowDiagram === true ? (modelData.flow.missing || "") : "",
+                                                           close: "" })
+                                            }
+                                            RowLayout {
+                                                width: parent.width
+                                                spacing: 10
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.flowDiagram === true ? (modelData.flow.hint || "") : ""
+                                                    color: theme.muted
+                                                    font.pixelSize: 12
+                                                    wrapMode: Text.Wrap
+                                                }
+                                                DialogButton {
+                                                    objectName: "settingsOpenFlow"
+                                                    primary: true
+                                                    iconName: "expand"
+                                                    text: modelData.flowDiagram === true ? (modelData.flow.openFull || "") : ""
+                                                    onClicked: settings.openFlowWindow()
+                                                }
+                                            }
+                                        }
+
                                         Repeater {
                                             model: modelData.legendRows || []
                                             delegate: RowLayout {

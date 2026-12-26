@@ -1490,6 +1490,8 @@ class SettingsDialog(QDialog):
 
     def __init__(self, settings, appearance, options, parent=None):
         super().__init__(dialog_parent(parent))
+        # The main window Settings was opened from, which AutomationFlo draws (dialog_parent may pick another).
+        self.main = parent
         self.settings = settings
         self.owner = parent
         keep_open(self, parent)
@@ -2072,6 +2074,11 @@ class SettingsDialog(QDialog):
         undo.add_row(tr("Keep changes"), self.undo_limit, self.undo_value,
                      note=tr("The most recent change is always kept. Older ones are removed when the limit is reached.") + used)
         self.undo_page = SettingsPage(tr("Undo history"), tr("How long the changes you can undo are kept."), undo)
+        self.flow_card = SettingsCard(tr("How files move"), tr(
+            "Where files come from, what your plugins do with them, and where MediaFlo puts them. Choose a tile to see its "
+            "folders and where it is set up."))
+        self.flow_card._add(kind="diagram", flow=self.flow_graph())
+        self.flow_page = SettingsPage("AutomationFlo", tr("A map of how files move into, through, and out of MediaFlo."), self.flow_card)
 
         # Keyboard shortcuts
         shortcut_cards = []
@@ -2105,12 +2112,12 @@ class SettingsDialog(QDialog):
         # The keys `settings:<key>` links use; see SETTINGS_PAGES.
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
-                      "artwork": self.artwork_page, "automation": self.automation_page, "remote": self.remote_page, "undo": self.undo_page,
+                      "artwork": self.artwork_page, "automation": self.automation_page, "flow": self.flow_page, "remote": self.remote_page, "undo": self.undo_page,
                       "plugins": self.plugins_page, "shortcuts": self.shortcuts_page, "about": about_page}
         for group, members in (
                 (tr("App"), (general_page, self.file_list_page, self.plugins_page)),
                 (tr("Media workflow"), (metadata_page, self.filenames_page, self.output_page, self.subtitle_page, self.artwork_page)),
-                (tr("Automation & history"), (self.automation_page, self.remote_page, self.undo_page)),
+                (tr("Automation & history"), (self.automation_page, self.flow_page, self.remote_page, self.undo_page)),
                 (tr("Help"), (self.shortcuts_page, about_page))):
             for member in members:
                 member.group = group
@@ -2392,6 +2399,24 @@ class SettingsDialog(QDialog):
 
     def art_kinds(self):
         return tuple(key for key, box in self.art_boxes.items() if box.isChecked())
+
+    def flow_graph(self):
+        """AutomationFlo's graph for the window Settings belongs to, with the words its compact view shows."""
+        from . import flow
+        from .flow_view import flow_words
+        main = getattr(self, "main", None)
+        if not hasattr(main, "automation_status"):
+            return {}
+        words = flow_words()
+        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"]}
+
+    def refresh_flow(self):
+        """Draw AutomationFlo again, as a plugin said something new about its flow."""
+        for row in self.flow_card.rows:
+            if row.get("kind") == "diagram":
+                row["flow"] = self.flow_graph()
+        if hasattr(self, "settings_bridge"):
+            self.settings_bridge.sync()
 
     def new_remote_code(self):
         self.remote_code = remote.new_code()
