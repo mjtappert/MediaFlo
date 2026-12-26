@@ -26,6 +26,8 @@ from .i18n import plural, tr
 from .icons import ICONS
 from .ui_helpers import display_status
 
+logger = logging.getLogger(__name__)
+
 # How often to look again for a Tailscale address when there was none, as Tailscale may connect after MediaFlo opens.
 RETRY = 30_000
 # The most files the remote state lists, so a long queue does not make each device's look every few seconds slow;
@@ -556,7 +558,9 @@ class RemoteControl:
             try:
                 return rank_artwork_options(load_options() or [], preferred_language=make_client(source, key, *self.language_settings()).artwork_language), ""
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
-                return [], make_client(source, key, *self.language_settings()).redact(error)
+                message = make_client(source, key, *self.language_settings()).redact(error)
+                logger.warning("Artwork options for another computer failed: %s", message)
+                return [], message
 
         def loaded(result):
             options, error = result
@@ -591,7 +595,8 @@ class RemoteControl:
                     options = [{**option, "source": source} for option in client.artwork_options("movie", item.tmdb_id)]
                 ranked = rank_artwork_options(options, preferred_language=client.artwork_language) if options else []
                 return next((url for url in (remote_files.thumbnail_url(option) for option in ranked) if url), "")
-            except Exception:  # noqa: BLE001  A missing poster only leaves the tile plain.
+            except Exception as error:  # noqa: BLE001  A missing poster only leaves the tile plain.
+                logger.debug("No poster for %s %s: %s", source, item.tmdb_id, type(error).__name__)
                 return ""
 
         def found(url):
@@ -769,6 +774,7 @@ class RemoteControl:
                 _, candidates, error = gather_candidates(make_clients(keys, languages), probe, by_title)
                 return candidates, error
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("A search for another computer failed: %s", error)
                 return [], str(error)
 
         def found(result):
@@ -809,6 +815,7 @@ class RemoteControl:
                 return [(item, candidate, fetch_candidate(client, item, candidate, appsettings.tvmaze_stills(self.settings, languages),
                                                           orders, kind))]
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("Matching a file for another computer failed: %s", client.redact(error))
                 return [(item, candidate, client.redact(error))]
 
         def fetched(outcomes):
@@ -850,6 +857,7 @@ class RemoteControl:
                 try:
                     _, candidates, error = gather_candidates(clients, item, by_title)
                 except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                    logger.warning("A search for another computer failed: %s", error)
                     candidates, error = [], str(error)
                 rows.append((item, candidates, error))
             control.report(len(items), len(items))
@@ -927,6 +935,7 @@ class RemoteControl:
                 try:
                     outcomes.append((item, candidate, fetch_candidate(client, item, candidate, tvmaze, orders, kind)))
                 except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                    logger.warning("Matching a file for another computer failed: %s", client.redact(error))
                     outcomes.append((item, candidate, client.redact(error)))
             control.report(len(chosen), len(chosen))
             return outcomes
@@ -1086,6 +1095,7 @@ class RemoteControl:
                 data, image_type = client.artwork(option["file_path"])
                 return data, image_type, client.source, ""
             except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                logger.warning("Artwork for another computer could not be downloaded: %s", client.redact(error))
                 return None, "", client.source, client.redact(error)
 
         def downloaded(result):

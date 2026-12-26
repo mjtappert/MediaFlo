@@ -1,6 +1,7 @@
 """Keep the metadata API keys, and Remote access's pairing codes and certificate key, in the operating system keyring
 when one is available, falling back to local settings when there is none."""
 
+import logging
 import re
 import sys
 
@@ -95,7 +96,8 @@ def load_private(settings, account, setting):
                 value = legacy
             settings.remove(setting)
         return value
-    except Exception:
+    except Exception as error:  # noqa: BLE001  The keyring can fail in many ways; MediaFlo still opens.
+        logging.getLogger(__name__).warning("The keyring could not be read for %s: %s", account, type(error).__name__)
         return legacy
 
 
@@ -111,8 +113,9 @@ def save_private(settings, account, setting, value):
                 keyring.delete_password(SERVICE, account)
             settings.remove(setting)
             return
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001  Kept in local settings instead, and said so in the log.
+            logging.getLogger(__name__).warning("The keyring could not keep %s, so it is in local settings: %s", account,
+                                                type(error).__name__)
     settings.setValue(setting, value)
 
 
