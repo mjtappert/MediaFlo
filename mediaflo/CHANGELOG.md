@@ -1,5 +1,17 @@
 # Change notes
 
+## 1.18.2
+
+- **The welcome screen introduces MediaFlo Remote.** Turn on sharing over Tailscale or your local network, get the app for iOS and Android, or choose **Pair a phone…** to go straight to the QR code under Settings → Remote access.
+- **Review changes shows a dot beside each change,** as MediaFlo Remote does: blue for a change, orange for a warning, and red for what replaces a file already there.
+- **MediaFlo Remote asks before applying files that would replace one.** On a phone or another computer, applying a file that replaces one already at its destination, or artwork already there, now asks first and then replaces it, instead of leaving the file to apply on this computer.
+- **MediaFlo Remote has the Artwork tab's Save switches:** show and season posters, backgrounds, clear logos, banners, square art, and landscape art for media servers, on each file's page.
+- The MediaFlo Remote window's file page is laid out like the phone's: the poster, what the file is, and **Apply this file** on the left, and its parts as cards that fold to one line on the right. Metadata is a table of what changes, artwork shows at its own shape, and **Grab frame…** takes a frame from the video on that computer. A narrow window stacks it as the phone does.
+- The MediaFlo Remote window scrolls with the mouse wheel as the rest of MediaFlo does, and its lists keep their place as they refresh every few seconds instead of jumping back to the top.
+- MediaFlo Remote calls its second tab **File queue**, as MediaFlo does.
+- On Linux, **Settings → Remote access** shows the ufw command that lets your local network reach MediaFlo, with a Copy button. Many Linux desktops turn ufw on, and it drops connections from phones without saying so.
+- Posters and artwork from sources that give plain `http` addresses load on phones, which only load `https` images.
+
 ## 1.18.1
 
 - **Remote access on your local network.** Under **Settings → Remote access**, **Also let devices on my local network connect** lets phones, tablets, and computers on the same Wi-Fi or wired network connect, with or without Tailscale. These connections use HTTPS with a certificate MediaFlo makes for this computer. The QR code and pairing link carry the certificate's fingerprint, so MediaFlo Remote trusts only this computer. A device given the address by hand first asks this MediaFlo to prove, with the pairing code, that the certificate is its own, and sends the code only after that. Plain HTTP is still answered only over Tailscale, so older phones and computers keep working there. On Windows, **Allow through Windows Firewall** lets in the local network too once this is on.
