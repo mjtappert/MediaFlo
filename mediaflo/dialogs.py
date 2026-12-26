@@ -1767,6 +1767,14 @@ class SettingsDialog(QDialog):
             "connections are encrypted with this computer's own certificate, and the QR code and link carry its "
             "fingerprint, so MediaFlo Remote trusts only this computer."))
         self.remote_lan.toggled.connect(lambda _on: self.refresh_remote_qr())
+        if sys.platform.startswith("linux"):
+            command = remote.linux_firewall_command(shared.port, remote.lan_networks())
+            copy_command = Button(tr("Copy"), tr("Copy the firewall command"), icon="file")
+            copy_command.clicked.connect(lambda: QGuiApplication.clipboard().setText(command))
+            sharing.add_text(Static(command, role="example"), label=tr("Firewall"))
+            sharing.add_row("", copy_command, note=tr(
+                "If this computer runs a firewall, such as ufw, it drops connections from your phone without saying so. "
+                "Run this in a terminal to let in your local network on MediaFlo's port. Run it again after changing the port."))
         self.remote_port = Number(shared.port, 1024, 65535)
         sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address, or its local network address."))
         if sys.platform == "win32":

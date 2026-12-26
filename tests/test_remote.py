@@ -1142,6 +1142,11 @@ class LocalNetworkTests(unittest.TestCase):
         client.fetch_state()
         self.assertTrue(wait_until(lambda: states))
 
+    def test_says_how_to_let_the_local_network_through_ufw(self):
+        self.assertEqual(remote.linux_firewall_command(47823, ["172.31.32.0/20"]), "sudo ufw allow from 172.31.32.0/20 to any port 47823 proto tcp")
+        self.assertIn("192.168.1.0/24", remote.linux_firewall_command(47823, []))
+        self.assertTrue(all(re.fullmatch(r"[0-9.]+/[0-9]+", network) for network in remote.lan_networks()))
+
     def test_the_firewall_rule_takes_in_the_local_subnet_when_asked(self):
         self.assertIn("remoteip=100.64.0.0/10,LocalSubnet", remote.firewall_command(47823, lan=True))
         self.assertTrue(remote.firewall_command(47823).endswith("remoteip=100.64.0.0/10"))

@@ -3036,4 +3036,7 @@ FRENCH.update({
     "no network yet": "pas encore de réseau",
     "Tailscale or local address": "Adresse Tailscale ou locale",
     "windows-vm, 100.101.102.103, or 192.168.1.20": "windows-vm, 100.101.102.103 ou 192.168.1.20",
+    "If this computer runs a firewall, such as ufw, it drops connections from your phone without saying so. Run this in a terminal to let in your local network on MediaFlo's port. Run it again after changing the port.": "Si cet ordinateur utilise un pare-feu, comme ufw, il bloque les connexions de votre téléphone sans rien dire. Lancez ceci dans un terminal pour laisser entrer votre réseau local sur le port de MediaFlo. Relancez-le après avoir changé de port.",
+    "Firewall": "Pare-feu",
+    "Copy the firewall command": "Copier la commande du pare-feu",
 })
