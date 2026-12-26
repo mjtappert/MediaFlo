@@ -2778,6 +2778,7 @@ FRENCH.update({
     "{v0} did not answer on port {v1}. Check that Remote access is turned on there and, on Windows, choose Allow through Windows Firewall in its Settings → Remote access.":
         "{v0} n’a pas répondu sur le port {v1}. Vérifiez que l’accès à distance y est activé et, sous Windows, choisissez Autoriser dans le pare-feu Windows dans ses Paramètres → Accès à distance.",
     "Allow through Windows Firewall": "Autoriser dans le pare-feu Windows",
+    "Sharing could not start: {v0}": "Le partage n’a pas pu démarrer : {v0}",
     "Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's permission and lets in only computers on your Tailscale network, on this port. Choose it again after changing the port.":
         "Windows bloque les autres ordinateurs tant que MediaFlo n’est pas autorisé. Cela demande l’autorisation d’un administrateur et ne laisse entrer que les ordinateurs de votre réseau Tailscale, sur ce port. Recommencez après avoir changé de port.",
     "{v0} did not answer.": "{v0} n’a pas répondu.",

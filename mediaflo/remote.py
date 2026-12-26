@@ -119,8 +119,9 @@ def tailscale_addresses():
     """This computer's Tailscale IPv4 addresses; none when Tailscale is not connected."""
     found = []
     for address in QNetworkInterface.allAddresses():
-        if address.protocol() == QHostAddress.NetworkLayerProtocol.IPv4Protocol and tailnet_address(address.toString()):
-            found.append(address.toString())
+        text = address.toString()
+        if "." in text and ":" not in text and tailnet_address(text):
+            found.append(text)
     return found
 
 
