@@ -235,9 +235,9 @@ it is working, and quitting asks first.
 Two more optional functions support a queue:
 - `resume(options, host)` runs once at start, off the main thread. Pick up
   work saved in `host.data_folder` and return quickly.
-- `query(name, options, host)` runs on the main thread for quick questions,
+- `query(name, options, host)` runs on a MediaFlo worker thread for quick questions,
   such as queue state, or pause, resume, and cancel. Never touch the network
-  in it. QML calls `transcoder.queryUpload(name, options)` and gets the result
+  in it, and answer within two seconds or get `""`. QML calls `transcoder.queryUpload(name, options)` and gets the result
   as text, or `""` when it failed.
 
 From QML, check `transcoder.state.canUpload`, then use
