@@ -4,6 +4,7 @@ Everything here runs on the main thread when a request arrives. Actions never op
 computer, as nobody may be at it: what would need asking, such as replacing a file already at the destination, is
 refused with a message saying to do it here instead."""
 
+import logging
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -34,7 +35,16 @@ class RemoteControl:
 
     def update_remote_server(self):
         """Share this MediaFlo, or stop, as Settings → Remote access says. Only the MediaFlo that runs in the
-        background shares, never one opened by tests."""
+        background shares, never one opened by tests. A problem sharing is shown in Settings, never stops MediaFlo."""
+        try:
+            self._update_remote_server()
+        except Exception as error:  # noqa: BLE001  Sharing is optional; MediaFlo must still open.
+            logging.getLogger(__name__).exception("Could not share this MediaFlo")
+            if self.remote_server is not None:
+                self.remote_server.close()
+            self.remote_problem = tr("Sharing could not start: {v0}").format(v0=error)
+
+    def _update_remote_server(self):
         self.remote_retry.stop()
         chosen = remote.options(self.settings)
         if not self.automate or not chosen.enabled or not remote.clean_code(chosen.code):

@@ -1,5 +1,8 @@
 # Change notes
 
+## 1.17.2
+
+- Fixed MediaFlo 1.17.0 and 1.17.1 not opening once **Let my other computers connect over Tailscale** was turned on. A problem sharing this MediaFlo is now shown under Settings → Remote access instead of stopping MediaFlo from opening.
 ## 1.17.1
 
 - On Windows, **Settings → Automation & history → Remote access** has an **Allow through Windows Firewall** button. Windows Firewall drops connections from other computers to MediaFlo without saying so, so Remote MediaFlo could not connect even with Tailscale working. The button asks for an administrator's permission once, then lets in only computers on your Tailscale network, on MediaFlo's port.

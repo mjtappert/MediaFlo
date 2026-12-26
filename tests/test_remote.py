@@ -227,6 +227,15 @@ class HostTests(WindowCase):
         self.assertFalse(options.plugins)
         update.assert_called()
 
+    def test_sharing_starts_with_mediaflo_whether_or_not_tailscale_is_here(self):
+        remote.save_options(self.settings, True, 47999, "K7QM-2HXP-9RTD-4WVA")
+        self.window.automate = True
+        self.addCleanup(self.window.stop_remote)
+        self.addCleanup(setattr, self.window, "automate", False)
+        self.window.update_remote_server()
+        status = self.window.remote_status()
+        self.assertTrue(status.startswith(("Shared at", "Waiting for Tailscale", "Port 47999")), status)
+
     def test_remote_window_shows_and_controls_another_mediaflo(self):
         server = remote.Server(self.window, self.window)
         server.code = "K7QM-2HXP-9RTD-4WVA"
@@ -453,6 +462,15 @@ class PanelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddressTests(unittest.TestCase):
+    def test_finds_only_this_computers_tailscale_ipv4_addresses(self):
+        from PySide6.QtNetwork import QHostAddress
+        found = [QHostAddress(text) for text in ("127.0.0.1", "192.168.1.20", "100.81.191.87", "fd7a:115c:a1e0::1", "::1")]
+        with patch.object(remote.QNetworkInterface, "allAddresses", return_value=found):
+            self.assertEqual(remote.tailscale_addresses(), ["100.81.191.87"])
+        self.assertIsInstance(remote.tailscale_addresses(), list)
 
 
 class FirewallTests(unittest.TestCase):
