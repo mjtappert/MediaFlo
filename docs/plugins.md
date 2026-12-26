@@ -818,7 +818,7 @@ Python file in the manifest's `worker` field (MediaFlo 1.14.7 or later):
 def action(name, options, host):         # optional, worker thread
     host.report("Reading subtitles", 0.4)
     return "Done"
-def query(name, options, host):          # optional, main thread, quick
+def query(name, options, host):          # optional, a worker thread, quick (2 s at most)
     return "{}"
 def resume(options, host):               # optional, once at start, off the main thread
     ...
@@ -835,6 +835,12 @@ time; `runAction` returns false while another is running.
 `transcoder.state.canRunActions` is true when the plugin has a worker or an
 upload adapter. Check `typeof transcoder.runAction === "function"` or set
 `"mediaflo": "1.14.7"` in the manifest.
+
+From MediaFlo 1.18.3, `query()` runs on a MediaFlo worker thread rather than
+the window's, and MediaFlo waits at most two seconds for its answer. A query
+that takes longer gets `""` and is left to finish on its own, so keep queries
+quick and do long work in `action()`. Code that `query()` shares with the
+plugin's other threads must be thread-safe.
 
 ## Plugins that make subtitles
 
