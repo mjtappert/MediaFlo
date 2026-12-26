@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.18.3
+
+- **Refresh** in the MediaFlo Remote window has a refresh icon instead of the search one.
+
 ## 1.18.2
 
 - **The welcome screen introduces MediaFlo Remote.** Turn on sharing over Tailscale or your local network, get the app for iOS and Android, or choose **Pair a phone…** to go straight to the QR code under Settings → Remote access.

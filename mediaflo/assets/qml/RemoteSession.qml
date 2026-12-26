@@ -245,7 +245,7 @@ Item {
                         elide: Text.ElideRight
                     }
                 }
-                DialogButton { objectName: "remoteRefresh"; text: words.refresh; iconName: "search"; tip: words.refreshTip; onClicked: remote.refreshNow() }
+                DialogButton { objectName: "remoteRefresh"; text: words.refresh; iconName: "refresh"; tip: words.refreshTip; onClicked: remote.refreshNow() }
                 DialogButton {
                     id: sessionMenuButton
                     objectName: "remoteSessionMenu"
