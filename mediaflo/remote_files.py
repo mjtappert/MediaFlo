@@ -41,7 +41,10 @@ def thumbnail_url(option):
     """Where another computer can load a small picture of an artwork option itself, or "": TMDB's image server for
     TMDB's images, and the image itself for sources that give whole addresses."""
     path = str(option.get("file_path") or "")
-    if path.startswith(("https://", "http://")):
+    if path.startswith("http://"):
+        # Phones load only https images; the image servers the sources use answer on both.
+        return "https://" + path[len("http://"):]
+    if path.startswith("https://"):
         return path
     if option.get("source") == "tmdb" and path.startswith("/"):
         return "https://image.tmdb.org/t/p/w342" + path

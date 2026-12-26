@@ -3066,4 +3066,6 @@ FRENCH.update({
     "{v0} are saved when files are applied.": "Les éléments « {v0} » sont enregistrés quand des fichiers sont appliqués.",
     "{v0} are no longer saved when files are applied.": "Les éléments « {v0} » ne sont plus enregistrés quand des fichiers sont appliqués.",
     "Choose a kind of artwork to save or not.": "Choisissez un type d’image à enregistrer ou non.",
+    "File queue": "File de fichiers",
+    "The file queue there is empty": "La file de fichiers est vide là-bas",
 })
