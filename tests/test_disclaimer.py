@@ -54,5 +54,48 @@ class FirstRunWelcomeTests(unittest.TestCase):
         save_key.assert_called_once_with(self.settings, "tvdb-key", "tvdb")
 
 
+    def test_welcome_introduces_mediaflo_remote_and_turns_on_sharing_as_chosen(self):
+        from mediaflo import remote
+        with mock.patch.object(dialogs.keystore, "load_key", return_value=""):
+            dialog = self.make_dialog()
+        card = dialog.view.rootObject().findChild(QObject, "welcomeRemote")
+        self.assertEqual(card.property("title"), "MediaFlo Remote")
+        self.assertIsNotNone(dialog.view.rootObject().findChild(QObject, "welcomeRemoteApp"))
+        dialog.set_remote("lan", True)
+        dialog.set_remote("everything", True)
+        dialog.accept()
+        shared = remote.options(self.settings)
+        self.assertEqual((shared.enabled, shared.lan), (True, True))
+        self.assertTrue(remote.clean_code(shared.code))
+
+    def test_nothing_is_shared_unless_chosen(self):
+        from mediaflo import remote
+        with mock.patch.object(dialogs.keystore, "load_key", return_value=""):
+            dialog = self.make_dialog()
+            dialog.accept()
+        self.assertFalse(remote.options(self.settings).enabled)
+
+    def test_pair_a_phone_turns_on_sharing_then_opens_the_qr_code(self):
+        from mediaflo import remote
+
+        class Window(QObject):
+            def __init__(self):
+                super().__init__()
+                self.calls = []
+
+            def update_remote_server(self):
+                self.calls.append("share")
+
+            def configure(self, page="", pairing=False):
+                self.calls.append((page, pairing))
+
+        window = Window()
+        with mock.patch.object(dialogs.keystore, "load_key", return_value=""), \
+                mock.patch.object(dialogs.WelcomeDialog, "exec", lambda dialog: dialog.pair_phone()):
+            self.assertTrue(dialogs.show_welcome_once(window, self.settings))
+        QApplication.processEvents()
+        self.assertEqual(window.calls, ["share", ("remote", True)])
+        self.assertTrue(remote.options(self.settings).enabled)
+
 if __name__ == "__main__":
     unittest.main()

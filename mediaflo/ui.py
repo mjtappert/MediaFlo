@@ -1013,10 +1013,13 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             cell.setText(tr(text))
             cell.setToolTip(tr(text))
 
-    def configure(self, _checked=False, page=""):
+    def configure(self, _checked=False, page="", pairing=False):
+        """Open Settings, at `page` if given; `pairing` shows Remote access's QR code straight away."""
         previous_theme = self.theme.mode
         dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
         self.settings_dialog = dialog
+        if pairing:
+            dialog.toggle_remote_qr(show=True)
         try:
             self._configure_dialog(dialog, page, previous_theme)
             requested = dialog.open_plugin_after

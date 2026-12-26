@@ -3068,4 +3068,13 @@ FRENCH.update({
     "Choose a kind of artwork to save or not.": "Choisissez un type d’image à enregistrer ou non.",
     "File queue": "File de fichiers",
     "The file queue there is empty": "La file de fichiers est vide là-bas",
+    "See and control this MediaFlo from your other computers and your phone or tablet: follow and run automation, match and apply files in the queue, and use plugins. It works while MediaFlo is running here, in its window or the tray, and only with this computer's pairing code.": "Voyez et contrôlez ce MediaFlo depuis vos autres ordinateurs et votre téléphone ou tablette : suivez et lancez l’automatisation, associez et appliquez les fichiers de la file, et utilisez les modules. Cela fonctionne tant que MediaFlo tourne ici, dans sa fenêtre ou la zone de notification, et seulement avec le code d’appairage de cet ordinateur.",
+    "Over Tailscale, from anywhere": "Par Tailscale, depuis n’importe où",
+    "Needs Tailscale on this computer and the other device, signed in to the same tailnet. Nothing is opened to the internet.": "Tailscale doit être installé sur cet ordinateur et sur l’autre appareil, connectés au même tailnet. Rien n’est ouvert sur Internet.",
+    "On my local network": "Sur mon réseau local",
+    "For devices on the same Wi-Fi or wired network, encrypted with this computer's own certificate.": "Pour les appareils du même réseau Wi-Fi ou filaire, chiffré avec le certificat propre à cet ordinateur.",
+    "Get the phone app": "Obtenir l’app pour téléphone",
+    "Pair a phone…": "Appairer un téléphone…",
+    "After this window, open Settings → Remote access with the QR code to scan in MediaFlo Remote.": "Après cette fenêtre, ouvre Réglages → Accès à distance avec le code QR à scanner dans MediaFlo Remote.",
+    "You can turn these on or off later in Settings → Remote access.": "Vous pourrez les activer ou les désactiver plus tard dans Réglages → Accès à distance.",
 })

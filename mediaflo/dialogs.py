@@ -1165,6 +1165,9 @@ def save_button_labels(settings, mode):
         Theme.shared().set_button_labels(mode)
 
 
+REMOTE_APP_URL = "https://github.com/mjtappert/MediaFlo-Remote/releases/latest"
+
+
 class WelcomeDialog(QuickDialog):
     """First-run welcome: the disclaimer, the theme and button labels, and optional TMDB and TheTVDB keys in one
     window. `keys` holds what is typed for each source; the theme and button labels take effect as they are picked."""
@@ -1196,12 +1199,42 @@ class WelcomeDialog(QuickDialog):
                  "sourcesHint": tr("Titles, details, and artwork come from these services, depending on the sources you use."),
                  "sourcesNote": tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
                                    "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."),
-                 "start": tr("Get started")}
-        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance)
+                 "start": tr("Get started"),
+                 "remote": tr("MediaFlo Remote"),
+                 "remoteHint": tr("See and control this MediaFlo from your other computers and your phone or tablet: follow and run "
+                                  "automation, match and apply files in the queue, and use plugins. It works while MediaFlo is "
+                                  "running here, in its window or the tray, and only with this computer's pairing code."),
+                 "remoteTailscale": tr("Over Tailscale, from anywhere"),
+                 "remoteTailscaleHint": tr("Needs Tailscale on this computer and the other device, signed in to the same tailnet. "
+                                           "Nothing is opened to the internet."),
+                 "remoteLan": tr("On my local network"),
+                 "remoteLanHint": tr("For devices on the same Wi-Fi or wired network, encrypted with this computer's own certificate."),
+                 "remoteApp": tr("Get the phone app"), "remoteAppTip": REMOTE_APP_URL,
+                 "remotePair": tr("Pair a phone…"),
+                 "remotePairTip": tr("After this window, open Settings → Remote access with the QR code to scan in MediaFlo Remote."),
+                 "remoteLater": tr("You can turn these on or off later in Settings → Remote access.")}
+        shared = remote.options(settings)
+        self.remote = {"tailscale": shared.enabled, "lan": shared.enabled and shared.lan}
+        self.pair_after = False
+        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote))
 
     @Slot(str, str)
     def set_key(self, source, text):
         self.keys[source] = text
+
+    @Slot(str, bool)
+    def set_remote(self, way, on):
+        """Turn sharing this MediaFlo over Tailscale or on the local network on or off, saved when the window closes."""
+        if way in self.remote:
+            self.remote[way] = bool(on)
+
+    @Slot()
+    def pair_phone(self):
+        """Close, then show the pairing QR code in Settings → Remote access, with sharing turned on."""
+        if not any(self.remote.values()):
+            self.remote["tailscale"] = True
+        self.pair_after = True
+        self.accept_dialog()
 
     @Slot(str)
     def set_theme(self, mode):
@@ -1217,6 +1250,12 @@ class WelcomeDialog(QuickDialog):
         for source in ("tmdb", "tvdb"):
             if self.keys[source].strip():
                 keystore.save_key(self.settings, self.keys[source].strip(), source)
+        shared = remote.options(self.settings)
+        on = any(self.remote.values())
+        if on or shared.enabled:
+            # Over the local network alone, Tailscale's listening is off; with both, both.
+            remote.save_options(self.settings, on, shared.port, shared.code or remote.ensure_code(self.settings), shared.plugins,
+                                lan=self.remote["lan"])
         super().accept()
 
 
@@ -1226,9 +1265,15 @@ def show_welcome_once(parent, settings):
         return False
     dialog = WelcomeDialog(settings, parent)
     dialog.exec()
+    pair = dialog.pair_after
     dialog.deleteLater()
     settings.setValue("legal/disclaimer_accepted", True)
     settings.setValue("setup/key_notice_shown", True)
+    # Sharing chosen here starts now, and Pair a phone… goes on to the QR code.
+    if hasattr(parent, "update_remote_server"):
+        parent.update_remote_server()
+    if pair and hasattr(parent, "configure"):
+        QTimer.singleShot(0, parent, lambda: parent.configure(page="remote", pairing=True))
     return True
 
 

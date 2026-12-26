@@ -28,9 +28,9 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ### The welcome screen
 
-Pick the theme and how buttons are labelled the first time MediaFlo opens: icons and labels, icons only (each button names itself in its tooltip), or adaptive, which drops the labels as the window narrows. Plugins follow the same setting, and both can be changed later in **Settings → General → Appearance**.
+Pick the theme and how buttons are labelled the first time MediaFlo opens: icons and labels, icons only (each button names itself in its tooltip), or adaptive, which drops the labels as the window narrows. Plugins follow the same setting, and both can be changed later in **Settings → General → Appearance**. The welcome screen also introduces [MediaFlo Remote](#mediaflo-remote): turn on sharing over Tailscale or your local network, get the phone app, and choose **Pair a phone…** to go straight to the QR code.
 
-[![MediaFlo's welcome screen with the disclaimer, an Appearance card with Theme and Button labels drop-downs above a preview of the buttons, and fields for TMDB and TheTVDB keys](docs/screenshots/welcome-light.png)](docs/screenshots/welcome-light.png)
+[![MediaFlo's welcome screen with the disclaimer, an Appearance card with Theme and Button labels drop-downs above a preview of the buttons, fields for TMDB and TheTVDB keys, and a MediaFlo Remote card with switches for Tailscale and the local network, Pair a phone, and Get the phone app](docs/screenshots/welcome-light.png)](docs/screenshots/welcome-light.png)
 
 [Open the full-size light screenshot](docs/screenshots/welcome-light.png) · [Open the full-size dark screenshot](docs/screenshots/welcome-dark.png)
 
