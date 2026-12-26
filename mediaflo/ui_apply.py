@@ -459,7 +459,7 @@ class Applying:
             self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(plan))
         if quiet:
-            self.remote_renamed = {"summary": summary, "ok": completed == len(plan),
+            self.remote_work.renamed = {"summary": summary, "ok": completed == len(plan),
                                    "rows": [{"name": name, "outcome": outcome, "detail": detail} for name, outcome, detail in rows]}
             self.toast(summary, "good" if completed == len(plan) else "warning")
         elif any(outcome != tr("Renamed") for _, outcome, _ in rows):

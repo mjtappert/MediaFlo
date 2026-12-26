@@ -555,6 +555,22 @@ class FileDetailTests(WindowCase):
         item.matched = False
         self.assertEqual((self.details()["poster"], self.details()["posterLoading"]), ("", False))
 
+    def test_what_was_kept_for_a_file_is_forgotten_once_it_leaves_the_list(self):
+        from mediaflo.core import Candidate
+        found = [Candidate({"id": 7, "title": "Alpha"}, "exact", source="tvmaze", score=95)]
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
+                patch("mediaflo.ui_remote.gather_candidates", return_value=(self.window.items[0], found, "")):
+            self.window.remote_action({"action": "file_search", "item": str(self.videos[0])})
+            self.assertTrue(wait_until(lambda: not self.details()["search"]["running"]))
+        self.assertEqual(len(self.details()["search"]["results"]), 1)
+        self.assertTrue(self.window.remote_action({"action": "remove", "items": [str(self.videos[0])]})["ok"])
+        self.window.remote_state()
+        self.assertEqual(self.window.remote_work.searches, {})
+        # A file added later at another path, or even at the same one, starts with nothing kept.
+        self.window.items.insert(0, Item(self.videos[0]))
+        self.window.refresh()
+        self.assertEqual(self.details()["search"], {"running": False, "error": "", "results": []})
+
     def test_server_artwork_is_saved_or_not_as_the_artwork_tab_says(self):
         from mediaflo import appsettings
         item = self.window.items[0]
