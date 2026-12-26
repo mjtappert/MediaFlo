@@ -396,6 +396,8 @@ Rectangle {
         objectName: "automationFloCard"
         readonly property var node: board.openNode ? board.find(board.openNode) : null
         readonly property real cardWidth: Math.min(320, board.width - 28)
+        // Over everything on the board, arrow labels included.
+        z: 10
         visible: !!node
         x: node ? Math.max(14, Math.min(board.laneX(node.lane) + board.nodeWidth + 12, board.width - cardWidth - 14)) : 0
         y: node ? Math.max(14, Math.min(board.nodeY(node) - 6, board.height - height - 14)) : 0
