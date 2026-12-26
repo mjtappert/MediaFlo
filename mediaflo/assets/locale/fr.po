@@ -7771,3 +7771,9 @@ msgstr "{v0} n’a pas répondu à temps."
 
 msgid "The first {v0} of {v1} files"
 msgstr "Les {v0} premiers fichiers sur {v1}"
+
+msgid "{v0} uses plugin API {v1}, which this MediaFlo does not have yet. Update MediaFlo, then install the plugin again."
+msgstr "{v0} utilise l’API de module {v1}, que ce MediaFlo n’a pas encore. Mettez MediaFlo à jour, puis installez de nouveau le module."
+
+msgid "This plugin"
+msgstr "Ce module"

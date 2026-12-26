@@ -1337,6 +1337,14 @@ yet.
 
 Plugins should treat optional host features as capabilities: test the
 corresponding state flag or method before exposing a control or calling it.
+
+The manifest's `"api"` is the plugin API it is written for; MediaFlo speaks
+API 1, and a plugin for a newer API is refused with a message to update
+MediaFlo. Features added within API 1 are dated by the manifest's `"mediaflo"`
+field, the oldest MediaFlo the plugin works with, which MediaFlo checks when it
+installs or loads the plugin. In the window, `transcoder.state.mediafloVersion`
+(such as `"1.18.3"`) and `transcoder.state.pluginApi` (MediaFlo 1.18.3 and
+later) say what the plugin is running in.
 Keep source files unchanged, validate user input, and only publish completed
 outputs. Do not silently overwrite an existing destination.
 

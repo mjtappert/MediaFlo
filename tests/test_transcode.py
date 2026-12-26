@@ -868,6 +868,31 @@ Item {
                 load_plugin(root / "future")
             self.assertEqual([item.identifier for item in load_plugins(root)], ["current"])
 
+    def test_a_plugin_for_a_newer_plugin_api_is_told_to_update_mediaflo(self):
+        from mediaflo.plugins import NeedsNewerMediaFlo
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Plugin.qml").touch()
+            (root / "plugin.json").write_text(json.dumps(dict(api=2, id="later", name="Later", entry="Plugin.qml")), encoding="utf-8")
+            with self.assertRaisesRegex(NeedsNewerMediaFlo, "Later uses plugin API 2"):
+                load_plugin(root)
+            (root / "plugin.json").write_text(json.dumps(dict(api=0, id="older", name="Older", entry="Plugin.qml")), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported API version"):
+                load_plugin(root)
+
+    def test_a_plugin_window_is_told_which_mediaflo_and_plugin_api_it_runs_in(self):
+        from mediaflo import __version__
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Plugin.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (root / "plugin.json").write_text(json.dumps(dict(api=1, id="told", name="Told", entry="Plugin.qml")), encoding="utf-8")
+            dialog = TranscoderDialog(load_plugin(root), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            try:
+                self.assertEqual((dialog.state["mediafloVersion"], dialog.state["pluginApi"]), (__version__, 1))
+            finally:
+                dialog.close()
+                dialog.deleteLater()
+
     def test_manifest_loads_only_an_entry_inside_the_plugin_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

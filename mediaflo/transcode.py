@@ -21,7 +21,7 @@ from PySide6.QtGui import QIcon, QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QMessageBox
 
-from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
+from . import __version__, appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -32,7 +32,7 @@ from .properties import duration_text as format_duration
 from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
 from .plugin_host import PluginHostApi, metadata_state, plain_details  # noqa: F401  metadata_state: ui.py takes it from here.
-from .plugins import accepts_files, plugins_isolated
+from .plugins import PLUGIN_API, accepts_files, plugins_isolated
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
 from .window_sizes import WindowSizes
@@ -1293,6 +1293,8 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                        uploadTargets=True, uploadTarget=settings.value(plugin_upload.TARGET_SETTING, "", type=str),
                        secretsAvailable=(plugin.upload is not None or plugin.metadata is not None) and keystore.secrets_available(),
                        canSupplyMetadata=plugin.metadata is not None,
+                       # Which MediaFlo and plugin API the window runs in, for a plugin to check before using a feature.
+                       mediafloVersion=__version__, pluginApi=PLUGIN_API,
                        **metadata_state(plugin, settings),
                        uploadAction={"name": "", "running": False, "ok": True, "text": "", "progress": -1},
                        canRunActions=plugin_upload.action_path(plugin) is not None,

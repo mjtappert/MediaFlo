@@ -65,6 +65,11 @@ def accepts_files(settings, plugin):
 BUILT_IN_SOURCES = ("tmdb", "tvdb", "tvmaze")
 
 
+# The plugin API this MediaFlo speaks: a manifest's "api". Features added within it are told apart by the manifest's
+# "mediaflo" field, the oldest MediaFlo a plugin works with, and in the window by transcoder.state.mediafloVersion.
+PLUGIN_API = 1
+
+
 class NeedsNewerMediaFlo(ValueError):
     """The plugin's manifest asks for a newer MediaFlo than this one."""
 
@@ -96,7 +101,11 @@ def load_plugin(folder):
         raise ValueError(tr("The plugin manifest must be inside the plugin folder."))
     with manifest_path.open(encoding="utf-8") as file:
         manifest = json.load(file)
-    if (not isinstance(manifest, dict) or type(manifest.get("api")) is not int or manifest["api"] != 1
+    if isinstance(manifest, dict) and type(manifest.get("api")) is int and manifest["api"] > PLUGIN_API:
+        name = manifest.get("name") if isinstance(manifest.get("name"), str) else manifest.get("id", "")
+        raise NeedsNewerMediaFlo(tr("{v0} uses plugin API {v1}, which this MediaFlo does not have yet. Update MediaFlo, then install "
+                                    "the plugin again.").format(v0=str(name).strip() or tr("This plugin"), v1=manifest["api"]))
+    if (not isinstance(manifest, dict) or type(manifest.get("api")) is not int or manifest["api"] != PLUGIN_API
             or not isinstance(manifest.get("id"), str) or not re.fullmatch(r"[a-z][a-z0-9-]*", manifest["id"])
             or not isinstance(manifest.get("name"), str) or not 1 <= len(manifest["name"].strip()) <= 24
             or not isinstance(manifest.get("entry"), str)):
