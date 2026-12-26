@@ -303,6 +303,9 @@ class RemoteControl:
         return done(plural(len(items), "Matching {v0} file…", "Matching {v0} files…").format(v0=len(items)))
 
     def remote_apply(self, request):
+        """Apply the files a request names, as Apply does. Files that would replace one already at their destination,
+        or artwork already there, are only applied with `"replace": true`: without it nothing is applied, and the
+        answer's "confirm" lists them, for the other computer to ask about first, as Apply asks here."""
         if self.busy:
             return refused(tr("MediaFlo is busy. Try again once it has finished."))
         items, _named = self.remote_items(request)
@@ -312,10 +315,11 @@ class RemoteControl:
         if self.uploading() and not target["ready"]:
             return refused(tr("{v0} is chosen to upload applied files, but it is not set up yet.").format(v0=plugin.name))
         self.save_current()
+        allowed = request.get("replace") is True
         destination, layout = self.output_location()
         sidecar = self.sidecar.isChecked()
         peers = [replace(item, values=item.values.copy()) for item in self.items]
-        listings, claimed, ready, left = {}, set(), [], []
+        listings, claimed, ready, left, replacing, asking = {}, set(), [], [], {}, []
         warn_artwork = sidecar and self.settings.value("artwork/warn_overwrite", True, type=bool)
         for item in items:
             try:
@@ -325,26 +329,33 @@ class RemoteControl:
                 left.append(f"{item.path.name}: {error}")
                 continue
             keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
-            if plan.replaces:
-                left.append(tr("{v0}: would replace a file already at the destination").format(v0=item.path.name))
-                continue
             if keys & claimed:
                 left.append(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
                 continue
+            if plan.replaces:
+                replacing[id(item)] = tuple(plan.replaces)
+                asking.append(tr("{v0} replaces {v1}").format(v0=item.path.name, v1=", ".join(Path(path).name for path in plan.replaces)))
             if warn_artwork:
                 try:
                     artwork = artwork_sidecar_path(item, destination, layout)
                 except ValueError:
                     artwork = None
                 if artwork is not None and artwork.is_file():
-                    left.append(tr("{v0}: would replace artwork already there").format(v0=item.path.name))
-                    continue
+                    asking.append(tr("{v0} overwrites the artwork {v1}").format(v0=item.path.name, v1=artwork.name))
             claimed |= keys
             ready.append(item)
+        if asking and not allowed:
+            trash = appsettings.trash_replaced(self.settings)
+            question = plural(len(ready), "Apply {v0} file on {v1}? It replaces what is already there:",
+                              "Apply {v0} files on {v1}? Some of them replace what is already there:").format(v0=len(ready), v1=remote.computer_name())
+            answer = refused(question + "\n" + "\n".join(asking))
+            answer["confirm"] = {"title": tr("Replace files?"), "files": asking, "count": len(ready),
+                                 "trash": trash, "left": left,
+                                 "note": tr("Replaced files go to the trash there.") if trash else tr("Replaced files are deleted there.")}
+            return answer
         if not ready:
-            return refused(tr("Nothing was applied. Apply these on {v0} to choose what happens:").format(v0=remote.computer_name())
-                           + "\n" + "\n".join(left))
-        self.start_apply(ready, {}, appsettings.trash_replaced(self.settings), quiet=True)
+            return refused(tr("Nothing was applied:") + "\n" + "\n".join(left))
+        self.start_apply(ready, replacing if allowed else {}, appsettings.trash_replaced(self.settings), quiet=True)
         message = plural(len(ready), "Applying {v0} file.", "Applying {v0} files.").format(v0=len(ready))
         if left:
             message += "\n" + tr("Left for you to apply on {v0}:").format(v0=remote.computer_name()) + "\n" + "\n".join(left)

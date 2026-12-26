@@ -32,6 +32,7 @@ class RemoteWindow(WindowSizes, QDialog):
         super().__init__(dialog_parent(window))
         keep_open(self, window)
         self.window = window
+        self.applying = []
         self.settings = window.settings
         self.setWindowTitle(tr("MediaFlo Remote"))
         self.setWindowIcon(QIcon(str(LOGO)))
@@ -89,7 +90,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "noPanelsTitle": "No plugins to control",
             "selectAll": "Select all", "match": "Match", "apply": "Apply", "remove": "Remove from list",
             "matchTip": "Match the selected files there with the top result, as Match all does.",
-            "applyTip": "Apply the selected files there. Files that would replace one already at the destination are left to do there.",
+            "applyTip": "Apply the selected files there. When one would replace a file already there, you are asked first.",
             "removeTip": "Take the selected files out of the list there. The files on disk are not changed.",
             "pause": "Pause", "resume": "Resume", "stop": "Stop", "writing": "Writing", "score": "Score",
             "startPlugin": "Start it there",
@@ -481,9 +482,40 @@ class RemoteWindow(WindowSizes, QDialog):
                 plural(len(chosen), "Apply {v0} file on {v1}? It is renamed, tagged, and moved as set up there. Undo is there too.",
                        "Apply {v0} files on {v1}? They are renamed, tagged, and moved as set up there. Undo is there too.").format(v0=len(chosen), v1=name),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
-            self.send("apply", items=chosen)
+            self.apply(chosen)
             self.chosen.clear()
             self.refresh()
+
+    def apply(self, items, replace=False):
+        """Apply `items` there. When some would replace files already there, it asks here first, as Apply does."""
+        if self.client is not None and self.remote is not None:
+            self.note = ""
+            self.applying = list(items)
+            self.client.ask("apply", items=self.applying, **({"replace": True} if replace else {}))
+
+    def apply_answered(self, ok, message, answer):
+        confirm = answer.get("confirm")
+        if not ok and isinstance(confirm, dict) and getattr(self, "applying", None):
+            files = [str(text) for text in confirm.get("files", []) if isinstance(text, str)][:20]
+            question = message.split("\n", 1)[0]
+            details = "\n".join(files) + ("\n\n" + str(confirm.get("note", "")) if confirm.get("note") else "")
+            box = QMessageBox(QMessageBox.Icon.Question, str(confirm.get("title") or tr("Replace files?")), question,
+                              QMessageBox.StandardButton.Cancel, self)
+            box.setInformativeText(details)
+            replace = box.addButton(tr("Replace"), QMessageBox.ButtonRole.DestructiveRole)
+            box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is replace:
+                self.apply(self.applying, replace=True)
+                return
+            self.applying = []
+            self.note, self.note_level = tr("Nothing was applied."), "orange"
+        else:
+            self.applying = []
+            self.note, self.note_level = message, "ready" if ok else "orange"
+        self.fetch()
+        self.follow_open()
+        self.refresh()
 
     @Slot()
     def removeChosen(self):
@@ -757,6 +789,9 @@ class RemoteWindow(WindowSizes, QDialog):
     # One file on the File list page, as MediaFlo Remote on a phone shows it (see remote_files.py there).
 
     def answered(self, action, ok, message, answer):
+        if action == "apply":
+            self.apply_answered(ok, message, answer)
+            return
         if action == "file_details" and self.file is not None:
             details = answer.get("details")
             if isinstance(details, dict) and details.get("id") == self.file["id"]:
@@ -872,7 +907,7 @@ class RemoteWindow(WindowSizes, QDialog):
                        "Apply {v0} files on {v1}? They are renamed, tagged, and moved as set up there. Undo is there too.").format(v0=1, v1=name),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
-        self.send("apply", items=[file["id"]])
+        self.apply([file["id"]])
 
     # Reviewing matches for several files before using them, as Match selected does.
 
