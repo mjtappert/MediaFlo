@@ -381,6 +381,8 @@ ApplicationWindow {
         property string text: ""
         property string icon: ""
         property var menu: null
+        // The launcher's grid of tiles, while a tile is dragged from it.
+        property var grid: null
         property point point: Qt.point(0, 0)
         property int target: -1
         property bool overMore: false
@@ -390,11 +392,12 @@ ApplicationWindow {
         function movable(button) {
             return !!button.key && !button.key.startsWith("*") && !button.setup && (window.s.pluginButtons || []).length > 1
         }
-        function begin(dragKey, dragText, dragIcon, fromMenu) {
+        function begin(dragKey, dragText, dragIcon, fromMenu, fromGrid) {
             key = dragKey
             text = dragText
             icon = dragIcon
             menu = fromMenu
+            grid = fromGrid || null
             target = -1
         }
         function update(item, x, y) {
@@ -408,6 +411,7 @@ ApplicationWindow {
             }
             key = ""
             menu = null
+            grid = null
             target = -1
             overMore = false
             marker = Qt.rect(0, 0, 0, 0)
@@ -434,6 +438,38 @@ ApplicationWindow {
             overMore = false
             marker = Qt.rect(0, 0, 0, 0)
             const header = headerButtons()
+            // Within the launcher, between its tiles, in reading order: its place in the plugin order.
+            if (grid && grid.visible) {
+                const corner = grid.mapToItem(window.contentItem, 0, 0)
+                if (point.x >= corner.x - 8 && point.x <= corner.x + grid.width + 8 && point.y >= corner.y - 8
+                        && point.y <= corner.y + grid.height + 8) {
+                    const tiles = []
+                    for (let i = 0; i < grid.children.length; ++i) {
+                        const tile = grid.children[i]
+                        if (tile.modelData && tile.modelData.id && tile.visible)
+                            tiles.push(tile)
+                    }
+                    let before = 0, next = null
+                    for (const tile of tiles) {
+                        if (tile.modelData.id === key)
+                            continue
+                        const place = tile.mapToItem(window.contentItem, 0, 0)
+                        const earlierRow = place.y + tile.height < point.y
+                        const sameRow = !earlierRow && place.y <= point.y
+                        if (earlierRow || (sameRow && place.x + tile.width / 2 < point.x))
+                            ++before
+                        else if (!next)
+                            next = tile
+                    }
+                    target = before
+                    const anchor = next || tiles[tiles.length - 1]
+                    if (anchor) {
+                        const at = anchor.mapToItem(window.contentItem, 0, 0)
+                        marker = Qt.rect(next ? at.x - 5 : at.x + anchor.width + 3, at.y + 4, 2, anchor.height - 8)
+                    }
+                    return
+                }
+            }
             // Within the open More menu, between its plugins.
             if (menu && menu.visible) {
                 const entries = []
@@ -580,8 +616,15 @@ ApplicationWindow {
         }
         contentItem: ColumnLayout {
             spacing: 12
-            Text { text: launcher.w.title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { text: launcher.w.title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                Text { Layout.fillWidth: true; text: launcher.w.hint || ""; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
+            }
             GridLayout {
+                id: launcherGrid
+                objectName: "launcherGrid"
                 Layout.fillWidth: true
                 columns: 2
                 columnSpacing: 8
@@ -601,6 +644,15 @@ ApplicationWindow {
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name + ", " + modelData.status
                         MouseArea { id: tileMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: shell.launchPlugin(modelData.id) }
+                        // Dragged to reorder the plugins, or out onto the header to give it a button there.
+                        opacity: pluginDrag.key === modelData.id ? 0.4 : 1
+                        DragHandler {
+                            objectName: "launcherDragHandler"
+                            target: null
+                            onActiveChanged: active ? pluginDrag.begin(modelData.id, modelData.name, modelData.icon || "", null, launcherGrid)
+                                                    : pluginDrag.finish()
+                            onCentroidChanged: if (active) pluginDrag.update(tile, centroid.position.x, centroid.position.y)
+                        }
                         RowLayout {
                             anchors { fill: parent; leftMargin: 10; rightMargin: 6 }
                             spacing: 10

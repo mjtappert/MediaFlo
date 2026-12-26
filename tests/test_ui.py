@@ -2865,6 +2865,18 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(order(), ["echo", "beta", "delta", "gamma", "alpha"])
         window.pin_plugin("echo", False)
         self.assertEqual(order(), ["beta", "delta", "gamma", "alpha", "echo"])
+        # In the launcher, tiles are dragged to reorder, and dragged out onto the header to give one a button there.
+        window.show_launcher(window.quick_window.mapToGlobal(QPoint(900, 60)))
+        window.shell.bridge.sync()
+        QTest.qWait(150)
+        tile = scene_item(window, "launcherTile_echo")
+        drag(scene_point(tile), scene_point(scene_item(window, "launcherTile_beta"), 6))
+        self.assertEqual(order(), ["echo", "beta", "delta", "gamma", "alpha"])
+        QTest.qWait(100)
+        drag(scene_point(scene_item(window, "launcherTile_alpha")), scene_point(scene_item(window, "pluginButton"), 4))
+        self.assertEqual(order(), ["alpha", "echo", "beta", "delta", "gamma"])
+        self.assertTrue(next(tile for tile in window.shell_state()["launcher"]["tiles"] if tile["id"] == "alpha")["pinned"])
+        window.hide_launcher()
 
     def menu_items(self, window):
         """The items of the open menus, which sit in the window's overlay rather than under Main.qml's root."""

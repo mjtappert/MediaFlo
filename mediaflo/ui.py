@@ -1332,7 +1332,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         x, y = getattr(self, "launcher_at", (0, 0))
         return {"open": True, "x": x, "y": y, "tiles": tiles,
                 "words": {"title": tr("Plugins"), "pin": tr("Give it a button in the header"), "unpin": tr("Keep it in Plugins"),
-                          "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header")}}
+                          "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header"),
+                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there.")}}
 
     def launcher_open_plugin(self, identifier):
         """A tile in the launcher was chosen: open the plugin's window at its home, never a menu, even for a plugin
