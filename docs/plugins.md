@@ -1329,8 +1329,20 @@ yet.
 Plugins should treat optional host features as capabilities: test the
 corresponding state flag or method before exposing a control or calling it.
 Keep source files unchanged, validate user input, and only publish completed
-outputs. Do not silently overwrite an existing destination. Since plugins run
-with the user's permissions, install only plugins you trust.
+outputs. Do not silently overwrite an existing destination.
+
+**Plugins are trusted code.** A plugin's QML runs in MediaFlo's window, and its
+Python adapters run inside MediaFlo with the user's permissions: they can read
+and write the user's files and reach the network. Install only plugins you
+trust, from repositories you know.
+
+MediaFlo checks what it downloads: a plugin release's `.zip` file, and
+MediaFlo's own updates, must match the SHA-256 GitHub records for the file when
+it is uploaded, shown beside each file on the release page. A file that does not
+match is removed and refused. This catches a damaged or swapped download; it
+cannot vouch for a release its author's account published, so the trust above
+still applies. Attach your plugin's `.zip` file to each release, rather than
+relying on GitHub's source archive, which has no SHA-256 to check.
 
 ## Further reading
 

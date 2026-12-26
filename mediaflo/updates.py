@@ -1,5 +1,6 @@
 """Check GitHub for a newer MediaFlo release and download its app package."""
 
+import hashlib
 import os
 import shutil
 import stat
@@ -22,6 +23,34 @@ RELEASE_PAGE = f"https://github.com/{REPO}/releases/latest"
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": f"MediaFlo/{__version__}"}
 
 
+def asset_sha256(asset):
+    """The SHA-256 GitHub recorded for a release file when it was uploaded, as lowercase hex, or "" for releases from
+    before GitHub kept them. Downloads are checked against it, so a changed or damaged file is never installed."""
+    digest = str((asset or {}).get("digest") or "")
+    kind, _, value = digest.partition(":")
+    return value.lower() if kind.lower() == "sha256" and re.fullmatch(r"[0-9a-fA-F]{64}", value) else ""
+
+
+def save_checked(response, target, sha256="", limit=None, too_large=""):
+    """Write a streamed download to `target`, checking its size against `limit` and its SHA-256 against `sha256` when
+    one is known. A file that does not match is removed and refused."""
+    from .i18n import tr
+
+    hasher, size = hashlib.sha256(), 0
+    with open(target, "wb") as output:
+        for chunk in response.iter_content(65536):
+            size += len(chunk)
+            if limit is not None and size > limit:
+                raise ValueError(too_large)
+            hasher.update(chunk)
+            output.write(chunk)
+    if sha256 and hasher.hexdigest() != sha256:
+        Path(target).unlink(missing_ok=True)
+        raise ValueError(tr("The download did not match the SHA-256 the release lists for it, so it was not used. Try again, "
+                            "or download it from the release page."))
+    return hasher.hexdigest()
+
+
 def version_tuple(text):
     numbers = [int(number) for number in re.findall(r"\d+", text or "")[:3]]
     return tuple(numbers + [0] * (3 - len(numbers)))
@@ -41,12 +70,14 @@ def fetch_latest(session=None, timeout=10):
     # Prefer the app package attached to the release; older releases only have GitHub's source archive.
     assets = {asset.get("name"): asset.get("browser_download_url") for asset in data.get("assets") or []
               if asset.get("browser_download_url")}
+    digests = {asset.get("name"): asset_sha256(asset) for asset in data.get("assets") or []}
     return {"version": version, "tag": tag, "page": data.get("html_url") or RELEASE_PAGE,
             "notes": data.get("body") or "",
             "zip_url": assets.get(f"MediaFlo-{version}.zip") or data.get("zipball_url") or f"https://api.github.com/repos/{REPO}/zipball/{tag}",
             # The Windows installer, Mac disk image, or Linux AppImage, .deb, or .rpm, which installed copies update with;
             # older releases have none.
-            "installer_url": assets.get(installer_name(version), "")}
+            "installer_url": assets.get(installer_name(version), ""),
+            "zip_sha256": digests.get(f"MediaFlo-{version}.zip", ""), "installer_sha256": digests.get(installer_name(version), "")}
 
 
 def fetch_plugin_updates(plugins, session=None, timeout=10, unreadable=None):
@@ -93,24 +124,20 @@ def install_plugin(repository, installed, session=None, timeout=60):
                             "repositories with a release.").format(v0=repository))
     response.raise_for_status()
     data = response.json()
-    archives = [asset.get("browser_download_url") for asset in data.get("assets") or []
+    archives = [asset for asset in data.get("assets") or []
                 if (asset.get("name") or "").lower().endswith(".zip") and asset.get("browser_download_url")]
-    url = archives[0] if archives else data.get("zipball_url")
+    # A release's own .zip file is checked against the SHA-256 GitHub lists for it; GitHub's source archive has none.
+    url = archives[0]["browser_download_url"] if archives else data.get("zipball_url")
+    sha256 = asset_sha256(archives[0]) if archives else ""
     if not url:
         raise ValueError(tr("The latest release of {v0} has no files to install.").format(v0=repository))
     installed = Path(installed)
     installed.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=installed, prefix=".download-") as work:
         archive = Path(work) / "plugin.zip"
-        size = 0
         with session.get(url, headers=HEADERS, timeout=timeout, stream=True) as download_response:
             download_response.raise_for_status()
-            with open(archive, "wb") as output:
-                for chunk in download_response.iter_content(65536):
-                    size += len(chunk)
-                    if size > PLUGIN_LIMIT:
-                        raise ValueError(tr("The plugin is too large."))
-                    output.write(chunk)
+            save_checked(download_response, archive, sha256, PLUGIN_LIMIT, tr("The plugin is too large."))
         return install_plugin_archive(archive, installed)
 
 
@@ -249,8 +276,9 @@ def installer_name(version, system=None, appimage=None, package=None):
     return f"MediaFlo-{version}-Setup.exe"
 
 
-def download(zip_url, folder, version, session=None, name=None):
-    """Save a release file in `folder`, named `name` or MediaFlo-<version>.zip. A partial file is removed on failure."""
+def download(zip_url, folder, version, session=None, name=None, sha256=""):
+    """Save a release file in `folder`, named `name` or MediaFlo-<version>.zip, checked against `sha256` when the
+    release lists one. A partial or mismatched file is removed."""
     session = session or requests.Session()
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -258,9 +286,7 @@ def download(zip_url, folder, version, session=None, name=None):
     try:
         with session.get(zip_url, headers=HEADERS, timeout=60, stream=True) as response:
             response.raise_for_status()
-            with open(target, "wb") as output:
-                for chunk in response.iter_content(65536):
-                    output.write(chunk)
+            save_checked(response, target, sha256)
     except Exception:
         target.unlink(missing_ok=True)
         raise
