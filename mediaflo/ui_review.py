@@ -34,7 +34,7 @@ from .subtitle_cards import card_state, own_summary_state, summary_state
 from .menus import Menu
 from .state_controls import Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
-from .ui_helpers import (CONFIDENCE_TEXT, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels,
+from .ui_helpers import (CONFIDENCE_TEXT, LOW_CONFIDENCE, fast_start_state, linked_subtitle_labels, match_banner, match_card,
                          match_url, read_image_file, subtitle_kind)
 from .shell import ScenePart
 from .review_view import ReviewBridge
@@ -638,31 +638,13 @@ class ReviewTabs:
             return
         source = SOURCE_NAMES.get(item.match_source, "")
         self.match_card.setVisible(item.matched)
-        if item.status.startswith("Match failed: "):
-            set_banner(self.match_banner, "red", tr("The last match did not work"), tr(item.status))
-        elif not item.matched:
-            set_banner(self.match_banner, "muted", tr("Not matched yet"), tr("Use Match selected above, or change the search below."))
-        elif item.match_confidence in LOW_CONFIDENCE or item.status.startswith("Check match"):
-            set_banner(self.match_banner, "orange", tr("Check this match · score {v0}").format(v0=item.match_score) if item.match_score else tr("Check this match"),
-                       tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(v0=source or tr("the source")))
-        else:
-            confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
-            headline = tr("Matched to {v0} · {v1}").format(v0=source or tr("the source"), v1=confidence)
-            if item.match_score:
-                headline = tr("{v0} · score {v1}").format(v0=headline, v1=item.match_score)
-            set_banner(self.match_banner, "ready", headline)
+        set_banner(self.match_banner, *match_banner(item))
         if item.matched:
-            values = item.values
-            if item.kind == "tv":
-                year = values.get("series_year", "")
-                self.match_title.setText(values.get("series", "") + (f" · {year}" if year else ""))
-                parts = [f"S{item.season:02d}E{item.episode:02d}", values.get("title", ""), values.get("date", "")]
-            else:
-                self.match_title.setText(values.get("title", "") + (f" · {values.get('date', '')[:4]}" if values.get("date") else ""))
-                parts = [values.get("date", ""), values.get("genre", "")]
-            self.match_meta.setText(" · ".join(part for part in parts if part))
-            overview = values.get("description", "")
-            self.match_overview.setText(overview if len(overview) <= 320 else overview[:317].rsplit(" ", 1)[0] + "…")
+            card = match_card(item)
+            self.match_title.setText(card["title"])
+            self.match_meta.setText(card["meta"])
+            overview = card["overview"]
+            self.match_overview.setText(overview)
             self.match_overview.setVisible(bool(overview))
             url = match_url(item)
             self.match_link.setText(f"<a href='{url}'>{html.escape(tr('Open on {v0}').format(v0=source))} ↗</a>" if url else "")
@@ -1494,16 +1476,15 @@ class ReviewTabs:
         self.subtitle_hint = Label()
         self.subtitle_list = SubtitleListState(self.override_subtitle, self)
 
-    def choose_tmdb_artwork(self):
-        self.save_current()
-        item = self.current
-        if item is None or item.lock_artwork or not item.matched or item.tmdb_id is None:
-            return
+    def artwork_loader(self, item):
+        """How to load the other artwork the match's source has for `item`: (source, key, signature, a function that
+        loads the options), or a reason it cannot, as a string."""
+        if item.lock_artwork or not item.matched or item.tmdb_id is None:
+            return tr("Match the file first.")
         source = item.match_source or self.metadata_source()
         key = source_key(self.settings, source)
         if needs_key(source) and not key:
-            self.explain_settings(tr("API key needed"), tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source]), "metadata")
-            return
+            return tr("Add your {v0} API key in Settings → Matching & metadata first.").format(v0=SOURCE_NAMES[source])
         signature = (item.kind, item.tmdb_id, item.season, item.episode)
         languages = self.language_settings()
         series = item.values.get("series") or item.query
@@ -1519,6 +1500,18 @@ class ReviewTabs:
                 options = [*options, still] if still else options
             return options
 
+        return source, key, signature, load_options
+
+    def choose_tmdb_artwork(self):
+        self.save_current()
+        item = self.current
+        if item is None or item.lock_artwork or not item.matched or item.tmdb_id is None:
+            return
+        loader = self.artwork_loader(item)
+        if isinstance(loader, str):
+            self.explain_settings(tr("API key needed"), loader, "metadata")
+            return
+        source, key, signature, load_options = loader
         self.run_worker(load_options, lambda options: self.show_artwork_options(item, signature, source, key, options),
                         key, "Loading artwork options…")
 

@@ -213,3 +213,38 @@ def fast_start_state(item, keep):
     return ("orange", tr("Not fast start"),
             tr("Not fast start: its index is at the end, so it has to download completely before it plays. "
                "Turn on Keep MP4s fast start in Settings → Saving files to fix it when applying."))
+
+
+def match_banner(item):
+    """What the Match tab's banner says about a file: (level, headline, details)."""
+    from .core import SOURCE_NAMES
+
+    source = SOURCE_NAMES.get(item.match_source, "")
+    if item.status.startswith("Match failed: "):
+        return "red", tr("The last match did not work"), tr(item.status)
+    if not item.matched:
+        return "muted", tr("Not matched yet"), tr("Use Match selected above, or change the search below.")
+    if item.match_confidence in LOW_CONFIDENCE or item.status.startswith("Check match"):
+        headline = tr("Check this match · score {v0}").format(v0=item.match_score) if item.match_score else tr("Check this match")
+        return "orange", headline, tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(
+            v0=source or tr("the source"))
+    confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
+    headline = tr("Matched to {v0} · {v1}").format(v0=source or tr("the source"), v1=confidence)
+    if item.match_score:
+        headline = tr("{v0} · score {v1}").format(v0=headline, v1=item.match_score)
+    return "ready", headline, ""
+
+
+def match_card(item):
+    """The Match tab's card for a matched file: {"title", "meta", "overview"}."""
+    values = item.values
+    if item.kind == "tv":
+        year = values.get("series_year", "")
+        title = values.get("series", "") + (f" · {year}" if year else "")
+        parts = [f"S{item.season:02d}E{item.episode:02d}", values.get("title", ""), values.get("date", "")]
+    else:
+        title = values.get("title", "") + (f" · {values.get('date', '')[:4]}" if values.get("date") else "")
+        parts = [values.get("date", ""), values.get("genre", "")]
+    overview = values.get("description", "")
+    return {"title": title, "meta": " · ".join(part for part in parts if part),
+            "overview": overview if len(overview) <= 320 else overview[:317].rsplit(" ", 1)[0] + "…"}

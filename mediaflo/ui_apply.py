@@ -407,8 +407,9 @@ class Applying:
             return
         self.rename_files(plan)
 
-    def rename_files(self, plan):
-        """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo."""
+    def rename_files(self, plan, quiet=False):
+        """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo. A `quiet`
+        rename, asked for from another computer, keeps its results for that computer instead of showing them here."""
         def rename_all(control):
             done = []
             for index, entry in enumerate(plan):
@@ -427,9 +428,9 @@ class Applying:
             return done
 
         self.run_job(plural(len(plan), "Rename {v0} file", "Rename {v0} files").format(v0=len(plan)), [entry.item for entry in plan],
-                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled))
+                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled, quiet))
 
-    def renamed(self, plan, done, cancelled):
+    def renamed(self, plan, done, cancelled, quiet=False):
         rows = []
         rename_logs = []
         completed = 0
@@ -457,7 +458,11 @@ class Applying:
         if rename_logs:
             self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(plan))
-        if any(outcome != tr("Renamed") for _, outcome, _ in rows):
+        if quiet:
+            self.remote_renamed = {"summary": summary, "ok": completed == len(plan),
+                                   "rows": [{"name": name, "outcome": outcome, "detail": detail} for name, outcome, detail in rows]}
+            self.toast(summary, "good" if completed == len(plan) else "warning")
+        elif any(outcome != tr("Renamed") for _, outcome, _ in rows):
             self.show_results("Batch rename results", summary, rows)
         else:
             self.toast(summary)
@@ -611,6 +616,23 @@ class Applying:
         self.upload_prompts = plugin_upload.Prompts(dialog_parent(self))
         return (plugin, module, options, self.upload_prompts), ""
 
+    def planned_steps(self, item, plan, layout, nfo, posters_on, art_kinds):
+        """What applying `plan` does to one file, as Review changes lists it: core.apply_steps(), then the images
+        saved for media servers beside it."""
+        steps = apply_steps(item, plan, nfo)
+        planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices,
+                                  self.art_unavailable, appsettings.art_names(self.settings))
+        steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0)
+                  if replaced else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0)
+                  for _, filename, replaced in planned]
+        queued = self.queued_poster_sets.get(poster_set_key(item))
+        if queued and not sidecar_kind(item.path):
+            for target, data, _type in queued["images"]:
+                size = QImage.fromData(data).size()
+                steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
+                    v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
+        return steps
+
     def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file, and ask again before replacing files already at the
         destination. Returns None if the user does not go ahead, or else ({id(item): the existing files it may replace},
@@ -636,18 +658,7 @@ class Applying:
                     if keys & claimed:
                         raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
                     claimed |= keys
-                    steps = apply_steps(item, plan, nfo)
-                    planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices,
-                                              self.art_unavailable, appsettings.art_names(self.settings))
-                    steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0)
-                              if replaced else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0)
-                              for _, filename, replaced in planned]
-                    queued = self.queued_poster_sets.get(poster_set_key(item))
-                    if queued and not sidecar_kind(item.path):
-                        for target, data, _type in queued["images"]:
-                            size = QImage.fromData(data).size()
-                            steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
-                                v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
+                    steps = self.planned_steps(item, plan, layout, nfo, posters_on, art_kinds)
                     rows.append((item.path.name, steps, "", plan.target))
                     if plan.replaces:
                         replacing[id(item)] = tuple(plan.replaces)
