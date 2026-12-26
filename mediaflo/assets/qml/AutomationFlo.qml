@@ -41,9 +41,15 @@ Rectangle {
         const each = step(node.lane)
         return headroom + node.laneIndex * each + Math.max(0, each - tall(node)) / 2
     }
-    function gapY(lane, k) {
-        const count = nodes.filter(node => node.lane === lane).length
-        return headroom + k * step(lane) + (k === 0 ? 4 : k === count ? -6 : 0)
+    // Where an arrow crosses a lane in gap k, the space between tile k - 1 and tile k (or the lane's top or bottom):
+    // as near the height it wants as that gap allows, keeping clear of the tiles on either side, so an arrow past a
+    // lone tile hugs it rather than running out to the edge of the board.
+    function gapY(lane, k, wanted) {
+        const members = nodes.filter(node => node.lane === lane).sort((a, b) => a.laneIndex - b.laneIndex)
+        const clear = compact ? 8 : 14
+        const above = k > 0 && members[k - 1] ? nodeY(members[k - 1]) + tall(members[k - 1]) + clear : headroom
+        const below = k < members.length && members[k] ? nodeY(members[k]) - clear : height - 14
+        return above > below ? (above + below) / 2 : Math.max(above, Math.min(below, wanted))
     }
     // The points an arrow runs through: from the right of its tile to the left of the next, or straight across the
     // lanes it skips in the gap flow.py chose, or down from one tile to the next in the same lane.
@@ -61,7 +67,7 @@ Rectangle {
         if (edge.via === undefined)
             return { x1: x1, y1: y1, x2: x2, y2: y2, run: null }
         return { x1: x1, y1: y1, x2: x2, y2: y2, run: { from: laneX(edge.viaLane) - 12, to: laneX(edge.viaEnd) + nodeWidth + 12,
-                                                      y: gapY(edge.viaLane, edge.via) + (edge.viaShift || 0) } }
+                                                      y: gapY(edge.viaLane, edge.via, (y1 + y2) / 2 + (edge.viaShift || 0)) } }
     }
     function tint(edge) {
         return edge.problem ? theme.orange : edge.kind === "metadata" ? theme.rename : edge.manual ? theme.muted : theme.accent

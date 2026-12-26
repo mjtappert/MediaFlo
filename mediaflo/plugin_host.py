@@ -664,6 +664,15 @@ class PluginHostApi:
             return ""
         return "" if result is None else str(result)
 
+    def show_settings(self, key=""):
+        """Turn the plugin's window to its settings, as AutomationFlo's Open does: a top-level `showSettings` property
+        is set when the plugin has one, and configureRequested says which setting, or "settings" for none in
+        particular, so a plugin can show a page of its own or the setting itself."""
+        root = getattr(getattr(self, "view", None), "root", None)
+        if root is not None and isinstance(root.property("showSettings"), bool):
+            root.setProperty("showSettings", True)
+        self.configureRequested.emit(key or "settings")
+
     def request_menu(self, identifier):
         """Tell the plugin's QML which of its header button menu entries opened it; serial changes on each request."""
         self.set_state(menuRequest={"id": identifier, "serial": self.state["menuRequest"]["serial"] + 1})

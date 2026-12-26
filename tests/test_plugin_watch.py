@@ -60,6 +60,27 @@ class ReadyTests(unittest.TestCase):
 
 
 class DialogTests(unittest.TestCase):
+    def test_automationflo_opens_a_plugin_on_its_settings_and_says_which_one(self):
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { property bool showSettings: false }", encoding="utf-8")
+            settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+            dialog = TranscoderDialog(Plugin("Example", entry, "example"), settings)
+            asked = []
+            dialog.configureRequested.connect(asked.append)
+            dialog.show_settings()
+            dialog.show_settings("outputFolder")
+            self.assertTrue(dialog.view.root.property("showSettings"))
+            self.assertEqual(asked, ["settings", "outputFolder"])
+
+            plain = root / "Plain.qml"
+            plain.write_text("import QtQuick\nItem {}", encoding="utf-8")
+            other = TranscoderDialog(Plugin("Plain", plain, "plain"), settings)
+            other.show_settings()
+            self.assertIsNone(other.view.root.property("showSettings"))
+
     def test_watched_videos_shorter_than_the_least_length_are_left_out_and_the_rest_reported(self):
         QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:

@@ -1490,14 +1490,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         return True
 
     def configure_plugin(self, identifier, key=""):
-        """Open the plugin `identifier` and ask it to show the setting `key` from its flow, as AutomationFlo's Open
-        plugin does. A plugin that does not listen for configureRequested just opens."""
+        """Open the plugin `identifier` on its settings, at the setting `key` from its flow when the plugin shows one,
+        as AutomationFlo's Open plugin does."""
         plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
         if plugin is None or not self.open_plugin(plugin):
             return False
         dialog = self.plugin_dialogs.get(plugin.entry.parent)
-        if dialog is not None and key:
-            QTimer.singleShot(150, dialog, lambda: dialog.configureRequested.emit(key))
+        if dialog is not None and hasattr(dialog, "show_settings"):
+            QTimer.singleShot(150, dialog, lambda: dialog.show_settings(key))
         return True
 
     def show_flow_window(self):
