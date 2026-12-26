@@ -80,7 +80,10 @@ class QmlApplyUndoTests(unittest.TestCase):
         dialog.show()
         for _ in range(20):
             QApplication.processEvents()
-        dots = [dot.property("level") for dot in dialog.view.rootObject().findChildren(QQuickItem, "applyStepDot")]
+        from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject
+        steps = self.find(dialog, "applySteps")
+        rows = [QMetaObject.invokeMethod(steps, "itemAtIndex", Q_RETURN_ARG(QQuickItem), Q_ARG(int, index)) for index in range(3)]
+        dots = [row.findChild(QQuickItem, "applyStepDot").property("level") for row in rows]
         self.assertEqual(sorted(dots), sorted(["info", "orange", "red"]))
 
     def test_undo_keys_skip_day_headings_and_the_button_follows_whether_a_change_must_wait(self):
