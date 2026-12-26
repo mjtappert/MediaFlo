@@ -1,5 +1,6 @@
 """Local media capabilities exposed to API v1 transcoder plugins."""
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -1940,7 +1941,13 @@ class TranscoderDialog(WindowSizes, QuickDialog):
             query = getattr(plugin_upload.cached_upload(self.plugin), "query", None)
             if not callable(query):
                 return ""
-            result = query(name, dict(options), plugin_upload.UploadHost(self.plugin, background=True))
+            # Away from the window, so a plugin that is slow to answer, such as listing a large folder, never freezes
+            # MediaFlo; one that takes longer than QUERY_TIMEOUT is answered with "" and left to finish on its own.
+            asked = plugin_upload.QUERIES.submit(query, name, dict(options), plugin_upload.UploadHost(self.plugin, background=True))
+            result = asked.result(timeout=plugin_upload.QUERY_TIMEOUT)
+        except concurrent.futures.TimeoutError:
+            self.set_state(status=tr("{v0} did not answer in time.").format(v0=self.plugin.name), statusLevel="error")
+            return ""
         except Exception as error:
             self.set_state(status=tr("{v0}: {v1}").format(v0=self.plugin.name, v1=error), statusLevel="error")
             return ""

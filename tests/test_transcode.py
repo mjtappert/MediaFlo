@@ -63,6 +63,9 @@ class PluginTests(unittest.TestCase):
                 "        import json\n"
                 "        return json.dumps([kind, host.subtitle_suffix('eng', kind['captions'], kind['forced']),\n"
                 "                           sorted(host.subtitle_settings())])\n"
+                "    if name == 'slow':\n"
+                "        import time\n"
+                "        time.sleep(1)\n"
                 "    return host.tool('ffprobe') + '|' + host.tool('sh') if name == 'tools' else 'idle'\n",
                 encoding="utf-8")
             (root / "upload.py").write_text("def upload(files, options, host):\n    return None\n", encoding="utf-8")
@@ -80,6 +83,14 @@ class PluginTests(unittest.TestCase):
                 self.assertFalse(dialog.state["canUpload"])
                 self.assertTrue(dialog.state["canRunActions"])
                 self.assertEqual(dialog.queryAction("state", {}), "idle")
+                # A plugin slow to answer is not waited for, so MediaFlo's window never freezes on it.
+                import time
+                from mediaflo import plugin_upload
+                with patch.object(plugin_upload, "QUERY_TIMEOUT", 0.2):
+                    started = time.monotonic()
+                    self.assertEqual(dialog.queryAction("slow", {}), "")
+                    self.assertLess(time.monotonic() - started, 0.9)
+                self.assertIn("did not answer in time", dialog.state["status"])
                 self.assertEqual(dialog.queryAction("tools", {}), (bundled_or_installed("ffprobe") or "") + "|")
                 keys = ["defaultLanguage", "renameCaptions", "renameStandard"]
 

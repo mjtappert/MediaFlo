@@ -3078,4 +3078,5 @@ FRENCH.update({
     "After this window, open Settings → Remote access with the QR code to scan in MediaFlo Remote.": "Après cette fenêtre, ouvre Réglages → Accès à distance avec le code QR à scanner dans MediaFlo Remote.",
     "You can turn these on or off later in Settings → Remote access.": "Vous pourrez les activer ou les désactiver plus tard dans Réglages → Accès à distance.",
     "The download did not match the SHA-256 the release lists for it, so it was not used. Try again, or download it from the release page.": "Le téléchargement ne correspond pas au SHA-256 indiqué par la publication : il n’a pas été utilisé. Réessayez, ou téléchargez-le depuis la page de la publication.",
+    "{v0} did not answer in time.": "{v0} n’a pas répondu à temps.",
 })
