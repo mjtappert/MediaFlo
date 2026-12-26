@@ -5,15 +5,19 @@ computer, as nobody may be at it: what would need asking, such as replacing a fi
 refused with a message saying to do it here instead."""
 
 import logging
+import re
 import sys
 from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
 
-from . import __version__, appsettings, automation, remote
+from . import __version__, appsettings, automation, remote, remote_files
 from .automation_activity import STATES, clock
-from .core import artwork_sidecar_path, path_key, plan_apply
+from .core import SOURCE_NAMES, artwork_sidecar_path, fetch_candidate, path_key, plan_apply, sidecar_kind
+from .artwork import rank_artwork_options
+from .matching import gather_candidates, make_clients
+from .providers import make_client
 from .i18n import plural, tr
 from .icons import ICONS
 from .ui_helpers import display_status
@@ -193,7 +197,10 @@ class RemoteControl:
                    "stop_plugin": self.remote_plugin, "start_plugin": self.remote_start_plugin,
                    "plugin_action": self.remote_plugin_request, "plugin_setting": self.remote_plugin_request,
                    "plugin_browse": self.remote_plugin_request,
-                   "browse": self.remote_browse}
+                   "browse": self.remote_browse, "file_details": self.remote_file_details,
+                   "file_search": self.remote_file_search, "file_choose": self.remote_file_choose,
+                   "file_rename": self.remote_file_rename, "file_subtitle": self.remote_file_subtitle,
+                   "file_artwork": self.remote_file_artwork, "file_artwork_options": self.remote_file_artwork_options}
         action = actions.get(request["action"])
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
@@ -401,6 +408,267 @@ class RemoteControl:
         except OSError as error:
             return refused(error.strerror or str(error))
         return {"ok": True, "message": "", "listing": listing}
+
+
+# One file, before applying: what it is matched to and what applying changes, and changing them as the inspector does.
+
+    def remote_file(self, request):
+        """The listed file a request names, or None."""
+        wanted = request.get("item")
+        return next((item for item in self.items if str(item.path) == wanted), None) if isinstance(wanted, str) else None
+
+    def remote_file_search_state(self, item):
+        search = getattr(self, "remote_searches", {}).get(id(item))
+        if search is None:
+            return None
+        return {"running": search["running"], "error": search["error"], "query": search["query"],
+                "results": [{"index": index, "title": candidate.title, "year": candidate.year, "source": SOURCE_NAMES.get(candidate.source, ""),
+                             "score": candidate.score, "confidence": candidate.confidence,
+                             "overview": (candidate.result.get("overview") or "")[:300],
+                             "episode": f"S{candidate.inferred[2]:02d}E{candidate.inferred[3]:02d}" if candidate.inferred else "",
+                             "reasons": [str(reason) for reason in candidate.reasons][:4]}
+                            for index, candidate in enumerate(search["candidates"])]}
+
+    def remote_file_details(self, request):
+        item = self.remote_file(request)
+        if item is None:
+            return refused(tr("That file is no longer in the list."))
+        self.save_current()
+        details = remote_files.details(self, item, self.remote_file_search_state(item))
+        details["artworkOptions"] = self.remote_artwork_state(item)
+        return {"ok": True, "message": "", "details": details}
+
+    def remote_artwork_state(self, item):
+        found = getattr(self, "remote_artwork", {}).get(id(item))
+        if found is None:
+            return {"running": False, "error": "", "options": []}
+        return {"running": found["running"], "error": found["error"],
+                "options": [{"index": index, "thumbnail": remote_files.thumbnail_url(option), "width": option.get("width") or 0,
+                             "height": option.get("height") or 0, "language": option.get("iso_639_1") or "",
+                             "source": SOURCE_NAMES.get(option.get("source", ""), "")}
+                            for index, option in enumerate(found["options"])]}
+
+    def remote_file_artwork_options(self, request):
+        """Load the other artwork the match's source has for `item`, as Choose artwork does; the options come with the
+        file's details once they are in, each with a small picture another computer can show."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        loader = self.artwork_loader(item)
+        if isinstance(loader, str):
+            return refused(loader)
+        source, key, signature, load_options = loader
+        found = {"running": True, "error": "", "options": [], "source": source, "key": key, "signature": signature}
+        self.__dict__.setdefault("remote_artwork", {})[id(item)] = found
+
+        def load():
+            try:
+                return rank_artwork_options(load_options() or [], preferred_language=make_client(source, key, *self.language_settings()).artwork_language), ""
+            except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                return [], make_client(source, key, *self.language_settings()).redact(error)
+
+        def loaded(result):
+            options, error = result
+            options = [option for option in options if option.get("file_path")]
+            found.update(running=False, options=options, error=error or ("" if options else tr("No alternative artwork is available for this title.")))
+            self.remote_changed(item)
+
+        self.run_worker(load, loaded, key, tr("Loading artwork options…"))
+        return done("")
+
+    def remote_file_editable(self, item):
+        """Why `item` cannot be changed from another computer now, or ""."""
+        if item is None:
+            return tr("That file is no longer in the list.")
+        if self.jobs.locked(item):
+            return tr("{v0} is being written. Try again once it is done.").format(v0=item.path.name)
+        if self.busy:
+            return tr("MediaFlo is busy. Try again once it has finished.")
+        return ""
+
+    def remote_changed(self, item):
+        """Show a change made from another computer here too."""
+        self.refresh()
+        if item is self.current:
+            self.load_current()
+
+    def remote_file_search(self, request):
+        """Search the sources for `item` again, with the search, kind, season, and episode given, as Find matches does;
+        the results come with the file's details once they are in."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        if sidecar_kind(item.path):
+            return refused(tr("Subtitles and images take their name from their video. Match the video instead."))
+        if not self.source_keys():
+            return refused(tr("Add a metadata API key in Settings → Matching & metadata on {v0} first.").format(v0=remote.computer_name()))
+        self.save_current()
+        query = request.get("query")
+        if isinstance(query, str) and query.strip():
+            item.query = query.strip()[:300]
+        if request.get("kind") in ("movie", "tv"):
+            item.kind = request["kind"]
+        for name in ("season", "episode"):
+            value = request.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9999:
+                setattr(item, name, value)
+        searches = self.__dict__.setdefault("remote_searches", {})
+        search = {"running": True, "error": "", "query": item.query, "candidates": []}
+        searches[id(item)] = search
+        keys, languages, by_title = self.source_keys(), self.language_settings(), self.match_episodes_by_title()
+
+        def search_one():
+            try:
+                _, candidates, error = gather_candidates(make_clients(keys, languages), item, by_title)
+                return candidates, error
+            except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                return [], str(error)
+
+        def found(result):
+            candidates, error = result
+            search.update(running=False, candidates=list(candidates or []),
+                          error=error or ("" if candidates else tr("No matches found")))
+            self.remote_changed(item)
+
+        self.remote_changed(item)
+        self.run_worker(search_one, found, message=tr("Searching…"))
+        return done(tr("Searching for {v0}…").format(v0=item.query or item.path.name))
+
+    def remote_file_choose(self, request):
+        """Use one of the results of the last search for `item`, fetching its metadata and artwork as choosing it in
+        Review matches does."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        search = getattr(self, "remote_searches", {}).get(id(item))
+        index = request.get("result")
+        if search is None or search["running"] or not isinstance(index, int) or isinstance(index, bool) \
+                or not 0 <= index < len(search["candidates"]):
+            return refused(tr("Search again, then choose a result."))
+        candidate = search["candidates"][index]
+        keys, languages = self.source_keys(), self.language_settings()
+        orders, kind = appsettings.episode_orders(self.settings), appsettings.episode_order_kind(self.settings)
+        if candidate.source not in keys:
+            return refused(tr("Add your {v0} API key in Settings → Matching & metadata on {v1} first.").format(
+                v0=SOURCE_NAMES.get(candidate.source, ""), v1=remote.computer_name()))
+        self.save_current()
+
+        def fetch():
+            client = make_clients(keys, languages)[candidate.source]
+            try:
+                return [(item, candidate, fetch_candidate(client, item, candidate, appsettings.tvmaze_stills(self.settings, languages),
+                                                          orders, kind))]
+            except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                return [(item, candidate, client.redact(error))]
+
+        def fetched(outcomes):
+            search["candidates"] = []
+            self.batch_matched(outcomes, quiet=True)
+            self.remote_changed(item)
+
+        self.run_worker(fetch, fetched, message=tr("Fetching metadata and artwork…"))
+        return done(tr("Matching {v0} to {v1}…").format(v0=item.path.name, v1=candidate.title))
+
+    def remote_file_rename(self, request):
+        """Change the name `item` gets when it is applied, as typing in the inspector's filename does."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        name = request.get("filename")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or len(name) > 255 or any(char in name for char in '/\\\0') or name in (".", ".."):
+            return refused(tr("Give the file a name without slashes."))
+        self.save_current()
+        item.filename = name
+        self.remote_changed(item)
+        return done(tr("{v0} will be named {v1}.").format(v0=item.path.name, v1=name))
+
+    def remote_file_subtitle(self, request):
+        """Change a linked subtitle's language, CC/SDH, or forced flag, as its card in the Subtitles tab does."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        entry = next((entry for entry in remote_files.subtitles(self, item) if str(entry.path) == request.get("subtitle")), None)
+        if entry is None:
+            return refused(tr("That subtitle is no longer linked to {v0}.").format(v0=item.path.name))
+        changes = {}
+        language = request.get("language")
+        if isinstance(language, str):
+            language = language.strip().lower()
+            if language and not re.fullmatch(r"[a-z]{2,3}", language):
+                return refused(tr("Write the language as a two- or three-letter code, such as en or fre."))
+            changes["language"] = language
+        for name in ("captions", "forced"):
+            if isinstance(request.get(name), bool):
+                changes[name] = request[name]
+        if not changes:
+            return refused(tr("Choose what to change about the subtitle."))
+        self.save_current()
+        self.set_subtitle_override(item, entry, changes)
+        self.refresh()
+        if item is self.current:
+            self.refresh_subtitles()
+            self.load_current()
+        return done(tr("Changed {v0}.").format(v0=entry.path.name))
+
+    def remote_file_artwork(self, request):
+        """Choose what artwork applying embeds: the match's, the file's own, none, or one of the options loaded with
+        file_artwork_options, which is downloaded at full size as Choose artwork does."""
+        item = self.remote_file(request)
+        if problem := self.remote_file_editable(item):
+            return refused(problem)
+        if "option" in request:
+            return self.remote_file_artwork_option(item, request.get("option"))
+        choice = request.get("choice")
+        if choice not in ("auto", "keep", "remove", "custom"):
+            return refused(tr("Choose the match's artwork, the file's own, or none."))
+        if choice == "auto" and not item.tmdb_artwork:
+            return refused(tr("The match has no artwork for {v0}.").format(v0=item.path.name))
+        if choice == "custom" and not item.custom_artwork:
+            return refused(tr("Choose an image from the artwork options first."))
+        if choice == "keep" and not item.existing_artwork:
+            return refused(tr("{v0} has no artwork of its own.").format(v0=item.path.name))
+        self.save_current()
+        item.artwork_choice = choice
+        item.lock_artwork = False
+        self.remote_changed(item)
+        return done("")
+
+    def remote_file_artwork_option(self, item, index):
+        found = getattr(self, "remote_artwork", {}).get(id(item))
+        if found is None or found["running"] or not isinstance(index, int) or isinstance(index, bool) \
+                or not 0 <= index < len(found["options"]):
+            return refused(tr("Load the artwork options again, then choose one."))
+        if found["signature"] != (item.kind, item.tmdb_id, item.season, item.episode):
+            return refused(tr("The match changed. Load the artwork options again."))
+        option = found["options"][index]
+        source, key, languages = found["source"], found["key"], self.language_settings()
+
+        def download():
+            client = make_client("tvmaze") if option.get("source") == "tvmaze" else make_client(source, key, *languages)
+            try:
+                data, image_type = client.artwork(option["file_path"])
+                return data, image_type, client.source, ""
+            except Exception as error:  # noqa: BLE001  Told to the other computer; nobody may be here to read a dialog.
+                return None, "", client.source, client.redact(error)
+
+        def downloaded(result):
+            data, image_type, from_source, error = result
+            if error or not data:
+                found["error"] = error or tr("The image could not be downloaded.")
+                self.remote_changed(item)
+                return
+            item.custom_artwork, item.custom_artwork_type = data, image_type
+            item.custom_artwork_source = SOURCE_NAMES.get(from_source, "")
+            item.artwork_choice = "custom"
+            item.lock_artwork = False
+            self.remote_changed(item)
+            if item is self.current:
+                self.update_artwork_preview()
+
+        self.save_current()
+        self.run_worker(download, downloaded, key, tr("Downloading the full-resolution image…"))
+        return done(tr("Using the image you chose for {v0}.").format(v0=item.path.name))
 
 
 def done(message):

@@ -611,6 +611,23 @@ class Applying:
         self.upload_prompts = plugin_upload.Prompts(dialog_parent(self))
         return (plugin, module, options, self.upload_prompts), ""
 
+    def planned_steps(self, item, plan, layout, nfo, posters_on, art_kinds):
+        """What applying `plan` does to one file, as Review changes lists it: core.apply_steps(), then the images
+        saved for media servers beside it."""
+        steps = apply_steps(item, plan, nfo)
+        planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices,
+                                  self.art_unavailable, appsettings.art_names(self.settings))
+        steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0)
+                  if replaced else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0)
+                  for _, filename, replaced in planned]
+        queued = self.queued_poster_sets.get(poster_set_key(item))
+        if queued and not sidecar_kind(item.path):
+            for target, data, _type in queued["images"]:
+                size = QImage.fromData(data).size()
+                steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
+                    v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
+        return steps
+
     def confirm_apply(self, selected, sidecar, destination, layout):
         """Show what applying will do to each selected file, and ask again before replacing files already at the
         destination. Returns None if the user does not go ahead, or else ({id(item): the existing files it may replace},
@@ -636,18 +653,7 @@ class Applying:
                     if keys & claimed:
                         raise FileExistsError(tr("Another selected file goes to the same place: {v0}").format(v0=plan.target.name))
                     claimed |= keys
-                    steps = apply_steps(item, plan, nfo)
-                    planned = planned_artwork(replace(item, path=plan.target), layout, posters_on, art_kinds, self.poster_choices,
-                                              self.art_unavailable, appsettings.art_names(self.settings))
-                    steps += [("server_art_replace", tr("Replace the existing {v0} with the image you chose").format(v0=filename), 0)
-                              if replaced else ("server_art", tr("Save {v0} for media servers").format(v0=filename), 0)
-                              for _, filename, replaced in planned]
-                    queued = self.queued_poster_sets.get(poster_set_key(item))
-                    if queued and not sidecar_kind(item.path):
-                        for target, data, _type in queued["images"]:
-                            size = QImage.fromData(data).size()
-                            steps.append(("server_art", tr("Save the {v0} from ThePosterDB ({v1} × {v2} px)").format(
-                                v0=queued_poster_name(target), v1=size.width(), v2=size.height()), 0))
+                    steps = self.planned_steps(item, plan, layout, nfo, posters_on, art_kinds)
                     rows.append((item.path.name, steps, "", plan.target))
                     if plan.replaces:
                         replacing[id(item)] = tuple(plan.replaces)

@@ -1,0 +1,136 @@
+"""A file in the list, as MediaFlo Remote shows it before applying (see ui_remote.py): what it is matched to, what
+applying will change, its metadata, artwork, and subtitles, and the results of searching for another match.
+
+Everything here is read from the window's own state on the main thread, as the inspector reads it, so another computer
+sees what this one would show."""
+
+import base64
+from dataclasses import replace
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+from PySide6.QtGui import QImage
+
+from . import appsettings
+from .core import FIELDS, SOURCE_NAMES, change_summary, plan_apply, sidecar_kind, subtitle_entries
+from .i18n import tr
+from .subtitle_cards import content_level
+from .ui_helpers import match_banner, match_card, match_url
+
+# Artwork is sent small: enough to recognize a poster on a phone, a few tens of kilobytes.
+THUMBNAIL = 360
+LEVELS = {"replace": "red", "warning": "orange", "server_art_replace": "orange"}
+
+
+def thumbnail(data, size=THUMBNAIL):
+    """Image bytes as a small JPEG data URI, or "" when they are not an image."""
+    image = QImage.fromData(data) if data else QImage()
+    if image.isNull():
+        return ""
+    if max(image.width(), image.height()) > size:
+        image = image.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    if image.hasAlphaChannel():
+        image = image.convertToFormat(QImage.Format.Format_RGB32)
+    raw = QByteArray()
+    buffer = QBuffer(raw)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "JPEG", 82)
+    return "data:image/jpeg;base64," + base64.b64encode(bytes(raw.data())).decode("ascii")
+
+
+def thumbnail_url(option):
+    """Where another computer can load a small picture of an artwork option itself, or "": TMDB's image server for
+    TMDB's images, and the image itself for sources that give whole addresses."""
+    path = str(option.get("file_path") or "")
+    if path.startswith(("https://", "http://")):
+        return path
+    if option.get("source") == "tmdb" and path.startswith("/"):
+        return "https://image.tmdb.org/t/p/w342" + path
+    return ""
+
+
+def planned(window, item):
+    """(new path or None, the steps applying would take as [{"kind", "text", "level"}], a problem or "")."""
+    destination, layout = window.output_location()
+    peers = [replace(peer, values=peer.values.copy()) for peer in window.items]
+    nfo = window.settings.value("output/write_nfo", False, type=bool)
+    try:
+        plan = plan_apply(item, window.sidecar.isChecked(), window.subtitles.isChecked(), window.subtitle_options(), peers,
+                          destination, layout, {}, replace=True, fast_start=appsettings.keep_fast_start(window.settings))
+        plan.trash = appsettings.trash_replaced(window.settings)
+        steps = window.planned_steps(item, plan, layout, nfo, appsettings.poster_kinds(window.settings),
+                                     appsettings.art_kinds(window.settings))
+    except (OSError, ValueError) as error:
+        return None, [], str(error)
+    return plan.target, steps, ""
+
+
+def subtitles(window, item):
+    """The subtitles linked to `item`, named for the name it will get, as its Subtitles tab shows them."""
+    if sidecar_kind(item.path):
+        return []
+    try:
+        return subtitle_entries(item, item.filename or item.path.name, window.subtitle_options(), window.items)
+    except OSError:
+        return []
+
+
+def subtitle_rows(entries):
+    rows = []
+    for entry in entries:
+        rows.append({"path": str(entry.path), "name": entry.path.name,
+                     "newName": entry.destination.name if entry.destination else "",
+                     "language": entry.language, "captions": entry.captions, "forced": entry.forced,
+                     "guessed": list(entry.guessed), "message": entry.message, "blocking": entry.blocking,
+                     "level": "red" if entry.blocking else content_level(entry) or "ready",
+                     "issues": [{"level": level, "text": text} for level, text in entry.issues]})
+    return rows
+
+
+def fields(item):
+    """The metadata MediaFlo will write, for the fields that have something: [{"key", "label", "value", "existing",
+    "changed", "locked"}]."""
+    shown = []
+    for name, (label, _atom) in FIELDS.items():
+        value, existing = item.values.get(name, "").strip(), item.existing.get(name, "").strip()
+        if not value and not existing:
+            continue
+        shown.append({"key": name, "label": tr(label), "value": value, "existing": existing,
+                      "changed": bool(value) and value != existing and name not in item.locks, "locked": name in item.locks})
+    return shown
+
+
+def artwork(item):
+    """The artwork that applying leaves embedded, and where it comes from."""
+    if item.lock_artwork or item.artwork_choice == "keep":
+        data, what = item.existing_artwork_data, "existing"
+    elif item.artwork_choice == "remove":
+        data, what = None, "none"
+    else:
+        data, what = item.artwork, "new" if item.artwork else ("existing" if item.existing_artwork else "none")
+        data = data or item.existing_artwork_data
+    return {"choice": item.artwork_choice, "locked": item.lock_artwork, "shows": what, "source": item.artwork_source,
+            "hasExisting": bool(item.existing_artwork), "hasNew": bool(item.artwork), "image": thumbnail(data)}
+
+
+def details(window, item, search=None):
+    """Everything MediaFlo Remote shows for one file before applying."""
+    group, level, state = window.status_state(item, window.subtitle_cache.get(id(item), []))
+    entries = subtitles(window, item)
+    banner_level, headline, banner_details = match_banner(item)
+    target, steps, problem = planned(window, item)
+    return {
+        "id": str(item.path), "name": item.path.name, "folder": str(item.path.parent), "kind": item.kind,
+        "query": item.query, "season": item.season, "episode": item.episode, "sidecar": sidecar_kind(item.path) or "",
+        "status": state, "level": level, "locked": window.jobs.locked(item), "editable": not window.jobs.locked(item),
+        "matched": item.matched, "score": item.match_score, "confidence": item.match_confidence,
+        "source": SOURCE_NAMES.get(item.match_source, ""), "sourceKey": item.match_source, "sourceId": item.tmdb_id or 0,
+        "link": match_url(item) if item.matched else "",
+        "episodeOrder": item.episode_order_name if item.matched and item.kind == "tv" and item.episode_order else "",
+        "banner": {"level": banner_level, "headline": headline, "details": banner_details},
+        "card": match_card(item) if item.matched else None,
+        "newName": item.filename or item.path.name, "target": str(target) if target else "", "problem": problem,
+        "steps": [{"kind": kind, "text": text, "level": LEVELS.get(kind, "")} for kind, text, _ in steps],
+        "summary": change_summary(steps) if steps else "",
+        "fields": fields(item), "artwork": artwork(item), "subtitles": subtitle_rows(entries),
+        "search": search or {"running": False, "error": "", "results": []},
+    }
