@@ -4,6 +4,15 @@
 
 - **Refresh** in the MediaFlo Remote window has a refresh icon instead of the search one.
 - On the MediaFlo Remote window's file page, a card's title no longer turns white when the pointer is over it; it lightens a little, as other lists in MediaFlo do.
+- **Remote access keeps its secrets in the system keyring**, as MediaFlo already does with your TMDB and TheTVDB keys: this computer's pairing code, the private key of its local network certificate, and the pairing codes of the computers the MediaFlo Remote window connects to. They are moved out of MediaFlo's settings the first time they are read. Without a keyring, they stay in settings as before, and MediaFlo's log says so.
+- **Downloads are checked against their SHA-256.** Plugin releases and MediaFlo's own updates must match the SHA-256 GitHub records for each release file, shown beside it on the release page. A file that does not match is removed and refused.
+- A plugin slow to answer a question from its window, such as listing a large folder, no longer freezes MediaFlo: plugins' quick questions run away from the window and are given two seconds.
+- MediaFlo Remote on another device no longer shows one file's search results or artwork for another file added later in its place.
+- With a long queue, MediaFlo Remote lists the first 500 files and says how many there are, so looking at a busy computer every few seconds stays quick. A file's artwork is sent once, not on every look.
+- MediaFlo Remote's file cards say the same thing on the phone and in the MediaFlo Remote window, as MediaFlo now words them.
+- A plugin written for a newer plugin API says to update MediaFlo, instead of that its manifest is invalid. Plugin windows can read `transcoder.state.mediafloVersion` and `pluginApi`.
+- French settings paths say **Paramètres** throughout, as the Settings window does.
+- For contributors: French is in a gettext catalog, `mediaflo/assets/locale/fr.po`, instead of `i18n.py`; the plugin host API is in `plugin_host.py`; MediaFlo Remote's window is split into a QML file per page; and a test checks that every theme color the QML names exists.
 
 ## 1.18.2
 
