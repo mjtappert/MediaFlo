@@ -491,12 +491,18 @@ class RemoteWindow(WindowSizes, QDialog):
             entry.setdefault("more", False)
         return shown
 
-    @staticmethod
-    def panel_glyph(panel):
-        """A plugin's icon and brand color from the other computer, left out unless they are ones MediaFlo can draw."""
+    def panel_glyph(self, panel):
+        """A plugin's icon and brand color from the other computer, left out unless they are ones MediaFlo can draw.
+        Older MediaFlo sends neither, so the same plugin installed here fills them in."""
         icon, color = panel.get("icon"), panel.get("color")
-        return {"icon": icon if isinstance(icon, str) and icon in ICONS else "",
-                "color": color if isinstance(color, str) and COLOR.fullmatch(color) else ""}
+        icon = icon if isinstance(icon, str) and icon in ICONS else ""
+        color = color if isinstance(color, str) and COLOR.fullmatch(color) else ""
+        if not (icon and color):
+            here = next((plugin for plugin in getattr(self.window, "plugins", None) or []
+                         if plugin.identifier == panel.get("id")), None)
+            if here is not None:
+                icon, color = icon or here.icon, color or here.color
+        return {"icon": icon, "color": color}
 
     def panel_state(self, panel):
         if panel is None:

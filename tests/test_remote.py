@@ -483,6 +483,9 @@ class WindowLayoutTests(unittest.TestCase):
         self.assertEqual(viewer.panel_glyph({"icon": "video", "color": "#64748b"}), {"icon": "video", "color": "#64748b"})
         self.assertEqual(viewer.panel_glyph({"icon": "../evil.svg", "color": "red; x"}), {"icon": "", "color": ""})
         self.assertEqual(viewer.panel_glyph({}), {"icon": "", "color": ""})
+        viewer.window.plugins = [type("Plugin", (), {"identifier": "spindle", "icon": "video", "color": "#64748b"})()]
+        self.assertEqual(viewer.panel_glyph({"id": "spindle"}), {"icon": "video", "color": "#64748b"})
+        self.assertEqual(viewer.panel_glyph({"id": "spindle", "color": "#123456"}), {"icon": "video", "color": "#123456"})
 
     def test_a_plugins_related_actions_share_a_menu_and_the_rest_wait_in_more(self):
         viewer = self.viewer()

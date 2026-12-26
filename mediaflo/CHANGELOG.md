@@ -1,5 +1,9 @@
 # Change notes
 
+## 1.17.4
+
+- Remote MediaFlo shows plugins in their own colors and icons when the other computer runs an older MediaFlo, using the same plugins installed here, instead of showing them all in blue.
+
 ## 1.17.3
 
 - Remote MediaFlo has its own button beside Undo at the top of the main window, and **Ctrl+Shift+R** opens it. A green dot on the button shows that other computers can connect to this MediaFlo.
