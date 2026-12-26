@@ -44,6 +44,8 @@ DRAWINGS = {
     "server": '<rect x="2.5" y="2.75" width="11" height="4.5" rx="1"/><rect x="2.5" y="8.75" width="11" height="4.5" rx="1"/>'
               '<path d="M5 5h.01M5 11h.01M8.5 5h2.5M8.5 11h2.5"/>',
     # A screen with waves coming off its corner: another computer, reached over the network.
+    # Three tiles joined by arrows, for AutomationFlo and the Flow menu.
+    "flow": '<rect x="1.5" y="6" width="4" height="4" rx="1"/><rect x="10.5" y="2" width="4" height="4" rx="1"/><rect x="10.5" y="10" width="4" height="4" rx="1"/><path d="M5.5 8h2c1 0 1.5-.5 1.5-1.5V5c0-.6.4-1 1-1M7.5 8h1c.3 0 .5.2.5.5v2.5c0 .6.4 1 1 1"/>',
     "remote": '<rect x="2.25" y="5.25" width="8.5" height="6" rx="1"/><path d="M4.5 13.75h4"/>'
               '<path d="M10.5 2.25a3.25 3.25 0 0 1 3.25 3.25M10.5 4.25a1.25 1.25 0 0 1 1.25 1.25"/>',
     "folder": '<path d="M2.25 4.25a1 1 0 0 1 1-1h2.75l1.5 1.5h5.25a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1z"/>',

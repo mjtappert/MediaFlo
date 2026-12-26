@@ -52,7 +52,7 @@ ApplicationWindow {
                 readonly property real labelledWidth: buttonsWidth("labelledWidth")
                 readonly property real iconWidth: buttonsWidth("iconWidth")
                 function buttonsWidth(kind) {
-                    var total = remoteButton[kind] + undoButton[kind] + settingsButton[kind] + 2 * spacing
+                    var total = flowButton[kind] + undoButton[kind] + settingsButton[kind] + 2 * spacing
                     for (var i = 0; i < pluginButtons.count; ++i) {
                         var button = pluginButtons.itemAt(i)
                         if (button)
@@ -147,24 +147,40 @@ ApplicationWindow {
                         }
                     }
                 }
-                // MediaFlo Remote: just its icon, with a dot while this MediaFlo is shared with other computers.
+                // Flow ▾: AutomationFlo and MediaFlo Remote, with a green dot while this MediaFlo is shared with other
+                // computers and an orange one while AutomationFlo marks something that needs a look.
                 DialogButton {
-                    id: remoteButton
-                    objectName: "remoteButton"
-                    alwaysIcon: true
-                    text: (s.words || {}).remote || ""
-                    iconName: "remote"
-                    tip: (s.remote || {}).tip || ""
+                    id: flowButton
+                    objectName: "flowButton"
+                    roomy: headerGrid.roomy
+                    text: ((s.words || {}).flow || "") + " ▾"
+                    iconName: "flow"
+                    tip: (s.flow || {}).tip || ""
+                    Accessible.role: Accessible.ButtonMenu
                     Accessible.description: tip
-                    onClicked: shell.remote()
-                    Rectangle {
-                        objectName: "remoteSharedDot"
+                    onClicked: {
+                        const point = mapToItem(window.contentItem, 0, height + 2)
+                        shell.flowMenu(point.x, point.y)
+                    }
+                    Row {
                         anchors { top: parent.top; right: parent.right; margins: 4 }
-                        width: 6
-                        height: width
-                        radius: width / 2
-                        color: theme.ready
-                        visible: !!(s.remote || {}).shared
+                        spacing: 2
+                        Rectangle {
+                            objectName: "flowProblemDot"
+                            width: 6
+                            height: width
+                            radius: width / 2
+                            color: theme.orange
+                            visible: ((s.flow || {}).problems || 0) > 0
+                        }
+                        Rectangle {
+                            objectName: "remoteSharedDot"
+                            width: 6
+                            height: width
+                            radius: width / 2
+                            color: theme.ready
+                            visible: !!(s.flow || {}).shared
+                        }
                     }
                 }
                 DialogButton {

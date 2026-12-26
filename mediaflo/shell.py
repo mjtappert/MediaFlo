@@ -298,6 +298,10 @@ class ShellBridge(QObject):
         self.window.show_remote_window()
 
     @Slot(float, float)
+    def flowMenu(self, x, y):
+        self.window.show_flow_menu(self.window.shell.window.mapToGlobal(QPoint(round(x), round(y))))
+
+    @Slot(float, float)
     def openPlugin(self, x, y):
         self.window.show_plugins(self.window.shell.window.mapToGlobal(QPoint(round(x), round(y))))
 

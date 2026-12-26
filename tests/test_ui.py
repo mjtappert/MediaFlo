@@ -3730,14 +3730,24 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.textEdited.emit(edited)
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
-    def test_header_remote_button_opens_remote_mediaflo_and_shows_when_this_one_is_shared(self):
-        button = scene_item(self.window, "remoteButton")
-        self.assertTrue(button.property("labelHidden"))
+    def test_header_flow_menu_opens_automationflo_and_remote_mediaflo(self):
+        button = scene_item(self.window, "flowButton")
+        self.assertEqual(button.property("text"), "Flow ▾")
+        self.assertIn("Ctrl+Shift+F", button.property("tip"))
         self.assertIn("Ctrl+Shift+R", button.property("tip"))
-        self.assertFalse(self.window.shell_state()["remote"]["shared"])
-        with patch.object(self.window, "show_remote_window") as show:
+        self.assertFalse(self.window.shell_state()["flow"]["shared"])
+        with patch.object(self.window, "show_flow_menu") as menu:
             click_item(self.window, button)
+        menu.assert_called_once()
+        with patch.object(self.window, "show_remote_window") as show:
+            self.window.show_flow_menu(QPoint(10, 10))
+            entries = [action for action in self.window.flow_menu.actions()]
+            self.assertEqual([action.property("menuIcon") for action in entries], ["flow", "remote"])
+            self.assertTrue(entries[0].text().startswith("AutomationFlo…"))
+            self.assertIn("Not shared", entries[1].text())
+            entries[1].trigger()
         show.assert_called_once()
+        self.window.flow_menu.close()
 
     def test_settings_button_opens_one_tabbed_dialog(self):
         settings_button = scene_item(self.window, "settingsButton")
@@ -3745,7 +3755,7 @@ class BatchWorkflowTests(unittest.TestCase):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertEqual([page["title"] for page in dialog.settings_bridge.state["pages"]],
                          ["General", "File list", "Plugins", "Matching & metadata", "Filenames", "Saving files", "Subtitles",
-                          "Artwork", "Automation", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
+                          "Artwork", "Automation", "AutomationFlo", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
         self.assertEqual(len(shortcuts), 11)

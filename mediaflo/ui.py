@@ -338,6 +338,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             "pluginIndicator": self.settings.value("plugins/activity_indicator", "ring", type=str),
             "words": self.shell_words,
             "remote": self.remote_button_state(),
+            "flow": self.flow_button_state(),
             "toolbar": toolbar,
             "filters": filters,
             "filterButton": {"checked": self.queue_filter_button.isChecked(), "tip": self.queue_filter_button.toolTip(),
@@ -370,7 +371,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         draws them."""
         self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo"),
                             "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review"),
-                            "remote": tr("MediaFlo Remote"),
+                            "remote": tr("MediaFlo Remote"), "flow": tr("Flow"),
                             "remoteTip": tr("See and control MediaFlo on another of your computers over Tailscale.")}
         add_menu = Menu(self)
         add_files = add_menu.addAction(tr("Add files"), self.add_files)
@@ -418,6 +419,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
         automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
+        flow_action = more_menu.addAction("AutomationFlo…", self.show_flow_window)
+        flow_action.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        flow_action.setToolTip(tr("See how files move into, through, and out of MediaFlo, with your plugins."))
         remote_action = more_menu.addAction(tr("MediaFlo Remote…"), self.show_remote_window)
         remote_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
         remote_action.setToolTip(tr("See and control MediaFlo on another of your computers over Tailscale."))
@@ -429,7 +433,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
                              (self.reread_details_action, "info"), (self.health_action, "check"),
-                             (self.automation_action, "play"), (automation_activity, "history"), (remote_action, "remote"),
+                             (self.automation_action, "play"), (automation_activity, "history"), (flow_action, "flow"), (remote_action, "remote"),
                              (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
@@ -902,7 +906,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
                           ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette),
-                          ("Ctrl+Shift+R", self.show_remote_window)):
+                          ("Ctrl+Shift+R", self.show_remote_window), ("Ctrl+Shift+F", self.show_flow_window)):
             shortcut = QShortcut(QKeySequence(key), self.quick_window)
             shortcut.activated.connect(slot)
         QShortcut(QKeySequence.StandardKey.Find, self.quick_window, self.open_queue_filter)
@@ -924,6 +928,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
             (tr("Automation activity…"), "", self.show_automation_activity), (tr("MediaFlo Remote…"), "Ctrl+Shift+R", self.show_remote_window),
+            ("AutomationFlo…", "Ctrl+Shift+F", self.show_flow_window),
             (tr("Settings"), "Ctrl+,", self.configure),
             *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
         ]
@@ -1449,6 +1454,40 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if getattr(self, "flow_window", None) is not None:
             self.flow_window.deleteLater()
             self.flow_window = None
+
+    def flow_button_state(self):
+        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+        from . import flow
+        remote = self.remote_button_state()
+        try:
+            problems = flow.build(self)["problems"]
+        except Exception:  # noqa: BLE001  The header must draw even when a plugin's flow can't be read.
+            problems = 0
+        tip = tr("AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)")
+        if problems:
+            tip += "\n" + plural(problems, "AutomationFlo: {v0} thing needs a look", "AutomationFlo: {v0} things need a look").format(v0=problems)
+        if remote["shared"]:
+            tip += "\n" + self.remote_status()
+        return {"shared": remote["shared"], "problems": problems, "tip": tip}
+
+    def show_flow_menu(self, position):
+        """The header's Flow ▾ menu: AutomationFlo and MediaFlo Remote, each with how it is now."""
+        from . import flow
+        menu = Menu(self)
+        try:
+            problems = flow.build(self)["problems"]
+        except Exception:  # noqa: BLE001  The menu still opens.
+            problems = 0
+        found = menu.addAction("AutomationFlo…" + ("  ·  " + plural(problems, "{v0} needs a look", "{v0} need a look").format(v0=problems)
+                                                   if problems else ""), self.show_flow_window)
+        found.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        found.setProperty("menuIcon", "flow")
+        shared = self.remote_button_state()["shared"]
+        remote_entry = menu.addAction(tr("MediaFlo Remote…") + "  ·  " + (tr("Shared") if shared else tr("Not shared")), self.show_remote_window)
+        remote_entry.setShortcut(QKeySequence("Ctrl+Shift+R"))
+        remote_entry.setProperty("menuIcon", "remote")
+        menu.popup(position)
+        self.flow_menu = menu
 
     def flow_changed(self):
         """A plugin said something new about its flow: AutomationFlo, where it is open, draws it again."""
