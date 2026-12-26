@@ -65,6 +65,8 @@ class RemoteWindow(WindowSizes, QDialog):
         self.picker = None
         # The file open on the File list page, with what the other computer said about it, and the matches being reviewed.
         self.file = None
+        # Grab frame for the file open: {"duration", "seconds", "preview", "running", "error"} as the other computer says.
+        self.frame = None
         self.review = None
         self.renaming = None
         self._state = {}
@@ -129,6 +131,11 @@ class RemoteWindow(WindowSizes, QDialog):
             "sortFiles": "Sort files", "moveUp": "Move up", "moveDown": "Move down", "original": "Original", "new": "New name",
             "renameFiles": "Rename files",
             "browseTip": "Choose the folder from the ones the plugin can see there",
+            "showAllFields": "Show every field", "showChanges": "Show only what changes", "replaces": "Replaces",
+            "grabFrame": "Grab frame…", "grabFrameTip": "Take a frame from the video there as the artwork",
+            "frameTitle": "Grab a frame", "frameSummary": "Choose a moment in the video. The frame is taken there at full resolution.",
+            "frameLoading": "Loading preview…", "frameBack": "−5 s", "frameForward": "+5 s", "useFrame": "Use this frame",
+            "takingFrame": "Taking the full-quality frame…", "position": "Moment in the video", "noPoster": "No poster",
         }.items()}
         self.words["logo"] = LOGO.as_uri()
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
@@ -798,11 +805,15 @@ class RemoteWindow(WindowSizes, QDialog):
         if action == "apply":
             self.apply_answered(ok, message, answer)
             return
+        if action == "file_frame":
+            self.frame_answered(ok, message, answer)
+            return
         if action == "file_details" and self.file is not None:
             details = answer.get("details")
             if isinstance(details, dict) and details.get("id") == self.file["id"]:
                 self.file.update(details=details, problem="")
-                busy = (details.get("search") or {}).get("running") or (details.get("artworkOptions") or {}).get("running")
+                busy = (details.get("search") or {}).get("running") or (details.get("artworkOptions") or {}).get("running") \
+                    or (details.get("frame") or {}).get("running") or details.get("posterLoading")
                 if busy:
                     QTimer.singleShot(1000, self, self.follow_open)
             elif self.file.get("details") is None:
@@ -832,9 +843,72 @@ class RemoteWindow(WindowSizes, QDialog):
     def file_state(self):
         file = self.file
         if file is None:
-            return {"open": False, "loading": False, "problem": "", "details": {}}
+            return {"open": False, "loading": False, "problem": "", "details": {}, "summaries": {}, "frame": {"open": False}}
+        details = file.get("details") or {}
         return {"open": True, "loading": file.get("details") is None and not file.get("problem"), "problem": file.get("problem", ""),
-                "details": file.get("details") or {}}
+                "details": details, "summaries": self.file_summaries(details),
+                "frame": {"open": self.frame is not None, **(self.frame or {})}}
+
+    def file_summaries(self, details):
+        """What each card on the file page says while folded, as on the phone."""
+        fields = details.get("fields") or []
+        changed = sum(bool(field.get("changed")) for field in fields)
+        art = details.get("artwork") or {}
+        chosen = "keep" if art.get("locked") else art.get("choice", "auto")
+        labels = {"auto": self.words["artworkMatch"], "custom": self.words["artworkChosen"], "keep": self.words["artworkOwn"],
+                  "remove": self.words["artworkNone"]}
+        subtitles = len(details.get("subtitles") or [])
+        return {
+            "match": (details.get("banner") or {}).get("headline", ""),
+            "changes": details.get("problem") or details.get("summary", ""),
+            "name": details.get("newName", ""),
+            "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
+            "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
+            "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
+        }
+
+    # Grab frame, as on the phone: the previews and the frame are taken on the other computer.
+
+    @Slot()
+    def openFrame(self):
+        if self.file is not None and self.client is not None:
+            self.frame = {"duration": 0.0, "seconds": 0.0, "preview": "", "running": True, "error": ""}
+            self.client.ask("file_frame", item=self.file["id"])
+            self.refresh()
+
+    @Slot(float)
+    def frameSeek(self, seconds):
+        if self.frame is not None and self.file is not None and self.client is not None:
+            self.frame.update(running=True)
+            self.client.ask("file_frame", item=self.file["id"], seconds=max(0.0, float(seconds)))
+            self.refresh()
+
+    @Slot(float)
+    def useFrame(self, seconds):
+        if self.frame is not None and self.file is not None:
+            self.send_file("file_frame_use", seconds=max(0.0, float(seconds)))
+            self.frame = None
+            self.refresh()
+            QTimer.singleShot(800, self, self.follow_open)
+
+    @Slot()
+    def closeFrame(self):
+        self.frame = None
+        self.refresh()
+
+    def frame_answered(self, ok, message, answer):
+        if self.frame is None:
+            return
+        found = answer.get("frame")
+        if not isinstance(found, dict):
+            self.frame.update(running=False, error=message or self.words["needsNewer"])
+        else:
+            self.frame.update({key: found.get(key, self.frame.get(key)) for key in ("duration", "seconds", "preview", "running", "error")})
+            # Asked again until the preview asked for is in.
+            if found.get("running") and self.file is not None and self.client is not None:
+                QTimer.singleShot(400, self, lambda: self.frame is not None and self.client is not None and self.file is not None
+                                  and self.client.ask("file_frame", item=self.file["id"]))
+        self.refresh()
 
     def review_state(self):
         review = self.review
@@ -866,6 +940,7 @@ class RemoteWindow(WindowSizes, QDialog):
     @Slot()
     def closeFile(self):
         self.file = None
+        self.frame = None
         self.refresh()
 
     @Slot(str, str, int, int)

@@ -3050,4 +3050,12 @@ FRENCH.update({
     "Apply {v0} file on {v1}? It replaces what is already there:": "Appliquer {v0} fichier sur {v1} ? Il remplace ce qui s’y trouve déjà :",
     "Apply {v0} files on {v1}? Some of them replace what is already there:": "Appliquer {v0} fichiers sur {v1} ? Certains remplacent ce qui s’y trouve déjà :",
     "Apply the selected files there. When one would replace a file already there, you are asked first.": "Appliquer là-bas les fichiers sélectionnés. Si l’un d’eux remplace un fichier déjà présent, la question vous est posée d’abord.",
+    "No field changes": "Aucun champ ne change",
+    "{v0} of {v1} fields change": "{v0} champs sur {v1} changent",
+    "Show every field": "Afficher tous les champs",
+    "Show only what changes": "N’afficher que ce qui change",
+    "Replaces": "Remplace",
+    "Grab frame…": "Capturer une image…",
+    "Take a frame from the video there as the artwork": "Prendre une image de la vidéo là-bas comme illustration",
+    "Choose a moment in the video. The frame is taken there at full resolution.": "Choisissez un moment de la vidéo. L’image est prise là-bas en pleine résolution.",
 })
