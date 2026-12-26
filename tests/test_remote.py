@@ -445,7 +445,10 @@ class FileDetailTests(WindowCase):
         results = self.details()["search"]["results"]
         self.assertEqual([(result["index"], result["title"], result["year"], result["score"]) for result in results],
                          [(0, "Alpha Returns", "2021", 70), (1, "Alpha", "2020", 95)])
-        self.assertEqual(self.window.items[0].query, "Alpha")
+        # Looking at the results keeps the file's match; choosing one makes the search the file's.
+        self.assertEqual(gather.call_args.args[1].query, "Alpha")
+        self.assertEqual(self.window.items[0].query, "")
+        self.assertEqual(self.details()["problem"], "")
 
         with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
                 patch("mediaflo.ui_remote.fetch_candidate", return_value="outcome") as fetch, \
@@ -455,6 +458,7 @@ class FileDetailTests(WindowCase):
             self.assertTrue(answer["ok"], answer)
             self.assertTrue(wait_until(lambda: matched.called))
         self.assertIs(fetch.call_args.args[2], found[1])
+        self.assertEqual(self.window.items[0].query, "Alpha")
         outcomes = matched.call_args.args[0]
         self.assertEqual(outcomes, [(self.window.items[0], found[1], "outcome")])
         self.assertTrue(matched.call_args.kwargs["quiet"])
@@ -500,6 +504,92 @@ class FileDetailTests(WindowCase):
         self.assertFalse(refused["ok"])
         self.assertIn("match changed", refused["message"])
         self.assertEqual(remote_files.thumbnail_url({"file_path": "relative.jpg", "source": "plugin"}), "")
+
+    def test_reviews_matches_for_several_files_before_using_them(self):
+        from mediaflo.core import Candidate
+        found = {self.videos[0]: [Candidate({"id": 1, "title": "Alpha"}, "exact", source="tvmaze", score=95),
+                                  Candidate({"id": 2, "title": "Alpha II"}, "close", source="tvmaze", score=60)],
+                 self.videos[1]: []}
+        gather = lambda _clients, item, _by_title: (item, found[item.path], "")  # noqa: E731
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), patch("mediaflo.ui_remote.gather_candidates", side_effect=gather):
+            answer = self.window.remote_action({"action": "files_search", "items": [str(path) for path in self.videos]})
+            self.assertTrue(answer["ok"], answer)
+            self.assertTrue(wait_until(lambda: not self.window.remote_action({"action": "files_review"})["review"]["running"]))
+        review = self.window.remote_action({"action": "files_review"})["review"]
+        self.assertEqual((review["done"], review["total"]), (2, 2))
+        first, second = review["items"]
+        self.assertEqual([(result["title"], result["source"], result["score"]) for result in first["results"]],
+                         [("Alpha", "TVmaze", 95), ("Alpha II", "TVmaze", 60)])
+        self.assertEqual((second["results"], second["error"]), ([], "No matches found"))
+
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
+                patch("mediaflo.ui_remote.fetch_candidate", return_value="outcome"), patch.object(MainWindow, "batch_matched") as matched:
+            self.assertFalse(self.window.remote_action({"action": "files_choose", "choices": [{"item": str(self.videos[1]), "result": 0}]})["ok"])
+            answer = self.window.remote_action({"action": "files_choose", "choices": [{"item": str(self.videos[0]), "result": 1},
+                                                                                       {"item": str(self.videos[1]), "result": 0}]})
+            self.assertTrue(answer["ok"], answer)
+            self.assertTrue(wait_until(lambda: matched.called))
+        self.assertEqual(matched.call_args.args[0], [(self.window.items[0], found[self.videos[0]][1], "outcome")])
+        self.assertTrue(matched.call_args.kwargs["quiet"])
+
+    def test_the_list_says_where_each_match_came_from(self):
+        self.window.items[0].match_source = "tmdb"
+        items = self.window.remote_state()["items"]
+        self.assertEqual([item["source"] for item in items], ["TMDB", ""])
+
+    def viewer(self):
+        from PySide6.QtCore import qInstallMessageHandler
+        server = remote.Server(self.window, self.window)
+        server.code = "K7QM-2HXP-9RTD-4WVA"
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        remote.save_sessions(self.settings, [{"name": "VM", "address": "127.0.0.1", "port": server.port(), "code": server.code}])
+        messages = []
+        previous = qInstallMessageHandler(lambda _kind, _context, message: messages.append(message))
+        self.addCleanup(qInstallMessageHandler, previous)
+        viewer = RemoteWindow(self.window)
+        self.addCleanup(lambda: viewer.client and viewer.client.close())
+        self.addCleanup(viewer.deleteLater)
+        self.assertTrue(wait_until(lambda: viewer.state["connected"]), viewer.state)
+        return viewer, messages
+
+    def test_remote_window_shows_and_changes_one_file(self):
+        self.window.items[0].values = {"title": "Alpha", "date": "2020-05-01"}
+        viewer, messages = self.viewer()
+        viewer.openFile(str(self.videos[0]))
+        self.assertTrue(wait_until(lambda: viewer.state["file"]["details"].get("id") == str(self.videos[0])), viewer.state["file"])
+        self.assertEqual(viewer.state["file"]["details"]["newName"], "Alpha (2020).mkv")
+        page = viewer.view.rootObject().findChild(__import__("PySide6.QtQuick", fromlist=["QQuickItem"]).QQuickItem, "remoteFilePage")
+        self.assertTrue(page.property("visible"))
+        viewer.fileRename("Alpha Prime (2020).mkv")
+        self.assertTrue(wait_until(lambda: viewer.state["file"]["details"]["newName"] == "Alpha Prime (2020).mkv"), viewer.state["file"])
+        self.assertEqual(self.window.items[0].filename, "Alpha Prime (2020).mkv")
+        viewer.closeFile()
+        self.assertFalse(viewer.state["file"]["open"])
+        self.assertEqual([message for message in messages if "RemoteSession.qml" in message], [])
+
+    def test_remote_window_reviews_matches_before_using_them(self):
+        from mediaflo.core import Candidate
+        found = [Candidate({"id": 1, "title": "Alpha"}, "exact", source="tvmaze", score=95),
+                 Candidate({"id": 2, "title": "Alpha II"}, "close", source="tvmaze", score=60)]
+        viewer, messages = self.viewer()
+        viewer.chooseAll(True)
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
+                patch("mediaflo.ui_remote.gather_candidates", side_effect=lambda _clients, item, _by_title: (item, list(found), "")):
+            viewer.reviewMatches()
+            self.assertTrue(wait_until(lambda: viewer.state["review"]["items"] and not viewer.state["review"]["running"]), viewer.state["review"])
+        rows = viewer.state["review"]["items"]
+        self.assertEqual([row["chosen"] for row in rows], ["0", "0"])
+        self.assertEqual([option["label"] for option in rows[0]["options"]], ["Leave as it is", "Alpha · TVmaze · Score 95", "Alpha II · TVmaze · Score 60"])
+        viewer.chooseReview(str(self.videos[1]), "-1")
+        self.assertEqual(viewer.state["review"]["count"], 1)
+        with patch.object(MainWindow, "source_keys", return_value={"tvmaze": ""}), \
+                patch("mediaflo.ui_remote.fetch_candidate", return_value="outcome"), patch.object(MainWindow, "batch_matched") as matched:
+            viewer.useReview()
+            self.assertFalse(viewer.state["review"]["open"])
+            self.assertTrue(wait_until(lambda: matched.called))
+        self.assertEqual(matched.call_args.args[0], [(self.window.items[0], found[0], "outcome")])
+        self.assertEqual([message for message in messages if "RemoteSession.qml" in message], [])
 
     def test_a_file_being_written_is_not_changed(self):
         with patch.object(type(self.window.jobs), "locked", return_value=True):

@@ -482,12 +482,32 @@ Item {
                         elide: Text.ElideRight
                     }
                     DialogButton {
+                        id: matchButton
                         objectName: "remoteMatch"
                         iconName: "wand"
-                        text: words.match
-                        tip: words.matchTip
+                        text: words.matchMenu + " ▾"
+                        tip: words.reviewMatchesTip
                         enabled: root.ui.chosenCount > 0 && !root.ui.busy
-                        onClicked: remote.matchChosen()
+                        onClicked: matchMenu.popup(matchButton, 0, matchButton.height + 4)
+                        Menu {
+                            id: matchMenu
+                            MenuItem {
+                                objectName: "remoteReviewMatches"
+                                text: words.reviewMatches
+                                ToolTip.visible: hovered
+                                ToolTip.text: words.reviewMatchesTip
+                                ToolTip.delay: 500
+                                onTriggered: remote.reviewMatches()
+                            }
+                            MenuItem {
+                                objectName: "remoteMatchTop"
+                                text: words.matchTop
+                                ToolTip.visible: hovered
+                                ToolTip.text: words.matchTopTip
+                                ToolTip.delay: 500
+                                onTriggered: remote.matchChosen()
+                            }
+                        }
                     }
                     DialogButton {
                         objectName: "remoteRemove"
@@ -540,11 +560,11 @@ Item {
                             ToolTip.visible: fileHover.hovered && status !== ""
                             ToolTip.text: fileRow.itemId + "\n" + fileRow.status
                             ToolTip.delay: 600
+                            // A click opens the file's details; its box chooses it for Match, Remove, and Apply.
                             MouseArea {
                                 anchors.fill: parent
-                                enabled: !fileRow.locked
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: remote.toggleItem(fileRow.itemId)
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: remote.openFile(fileRow.itemId)
                             }
                             RowLayout {
                                 id: fileColumns
@@ -579,11 +599,12 @@ Item {
                                 }
                                 Text {
                                     visible: fileRow.score !== ""
-                                    text: words.score + " " + fileRow.score
+                                    text: fileRow.score
                                     color: theme.muted
                                     font.pixelSize: 12
                                 }
                                 StatusPill { objectName: "remoteFileStatus"; label: fileRow.state; level: fileRow.level }
+                                Text { text: "›"; color: theme.muted; font.pixelSize: 18; Accessible.ignored: true }
                             }
                         }
                     }
@@ -1146,6 +1167,554 @@ Item {
                             }
                             Item { Layout.fillHeight: true; visible: !root.ui.panel.remote && root.ui.panel.open }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // One file on the File list, before applying: what it is matched to, what applying changes, its name, metadata,
+    // artwork, and subtitles, as MediaFlo Remote on a phone shows it.
+    Rectangle {
+        id: filePage
+        objectName: "remoteFilePage"
+        readonly property var file: root.ui.file
+        readonly property var d: file.details || ({})
+        readonly property bool editable: d.editable !== false
+        property bool searchOpen: false
+        property string kind: "movie"
+        property int season: 0
+        property int episode: 0
+        anchors.fill: parent
+        visible: file.open
+        color: theme.window
+        onVisibleChanged: searchOpen = false
+        onDChanged: if (!searchOpen && d.kind !== undefined) {
+            kind = d.kind === "tv" ? "tv" : "movie"
+            season = d.season || 0
+            episode = d.episode || 0
+            queryField.text = d.query || ""
+        }
+        MouseArea { anchors.fill: parent; onClicked: {} }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 18
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                DialogButton { objectName: "remoteFileBack"; iconName: "undo"; text: words.back; onClicked: remote.closeFile() }
+                Item { Layout.fillWidth: true }
+                DialogButton {
+                    objectName: "remoteFileApply"
+                    primary: true
+                    iconName: "check"
+                    text: words.applyThis
+                    enabled: filePage.editable && !root.ui.busy && (filePage.d.problem || "") === "" && filePage.d.id !== undefined
+                    onClicked: remote.applyFile()
+                }
+            }
+            InspectorBanner {
+                Layout.fillWidth: true
+                visible: root.ui.note !== ""
+                level: root.ui.noteLevel
+                headline: root.ui.note
+            }
+            EmptyState {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: filePage.d.id === undefined
+                busy: filePage.file.loading
+                iconName: "file"
+                title: filePage.file.loading ? words.loading : filePage.file.problem
+            }
+            Flickable {
+                id: fileScroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: filePage.d.id !== undefined
+                clip: true
+                contentWidth: width
+                contentHeight: fileColumn.implicitHeight + 8
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: MediaScrollBar { id: fileBar }
+
+                ColumnLayout {
+                    id: fileColumn
+                    width: fileScroll.width - fileBar.implicitWidth - 6
+                    spacing: 12
+
+                    // The file.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Text {
+                            objectName: "remoteFileName"
+                            Layout.fillWidth: true
+                            text: filePage.d.newName || ""
+                            textFormat: Text.PlainText
+                            color: theme.text
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (filePage.d.name || "") !== (filePage.d.newName || "")
+                            text: filePage.d.name || ""
+                            textFormat: Text.PlainText
+                            color: theme.muted
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        RowLayout {
+                            spacing: 10
+                            StatusPill { label: filePage.d.status || ""; level: filePage.d.level || "muted"; visible: (filePage.d.status || "") !== "" }
+                            Text {
+                                visible: filePage.d.matched === true && (filePage.d.score || 0) > 0
+                                text: [filePage.d.source || "", words.score + " " + (filePage.d.score || 0)].filter(Boolean).join(" · ")
+                                color: theme.muted
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+
+                    // The match, and searching again.
+                    Card {
+                        objectName: "remoteFileMatch"
+                        visible: !filePage.d.sidecar
+                        title: words.matchSection
+                        InspectorBanner {
+                            Layout.fillWidth: true
+                            level: (filePage.d.banner || {}).level || "muted"
+                            headline: (filePage.d.banner || {}).headline || ""
+                            details: (filePage.d.banner || {}).details || ""
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: !!filePage.d.card
+                            spacing: 3
+                            Text { Layout.fillWidth: true; text: (filePage.d.card || {}).title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; wrapMode: Text.Wrap }
+                            Text { Layout.fillWidth: true; visible: text !== ""; text: (filePage.d.card || {}).meta || ""; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                            Text { Layout.fillWidth: true; visible: text !== ""; text: (filePage.d.card || {}).overview || ""; color: theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+                            Text { Layout.fillWidth: true; visible: text !== ""; text: filePage.d.episodeOrder ? qsTr("Episode order: %1").arg(filePage.d.episodeOrder) : ""; color: theme.muted; font.pixelSize: 12 }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            DialogButton {
+                                objectName: "remoteFileSearchAgain"
+                                iconName: "search"
+                                text: words.searchAgain + (filePage.searchOpen ? "" : " ▾")
+                                tip: words.searchTip
+                                enabled: filePage.editable
+                                onClicked: filePage.searchOpen = !filePage.searchOpen
+                            }
+                            DialogButton {
+                                visible: (filePage.d.link || "") !== ""
+                                iconName: "export"
+                                text: qsTr("Open on %1").arg(filePage.d.source || "")
+                                onClicked: Qt.openUrlExternally(filePage.d.link)
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: filePage.searchOpen
+                            spacing: 8
+                            Text { text: words.searchFor; color: theme.muted; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            InspectorTextField {
+                                id: queryField
+                                objectName: "remoteFileQuery"
+                                Layout.fillWidth: true
+                                accessibleName: words.searchFor
+                                onSubmitted: value => remote.fileSearch(value, filePage.kind, filePage.season, filePage.episode)
+                            }
+                            RowLayout {
+                                spacing: 8
+                                DialogButton { chip: true; text: words.movie; checked: filePage.kind === "movie"; onClicked: filePage.kind = "movie" }
+                                DialogButton { chip: true; text: words.tv; checked: filePage.kind === "tv"; onClicked: filePage.kind = "tv" }
+                            }
+                            RowLayout {
+                                visible: filePage.kind === "tv"
+                                spacing: 16
+                                InspectorNumber { label: words.season; minimum: 0; maximum: 9999; value: filePage.season; onAccepted: value => filePage.season = value }
+                                InspectorNumber { label: words.episode; minimum: 0; maximum: 9999; value: filePage.episode; onAccepted: value => filePage.episode = value }
+                            }
+                            DialogButton {
+                                objectName: "remoteFileSearch"
+                                primary: true
+                                iconName: "search"
+                                text: words.search
+                                enabled: !((filePage.d.search || {}).running)
+                                onClicked: remote.fileSearch(queryField.text, filePage.kind, filePage.season, filePage.episode)
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            readonly property var search: filePage.d.search || ({})
+                            visible: search.running === true || (search.results || []).length > 0 || (search.error || "") !== ""
+                            spacing: 6
+                            Text { text: words.results; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            MediaProgressBar { Layout.fillWidth: true; visible: parent.search.running === true; indeterminate: true }
+                            InspectorBanner {
+                                Layout.fillWidth: true
+                                visible: parent.search.running !== true && (parent.search.error || "") !== ""
+                                level: "orange"
+                                headline: parent.search.error || ""
+                            }
+                            ListPanel {
+                                Layout.fillWidth: true
+                                implicitHeight: resultsColumn.implicitHeight + 12
+                                visible: (parent.search.results || []).length > 0
+                                ColumnLayout {
+                                    id: resultsColumn
+                                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+                                    spacing: 2
+                                    Repeater {
+                                        model: (filePage.d.search || {}).results || []
+                                        RowLayout {
+                                            required property var modelData
+                                            objectName: "remoteFileResult"
+                                            Layout.fillWidth: true
+                                            spacing: 10
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.margins: 6
+                                                spacing: 2
+                                                Text { Layout.fillWidth: true; text: [modelData.title, modelData.year].filter(Boolean).join(" · "); color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; wrapMode: Text.Wrap }
+                                                Text { Layout.fillWidth: true; text: [modelData.source, modelData.episode, modelData.score ? words.score + " " + modelData.score : ""].filter(Boolean).join(" · "); color: theme.muted; font.pixelSize: 12 }
+                                                Text { Layout.fillWidth: true; visible: text !== ""; text: modelData.overview || ""; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                            }
+                                            DialogButton { text: words.use; enabled: filePage.editable && !root.ui.busy; onClicked: remote.fileChoose(modelData.index) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // What applying will change.
+                    Card {
+                        objectName: "remoteFileChanges"
+                        title: words.changesSection
+                        description: filePage.d.summary || ""
+                        InspectorBanner { Layout.fillWidth: true; visible: (filePage.d.problem || "") !== ""; level: "red"; headline: filePage.d.problem || "" }
+                        Text { Layout.fillWidth: true; visible: text !== ""; text: filePage.d.target || ""; color: theme.muted; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                        Repeater {
+                            model: filePage.d.steps || []
+                            RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 9
+                                StatusDot { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; level: modelData.level || "info" }
+                                Text { Layout.fillWidth: true; text: modelData.text; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 13; wrapMode: Text.Wrap }
+                            }
+                        }
+                    }
+
+                    // The new name.
+                    Card {
+                        objectName: "remoteFileNameCard"
+                        title: words.nameSection
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            InspectorTextField {
+                                id: newNameField
+                                objectName: "remoteFileNewName"
+                                Layout.fillWidth: true
+                                enabled: filePage.editable
+                                text: filePage.d.newName || ""
+                                accessibleName: words.nameSection
+                                onSubmitted: value => { if (value.trim() !== filePage.d.newName) remote.fileRename(value.trim()) }
+                            }
+                            DialogButton {
+                                iconName: "rename"
+                                text: words.saveName
+                                enabled: filePage.editable
+                                onClicked: { if (newNameField.text.trim() !== filePage.d.newName) remote.fileRename(newNameField.text.trim()) }
+                            }
+                        }
+                    }
+
+                    // Metadata.
+                    Card {
+                        objectName: "remoteFileMetadata"
+                        visible: !filePage.d.sidecar && (filePage.d.fields || []).length > 0
+                        title: words.metadataSection
+                        Repeater {
+                            model: filePage.d.fields || []
+                            ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 2
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { Layout.fillWidth: true; text: modelData.label; color: theme.muted; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    Text { text: modelData.locked ? words.kept : modelData.changed ? words.willWrite : words.unchanged; color: theme.muted; font.pixelSize: 11 }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.value !== "" ? modelData.value : modelData.existing
+                                    textFormat: Text.PlainText
+                                    color: theme.text
+                                    font.pixelSize: 13
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: modelData.key === "description" ? 6 : 2
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    // Artwork.
+                    Card {
+                        id: artworkCard
+                        objectName: "remoteFileArtwork"
+                        readonly property var art: filePage.d.artwork || ({})
+                        readonly property var found: filePage.d.artworkOptions || ({})
+                        readonly property string chosen: art.locked ? "keep" : (art.choice || "auto")
+                        visible: !filePage.d.sidecar
+                        title: words.artworkSection
+                        description: art.source || ""
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Rectangle {
+                                Layout.preferredWidth: 104
+                                Layout.preferredHeight: 156
+                                Layout.alignment: Qt.AlignTop
+                                radius: 8 * theme.corner
+                                color: theme.sunken
+                                border.color: theme.border
+                                clip: true
+                                Image {
+                                    objectName: "remoteFileArtworkImage"
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    source: artworkCard.art.image || ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                }
+                                Glyph { anchors.centerIn: parent; visible: !(artworkCard.art.image); iconName: "image"; ink: theme.muted }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 6
+                                Repeater {
+                                    model: [
+                                        { value: "auto", label: words.artworkMatch, shown: !!(artworkCard.art.hasNew) || artworkCard.art.choice === "auto" },
+                                        { value: "custom", label: words.artworkChosen, shown: artworkCard.art.choice === "custom" },
+                                        { value: "keep", label: words.artworkOwn, shown: !!(artworkCard.art.hasExisting) },
+                                        { value: "remove", label: words.artworkNone, shown: true }
+                                    ].filter(option => option.shown)
+                                    DialogButton {
+                                        required property var modelData
+                                        chip: true
+                                        text: modelData.label
+                                        checked: modelData.value === artworkCard.chosen
+                                        enabled: filePage.editable
+                                        onClicked: remote.fileArtwork(modelData.value)
+                                    }
+                                }
+                            }
+                        }
+                        DialogButton {
+                            objectName: "remoteFileOtherArtwork"
+                            iconName: "image"
+                            text: words.otherArtwork
+                            enabled: filePage.editable && filePage.d.matched === true && artworkCard.found.running !== true && !root.ui.busy
+                            onClicked: remote.fileArtworkOptions()
+                        }
+                        MediaProgressBar { Layout.fillWidth: true; visible: artworkCard.found.running === true; indeterminate: true }
+                        InspectorBanner {
+                            Layout.fillWidth: true
+                            visible: artworkCard.found.running !== true && (artworkCard.found.error || "") !== ""
+                            level: "orange"
+                            headline: artworkCard.found.error || ""
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: (artworkCard.found.options || []).length > 0
+                            spacing: 8
+                            Repeater {
+                                model: (filePage.d.artworkOptions || {}).options || []
+                                Rectangle {
+                                    required property var modelData
+                                    objectName: "remoteFileArtworkOption"
+                                    width: 104
+                                    height: 156
+                                    radius: 8 * theme.corner
+                                    color: theme.sunken
+                                    border.color: optionMouse.containsMouse ? theme.accent : theme.border
+                                    clip: true
+                                    Image { anchors.fill: parent; anchors.margins: 1; source: modelData.thumbnail || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: !modelData.thumbnail
+                                        text: modelData.width + "×" + modelData.height
+                                        color: theme.muted
+                                        font.pixelSize: 11
+                                    }
+                                    MouseArea {
+                                        id: optionMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: filePage.editable && !root.ui.busy
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: remote.fileArtworkOption(modelData.index)
+                                    }
+                                    ToolTip.visible: optionMouse.containsMouse
+                                    ToolTip.text: [modelData.source, modelData.width + " × " + modelData.height, modelData.language].filter(Boolean).join(" · ")
+                                    ToolTip.delay: 500
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtitles.
+                    Card {
+                        objectName: "remoteFileSubtitles"
+                        visible: !filePage.d.sidecar
+                        title: words.subtitlesSection
+                        Text { Layout.fillWidth: true; visible: (filePage.d.subtitles || []).length === 0; text: words.noSubtitles; color: theme.muted; font.pixelSize: 12 }
+                        Repeater {
+                            model: filePage.d.subtitles || []
+                            ColumnLayout {
+                                required property var modelData
+                                objectName: "remoteFileSubtitle"
+                                Layout.fillWidth: true
+                                spacing: 6
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 9
+                                    StatusDot { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; level: modelData.level || "muted" }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { Layout.fillWidth: true; text: modelData.newName || modelData.name; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; wrapMode: Text.Wrap }
+                                        Text { Layout.fillWidth: true; visible: (modelData.newName || "") !== "" && modelData.newName !== modelData.name; text: modelData.name; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
+                                        Text { Layout.fillWidth: true; visible: text !== ""; text: modelData.message || ""; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                                        Repeater {
+                                            model: modelData.issues || []
+                                            Text { required property var modelData; text: "• " + modelData.text; color: theme.muted; font.pixelSize: 11 }
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 14
+                                    InspectorTextField {
+                                        Layout.preferredWidth: 90
+                                        text: modelData.language || ""
+                                        placeholder: words.language
+                                        accessibleName: words.language
+                                        enabled: filePage.editable
+                                        onAccepted: value => { if (value.trim().toLowerCase() !== (modelData.language || "")) remote.fileSubtitleLanguage(modelData.path, value.trim().toLowerCase()) }
+                                    }
+                                    InspectorSwitch { label: words.captions; checked: modelData.captions === true; enabled: filePage.editable; onToggled: checked => remote.fileSubtitleFlag(modelData.path, "captions", checked) }
+                                    InspectorSwitch { label: words.forced; checked: modelData.forced === true; enabled: filePage.editable; onToggled: checked => remote.fileSubtitleFlag(modelData.path, "forced", checked) }
+                                    Item { Layout.fillWidth: true }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Reviewing matches for the selected files before using them, as Match selected does.
+    Rectangle {
+        objectName: "remoteReview"
+        readonly property var review: root.ui.review
+        anchors.fill: parent
+        visible: review.open
+        color: Qt.rgba(0, 0, 0, 0.45)
+        MouseArea { anchors.fill: parent; onClicked: {} }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 48, 860)
+            height: Math.min(parent.height - 48, 660)
+            color: theme.window
+            radius: 14 * theme.corner
+            border.color: theme.border
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Glyph { iconName: "wand"; ink: theme.accent; width: 20; height: 20 }
+                    Text { Layout.fillWidth: true; text: words.reviewTitle; color: theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+                }
+                Text { Layout.fillWidth: true; text: words.reviewHint; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                MediaProgressBar {
+                    Layout.fillWidth: true
+                    visible: root.ui.review.running
+                    from: 0
+                    to: Math.max(1, root.ui.review.total)
+                    value: root.ui.review.done
+                }
+                ListPanel {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    ListView {
+                        id: reviewList
+                        objectName: "remoteReviewList"
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        clip: true
+                        spacing: 2
+                        model: root.ui.review.items
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: MediaScrollBar { id: reviewBar }
+                        delegate: Item {
+                            required property var modelData
+                            width: reviewList.width - reviewBar.implicitWidth - 2
+                            implicitHeight: reviewRow.implicitHeight + 16
+                            RowLayout {
+                                id: reviewRow
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
+                                spacing: 12
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { Layout.fillWidth: true; text: modelData.name; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideMiddle }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.running ? words.searching : modelData.error || (modelData.matched ? [modelData.source, words.score + " " + modelData.score].filter(Boolean).join(" · ") : "")
+                                        color: theme.muted
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                InspectorSelect {
+                                    objectName: "remoteReviewChoice"
+                                    Layout.preferredWidth: Math.min(380, reviewRow.width * 0.55)
+                                    enabled: !modelData.running && modelData.options.length > 1
+                                    options: modelData.options
+                                    selected: modelData.chosen
+                                    onChosen: value => remote.chooseReview(modelData.id, value)
+                                }
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Item { Layout.fillWidth: true }
+                    DialogButton { text: words.cancel; onClicked: remote.closeReview() }
+                    DialogButton {
+                        objectName: "remoteReviewUse"
+                        primary: true
+                        text: words.useThese
+                        enabled: !root.ui.review.running && root.ui.review.count > 0 && !root.ui.busy
+                        onClicked: remote.useReview()
                     }
                 }
             }

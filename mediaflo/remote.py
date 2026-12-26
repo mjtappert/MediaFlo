@@ -541,6 +541,8 @@ class Client(QObject):
 
     stateReceived = Signal(dict)
     actionFinished = Signal(bool, str)
+    # An action whose whole answer is wanted, such as file_details: its name, whether it was done, the message, and the answer.
+    answered = Signal(str, bool, str, dict)
     browsed = Signal(bool, str, dict)
     failed = Signal(str)
 
@@ -581,6 +583,19 @@ class Client(QObject):
         reply = self.network.post(self.request("/api/v1/action"), json.dumps({"action": action, **values}).encode("utf-8"))
         self.pending.add(reply)
         reply.finished.connect(lambda: self._action_finished(reply))
+
+    def ask(self, action, **values):
+        """Run `action` there and hand back its whole answer with `answered`, for actions that send more than a message."""
+        reply = self.network.post(self.request("/api/v1/action"), json.dumps({"action": action, **values}).encode("utf-8"))
+        self.pending.add(reply)
+        reply.finished.connect(lambda: self._asked(action, reply))
+
+    def _asked(self, action, reply):
+        status, answer, problem = self._answer(reply)
+        if problem or answer is None:
+            self.answered.emit(action, False, problem or tr("{v0} did not answer.").format(v0=self.session["name"]), {})
+        else:
+            self.answered.emit(action, bool(answer.get("ok")) and status == 200, str(answer.get("message", "")), answer)
 
     def browse(self, path, extensions=()):
         """Ask for the folders and files in `path` on the other computer; `browsed` says what is there."""
