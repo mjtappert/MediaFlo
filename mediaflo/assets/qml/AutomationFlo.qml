@@ -57,18 +57,58 @@ Rectangle {
         const a = find(edge.from), b = find(edge.to)
         if (!a || !b)
             return null
+        // Between tiles in the same lane with others in between, out past the lane's right edge and back, so the
+        // arrow goes round the tiles rather than through them; farther apart, farther out.
+        if (a.lane === b.lane && Math.abs(b.laneIndex - a.laneIndex) > 1) {
+            const right = laneX(a.lane) + nodeWidth
+            return { bracket: true, x1: right, y1: nodeY(a) + tall(a) / 2 - 8, x2: right, y2: nodeY(b) + tall(b) / 2 + 8,
+                     xo: right + Math.min((laneWidth - nodeWidth) / 2 - 2, 8 + 5 * Math.abs(b.laneIndex - a.laneIndex)) }
+        }
         if (a.lane === b.lane) {
             const x = laneX(a.lane) + nodeWidth / 2 + (edge.fromOffset || 0) / 4
             const down = b.laneIndex > a.laneIndex
             return { vertical: true, x1: x, y1: down ? nodeY(a) + tall(a) : nodeY(a), x2: x, y2: down ? nodeY(b) : nodeY(b) + tall(b), down: down }
         }
-        const x1 = laneX(a.lane) + nodeWidth, y1 = nodeY(a) + tall(a) / 2 + (edge.fromOffset || 0)
-        const x2 = laneX(b.lane), y2 = nodeY(b) + tall(b) / 2 + (edge.toOffset || 0)
-        if (edge.via === undefined)
-            return { x1: x1, y1: y1, x2: x2, y2: y2, run: null }
-        return { x1: x1, y1: y1, x2: x2, y2: y2, run: { from: laneX(edge.viaLane) - 12, to: laneX(edge.viaEnd) + nodeWidth + 12,
+        // An arrow back to an earlier lane, such as a plugin saving into a watch folder, leaves its tile's left side
+        // and points left.
+        const s = b.lane < a.lane ? -1 : 1
+        const x1 = laneX(a.lane) + (s > 0 ? nodeWidth : 0), y1 = nodeY(a) + tall(a) / 2 + (edge.fromOffset || 0)
+        const x2 = laneX(b.lane) + (s > 0 ? 0 : nodeWidth), y2 = nodeY(b) + tall(b) / 2 + (edge.toOffset || 0)
+        if (edge.via === undefined || s < 0)
+            return { x1: x1, y1: y1, x2: x2, y2: y2, run: null, s: s }
+        return { x1: x1, y1: y1, x2: x2, y2: y2, s: 1, run: { from: laneX(edge.viaLane) - 12, to: laneX(edge.viaEnd) + nodeWidth + 12,
                                                       y: gapY(edge.viaLane, edge.via, (y1 + y2) / 2 + (edge.viaShift || 0)) } }
     }
+    // The arrows that carry a label, and where each label goes: on its arrow, or moved up or down a step at a time
+    // when it would cover a tile or a label already placed.
+    readonly property var labelled: compact ? [] : edges.filter(edge => edge.label || edge.problem)
+    readonly property var labelSpots: placeLabels(labelled, width, height)
+    function labelWidth(edge) {
+        return Math.min(measure.advanceWidth(edge.problem ? "⚠ " + edge.problem : edge.label) + 14, laneWidth * 1.3)
+    }
+    function placeLabels(list, w, h) {
+        const tiles = nodes.map(node => ({ x: laneX(node.lane), y: nodeY(node), width: nodeWidth, height: tall(node) }))
+        const taken = []
+        const meets = (a, b) => a.x < b.x + b.width + 4 && b.x < a.x + a.width + 4 && a.y < b.y + b.height + 2 && b.y < a.y + a.height + 2
+        const steps = [0, -22, 22, -44, 44, -66, 66, -88, 88, -110, 110, -132, 132]
+        return list.map(edge => {
+            const r = route(edge)
+            if (!r)
+                return null
+            const width = labelWidth(edge)
+            const x = r.bracket ? r.xo + 4 : r.vertical ? r.x1 + 8 : r.run ? r.run.from + 6 : (r.x1 + r.x2) / 2 - width / 2
+            const y = (r.vertical || r.bracket || !r.run ? (r.y1 + r.y2) / 2 : r.run.y) - 10
+            // Clear of tiles and labels if it can be; a label wider than the gap between lanes may touch a tile, but
+            // never another label.
+            const tries = steps.map(step => ({ x: x, y: Math.max(headroom - 6, Math.min(h - 26, y + step)), width: width, height: 20 }))
+            const spot = tries.find(tried => !taken.some(other => meets(tried, other)) && !tiles.some(tile => meets(tried, tile)))
+                || tries.find(tried => !taken.some(other => meets(tried, other))) || tries[0]
+            taken.push(spot)
+            return spot
+        })
+    }
+    FontMetrics { id: measure; font.pixelSize: 11 }
+
     function tint(edge) {
         return edge.problem ? theme.orange : edge.kind === "metadata" ? theme.rename : edge.manual ? theme.muted : theme.accent
     }
@@ -128,28 +168,37 @@ Rectangle {
                 const points = []
                 if (r.vertical) {
                     g.lineTo(r.x2, r.y2 + (r.down ? -7 : 7))
+                } else if (r.bracket) {
+                    const down = r.y2 > r.y1 ? 1 : -1, round = 6
+                    g.lineTo(r.xo - round, r.y1)
+                    g.quadraticCurveTo(r.xo, r.y1, r.xo, r.y1 + round * down)
+                    g.lineTo(r.xo, r.y2 - round * down)
+                    g.quadraticCurveTo(r.xo, r.y2, r.xo - round, r.y2)
+                    g.lineTo(r.x2 + 7, r.y2)
                 } else if (r.run) {
                     const b1 = Math.max(20, (r.run.from - r.x1) / 2), b2 = Math.max(20, (r.x2 - r.run.to) / 2)
                     g.bezierCurveTo(r.x1 + b1, r.y1, r.run.from - b1, r.run.y, r.run.from, r.run.y)
                     g.lineTo(r.run.to, r.run.y)
                     g.bezierCurveTo(r.run.to + b2, r.run.y, r.x2 - b2, r.y2, r.x2 - 7, r.y2)
                 } else {
-                    const bend = Math.max(30, (r.x2 - r.x1) / 2)
-                    g.bezierCurveTo(r.x1 + bend, r.y1, r.x2 - bend, r.y2, r.x2 - 7, r.y2)
+                    const bend = r.s * Math.max(30, r.s * (r.x2 - r.x1) / 2), tip = r.x2 - 7 * r.s
+                    g.bezierCurveTo(r.x1 + bend, r.y1, r.x2 - bend, r.y2, tip, r.y2)
                     for (const t0 of [0, 0.33, 0.66]) {
                         const t = (t0 + wires.phase) % 1, u = 1 - t
-                        points.push([u*u*u*r.x1 + 3*u*u*t*(r.x1+bend) + 3*u*t*t*(r.x2-bend) + t*t*t*(r.x2-7),
+                        points.push([u*u*u*r.x1 + 3*u*u*t*(r.x1+bend) + 3*u*t*t*(r.x2-bend) + t*t*t*tip,
                                      u*u*u*r.y1 + 3*u*u*t*r.y1 + 3*u*t*t*r.y2 + t*t*t*r.y2])
                     }
                 }
                 g.stroke()
                 g.setLineDash([])
                 g.beginPath()
-                if (r.vertical) {
+                if (r.bracket) {
+                    g.moveTo(r.x2, r.y2); g.lineTo(r.x2 + 8, r.y2 - 5); g.lineTo(r.x2 + 8, r.y2 + 5)
+                } else if (r.vertical) {
                     const s = r.down ? -1 : 1
                     g.moveTo(r.x2, r.y2); g.lineTo(r.x2 - 5, r.y2 + 8 * s); g.lineTo(r.x2 + 5, r.y2 + 8 * s)
                 } else {
-                    g.moveTo(r.x2, r.y2); g.lineTo(r.x2 - 8, r.y2 - 5); g.lineTo(r.x2 - 8, r.y2 + 5)
+                    g.moveTo(r.x2, r.y2); g.lineTo(r.x2 - 8 * r.s, r.y2 - 5); g.lineTo(r.x2 - 8 * r.s, r.y2 + 5)
                 }
                 g.closePath()
                 g.fill()
@@ -162,16 +211,19 @@ Rectangle {
 
     // What each arrow carries.
     Repeater {
-        model: board.compact ? [] : board.edges.filter(edge => edge.label || edge.problem)
+        model: board.labelled
         Rectangle {
             id: tag
             required property var modelData
-            readonly property var r: board.route(modelData)
+            required property int index
+            readonly property var spot: board.labelSpots[index] || null
             objectName: "automationFloLabel"
-            visible: r !== null
-            x: !r ? 0 : r.vertical ? r.x1 + 8 : r.run ? r.run.from + 6 : (r.x1 + r.x2) / 2 - width / 2
-            y: !r ? 0 : r.vertical ? (r.y1 + r.y2) / 2 - height / 2 : r.run ? r.run.y - height / 2 : (r.y1 + r.y2) / 2 - height / 2
-            width: Math.min(labelText.implicitWidth + 14, board.laneWidth * 1.3)
+            // Above the tiles, for a label wider than the gap it sits in.
+            z: 2
+            visible: spot !== null
+            x: spot ? spot.x : 0
+            y: spot ? spot.y : 0
+            width: spot ? spot.width : 0
             height: 20
             radius: 10
             color: theme.window

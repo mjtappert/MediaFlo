@@ -18,7 +18,9 @@ others. Plugins say the rest, what they do and where their own files come from a
     }
 
 Any text, and "on", may be given as {"setting": key, "default": value}, read from the plugin's saved settings, so the
-flow stays right while the plugin's window is closed. transcoder.setFlow() replaces it at run time; MediaFlo keeps the
+flow stays right while the plugin's window is closed; with "is": value added, it is whether that setting is the value,
+as in "on": {"setting": "saveTo", "default": "folder", "is": "beside"}. A folder that is one of Automation's watch
+folders is drawn as an arrow to Watch folders rather than a tile of its own. transcoder.setFlow() replaces it at run time; MediaFlo keeps the
 last one it was given. See docs/plugins.md, AutomationFlo.
 """
 
@@ -51,8 +53,11 @@ def _value(value, limit=300):
         return value if isinstance(value, bool) else value.strip()[:limit]
     if isinstance(value, dict) and isinstance(value.get("setting"), str) and value["setting"].strip():
         default = value.get("default", "")
-        return {"setting": value["setting"].strip()[:64],
-                "default": default if isinstance(default, bool) else _text(default, limit) if isinstance(default, str) else ""}
+        cleaned = {"setting": value["setting"].strip()[:64],
+                   "default": default if isinstance(default, bool) else _text(default, limit) if isinstance(default, str) else ""}
+        if isinstance(value.get("is"), (str, bool)):
+            cleaned["is"] = value["is"] if isinstance(value["is"], bool) else _text(value["is"], limit)
+        return cleaned
     return ""
 
 
@@ -81,11 +86,14 @@ def clean_flow(flow):
 
 
 def resolve(value, saved):
-    """A route's value with a setting it names read from the plugin's saved settings."""
+    """A route's value with a setting it names read from the plugin's saved settings; with "is", whether that setting
+    is the value given."""
     if isinstance(value, dict):
         found = saved.get(value["setting"]) if isinstance(saved, dict) else None
         if found in (None, ""):
             found = value.get("default", "")
+        if "is" in value:
+            return found == value["is"] if isinstance(value["is"], bool) else str(found) == value["is"]
         return found if isinstance(found, bool) else str(found) if isinstance(found, (str, int, float)) else ""
     return value
 
@@ -301,6 +309,10 @@ def add_route(graph, plugin, identifier, route, incoming, by_id, isolated, setti
                    moving=not off and not problem and plugin.identifier in busy and not incoming)
         return
     path = str(route["path"] or "")
+    # Files saved where Automation looks go on to MediaFlo from there.
+    if kind == "folder" and path and not incoming and watched_folder(path, settings):
+        graph.edge(identifier, "watch", label or tr("saves"), off=off, manual=manual, moving=plugin.identifier in busy)
+        return
     titles = {"folder": label or short_path(path) or tr("Folder"), "drive": label or tr("Disc drive"), "server": label or tr("Server"),
               "beside": label or tr("Beside each video")}
     icons = {"folder": "folder", "drive": "video", "server": "server", "beside": "file"}
@@ -317,6 +329,15 @@ def add_route(graph, plugin, identifier, route, incoming, by_id, isolated, setti
                    manual=manual, moving=plugin.identifier in busy)
 
 
+def watched_folder(path, settings):
+    """Whether `path` is one of Automation's watch folders."""
+    try:
+        wanted = Path(os.path.expanduser(path)).resolve()
+        return any(Path(os.path.expanduser(folder)).resolve() == wanted for folder in automation.options(settings).folders)
+    except (OSError, ValueError):
+        return False
+
+
 def busy_plugins(window):
     """The plugins working now: those with a background activity, and those whose window is encoding or busy."""
     found = set(plugin_upload.background_activity())
@@ -327,9 +348,54 @@ def busy_plugins(window):
     return found
 
 
+def order_lanes(graph):
+    """Put each lane's tiles in an order that keeps arrows short: plugins that hand files to each other one under the
+    next, senders first, after those that don't; then the other lanes' tiles level with what they connect to."""
+    lane_of = {node["id"]: node["lane"] for node in graph.nodes}
+    plugins = [node["id"] for node in graph.nodes if node["lane"] == 1]
+    inside = [(edge["from"], edge["to"]) for edge in graph.edges
+              if lane_of.get(edge["from"]) == 1 and lane_of.get(edge["to"]) == 1 and edge["from"] != edge["to"]]
+    # How far down a chain of plugins each one is; a loop stops counting after as many steps as there are plugins.
+    rank = dict.fromkeys(plugins, 0)
+    for _ in plugins:
+        changed = False
+        for source, target in inside:
+            if rank[target] < rank[source] + 1 <= len(plugins):
+                rank[target] = rank[source] + 1
+                changed = True
+        if not changed:
+            break
+    chained = {node for pair in inside for node in pair}
+    order = {node_id: (node_id in chained, rank[node_id], index) for index, node_id in enumerate(plugins)}
+    position = {}
+
+    def place(lane, key):
+        members = sorted((node for node in graph.nodes if node["lane"] == lane), key=key)
+        for index, node in enumerate(members):
+            position[node["id"]] = (index + 0.5) / len(members)
+        return members
+
+    def level(lane):
+        """Sort a lane by where the tiles it connects to sit, keeping its own order where nothing is placed yet."""
+        others = {}
+        for edge in graph.edges:
+            for mine, theirs in ((edge["from"], edge["to"]), (edge["to"], edge["from"])):
+                if lane_of.get(mine) == lane and theirs in position and lane_of.get(theirs) != lane:
+                    others.setdefault(mine, []).append(position[theirs])
+        start = [node["id"] for node in graph.nodes if node["lane"] == lane]
+        return place(lane, lambda node: (sum(others[node["id"]]) / len(others[node["id"]]) if node["id"] in others
+                                         else (start.index(node["id"]) + 0.5) / len(start), start.index(node["id"])))
+
+    lanes = {2: place(2, lambda node: 0), 1: place(1, lambda node: order[node["id"]])}
+    for lane in (3, 0, 4):
+        lanes[lane] = level(lane)
+    graph.nodes = [node for lane in sorted(lanes) for node in lanes[lane]] + [node for node in graph.nodes if node["lane"] not in lanes]
+
+
 def route_gaps(graph):
     """For each arrow that skips a lane, the gap between that lane's tiles it runs through, nearest the line from its
     start to its end, so no arrow passes behind a tile."""
+    order_lanes(graph)
     lanes = {}
     for node in graph.nodes:
         lanes.setdefault(node["lane"], []).append(node["id"])
