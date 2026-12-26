@@ -427,6 +427,7 @@ FRENCH.update({
     "Match every unmatched file": "Associer tous les fichiers non associés",
     "Edit fields in the selected files": "Modifier les champs des fichiers sélectionnés",
     "Open settings": "Ouvrir les paramètres",
+    "Open Remote MediaFlo": "Ouvrir MediaFlo à distance",
     "Keyboard shortcuts": "Raccourcis clavier",
     "{v0} of {v1} readable files differ from the most common tracks.": "{v0} fichiers lisibles sur {v1} diffèrent des pistes les plus courantes.",
     "Most common audio: {v0}. Most common subtitles: {v1}.": "Audio le plus courant : {v0}. Sous-titres les plus courants : {v1}.",
@@ -2756,8 +2757,8 @@ FRENCH.update({
         "Créer un nouveau code d’association. Les ordinateurs qui utilisent l’ancien devront recevoir le nouveau.",
     "Pairing code": "Code d’association",
     "Connect to another MediaFlo": "Se connecter à un autre MediaFlo",
-    "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins.":
-        "MediaFlo à distance, dans le menu Plus, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et d’utiliser ses modules.",
+    "Remote MediaFlo, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins.":
+        "MediaFlo à distance, avec son bouton à côté d’Annuler dans la fenêtre principale ou Ctrl+Maj+R, affiche le MediaFlo d’un autre ordinateur et permet d’en lancer l’automatisation, d’associer et d’appliquer les fichiers de sa liste, et d’utiliser ses modules.",
     "Open Remote MediaFlo…": "Ouvrir MediaFlo à distance…",
     "Remote access": "Accès à distance",
     "See and control MediaFlo on your other computers.": "Voir et contrôler MediaFlo sur vos autres ordinateurs.",
@@ -2876,6 +2877,9 @@ FRENCH.update({
     "Add computer": "Ajouter un ordinateur",
     "Edit": "Modifier",
     "Refresh": "Actualiser",
+    "More of what this plugin can do there": "Autres actions de ce module là-bas",
+    "Edit…": "Modifier…",
+    "Remove…": "Retirer…",
     "Living room PC": "PC du salon",
     "Tailscale name or address": "Nom ou adresse Tailscale",
     "From Settings → Remote access on that computer": "Depuis Réglages → Accès à distance sur cet ordinateur",
@@ -2888,10 +2892,21 @@ FRENCH.update({
         "Retirer les passages terminés de la liste là-bas. Les fichiers et l’annulation ne changent pas.",
     "Skip the waiting period for this file once. Only if it has finished copying or downloading.":
         "Ignorer une fois le délai d’attente pour ce fichier. Seulement s’il a fini d’être copié ou téléchargé.",
-    "No looks yet. Each look that finds new files is listed here.":
-        "Aucun passage pour l’instant. Chaque passage qui trouve de nouveaux fichiers est listé ici.",
-    "The file list there is empty.": "La liste de fichiers là-bas est vide.",
-    "No plugin is working on anything there now.": "Aucun module ne travaille là-bas pour le moment.",
+    "No looks yet": "Aucun passage pour l’instant",
+    "Each look that finds new files is listed here.": "Chaque passage qui trouve de nouveaux fichiers est listé ici.",
+    "The file list there is empty": "La liste de fichiers là-bas est vide",
+    "Files added to MediaFlo on that computer are listed here, to match and apply from this one.":
+        "Les fichiers ajoutés à MediaFlo sur cet ordinateur sont listés ici, pour les associer et les appliquer d’ici.",
+    "No plugins to control": "Aucun module à contrôler",
+    "Add a computer": "Ajouter un ordinateur",
+    "Change this computer": "Modifier cet ordinateur",
+    "On the other computer, turn on Settings → Remote access and copy its pairing code. Both computers need Tailscale running.":
+        "Sur l’autre ordinateur, activez Réglages → Accès à distance et copiez son code d’appairage. Tailscale doit fonctionner sur les deux ordinateurs.",
+    "Ask it again what it is doing now.": "Lui redemander ce qu’il fait maintenant.",
+    "Connecting…": "Connexion…",
+    "Try again": "Réessayer",
+    "Add files with the buttons above, or on that computer.": "Ajoutez des fichiers avec les boutons ci-dessus, ou sur cet ordinateur.",
+    "{v0} selected": "Sélection : {v0}",
     "Select all": "Tout sélectionner",
     "Match the selected files there with the top result, as Match all does.":
         "Associer les fichiers sélectionnés là-bas au meilleur résultat, comme Tout associer.",
@@ -2920,6 +2935,6 @@ FRENCH.update({
     "Up": "Remonter",
     "Use this folder": "Utiliser ce dossier",
     "Use chosen": "Utiliser la sélection",
-    "Nothing to choose here.": "Rien à choisir ici.",
+    "Nothing to choose here": "Rien à choisir ici",
     "Only the first 2000 are listed.": "Seuls les 2000 premiers sont listés.",
 })

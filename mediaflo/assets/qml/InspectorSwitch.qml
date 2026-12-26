@@ -5,8 +5,9 @@ Item {
     property string label: ""
     property bool checked: false
     signal toggled(bool checked)
-    implicitWidth: row.implicitWidth
-    implicitHeight: 26
+    implicitWidth: track.width + row.spacing + labelText.implicitWidth
+    // A layout narrower than the label wraps it beneath the track's line.
+    implicitHeight: Math.max(26, labelText.height)
     opacity: enabled ? 1 : 0.48
     Row {
         id: row
@@ -27,9 +28,12 @@ Item {
             }
         }
         Text {
+            id: labelText
+            width: Math.max(0, root.width - track.width - row.spacing)
             text: root.label
             color: theme.text
             font.pixelSize: 12
+            wrapMode: Text.Wrap
             anchors.verticalCenter: parent.verticalCenter
         }
     }

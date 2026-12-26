@@ -464,6 +464,68 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class WindowLayoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def viewer(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        owner = type("Owner", (), {})()
+        owner.settings = QSettings(str(Path(directory.name) / "settings.ini"), QSettings.Format.IniFormat)
+        viewer = RemoteWindow(owner)
+        self.addCleanup(viewer.deleteLater)
+        return viewer
+
+    def test_plugins_keep_their_glyph_only_when_mediaflo_can_draw_it(self):
+        viewer = self.viewer()
+        self.assertEqual(viewer.panel_glyph({"icon": "video", "color": "#64748b"}), {"icon": "video", "color": "#64748b"})
+        self.assertEqual(viewer.panel_glyph({"icon": "../evil.svg", "color": "red; x"}), {"icon": "", "color": ""})
+        self.assertEqual(viewer.panel_glyph({}), {"icon": "", "color": ""})
+
+    def test_a_plugins_related_actions_share_a_menu_and_the_rest_wait_in_more(self):
+        viewer = self.viewer()
+        labels = ["Start", "Rip selected titles", "Rip main feature", "Rip all titles", "Read disc", "Look for drives",
+                  "Open disc backup", "Open ISO image", "Choose where discs are saved"]
+        panel = remote.clean_panel({"actions": [{"key": f"a{number}", "label": label, "primary": label == "Start",
+                                                 "items": label == "Rip selected titles"} for number, label in enumerate(labels)]})
+        viewer.panel_chosen = set()
+        bar = viewer.panel_state({"id": "p", "name": "P", **panel})["actionBar"]
+        self.assertEqual([(entry["label"], entry["menu"]) for entry in bar],
+                         [("Start", False), ("Rip", True), ("Read disc", False), ("Look for drives", False), ("More", True)])
+        self.assertEqual([action["label"] for action in bar[1]["actions"]], labels[1:4])
+        self.assertEqual([action["label"] for action in bar[4]["actions"]], labels[6:])
+        self.assertTrue(bar[1]["enabled"])
+
+    def test_a_plugin_with_many_settings_does_not_push_the_automation_buttons_off_the_window(self):
+        from PySide6.QtQuick import QQuickItem
+        viewer = self.viewer()
+        viewer.sessions, viewer.current, viewer.editing, viewer.adding = [{"name": "VM", "address": "vm", "port": 1, "code": ""}], 0, False, False
+        settings = [{"key": f"s{number}", "type": "switch", "label": f"Setting {number}", "value": True, "enabled": True} for number in range(30)]
+        viewer.received({"name": "VM", "version": "1", "automation": {"headline": "Next look at 18:29", "canRun": True},
+                         "panels": [{"id": "p", "name": "Plugin", "open": True, "remote": True, "settings": settings,
+                                     "actions": [], "items": []}]})
+        viewer.resize(viewer.standard_size)
+        viewer.show()
+        for _ in range(10):
+            QCoreApplication.processEvents()
+        root = viewer.view.rootObject()
+        run = root.findChild(QQuickItem, "remoteRun")
+        bottom = run.mapToItem(root, 0, run.height()).y()
+        self.assertTrue(run.isVisible())
+        self.assertLessEqual(bottom, root.height())
+        viewer.hide()
+
+    def test_offers_the_window_sizes_plugin_windows_have(self):
+        viewer = self.viewer()
+        self.assertEqual([size["value"] for size in viewer.state["windowSizes"]], ["small", "standard", "large", "maximized", "fullScreen"])
+        viewer.setWindowSize("small")
+        self.assertEqual(viewer.state["windowSize"], "small")
+        viewer.setWindowSize("standard")
+        self.assertEqual(viewer.state["windowSize"], "standard")
+
+
 class AddressTests(unittest.TestCase):
     def test_finds_only_this_computers_tailscale_ipv4_addresses(self):
         from PySide6.QtNetwork import QHostAddress

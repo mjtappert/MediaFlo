@@ -1432,7 +1432,7 @@ KEYBOARD_SHORTCUTS = (
     ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
     ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the selected files"))),
     ("Applying", (("Ctrl+Return", "Apply the selected files"),)),
-    ("MediaFlo", (("Ctrl+,", "Open settings"),)),
+    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open Remote MediaFlo"))),
 )
 
 TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{series}"), ("Season, two digits", "{season:02d}"),
@@ -1774,16 +1774,17 @@ class SettingsDialog(QDialog):
         copy_code.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))
         new_code = Button(tr("New code"), tr("Make a new pairing code. Computers using the old one have to be given the new one."), icon="undo")
         new_code.clicked.connect(self.new_remote_code)
-        sharing.add_row(tr("Pairing code"), copy_code, new_code, static=(self.remote_code_label,),
+        sharing.add_text(self.remote_code_label, label=tr("Pairing code"))
+        sharing.add_row("", copy_code, new_code,
                         note=tr("Enter it on the other computer in Remote MediaFlo. Anyone with it can control this MediaFlo, so keep it private."))
         self.remote_plugins = Switch(tr("Let them control plugins too"), shared.plugins)
         sharing.add_row("", self.remote_plugins, note=tr(
             "Plugins that support it share their queue, settings, and actions, such as adding files and starting work. "
             "Off, other computers only see what plugins are doing and can pause or stop it."))
         connecting = SettingsCard(tr("Connect to another MediaFlo"), tr(
-            "Remote MediaFlo, in the More menu, shows another computer's MediaFlo and lets you run its automation, "
-            "match and apply files in its list, and use its plugins."))
-        open_remote = Button(tr("Open Remote MediaFlo…"), icon="server")
+            "Remote MediaFlo, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's "
+            "MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins."))
+        open_remote = Button(tr("Open Remote MediaFlo…"), icon="remote")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
         connecting.add_row("", open_remote)
         self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing, connecting)
