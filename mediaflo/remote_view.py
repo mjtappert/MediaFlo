@@ -9,7 +9,7 @@ from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
-from . import remote
+from . import remote, remote_files
 from .i18n import plural, tr
 from .icons import ICONS
 from .plugins import COLOR
@@ -858,25 +858,11 @@ class RemoteWindow(WindowSizes, QDialog):
                 "details": details, "summaries": self.file_summaries(details),
                 "frame": {"open": self.frame is not None, **(self.frame or {})}}
 
-    def file_summaries(self, details):
-        """What each card on the file page says while folded, as on the phone."""
-        fields = details.get("fields") or []
-        changed = sum(bool(field.get("changed")) for field in fields)
-        art = details.get("artwork") or {}
-        chosen = "keep" if art.get("locked") else art.get("choice", "auto")
-        labels = {"auto": self.words["artworkMatch"], "custom": self.words["artworkChosen"], "keep": self.words["artworkOwn"],
-                  "remove": self.words["artworkNone"]}
-        subtitles = len(details.get("subtitles") or [])
-        return {
-            "match": (details.get("banner") or {}).get("headline", ""),
-            "changes": details.get("problem") or details.get("summary", ""),
-            "name": details.get("newName", ""),
-            "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
-            "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
-            "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
-            "serverArt": tr("{v0} of {v1} saved").format(v0=sum(bool(entry.get("on")) for entry in details.get("serverArt") or []),
-                                                         v1=len(details.get("serverArt") or [])),
-        }
+    @staticmethod
+    def file_summaries(details):
+        """What each card on the file page says while folded, as that computer words it; worked out here for a
+        MediaFlo from before 1.18.3, which does not send them."""
+        return details.get("summaries") or remote_files.summaries(details)
 
     @Slot(str, bool)
     def fileServerArt(self, kind, on):

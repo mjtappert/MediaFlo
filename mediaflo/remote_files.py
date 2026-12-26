@@ -13,7 +13,7 @@ from PySide6.QtGui import QImage
 
 from . import appsettings
 from .core import FIELDS, SOURCE_NAMES, change_summary, plan_apply, sidecar_kind, subtitle_entries
-from .i18n import tr
+from .i18n import plural, tr
 from .subtitle_cards import content_level
 from .ui_helpers import match_banner, match_card, match_url
 
@@ -166,6 +166,26 @@ def server_art(window, item):
         shown.append({"key": key, "name": name, "on": on, "servers": servers, "purpose": purpose,
                       "where": f"{place[0].name}/{place[1]}.{extension}" if place else ""})
     return shown
+
+
+def summaries(details):
+    """What each card on MediaFlo Remote's file page says while folded, the same on the phone and in the window."""
+    fields = details.get("fields") or []
+    changed = sum(bool(field.get("changed")) for field in fields)
+    art = details.get("artwork") or {}
+    chosen = "keep" if art.get("locked") else art.get("choice", "auto")
+    labels = {"auto": tr("The match's"), "custom": tr("The one you chose"), "keep": tr("The file's own"), "remove": tr("None")}
+    subtitles = len(details.get("subtitles") or [])
+    kinds = details.get("serverArt") or []
+    return {
+        "match": (details.get("banner") or {}).get("headline", ""),
+        "changes": details.get("problem") or details.get("summary", ""),
+        "name": details.get("newName", ""),
+        "metadata": tr("{v0} of {v1} fields change").format(v0=changed, v1=len(fields)) if changed else tr("No field changes"),
+        "artwork": " · ".join(part for part in (labels.get(chosen, ""), art.get("source", "")) if part),
+        "subtitles": plural(subtitles, "{v0} subtitle", "{v0} subtitles").format(v0=subtitles) if subtitles else tr("None"),
+        "serverArt": tr("{v0} of {v1} saved").format(v0=sum(bool(kind.get("on")) for kind in kinds), v1=len(kinds)),
+    }
 
 
 def details(window, item, search=None):

@@ -524,6 +524,7 @@ class RemoteControl:
         artwork = details["artwork"]
         if artwork.get("imageKey") and request.get("artworkKey") == artwork["imageKey"]:
             artwork["image"], artwork["imageSame"] = "", True
+        details["summaries"] = remote_files.summaries(details)
         details["frame"] = {"available": self.remote_can_grab(item), "running": RemoteWork.key(item) in self.remote_work.taking,
                             "error": self.remote_work.frame_errors.get(RemoteWork.key(item), "")}
         return {"ok": True, "message": "", "details": details}

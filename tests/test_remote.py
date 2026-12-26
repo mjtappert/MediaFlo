@@ -407,6 +407,16 @@ class FileDetailTests(WindowCase):
         self.assertEqual(details["search"], {"running": False, "error": "", "results": []})
         self.assertFalse(self.window.remote_action({"action": "file_details", "item": "/not/listed.mkv"})["ok"])
 
+    def test_says_what_each_card_shows_while_folded(self):
+        item = self.window.items[0]
+        item.values = {"title": "Alpha", "date": "2020-05-01"}
+        item.match_confidence, item.match_source = "exact", "tmdb"
+        summaries = self.details()["summaries"]
+        self.assertEqual(summaries["metadata"], "2 of 2 fields change")
+        self.assertEqual(summaries["name"], "Alpha (2020).mkv")
+        self.assertEqual(summaries["subtitles"], "None")
+        self.assertIn("Rename", summaries["changes"])
+
     def test_artwork_is_sent_small(self):
         from PySide6.QtGui import QColor, QImage
         image = QImage(1000, 1500, QImage.Format.Format_RGB32)
