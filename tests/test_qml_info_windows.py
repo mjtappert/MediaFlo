@@ -90,7 +90,11 @@ class QmlInfoWindowTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
     def test_welcome_saves_a_typed_key_when_enter_is_pressed(self):
-        settings = mock.Mock()
+        import tempfile
+        from PySide6.QtCore import QSettings
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = QSettings(folder.name + "/settings.ini", QSettings.Format.IniFormat)
         with mock.patch.object(dialogs.keystore, "load_key", return_value=""), \
              mock.patch.object(dialogs.keystore, "save_key") as save_key:
             dialog = WelcomeDialog(settings)

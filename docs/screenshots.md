@@ -38,7 +38,8 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 
 ## MediaFlo Remote
 
-- **Remote access settings:** Share this MediaFlo with your other computers over Tailscale and copy its pairing code. [Remote access in light mode](screenshots/remote-settings-light.png) · [Remote access in dark mode](screenshots/remote-settings-dark.png)
+- **Remote access settings:** Share this MediaFlo with your other computers over Tailscale or your local network, and copy its pairing code. [Remote access in light mode](screenshots/remote-settings-light.png) · [Remote access in dark mode](screenshots/remote-settings-dark.png)
 - **Automation on another computer:** Follow another computer's automation and run or pause it. [Remote automation in light mode](screenshots/remote-window-light.png) · [Remote automation in dark mode](screenshots/remote-window-dark.png)
-- **File list on another computer:** Match, apply, and remove files in another computer's list. [Remote file list in light mode](screenshots/remote-files-light.png) · [Remote file list in dark mode](screenshots/remote-files-dark.png)
+- **File queue on another computer:** Match, apply, and remove files in another computer's queue. [Remote file queue in light mode](screenshots/remote-files-light.png) · [Remote file queue in dark mode](screenshots/remote-files-dark.png)
+- **One file on another computer:** Its poster, match, what applying changes, name, metadata, artwork, and subtitles. [Remote file page in light mode](screenshots/remote-file-light.png) · [Remote file page in dark mode](screenshots/remote-file-dark.png)
 - **Plugins on another computer:** Follow a plugin's work and use its actions, with related actions in one menu. [Remote plugins in light mode](screenshots/remote-plugins-light.png) · [Remote plugins in dark mode](screenshots/remote-plugins-dark.png)

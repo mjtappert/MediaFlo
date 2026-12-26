@@ -281,6 +281,26 @@ def lan_addresses():
     return sorted(found, key=lambda text: (not text.startswith("192.168."), text))
 
 
+def lan_networks():
+    """This computer's local networks, such as 192.168.1.0/24, home networks first; none off a network."""
+    found = []
+    for interface in QNetworkInterface.allInterfaces():
+        for entry in interface.addressEntries():
+            text = entry.ip().toString()
+            if "." in text and ":" not in text and local_address(text) and entry.prefixLength() > 0:
+                network = str(ipaddress.ip_network(f"{text}/{entry.prefixLength()}", strict=False))
+                if network not in found:
+                    found.append(network)
+    return sorted(found, key=lambda text: (not text.startswith("192.168."), text))
+
+
+def linux_firewall_command(port, networks):
+    """What lets the local network reach `port` through ufw, the firewall many Linux desktops turn on, which drops
+    connections from other devices without saying so."""
+    network = networks[0] if networks else "192.168.1.0/24"
+    return f"sudo ufw allow from {network} to any port {int(port)} proto tcp"
+
+
 FIREWALL_RULE = "MediaFlo Remote access"
 
 

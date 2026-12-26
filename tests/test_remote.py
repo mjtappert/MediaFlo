@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings, QThreadPool
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QThreadPool
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -199,21 +199,39 @@ class HostTests(WindowCase):
         self.assertTrue(answer["ok"], answer)
         match_all.assert_called_once_with(items=[self.window.items[1]], quiet=True)
 
-    def test_applies_files_but_leaves_ones_that_would_replace_a_file(self):
-        (self.folder / "Beta (2020).mkv").write_bytes(b"already here")
+    def test_asks_before_applying_files_that_would_replace_one_then_replaces_when_told(self):
+        existing = self.folder / "Beta (2020).mkv"
+        existing.write_bytes(b"already here")
+        everything = [str(path) for path in self.videos]
         with patch.object(MainWindow, "start_apply") as start_apply:
-            answer = self.window.remote_action({"action": "apply", "items": [str(path) for path in self.videos]})
-        self.assertTrue(answer["ok"], answer)
-        self.assertIn("Beta.mkv: would replace a file already at the destination", answer["message"])
-        start_apply.assert_called_once()
-        self.assertEqual(start_apply.call_args.args[0], [self.window.items[0]])
-        self.assertEqual(start_apply.call_args.args[1], {})
-        self.assertTrue(start_apply.call_args.kwargs["quiet"])
-
-        with patch.object(MainWindow, "start_apply") as start_apply:
-            answer = self.window.remote_action({"action": "apply", "items": [str(self.videos[1])]})
+            answer = self.window.remote_action({"action": "apply", "items": everything})
+        # Nothing is applied until the other computer says to replace it.
         self.assertFalse(answer["ok"])
         start_apply.assert_not_called()
+        confirm = answer["confirm"]
+        self.assertEqual((confirm["title"], confirm["count"]), ("Replace files?", 2))
+        self.assertEqual(confirm["files"], ["Beta.mkv replaces Beta (2020).mkv"])
+        self.assertIn("Some of them replace", answer["message"])
+
+        with patch.object(MainWindow, "start_apply") as start_apply:
+            answer = self.window.remote_action({"action": "apply", "items": everything, "replace": True})
+        self.assertTrue(answer["ok"], answer)
+        start_apply.assert_called_once()
+        self.assertEqual(start_apply.call_args.args[0], self.window.items)
+        self.assertEqual(start_apply.call_args.args[1], {id(self.window.items[1]): (existing,)})
+        self.assertTrue(start_apply.call_args.kwargs["quiet"])
+
+        # Only "replace": true counts as being told.
+        with patch.object(MainWindow, "start_apply") as start_apply:
+            self.assertIn("confirm", self.window.remote_action({"action": "apply", "items": everything, "replace": "yes"}))
+        start_apply.assert_not_called()
+
+    def test_files_that_replace_nothing_are_applied_without_asking(self):
+        with patch.object(MainWindow, "start_apply") as start_apply:
+            answer = self.window.remote_action({"action": "apply", "items": [str(self.videos[0])]})
+        self.assertTrue(answer["ok"], answer)
+        self.assertNotIn("confirm", answer)
+        self.assertEqual(start_apply.call_args.args[:2], ([self.window.items[0]], {}))
 
     def test_settings_turn_sharing_on_with_a_port_and_pairing_code(self):
         from PySide6.QtWidgets import QDialog
@@ -537,6 +555,30 @@ class FileDetailTests(WindowCase):
         item.matched = False
         self.assertEqual((self.details()["poster"], self.details()["posterLoading"]), ("", False))
 
+    def test_server_artwork_is_saved_or_not_as_the_artwork_tab_says(self):
+        from mediaflo import appsettings
+        item = self.window.items[0]
+        item.kind, item.season, item.episode, item.tmdb_id, item.match_source = "tv", 1, 2, 1437, "tmdb"
+        item.values = {"series": "Firefly", "title": "The Train Job"}
+        shown = self.details()["serverArt"]
+        self.assertEqual([entry["key"] for entry in shown], ["show", "season", "background", "logo", "banner", "square", "landscape"])
+        self.assertEqual([entry["name"] for entry in shown[:2]], ["Show poster", "Season 1 poster"])
+        self.assertFalse(any(entry["on"] for entry in shown))
+        answer = self.window.remote_action({"action": "server_art", "kind": "season", "on": True})
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["message"], "Season posters are saved when files are applied.")
+        self.assertEqual(appsettings.poster_kinds(self.settings), ("season",))
+        self.assertTrue(self.window.remote_action({"action": "server_art", "kind": "logo", "on": True})["ok"])
+        self.assertEqual(appsettings.art_kinds(self.settings), ("logo",))
+        self.assertEqual([entry["key"] for entry in self.details()["serverArt"] if entry["on"]], ["season", "logo"])
+        self.assertFalse(self.window.remote_action({"action": "server_art", "kind": "everything", "on": True})["ok"])
+        self.assertFalse(self.window.remote_action({"action": "server_art", "kind": "logo", "on": "yes"})["ok"])
+        # Movies have no show or season posters.
+        item.kind = "movie"
+        self.assertEqual(self.details()["serverArt"][0]["key"], "background")
+        item.matched = False
+        self.assertEqual(self.details()["serverArt"], [])
+
     def test_grabs_a_frame_as_the_artwork(self):
         item = self.window.items[0]
         taken = []
@@ -653,6 +695,25 @@ class FileDetailTests(WindowCase):
         viewer.closeFile()
         self.assertFalse(viewer.state["file"]["open"])
         self.assertEqual([message for message in messages if "RemoteSession.qml" in message], [])
+
+    def test_remote_window_asks_before_replacing_a_file_there(self):
+        existing = self.folder / "Beta (2020).mkv"
+        existing.write_bytes(b"already here")
+        viewer, _messages = self.viewer()
+        asked = []
+
+        def answer(box):
+            asked.append((box.text(), box.informativeText()))
+            return next(button for button in box.buttons() if button.text() == "Replace")
+
+        with patch.object(MainWindow, "start_apply") as start_apply, \
+                patch.object(QMessageBox, "exec", lambda box: None), \
+                patch.object(QMessageBox, "clickedButton", answer):
+            viewer.apply([str(self.videos[1])])
+            self.assertTrue(wait_until(lambda: start_apply.called))
+        self.assertIn("It replaces what is already there", asked[0][0])
+        self.assertIn("Beta.mkv replaces Beta (2020).mkv", asked[0][1])
+        self.assertEqual(start_apply.call_args.args[1], {id(self.window.items[1]): (existing,)})
 
     def test_remote_window_reviews_matches_before_using_them(self):
         from mediaflo.core import Candidate
@@ -1142,6 +1203,11 @@ class LocalNetworkTests(unittest.TestCase):
         client.fetch_state()
         self.assertTrue(wait_until(lambda: states))
 
+    def test_says_how_to_let_the_local_network_through_ufw(self):
+        self.assertEqual(remote.linux_firewall_command(47823, ["172.31.32.0/20"]), "sudo ufw allow from 172.31.32.0/20 to any port 47823 proto tcp")
+        self.assertIn("192.168.1.0/24", remote.linux_firewall_command(47823, []))
+        self.assertTrue(all(re.fullmatch(r"[0-9.]+/[0-9]+", network) for network in remote.lan_networks()))
+
     def test_the_firewall_rule_takes_in_the_local_subnet_when_asked(self):
         self.assertIn("remoteip=100.64.0.0/10,LocalSubnet", remote.firewall_command(47823, lan=True))
         self.assertTrue(remote.firewall_command(47823).endswith("remoteip=100.64.0.0/10"))
@@ -1150,6 +1216,33 @@ class LocalNetworkTests(unittest.TestCase):
         remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},
                                              {"name": "vm", "address": "vm", "port": 47823, "code": "X", "fingerprint": "not hex"}])
         self.assertEqual([session.get("fingerprint") for session in remote.load_sessions(self.settings)], ["a" * 64, None])
+
+
+class ScrollingTests(unittest.TestCase):
+    """The MediaFlo Remote window scrolls like the rest of MediaFlo, and keeps its place as it is asked again."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_lists_change_in_place_instead_of_starting_over(self):
+        from mediaflo.quick import RowModel
+        model = RowModel(("key", "label"))
+        model.set_rows([{"key": "a", "label": "Changed 1 minute ago"}, {"key": "b", "label": "Waiting"}])
+        events = []
+        model.modelReset.connect(lambda: events.append("reset"))
+        model.dataChanged.connect(lambda first, last, roles: events.append(("changed", first.row(), list(roles))))
+        model.rowsInserted.connect(lambda _parent, first, last: events.append(("added", first, last)))
+        model.rowsRemoved.connect(lambda _parent, first, last: events.append(("removed", first, last)))
+        model.sync_rows([{"key": "a", "label": "Changed 2 minutes ago"}, {"key": "b", "label": "Waiting"}, {"key": "c", "label": "New"}])
+        model.sync_rows([{"key": "a", "label": "Changed 2 minutes ago"}])
+        self.assertEqual(events, [("changed", 0, [int(Qt.ItemDataRole.UserRole) + 1]), ("added", 2, 2), ("removed", 1, 2)])
+        self.assertEqual(model.rows, [{"key": "a", "label": "Changed 2 minutes ago"}])
+
+    def test_every_list_scrolls_a_useful_distance_per_wheel_notch(self):
+        text = (Path(remote.__file__).parent / "assets" / "qml" / "RemoteSession.qml").read_text(encoding="utf-8")
+        scrollers = len(re.findall(r"^\s*(?:Flickable|ListView) \{", text, re.M))
+        self.assertEqual(len(re.findall(r"FastWheel \{ flickable: \w+ \}", text)), scrollers)
 
 
 class AddressTests(unittest.TestCase):

@@ -71,6 +71,21 @@ class QmlApplyUndoTests(unittest.TestCase):
         self.assertEqual(self.find(dialog, "applyDetailsTitle").property("text"), "B.mp4")
         self.assertEqual(dialog.steps.rows[0]["text"], "Move b")
 
+    def test_each_change_has_a_dot_in_its_color(self):
+        from PySide6.QtQuick import QQuickItem
+        steps = [("move", "Move to /b/A.mp4", 0), ("warning", "Artwork is larger than 20 MB", 0), ("replace", "Replace A.mp4", 0)]
+        dialog = ApplyPreviewDialog([("a.mp4", steps, "", Path("/b/A.mp4"))], "Save location: /b")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual([row["level"] for row in dialog.steps.rows], ["", "orange", "red"])
+        dialog.show()
+        for _ in range(20):
+            QApplication.processEvents()
+        from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject
+        steps = self.find(dialog, "applySteps")
+        rows = [QMetaObject.invokeMethod(steps, "itemAtIndex", Q_RETURN_ARG(QQuickItem), Q_ARG(int, index)) for index in range(3)]
+        dots = [row.findChild(QQuickItem, "applyStepDot").property("level") for row in rows]
+        self.assertEqual(sorted(dots), sorted(["info", "orange", "red"]))
+
     def test_undo_keys_skip_day_headings_and_the_button_follows_whether_a_change_must_wait(self):
         batches = [{"id": "older", "time": "2026-11-28T09:00:00", "description": "Applied 1 file", "entries": [{"original": "/a"}]},
                    {"id": "newer", "time": "2026-11-29T09:00:00", "description": "Renamed 1 file", "entries": [{"original": "/a"}]}]

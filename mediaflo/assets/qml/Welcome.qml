@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// First-run welcome: the disclaimer, the theme and button labels, optional TMDB and TheTVDB keys, and the credits each
-// metadata source asks for.
+// First-run welcome: the disclaimer, the theme and button labels, optional TMDB and TheTVDB keys, MediaFlo Remote, and
+// the credits each metadata source asks for.
 DialogPage {
     id: page
 
@@ -235,6 +235,69 @@ DialogPage {
                                 }
                             }
                         }
+                    }
+                }
+
+                // MediaFlo Remote: what it is, how to let other devices in, and the app for phones.
+                InspectorCard {
+                    id: remoteCard
+                    objectName: "welcomeRemote"
+                    property var choice: remoteChoice
+                    width: cards.width
+                    title: words.remote
+                    description: words.remoteHint
+                    Repeater {
+                        model: [{key: "tailscale", label: words.remoteTailscale, hint: words.remoteTailscaleHint},
+                                {key: "lan", label: words.remoteLan, hint: words.remoteLanHint}]
+                        RowLayout {
+                            required property var modelData
+                            width: parent ? parent.width : 0
+                            spacing: 12
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text { width: parent.width; text: modelData.label; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 13 }
+                                Text { width: parent.width; text: modelData.hint; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
+                            }
+                            InspectorSwitch {
+                                objectName: "welcomeRemote_" + modelData.key
+                                Layout.alignment: Qt.AlignTop
+                                checked: remoteCard.choice[modelData.key] === true
+                                Accessible.name: modelData.label
+                                onToggled: on => {
+                                    var next = Object.assign({}, remoteCard.choice)
+                                    next[modelData.key] = on
+                                    remoteCard.choice = next
+                                    dialog.set_remote(modelData.key, on)
+                                }
+                            }
+                        }
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 8
+                        DialogButton {
+                            objectName: "welcomeRemotePair"
+                            iconName: "camera"
+                            text: words.remotePair
+                            tip: words.remotePairTip
+                            onClicked: dialog.pair_phone()
+                        }
+                        DialogButton {
+                            objectName: "welcomeRemoteApp"
+                            iconName: "export"
+                            text: words.remoteApp
+                            tip: words.remoteAppTip
+                            onClicked: Qt.openUrlExternally(words.remoteAppTip)
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        text: words.remoteLater
+                        textFormat: Text.PlainText
+                        color: theme.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
                     }
                 }
 
