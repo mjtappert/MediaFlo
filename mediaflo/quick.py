@@ -203,6 +203,27 @@ class RowModel(QAbstractListModel):
         self.rows = [dict(row) for row in rows]
         self.endResetModel()
 
+    def sync_rows(self, rows):
+        """Show `rows`, changing only what differs, so a list that is asked again every few seconds keeps its scroll
+        position and its rows are not rebuilt: rows that changed are updated in place, and rows are added or taken
+        away at the end."""
+        rows = [dict(row) for row in rows]
+        shared = min(len(rows), len(self.rows))
+        for number in range(shared):
+            old, new = self.rows[number], rows[number]
+            if old != new:
+                changed = [key for key in self.keys if old.get(key) != new.get(key)]
+                self.rows[number] = new
+                self.dataChanged.emit(self.index(number), self.index(number), [Qt.ItemDataRole.UserRole + self.keys.index(key) for key in changed])
+        if len(rows) > shared:
+            self.beginInsertRows(QModelIndex(), shared, len(rows) - 1)
+            self.rows.extend(rows[shared:])
+            self.endInsertRows()
+        elif len(self.rows) > shared:
+            self.beginRemoveRows(QModelIndex(), shared, len(self.rows) - 1)
+            del self.rows[shared:]
+            self.endRemoveRows()
+
     def update(self, row, **values):
         self.rows[row].update(values)
         roles = [Qt.ItemDataRole.UserRole + self.keys.index(key) for key in values]

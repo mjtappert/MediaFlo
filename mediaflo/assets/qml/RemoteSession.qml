@@ -125,6 +125,7 @@ Item {
 
         // Adding or changing a computer.
         Flickable {
+            id: formScroll
             objectName: "remoteForm"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -133,6 +134,7 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: MediaScrollBar {}
+            FastWheel { flickable: formScroll }
 
             Card {
                 id: formCard
@@ -355,6 +357,7 @@ Item {
                         spacing: 2
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: looksBar }
+                        FastWheel { flickable: looks }
                         delegate: Loader {
                             id: lookRow
                             required property bool heading
@@ -549,6 +552,7 @@ Item {
                         spacing: 2
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: filesBar }
+                        FastWheel { flickable: files }
                         delegate: Rectangle {
                             id: fileRow
                             required property string itemId
@@ -660,6 +664,7 @@ Item {
                             spacing: 2
                             model: root.ui.panels
                             boundsBehavior: Flickable.StopAtBounds
+                            FastWheel { flickable: panelList }
                             delegate: Rectangle {
                                 id: panelEntry
                                 required property var modelData
@@ -737,6 +742,7 @@ Item {
                         contentHeight: panelColumn.height
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: panelBar }
+                        FastWheel { flickable: panelScroll }
 
                         ColumnLayout {
                             id: panelColumn
@@ -1104,6 +1110,7 @@ Item {
                                     spacing: 2
                                     boundsBehavior: Flickable.StopAtBounds
                                     ScrollBar.vertical: MediaScrollBar { id: panelItemsBar }
+                                    FastWheel { flickable: panelItems }
                                     delegate: Rectangle {
                                         id: panelItem
                                         required property string itemId
@@ -1247,6 +1254,7 @@ Item {
                 contentHeight: fileColumn.implicitHeight + 8
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: MediaScrollBar { id: fileBar }
+                FastWheel { flickable: fileScroll }
 
                 ColumnLayout {
                     id: fileColumn
@@ -1680,6 +1688,7 @@ Item {
                         model: root.ui.review.items
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: reviewBar }
+                        FastWheel { flickable: reviewList }
                         delegate: Item {
                             required property var modelData
                             width: reviewList.width - reviewBar.implicitWidth - 2
@@ -1839,6 +1848,7 @@ Item {
                         model: root.ui.rename.rows
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: renameBar }
+                        FastWheel { flickable: renameList }
                         delegate: Rectangle {
                             id: renameRow
                             required property var modelData
@@ -1968,6 +1978,7 @@ Item {
                         spacing: 1
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: MediaScrollBar { id: pickerBar }
+                        FastWheel { flickable: pickerList }
                         delegate: Rectangle {
                             id: pickRow
                             required property string path

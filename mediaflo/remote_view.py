@@ -286,7 +286,7 @@ class RemoteWindow(WindowSizes, QDialog):
                                           if part) if item.get("matched") and item.get("score") else "",
                       "chosen": item["id"] in self.chosen} for item in items]
         if item_rows != self.item_rows.rows:
-            self.item_rows.set_rows(item_rows)
+            self.item_rows.sync_rows(item_rows)
         panels = shown.get("panels", [])
         panel = self.panel()
         activity = {row["key"]: row for row in shown.get("plugins", [])}
@@ -303,12 +303,12 @@ class RemoteWindow(WindowSizes, QDialog):
                         "value": float(row["value"] or 0), "paused": bool(row["paused"]), "canPause": bool(row.get("canPause")),
                         "canResume": bool(row.get("canResume")), "canStop": bool(row.get("canStop"))} for row in shown_activity]
         if plugin_rows != self.plugin_rows.rows:
-            self.plugin_rows.set_rows(plugin_rows)
+            self.plugin_rows.sync_rows(plugin_rows)
         panel_rows = [{"itemId": item["id"], "title": item["title"], "detail": item["detail"], "status": item["status"],
                        "level": item["level"], "progress": float(item["progress"]), "chosen": item["id"] in self.panel_chosen}
                       for item in (panel or {}).get("items", [])]
         if panel_rows != self.panel_rows.rows:
-            self.panel_rows.set_rows(panel_rows)
+            self.panel_rows.sync_rows(panel_rows)
         listing = (self.picker or {}).get("listing") or {}
         chosen = (self.picker or {}).get("chosen", set())
         picker_rows = [{"path": entry["path"], "name": entry["name"], "folder": True, "size": "", "chosen": entry["path"] in chosen}
@@ -317,7 +317,13 @@ class RemoteWindow(WindowSizes, QDialog):
                          "chosen": entry["path"] in chosen} for entry in listing.get("files", [])
                         if self.picker["action"]["pick"] != "folder"]
         if picker_rows != self.picker_rows.rows:
-            self.picker_rows.set_rows(picker_rows)
+            # A new folder starts at its top; choosing in the same one keeps the list where it is.
+            folder = listing.get("path", "")
+            if folder != getattr(self, "picker_folder", None):
+                self.picker_folder = folder
+                self.picker_rows.set_rows(picker_rows)
+            else:
+                self.picker_rows.sync_rows(picker_rows)
         state.update(self.window_state)
         if state != self._state:
             self._state = state
@@ -334,7 +340,7 @@ class RemoteWindow(WindowSizes, QDialog):
                                  status=entry["status"], details=entry["why"], path=entry["path"], canTryNow=entry["canTryNow"])
                             for entry in look["files"])
         if rows != self.look_rows.rows:
-            self.look_rows.set_rows(rows)
+            self.look_rows.sync_rows(rows)
 
     # Computers.
 

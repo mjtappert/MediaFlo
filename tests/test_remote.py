@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings, QThreadPool
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QThreadPool
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -1192,6 +1192,33 @@ class LocalNetworkTests(unittest.TestCase):
         remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},
                                              {"name": "vm", "address": "vm", "port": 47823, "code": "X", "fingerprint": "not hex"}])
         self.assertEqual([session.get("fingerprint") for session in remote.load_sessions(self.settings)], ["a" * 64, None])
+
+
+class ScrollingTests(unittest.TestCase):
+    """The MediaFlo Remote window scrolls like the rest of MediaFlo, and keeps its place as it is asked again."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_lists_change_in_place_instead_of_starting_over(self):
+        from mediaflo.quick import RowModel
+        model = RowModel(("key", "label"))
+        model.set_rows([{"key": "a", "label": "Changed 1 minute ago"}, {"key": "b", "label": "Waiting"}])
+        events = []
+        model.modelReset.connect(lambda: events.append("reset"))
+        model.dataChanged.connect(lambda first, last, roles: events.append(("changed", first.row(), list(roles))))
+        model.rowsInserted.connect(lambda _parent, first, last: events.append(("added", first, last)))
+        model.rowsRemoved.connect(lambda _parent, first, last: events.append(("removed", first, last)))
+        model.sync_rows([{"key": "a", "label": "Changed 2 minutes ago"}, {"key": "b", "label": "Waiting"}, {"key": "c", "label": "New"}])
+        model.sync_rows([{"key": "a", "label": "Changed 2 minutes ago"}])
+        self.assertEqual(events, [("changed", 0, [int(Qt.ItemDataRole.UserRole) + 1]), ("added", 2, 2), ("removed", 1, 2)])
+        self.assertEqual(model.rows, [{"key": "a", "label": "Changed 2 minutes ago"}])
+
+    def test_every_list_scrolls_a_useful_distance_per_wheel_notch(self):
+        text = (Path(remote.__file__).parent / "assets" / "qml" / "RemoteSession.qml").read_text(encoding="utf-8")
+        scrollers = len(re.findall(r"^\s*(?:Flickable|ListView) \{", text, re.M))
+        self.assertEqual(len(re.findall(r"FastWheel \{ flickable: \w+ \}", text)), scrollers)
 
 
 class AddressTests(unittest.TestCase):
