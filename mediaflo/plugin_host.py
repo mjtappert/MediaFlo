@@ -134,6 +134,20 @@ class PluginHostApi:
         self.set_state(status=tr("{v0} cannot supply metadata until it loads without errors.").format(v0=self.plugin.name), statusLevel="error")
         return False
 
+    @Slot("QVariantMap", result=bool)
+    def setFlow(self, flow):
+        """Say what the plugin does and where its files come from and go, for AutomationFlo, replacing its manifest's
+        "flow": {does, how, inputs, outputs} (see flow.py and docs/plugins.md). MediaFlo keeps it for while the window is
+        closed. False when it isn't a flow."""
+        from . import flow as automation_flow
+        saved = automation_flow.save_plugin_flow(self.settings, self.plugin.identifier, dict(flow or {}))
+        if saved:
+            self.settings.sync()
+            changed = getattr(self.owner, "flow_changed", None)
+            if callable(changed):
+                changed()
+        return saved
+
     @Slot(str, str, result=bool)
     def saveSecret(self, name, value):
         """Keep a password or passphrase in the system keyring, or forget it when `value` is empty."""

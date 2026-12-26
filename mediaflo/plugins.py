@@ -45,6 +45,8 @@ class Plugin:
     worker: Path | None = None
     # Whether other plugins may send the plugin files, such as finished rips to an encoder, with sendFiles.
     receives: bool = False
+    # What the plugin does and where its files come from and go, for AutomationFlo, as JSON (see flow.py); "" for none.
+    flow: str = ""
 
 
 ISOLATE_KEY = "plugins/isolated"
@@ -172,9 +174,14 @@ def load_plugin(folder):
     receives = manifest.get("receives", False)
     if not isinstance(receives, bool):
         raise ValueError(tr("The plugin receives field must be true or false."))
+    from .flow import clean_flow
+    flow = manifest.get("flow")
+    if flow is not None and not clean_flow(flow):
+        raise ValueError(tr("The plugin flow must be a map with what it does and its inputs and outputs. See AutomationFlo in the plugin guide."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip(), app, requires, worker_path, receives)
+                  stage, metadata_path, badge.strip(), app, requires, worker_path, receives,
+                  json.dumps(flow) if flow is not None else "")
 
 
 MENU_CONDITIONS = ("", "uploadReady")
