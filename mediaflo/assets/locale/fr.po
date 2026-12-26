@@ -7780,3 +7780,6 @@ msgstr "Ce module"
 
 msgid "Watch folder"
 msgstr "Dossier surveillé"
+
+msgid "applied files"
+msgstr "fichiers appliqués"

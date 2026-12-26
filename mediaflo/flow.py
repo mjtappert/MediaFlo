@@ -212,12 +212,12 @@ def build(window):
                               card=tr("Applied files go here, in the folders the {v0} template names.").format(v0=title),
                               folders=[folder_entry(path, template)] if path else [],
                               actions=[{"kind": "settings", "page": "output", "label": tr("Show in Settings")}], off=temporary)
-            graph.edge("mediaflo", key, tr("Apply"), off=temporary)
+            graph.edge("mediaflo", key, tr("applied files"), off=temporary)
     else:
         graph.node("beside", 4, tr("Their own folders"), icon="folder", detail=tr("Renamed where they are"),
                    note=tr("Moving files is off"), card=tr("Applied files are renamed and tagged in the folders they are already in."),
                    actions=[{"kind": "settings", "page": "output", "label": tr("Show in Settings")}])
-        graph.edge("mediaflo", "beside", tr("Apply"))
+        graph.edge("mediaflo", "beside", tr("applied files"))
     posters, kinds = appsettings.poster_kinds(settings), appsettings.art_kinds(settings)
     if posters or kinds:
         names = [*(tr("show posters") if key == "show" else tr("season posters") for key in posters), *kinds]

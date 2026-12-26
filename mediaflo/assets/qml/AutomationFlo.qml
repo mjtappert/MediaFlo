@@ -13,6 +13,25 @@ Rectangle {
     property var controller: null
     property var labels: ({})
     property string openNode: ""
+    // The tile under the pointer; it, or else the tile chosen, has its arrows drawn bolder, in a plugin's own color,
+    // with the rest faded.
+    property string hoverNode: ""
+    readonly property string focusNode: hoverNode || openNode
+    readonly property var focusTile: focusNode ? find(focusNode) : null
+    // The tiles an arrow joins to the one in focus, the one in focus included.
+    readonly property var focusLinked: {
+        const linked = {}
+        if (focusNode) {
+            linked[focusNode] = true
+            for (const edge of edges)
+                if (edge.from === focusNode || edge.to === focusNode) {
+                    linked[edge.from] = true
+                    linked[edge.to] = true
+                }
+        }
+        return linked
+    }
+    function inFocus(edge) { return !focusNode || edge.from === focusNode || edge.to === focusNode }
     signal tileChosen(string id)
 
     readonly property var nodes: flow.nodes || []
@@ -110,6 +129,8 @@ Rectangle {
     FontMetrics { id: measure; font.pixelSize: 11 }
 
     function tint(edge) {
+        if (focusNode && inFocus(edge) && !edge.problem && focusTile && focusTile.kind === "plugin" && focusTile.color)
+            return focusTile.color
         return edge.problem ? theme.orange : edge.kind === "metadata" ? theme.rename : edge.manual ? theme.muted : theme.accent
     }
 
@@ -142,7 +163,7 @@ Rectangle {
         property real phase: 0
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
-        Connections { target: board; function onFlowChanged() { wires.requestPaint() } }
+        Connections { target: board; function onFlowChanged() { wires.requestPaint() } function onFocusNodeChanged() { wires.requestPaint() } }
         // Files on their way move along their arrow.
         NumberAnimation on phase {
             from: 0; to: 1; duration: 1600; loops: Animation.Infinite
@@ -152,16 +173,19 @@ Rectangle {
         onPaint: {
             const g = getContext("2d")
             g.clearRect(0, 0, width, height)
-            for (const edge of board.edges) {
+            // The arrows in focus last, over the rest.
+            const ordered = board.edges.filter(edge => !board.inFocus(edge)).concat(board.edges.filter(edge => board.inFocus(edge)))
+            for (const edge of ordered) {
                 const r = board.route(edge)
+                const focused = board.focusNode !== "" && board.inFocus(edge)
                 if (!r)
                     continue
                 const tint = board.tint(edge)
                 g.strokeStyle = tint
                 g.fillStyle = tint
-                g.globalAlpha = edge.off ? 0.3 : 0.95
+                g.globalAlpha = (edge.off ? 0.3 : 0.95) * (board.inFocus(edge) ? 1 : 0.18)
                 const dashed = edge.manual || edge.kind === "metadata" || edge.off
-                g.lineWidth = dashed ? 1.6 : 2.2
+                g.lineWidth = (dashed ? 1.6 : 2.2) + (focused ? 1.2 : 0)
                 g.setLineDash(dashed ? [5, 4] : [])
                 g.beginPath()
                 g.moveTo(r.x1, r.y1)
@@ -228,7 +252,7 @@ Rectangle {
             radius: 10
             color: theme.window
             border.color: modelData.problem ? theme.orange : theme.border
-            opacity: modelData.off ? 0.6 : 1
+            opacity: (modelData.off ? 0.6 : 1) * (board.inFocus(modelData) ? 1 : 0.3)
             Text {
                 id: labelText
                 anchors.centerIn: parent
@@ -285,7 +309,8 @@ Rectangle {
             color: chosen ? theme.selected : tileMouse.containsMouse ? theme.raised : hub ? theme.raised : theme.window
             border.color: chosen ? theme.accent : modelData.problem ? theme.orange : theme.border
             border.width: chosen || hub ? 1.5 : 1
-            opacity: modelData.off ? 0.55 : 1
+            opacity: (modelData.off ? 0.55 : 1) * (!board.focusNode || board.focusLinked[modelData.id] ? 1 : 0.45)
+            Behavior on opacity { NumberAnimation { duration: 120 } }
             Accessible.role: Accessible.Button
             Accessible.name: [modelData.title, modelData.detail, modelData.problem].filter(Boolean).join(", ")
 
@@ -331,8 +356,10 @@ Rectangle {
                         Text { Layout.fillWidth: true; text: modelData.title; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Text { Layout.fillWidth: true; visible: text !== ""; text: modelData.detail || ""; color: theme.muted; font.pixelSize: 11; elide: Text.ElideMiddle }
                     }
+                    // Only when something is other than fine: needs a look, working now, or turned off.
                     StatusDot {
-                        level: modelData.problem ? "orange" : modelData.busy ? "accent" : modelData.off ? "muted" : "ready"
+                        visible: !!modelData.problem || modelData.busy === true || modelData.off === true
+                        level: modelData.problem ? "orange" : modelData.busy ? "accent" : "muted"
                         pulse: modelData.busy === true
                     }
                 }
@@ -382,6 +409,12 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: {
+                    if (containsMouse)
+                        board.hoverNode = modelData.id
+                    else if (board.hoverNode === modelData.id)
+                        board.hoverNode = ""
+                }
                 onClicked: {
                     board.openNode = board.openNode === modelData.id ? "" : modelData.id
                     board.tileChosen(modelData.id)
