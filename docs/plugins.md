@@ -89,6 +89,10 @@ than in QML properties; `host.memory` is kept.
 
 ## The QML window
 
+
+The `transcoder` object a plugin window calls is MediaFlo's plugin host API, kept
+together in [plugin_host.py](../mediaflo/plugin_host.py).
+
 MediaFlo loads the manifest's `entry` as a QML component. The host supplies
 `dialog`, `theme`, `icons`, and `transcoder` context objects. Use the shared
 theme colors and icon map so the window follows the user's appearance and
