@@ -180,8 +180,8 @@ def apply_options(settings, args):
     return {"sidecar": args.sidecar, "subtitles": settings.value("subtitles/rename", True, type=bool),
             "subtitle_options": appsettings.subtitle_options(settings), "destination": destination if moving else "",
             "layout": appsettings.folder_layout(settings) if moving else None,
-            "nfo": settings.value("output/write_nfo", False, type=bool), "replace": args.replace,
-            "fast_start": appsettings.keep_fast_start(settings)}
+            "nfo": appsettings.writes_nfo(settings), "replace": args.replace,
+            "fast_start": appsettings.keep_fast_start(settings), "embed": appsettings.embeds(settings)}
 
 
 def preview(items, peers, options, out, verbose):
@@ -191,7 +191,7 @@ def preview(items, peers, options, out, verbose):
         try:
             plan = plan_apply(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
                               options["destination"], options["layout"], listings, replace=options["replace"],
-                              fast_start=options["fast_start"])
+                              fast_start=options["fast_start"], embed=options.get("embed", True))
             # Two files going to one place would otherwise have the second replace the first.
             keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
             if keys & claimed:
@@ -282,7 +282,7 @@ def command_match(args):
             subtitle_paths = [old for old, _ in plans[id(item)].subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
                                   options["destination"], options["layout"], options["nfo"], backup, plans[id(item)].replaces,
-                                  fast_start=options["fast_start"])
+                                  fast_start=options["fast_start"], embed=options.get("embed", True))
             if options["subtitles"] and appsettings.clean_on_apply(settings):
                 warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))

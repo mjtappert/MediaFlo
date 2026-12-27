@@ -1775,9 +1775,22 @@ class SettingsDialog(QDialog):
             ("rename", tr("Becomes fast start when applied")),
             ("orange", tr("Will not be fast start, with this setting off")))),
             note=tr("Each MP4's new name shows one of these, once applied, for what the file is."))
-        self.write_nfo = Switch(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"), settings.value("output/write_nfo", False, type=bool),
-                                tr("Saves the title, plot, content rating, and ID in an XML file beside each video."))
-        writing.add_row("", self.write_nfo, note=tr("A small XML file beside each video with its title, plot, content rating, and ID."))
+        # What applying writes: into the video, beside it, or both. A setup from before 1.19.6 with .nfo files but no
+        # images keeps that as a choice of its own.
+        mode = appsettings.write_mode(settings)
+        modes = [(tr("Embedded only: tags and artwork inside the video"), "embed"),
+                 (tr("Embedded, and artwork images beside the video"), "embed_images"),
+                 (tr("Embedded, artwork images, and an .nfo file beside the video"), "embed_images_nfo"),
+                 (tr("Only artwork images and an .nfo file beside it: the video isn't changed"), "images_nfo")]
+        if mode == "embed_nfo":
+            modes.insert(1, (tr("Embedded, and an .nfo file beside the video"), "embed_nfo"))
+        self.write_mode = Choice(modes)
+        self.write_mode.setCurrentIndex(max(0, self.write_mode.findData(mode)))
+        writing.add_row(tr("What applying writes"), self.write_mode,
+                        note=tr("Tags and artwork inside the video travel with it to any player. Images and .nfo files beside it are "
+                                "what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make "
+                                "an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for "
+                                "some files."))
         server = SettingsCard(tr("Media server"))
         chosen_server = mediaserver.load_settings(settings)
         self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin")))
@@ -2024,8 +2037,7 @@ class SettingsDialog(QDialog):
                                      "Textless prefers images without words; Any language prefers ones with words, in any language. "
                                      "Square art is cut from a poster without words when there is one, whatever this says."))
         sidecars = SettingsCard(tr("Sidecar artwork"), tr("An existing image with the same name is replaced."))
-        self.save_sidecar = Switch(tr("Save artwork as an image file beside each video by default"), settings.value("artwork/save_sidecar", False, type=bool))
-        sidecars.add_row("", self.save_sidecar, note=tr("Turns on Sidecar image on the Artwork tab when MediaFlo opens. You can still turn it off there."))
+        sidecars.add_text(Static(tr("Whether artwork is saved as an image beside each video is chosen in Settings → Saving files → What applying writes."), role="hint"))
         self.warn_overwrite = Switch(tr("Warn before overwriting existing artwork sidecars"), settings.value("artwork/warn_overwrite", True, type=bool))
         sidecars.add_row("", self.warn_overwrite)
         # Artwork for media servers

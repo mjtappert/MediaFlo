@@ -394,7 +394,8 @@ class RemoteControl:
         for item in items:
             try:
                 plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout,
-                                  listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings))
+                                  listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings),
+                                  embed=appsettings.embeds(self.settings))
             except (OSError, ValueError) as error:
                 left.append(f"{item.path.name}: {error}")
                 continue

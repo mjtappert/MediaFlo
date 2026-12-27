@@ -1949,10 +1949,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("filenames/labels", "\n".join(parse_labels(dialog.labels.toPlainText())))
             self.settings.setValue("artwork/warn_overwrite", dialog.warn_overwrite.isChecked())
             self.settings.setValue("artwork/poster_sets", dialog.poster_sets.isChecked())
-            if dialog.save_sidecar.isChecked() != self.settings.value("artwork/save_sidecar", False, type=bool):
-                # A changed default takes effect now; otherwise the choice made on the Artwork tab is kept.
-                self.settings.setValue("artwork/save_sidecar", dialog.save_sidecar.isChecked())
-                self.sidecar.setChecked(dialog.save_sidecar.isChecked())
+            mode = dialog.write_mode.currentData()
+            if mode != appsettings.write_mode(self.settings) or not self.settings.contains("output/write_mode"):
+                # A changed choice takes effect now, Sidecar image on the Artwork tab with it; otherwise the choice
+                # made on the Artwork tab is kept.
+                changed = mode != appsettings.write_mode(self.settings)
+                appsettings.set_write_mode(self.settings, mode)
+                if changed:
+                    self.sidecar.setChecked(appsettings.WRITE_MODE_PARTS[mode][1])
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
             uploader = dialog.upload_plugin.currentData() or ""
@@ -1968,7 +1972,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("output/specials_folder", dialog.specials_folder.currentData())
             # Replaced by the TV folder template, which starts out as what it did.
             self.settings.remove("output/organize_tv")
-            self.settings.setValue("output/write_nfo", dialog.write_nfo.isChecked())
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/fast_start", dialog.keep_fast_start.isChecked())
             self.settings.setValue("output/trash_replaced", dialog.trash_replaced.isChecked())
@@ -2297,7 +2300,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 pill = ("red", tr("Could not inspect"))
             # Whether applying would change anything: a file already named, filed, and tagged as matched says so.
             try:
-                self.change_cache[id(item)] = pending_change(item, self.planned_target(item)[0].path, entries) if item.matched else ""
+                self.change_cache[id(item)] = pending_change(item, self.planned_target(item)[0].path, entries, appsettings.embeds(self.settings)) if item.matched else ""
             except (OSError, ValueError):
                 self.change_cache[id(item)] = ""
             group, level, state = self.status_state(item, entries)
@@ -2397,7 +2400,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.table.blockSignals(True)
         for row, item in enumerate(self.items):
             try:
-                self.change_cache[id(item)] = (pending_change(item, self.planned_target(item)[0].path, self.subtitle_cache.get(id(item), []))
+                self.change_cache[id(item)] = (pending_change(item, self.planned_target(item)[0].path, self.subtitle_cache.get(id(item), []), appsettings.embeds(self.settings))
                                                if item.matched else "")
             except (OSError, ValueError):
                 self.change_cache[id(item)] = ""

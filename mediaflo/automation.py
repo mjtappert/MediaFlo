@@ -374,8 +374,9 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         memory.save()
         return result
     apply = apply_options(settings, arguments)
+    # Without tags in the video, its artwork is always saved beside it.
     apply.update(destination=destination, layout=layout(settings),
-                 sidecar=settings.value("artwork/save_sidecar", False, type=bool))
+                 sidecar=settings.value("artwork/save_sidecar", False, type=bool) or not apply["embed"])
     index = apply["layout"].index
     naming = appsettings.naming(settings)
     for item in confident:
@@ -408,7 +409,8 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         try:
             subtitle_paths = [old for old, _ in plan.subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, apply["sidecar"], apply["subtitles"], apply["subtitle_options"], peers,
-                                  apply["destination"], apply["layout"], apply["nfo"], backup, [], fast_start=apply["fast_start"])
+                                  apply["destination"], apply["layout"], apply["nfo"], backup, [], fast_start=apply["fast_start"],
+                                  embed=apply["embed"])
             if apply["subtitles"] and appsettings.clean_on_apply(settings):
                 warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             logs.append(item.undo_log)

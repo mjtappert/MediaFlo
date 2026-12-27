@@ -8689,3 +8689,30 @@ msgstr "À l’ajout de fichiers"
 
 msgid "What the queue holds when MediaFlo opens, when files are added, and after they are applied."
 msgstr "Ce que contient la file à l’ouverture de MediaFlo, à l’ajout de fichiers, et après leur application."
+
+msgid "Leave the tags and artwork inside the video as they are; the .nfo file and images beside it have the new details"
+msgstr "Laisser les balises et les images de la vidéo telles quelles ; le fichier .nfo et les images à côté ont les nouveaux détails"
+
+msgid "What applying writes"
+msgstr "Ce que l’application écrit"
+
+msgid "Embedded only: tags and artwork inside the video"
+msgstr "Intégré seulement : balises et images dans la vidéo"
+
+msgid "Embedded, and artwork images beside the video"
+msgstr "Intégré, et images à côté de la vidéo"
+
+msgid "Embedded, artwork images, and an .nfo file beside the video"
+msgstr "Intégré, images et fichier .nfo à côté de la vidéo"
+
+msgid "Only artwork images and an .nfo file beside it: the video isn't changed"
+msgstr "Seulement les images et un fichier .nfo à côté : la vidéo n’est pas modifiée"
+
+msgid "Tags and artwork inside the video travel with it to any player. Images and .nfo files beside it are what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for some files."
+msgstr "Les balises et images intégrées suivent la vidéo dans tous les lecteurs. Les images et fichiers .nfo à côté sont ce que lisent Plex, Jellyfin et Kodi®, et avec eux seuls la vidéo n’est jamais réécrite, sauf pour rendre un MP4 fast start quand Garder les MP4 en fast start est activé. L’onglet Images peut encore omettre les images pour certains fichiers."
+
+msgid "Whether artwork is saved as an image beside each video is chosen in Settings → Saving files → What applying writes."
+msgstr "L’enregistrement des images à côté de chaque vidéo se choisit dans Paramètres → Enregistrement → Ce que l’application écrit."
+
+msgid "Embedded, and an .nfo file beside the video"
+msgstr "Intégré, et fichier .nfo à côté de la vidéo"

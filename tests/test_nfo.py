@@ -93,7 +93,27 @@ class NfoSettingTests(unittest.TestCase):
         settings = QSettings(str(Path(directory.name) / "s.ini"), QSettings.Format.IniFormat)
         dialog = SettingsDialog(settings, "system", SubtitleOptions(), None)
         self.addCleanup(dialog.close)
-        self.assertFalse(dialog.write_nfo.isChecked())
+        self.assertEqual(dialog.write_mode.currentData(), "embed")
+
+    def test_what_applying_writes_starts_as_the_settings_before_it_had(self):
+        from mediaflo import appsettings
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        settings = QSettings(str(Path(directory.name) / "s.ini"), QSettings.Format.IniFormat)
+        cases = {(False, False): "embed", (True, False): "embed_images", (True, True): "embed_images_nfo", (False, True): "embed_nfo"}
+        for (images, nfo), mode in cases.items():
+            settings.setValue("artwork/save_sidecar", images)
+            settings.setValue("output/write_nfo", nfo)
+            self.assertEqual(appsettings.write_mode(settings), mode)
+        appsettings.set_write_mode(settings, "images_nfo")
+        self.assertEqual((appsettings.embeds(settings), appsettings.writes_nfo(settings),
+                          settings.value("artwork/save_sidecar", type=bool)), (False, True, True))
+        # A setup with .nfo files but no images keeps that as a choice of its own.
+        settings.setValue("output/write_mode", "embed_nfo")
+        dialog = SettingsDialog(settings, "system", SubtitleOptions(), None)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.write_mode.currentData(), "embed_nfo")
+        self.assertEqual(dialog.write_mode.count(), 5)
 
 
 if __name__ == "__main__":
