@@ -222,7 +222,10 @@ class RemoteControl:
             shared.update(canPause=encoding and bool(dialog.state.get("canPause")) and not dialog.state.get("paused"),
                           canResume=encoding and bool(dialog.state.get("paused")), canStop=encoding)
             plugins.append(shared)
+        from .quick import Theme
         return {"api": remote.API, "name": remote.computer_name(), "version": __version__, "platform": sys.platform,
+                # Light or dark, for a phone set to follow this computer's theme (MediaFlo 1.19.0).
+                "theme": "dark" if Theme.shared().dark else "light",
                 "busy": self.busy, "writing": self.jobs.active, "message": self.statusBar().currentMessage(),
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
