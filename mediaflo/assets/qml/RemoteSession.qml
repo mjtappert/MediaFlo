@@ -63,6 +63,8 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 18
+        // With a file open beside it in a wide window, the list takes the space left.
+        anchors.rightMargin: filePanel.visible && filePanel.split ? filePanel.width + 18 : 18
         spacing: 12
 
         // Title, with the window size menu plugin windows have.
@@ -1220,7 +1222,7 @@ Item {
         }
     }
 
-    RemoteFilePage { ui: root.ui }
+    RemoteFilePage { id: filePanel; ui: root.ui }
 
     RemoteReview { ui: root.ui }
 

@@ -8194,3 +8194,6 @@ msgstr "Interroger à nouveau l'autre ordinateur"
 
 msgid "Select, remove, review matches for, rename, and apply files there"
 msgstr "Sélectionner, retirer, vérifier les correspondances, renommer et appliquer des fichiers là-bas"
+
+msgid "Side by side"
+msgstr "Côte à côte"

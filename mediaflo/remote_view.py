@@ -111,7 +111,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
             "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
             "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…", "browse": "Browse…",
-            "back": "Back to the list", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
+            "back": "Back to the list", "sideBySide": "Side by side", "close": "Close", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
             "searchTip": "Search the sources again, with this search", "searchFor": "Search for", "movie": "Movie",
             "tv": "TV episode", "season": "Season", "episode": "Episode", "results": "Results", "use": "Use",
             "changesSection": "What applying changes", "nameSection": "New name", "saveName": "Save name",
@@ -315,6 +315,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
+            "splitView": self.settings.value("remote/split_view", True, type=bool),
         }
         self.refresh_looks(shown.get("looks", []))
         item_rows = [{"itemId": item["id"], "name": item["name"], "newName": item["newName"], "level": item["level"],
@@ -453,6 +454,12 @@ class RemoteWindow(WindowSizes, QDialog):
     @Slot()
     def refreshNow(self):
         self.fetch()
+
+    @Slot(bool)
+    def setSplitView(self, on):
+        """Show a file beside the list in a wide window, or over it."""
+        self.settings.setValue("remote/split_view", bool(on))
+        self.refresh()
 
     @Slot(result=str)
     def fileCards(self):

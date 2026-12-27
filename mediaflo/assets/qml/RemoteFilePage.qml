@@ -23,7 +23,19 @@ Rectangle {
     // Which cards are open is remembered between files and sessions.
     function toggle(name) { var next = Object.assign({}, open); next[name] = !open[name]; open = next; remote.saveFileCards(JSON.stringify(next)) }
     function remembered() { try { return JSON.parse(remote.fileCards()) } catch (e) { return { match: true, changes: true } } }
-    anchors.fill: parent
+    // In a wide window the file sits beside the list rather than over it, unless that is turned off.
+    readonly property bool split: parent !== null && parent.width >= 1200 && filePage.ui.splitView !== false
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    anchors.right: parent.right
+    width: split ? Math.max(640, parent.width * 0.56) : parent.width
+    Rectangle {
+        visible: filePage.split
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: 1
+        color: theme.border
+        z: 5
+    }
     visible: file.open
     color: theme.window
     onVisibleChanged: { searchOpen = false; allFields = false; open = remembered() }
@@ -194,8 +206,15 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
-            DialogButton { objectName: "remoteFileBack"; iconName: "undo"; text: words.back; onClicked: remote.closeFile() }
+            DialogButton { objectName: "remoteFileBack"; iconName: "undo"; text: filePage.split ? words.close : words.back; onClicked: remote.closeFile() }
             Item { Layout.fillWidth: true }
+            FormSwitch {
+                objectName: "remoteFileSplit"
+                visible: filePage.parent !== null && filePage.parent.width >= 1200
+                text: words.sideBySide
+                checked: filePage.ui.splitView !== false
+                onToggled: remote.setSplitView(checked)
+            }
             DialogButton {
                 objectName: "remoteFileApply"
                 visible: !filePage.wide
