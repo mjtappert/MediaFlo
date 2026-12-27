@@ -299,7 +299,10 @@ class RemoteWindow(WindowSizes, QDialog):
                 else self.draft or {"name": "", "address": "", "port": remote.DEFAULT_PORT, "code": ""})
         items = [item for item in shown.get("items", []) if self.wanted(item)]
         asking = bool(self.file_search or self.file_filter)
-        matches = shown.get("itemMatches", len(items)) if asking else len(items)
+        # The other computer's count is for this search once its answer is (nothing was left out here); until then, or
+        # from MediaFlo before 1.19.0, what is shown is all that is known.
+        answered = len(items) == len(shown.get("items", []))
+        matches = shown.get("itemMatches", len(items)) if asking and answered else len(items)
         state = {
             "sessions": [entry["name"] for entry in self.sessions], "current": self.current, "editing": self.editing,
             "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
