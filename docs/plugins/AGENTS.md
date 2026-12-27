@@ -505,6 +505,22 @@ had done it in the window, and answer with `transcoder.remoteDone(serial, ok,
 message)` before returning. Never open a dialog for a remote request, and never
 put secrets in the description. See [Remote control](../plugins.md#remote-control).
 
+### AutomationFlo
+
+MediaFlo 1.18.4 draws how files move through it, plugins included. Add a
+`"flow"` to `plugin.json` saying what the plugin does (`does`, `how`) and where
+its files come from and go (`inputs`, `outputs`: folders, a disc drive, other
+plugins by ID, MediaFlo's queue, a server, files beside each video). Read
+values from the plugin's saved settings with `{"setting": key, "default":
+value}`, and use `"is"` to turn a route on only while a setting has a value,
+so the schematic is right while the window is closed. Give each route the
+`configure` key of the setting that changes it. When the flow depends on more
+than saved settings, call `transcoder.setFlow(flow)` whenever it changes.
+Opening the plugin from AutomationFlo sets a top-level `showSettings` property
+to `true` and emits `transcoder.configureRequested(key)`; name the settings
+view's visibility `showSettings`. Older MediaFlo ignores `"flow"`. See
+[AutomationFlo](../plugins.md#automationflo).
+
 ### Publish a release users can install
 
 **Settings → Plugins → Install a plugin** installs a plugin from its public

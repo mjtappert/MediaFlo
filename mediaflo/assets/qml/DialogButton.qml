@@ -22,6 +22,12 @@ Button {
     property bool roomy: Window.width <= 0 || Window.width >= theme.compactWidth
     // Shows just the icon whatever the Button labels setting, as the plugin buttons do when set to.
     property bool alwaysIcon: false
+    // Plugins' icons shown in place of the icon and label, slightly overlapping, with a count of any more: the
+    // header's button for the plugins without one of their own. Each is {icon, color, busy}.
+    property var stack: []
+    property int extra: 0
+    readonly property bool stacked: stack.length > 0
+    readonly property real stackWidth: stacked ? 22 + (stack.length - 1) * 15 + (extra > 0 ? extraLabel.implicitWidth + 4 : 0) + 14 : 0
     // An icon button's label is left out when buttons are shown as icons only, or there is no room for it; its
     // tooltip then names it.
     readonly property bool labelHidden: iconName !== "" && text !== "" && !chip
@@ -32,27 +38,91 @@ Button {
     readonly property string name: opensMenu ? text.slice(0, -1).trim() : text
     readonly property real caretSpace: opensMenu ? caret.implicitWidth + 3 : 0
     // The width with the label shown, for a toolbar to tell whether its buttons fit with their labels.
-    readonly property real labelledWidth: alwaysIcon && iconName !== "" && text !== "" && !chip ? 34 + caretSpace
+    readonly property real labelledWidth: stacked ? stackWidth + 18
+        : alwaysIcon && iconName !== "" && text !== "" && !chip ? 34 + caretSpace
         : label.implicitWidth + (iconName !== "" ? 22 : 0) + (chip ? 24 : 28)
     // Its width with the label hidden, for layouts that work out ahead whether labels fit.
-    readonly property real iconWidth: iconName !== "" && text !== "" && !chip ? 34 + caretSpace : labelledWidth
+    readonly property real iconWidth: stacked ? labelledWidth : iconName !== "" && text !== "" && !chip ? 34 + caretSpace : labelledWidth
     hoverEnabled: true
     padding: 8
-    leftPadding: labelHidden ? 9 : chip ? 12 : 14
-    rightPadding: labelHidden ? 9 : chip ? 12 : 14
+    leftPadding: stacked ? 8 : labelHidden ? 9 : chip ? 12 : 14
+    rightPadding: stacked ? 10 : labelHidden ? 9 : chip ? 12 : 14
     implicitHeight: chip ? 28 : 34
     opacity: enabled ? 1 : 0.48
     Accessible.name: text
     ToolTip.visible: hovered && (tip !== "" || labelHidden)
-    ToolTip.text: labelHidden ? name : tip
+    ToolTip.text: labelHidden && !stacked ? name : tip
     ToolTip.delay: 500
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
     contentItem: Item {
-        implicitWidth: button.labelHidden ? 16 + button.caretSpace : label.implicitWidth + (button.iconName !== "" ? 22 : 0)
+        implicitWidth: button.stacked ? button.stackWidth
+            : button.labelHidden ? 16 + button.caretSpace : label.implicitWidth + (button.iconName !== "" ? 22 : 0)
         implicitHeight: label.implicitHeight
+        Item {
+            objectName: "buttonStack"
+            visible: button.stacked
+            anchors.fill: parent
+            Repeater {
+                model: button.stack
+                Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property color brand: (modelData.color || "") !== "" ? modelData.color : theme.accent
+                    x: index * 15
+                    anchors.verticalCenter: parent.verticalCenter
+                    z: button.stack.length - index
+                    width: 22
+                    height: 22
+                    radius: 6 * theme.corner
+                    color: Qt.tint(theme.window, Qt.rgba(brand.r, brand.g, brand.b, theme.dark ? 0.3 : 0.18))
+                    border.width: 1.5
+                    border.color: theme.panel
+                    ButtonIcon {
+                        anchors.centerIn: parent
+                        width: 13
+                        height: 13
+                        sourceSize: Qt.size(13, 13)
+                        name: modelData.icon || "apps"
+                        color: theme.dark ? Qt.lighter(parent.brand, 1.35) : Qt.darker(parent.brand, 1.15)
+                    }
+                    Rectangle {
+                        visible: modelData.busy === true
+                        anchors { top: parent.top; right: parent.right; margins: -2 }
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: theme.accent
+                        border.color: theme.panel
+                        SequentialAnimation on opacity {
+                            running: parent.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 1; to: 0.35; duration: 900 }
+                            NumberAnimation { from: 0.35; to: 1; duration: 900 }
+                        }
+                    }
+                }
+            }
+            Text {
+                id: extraLabel
+                visible: button.extra > 0
+                x: 22 + (button.stack.length - 1) * 15 + 4
+                anchors.verticalCenter: parent.verticalCenter
+                text: "+" + button.extra
+                color: theme.muted
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+            Text {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                text: "▾"
+                color: theme.text
+                font.pixelSize: 11
+            }
+        }
         Row {
             id: content
+            visible: !button.stacked
             anchors.centerIn: parent
             spacing: button.labelHidden ? 3 : 6
             ButtonIcon {

@@ -1171,6 +1171,8 @@ def register_plugin_controls():
 class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
     previewsChanged = Signal()
     pluginSettingsSaved = Signal()
+    # AutomationFlo asks the plugin to show its settings: the "configure" key its flow gave (flow.py), or "settings".
+    configureRequested = Signal(str)
 
     def __init__(self, plugin, settings, parent=None):
         super().__init__(plugin.name, parent, size=(988, 700))

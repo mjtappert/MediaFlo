@@ -1191,6 +1191,89 @@ entry, where the desktop supports launcher progress. Encodes show their
 progress there on their own. The progress argument needs MediaFlo 1.14.2 or
 later; leave it out, or pass -1, when the plugin cannot say.
 
+## AutomationFlo
+
+MediaFlo 1.18.4 draws how files move into, through, and out of MediaFlo as a
+schematic, **AutomationFlo**: in Settings → Automation & history →
+AutomationFlo, in its own window from the **Flow ▾** menu or Ctrl+Shift+F, and
+in MediaFlo Remote. Tiles sit in five lanes, *Comes from*, *Plugins*,
+*MediaFlo*, *Sends on*, and *Ends up in*, joined by arrows: solid for what
+happens on its own, dashed gray for what someone does by hand, dashed blue for
+titles and artwork, and orange for something that needs a look.
+
+MediaFlo draws what it knows itself: Automation's watch folders, files added by
+hand, the save location's Movies and TV folders, media server artwork, the
+upload plugin and its server, metadata plugins, a plugin's watch folder from
+`setInputWatch`, and whether a plugin is taking files from others. A plugin
+says the rest, what it does and where its own files come from and go, in its
+manifest's `"flow"`:
+
+```json
+"flow": {
+  "does": "Rips discs to MKV files, or backs them up whole", "how": "MakeMKV",
+  "inputs": [{"id": "disc", "kind": "drive", "label": "Disc drive", "configure": "drive"}],
+  "outputs": [
+    {"id": "rips", "kind": "folder", "label": "Rips", "auto": true, "configure": "outputFolder",
+     "path": {"setting": "outputFolder", "default": "~/Videos/Spindle"}},
+    {"id": "send", "kind": "plugin", "label": "sends rips", "to": {"setting": "sendTo"}, "on": {"setting": "sendTo"}},
+    {"id": "add", "kind": "queue", "label": "adds rips", "auto": true,
+     "on": {"setting": "addToMediaFlo", "default": false}}
+  ]
+}
+```
+
+- `does` is a short sentence and `how` a word or two, such as the tool it uses,
+  shown on the plugin's tile and card.
+- Each input or output has an `id`, a `kind`, and a `label` for its arrow or
+  tile. Inputs are `folder`, `drive`, `plugin` (with `from`, a plugin ID),
+  `manual`, `queue` (files the user adds to the plugin's own queue), or
+  `server`. Outputs are `folder`, `beside` (next to each video), `plugin` (with
+  `to`), `queue` (MediaFlo's file queue), `server`, or `metadata`.
+- `path` is a folder. A folder output that is one of Automation's watch folders
+  is drawn as an arrow back to Watch folders rather than a tile of its own.
+  Every folder also shows on the plugin's card, where it opens in the file
+  manager.
+- `auto: true` draws the arrow solid; leave it out for work someone starts.
+- `on` says whether the route is in use. A route that is off isn't drawn; the
+  plugin's card names it instead, as *Turned off in Spindle: adds rips*.
+- `configure` is the setting the route's tile opens to; see below.
+
+Any text, and `on`, may be `{"setting": key, "default": value}`, read from the
+plugin's saved settings (`savePluginSettings`), so the schematic is right while
+the plugin's window is closed. Add `"is": value` to ask whether the setting is
+that value, as Subtext does for its two places to save SRT files:
+
+```json
+{"id": "beside", "kind": "beside", "label": "SRT beside each video",
+ "on": {"setting": "saveTo", "default": "folder", "is": "beside"}},
+{"id": "folder", "kind": "folder", "label": "Subtitles", "path": {"setting": "outputFolder", "default": "~/Videos/Subtext"},
+ "on": {"setting": "saveTo", "default": "folder", "is": "folder"}}
+```
+
+When the flow depends on something the settings don't hold, such as TME's
+output folder, which MediaFlo keeps with its encode defaults, give the whole
+flow at run time with `transcoder.setFlow(flow)`, in the same shape. MediaFlo
+keeps the last one given for while the window is closed, and it replaces the
+manifest's. Check `typeof transcoder.setFlow === "function"` first. It returns
+`false` when the flow isn't valid.
+
+Opening a plugin from AutomationFlo opens its settings. MediaFlo sets a
+top-level `showSettings` property to `true` when the plugin's root item has
+one, and emits `transcoder.configureRequested(key)` with the route's
+`configure` key, or `"settings"`, so a plugin can show a page of its own or
+scroll to the setting:
+
+```qml
+Connections {
+    target: transcoder
+    ignoreUnknownSignals: true
+    function onConfigureRequested(key) { root.showSettings = true; settingsList.show(key) }
+}
+```
+
+MediaFlo before 1.18.4 ignores `"flow"`, so it is safe to add without raising
+the plugin's `mediaflo` version.
+
 ## Remote control
 
 MediaFlo 1.17.0 can be seen and controlled from MediaFlo on another of the

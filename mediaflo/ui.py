@@ -30,7 +30,8 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import ISOLATE_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin, tray_key, update_key
+from .plugins import (ISOLATE_KEY, OFF_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin,
+                      saved_order, tray_key, turned_off, update_key)
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -338,6 +339,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             "pluginIndicator": self.settings.value("plugins/activity_indicator", "ring", type=str),
             "words": self.shell_words,
             "remote": self.remote_button_state(),
+            "flow": self.flow_button_state(),
+            "launcher": self.launcher_state(),
             "toolbar": toolbar,
             "filters": filters,
             "filterButton": {"checked": self.queue_filter_button.isChecked(), "tip": self.queue_filter_button.toolTip(),
@@ -370,7 +373,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         draws them."""
         self.shell_words = {"title": tr("MediaFlo"), "undo": tr("Undo"), "undoTip": tr("Undo"),
                             "settings": tr("Settings"), "settingsTip": tr("Settings"), "review": tr("File review"),
-                            "remote": tr("MediaFlo Remote"),
+                            "remote": tr("MediaFlo Remote"), "flow": tr("Flow"),
                             "remoteTip": tr("See and control MediaFlo on another of your computers over Tailscale.")}
         add_menu = Menu(self)
         add_files = add_menu.addAction(tr("Add files"), self.add_files)
@@ -418,6 +421,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
         automation_activity = more_menu.addAction(tr("Automation activity…"), self.show_automation_activity)
         automation_activity.setToolTip(tr("See what automation is doing now, file by file, and what its recent looks did."))
+        flow_action = more_menu.addAction("AutomationFlo…", self.show_flow_window)
+        flow_action.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        flow_action.setToolTip(tr("See how files move into, through, and out of MediaFlo, with your plugins."))
         remote_action = more_menu.addAction(tr("MediaFlo Remote…"), self.show_remote_window)
         remote_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
         remote_action.setToolTip(tr("See and control MediaFlo on another of your computers over Tailscale."))
@@ -429,7 +435,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
                              (self.reread_details_action, "info"), (self.health_action, "check"),
-                             (self.automation_action, "play"), (automation_activity, "history"), (remote_action, "remote"),
+                             (self.automation_action, "play"), (automation_activity, "history"), (flow_action, "flow"), (remote_action, "remote"),
                              (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
         self.more_button = Button(tr("More ▾"), tr("Edit, renumber, or rename the selected files, fix them on disk, run automation, "
@@ -902,7 +908,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         for key, slot in (("Ctrl+O", self.add_files), ("Ctrl+Shift+O", self.add_folder), ("Ctrl+Return", self.apply_checked),
                           ("Ctrl+M", self.find_matches), ("Ctrl+Shift+M", self.match_all), ("Ctrl+B", self.batch_rename),
                           ("Ctrl+,", self.configure), ("Ctrl+E", self.batch_edit), ("Ctrl+K", self.show_command_palette),
-                          ("Ctrl+Shift+R", self.show_remote_window)):
+                          ("Ctrl+Shift+R", self.show_remote_window), ("Ctrl+Shift+F", self.show_flow_window)):
             shortcut = QShortcut(QKeySequence(key), self.quick_window)
             shortcut.activated.connect(slot)
         QShortcut(QKeySequence.StandardKey.Find, self.quick_window, self.open_queue_filter)
@@ -924,6 +930,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
             (tr("Automation activity…"), "", self.show_automation_activity), (tr("MediaFlo Remote…"), "Ctrl+Shift+R", self.show_remote_window),
+            ("AutomationFlo…", "Ctrl+Shift+F", self.show_flow_window),
             (tr("Settings"), "Ctrl+,", self.configure),
             *((tr("Show: {v0}").format(v0=tr(label)), "", lambda key=key: self.show_filter(key)) for key, label in QUEUE_FILTERS),
         ]
@@ -1034,11 +1041,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def load_configured_plugin(self):
         self.plugins = []
+        # Every installed plugin, those turned off in Settings → Plugins included, for Settings to list.
+        self.all_plugins = []
         if self.settings.value("plugins/enabled", False, type=bool):
             try:
-                self.plugins = configured_plugins(self.settings, self.installed_plugins_root())
+                self.all_plugins = configured_plugins(self.settings, self.installed_plugins_root(), include_off=True)
             except (OSError, ValueError, RuntimeError) as error:
                 self.toast(tr("Could not load plugin: {v0}").format(v0=error), "bad", 10_000)
+        off = turned_off(self.settings)
+        self.plugins = [plugin for plugin in self.all_plugins if plugin.identifier not in off]
+        # A plugin turned off closes its window, as if it were not installed.
+        for folder, dialog in list(getattr(self, "plugin_dialogs", {}).items()):
+            if dialog.plugin.identifier in off:
+                dialog.close()
         self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
         if getattr(self, "automate", False):
@@ -1250,8 +1265,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             active = any(dialog.state["busy"] for dialog in windows.values()) or any(plugin.identifier in background for plugin in plugins)
             color = ""
             if key == "*more":
-                more = tr("More ▾") if self.plugin_icons() else tr("More plugins ▾")
-                text, icon, idle_tip = more, "", tr("Open {v0}").format(v0=", ".join(p.name for p in plugins))
+                # The plugins in the launcher, as their own icons, a few overlapping with a count of the rest.
+                text, icon, idle_tip = tr("Plugins ▾"), "apps", tr("Plugins: {v0}").format(v0=", ".join(p.name for p in plugins))
             elif key == "*":
                 text, icon, idle_tip = tr("Plugins ▾"), "", ""
             else:
@@ -1260,8 +1275,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 color = plugins[0].color
             tip = (tr("Open plugin and encoding controls") if encoding else tr("Plugin work is in progress")) if active \
                 else idle_tip
-            buttons.append({"key": key, "text": text, "icon": icon, "active": active, "tip": tip, "primary": key != "*more" and not color,
-                            "color": color})
+            entry = {"key": key, "text": text, "icon": icon, "active": active, "tip": tip, "primary": key != "*more" and not color,
+                     "color": color}
+            if key == "*more":
+                busy = self.busy_plugin_ids()
+                entry["stack"] = [{"icon": plugin.icon or "apps", "color": plugin.color, "busy": plugin.identifier in busy}
+                                  for plugin in plugins[:3]]
+                entry["extra"] = max(0, len(plugins) - 3)
+            buttons.append(entry)
         return buttons
 
     def plugin_menu_entries(self, plugin):
@@ -1276,13 +1297,67 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 if when == "" or (when == "uploadReady" and ready)]
 
     def open_plugin_button(self, key, position):
-        """A plugin button in the header was clicked."""
+        """A plugin button in the header was clicked; the button of the plugins without their own opens the launcher."""
+        if key == "*more":
+            self.show_launcher(position)
+            return
         for button, plugins, unlisted in self.plugin_button_groups():
             if button == key:
-                # More always opens its menu, even when it holds one plugin.
-                self.show_plugins(position, plugins, unlisted, menu=key == "*more")
+                self.show_plugins(position, plugins, unlisted)
                 return
         self.show_plugins(position)
+
+    # The plugin launcher: every plugin as a tile with what it is doing, a pin for its own header button, and the ways
+    # to Settings → Plugins and AutomationFlo. Main.qml draws it from shell_state()["launcher"].
+
+    def busy_plugin_ids(self):
+        from .flow import busy_plugins
+        return busy_plugins(self)
+
+    def show_launcher(self, position=None):
+        self.launcher_open = True
+        if position is not None:
+            point = self.shell.window.mapFromGlobal(position)
+            self.launcher_at = (point.x(), point.y())
+        self.shell.bridge.schedule()
+
+    def hide_launcher(self):
+        self.launcher_open = False
+        self.shell.bridge.schedule()
+
+    def launcher_state(self):
+        """What the plugin launcher shows: each plugin with its icon, color, what it is doing, and whether it is pinned."""
+        if not getattr(self, "launcher_open", False):
+            return {"open": False}
+        own = {key for key, _plugins, _unlisted in self.plugin_button_groups() if key not in ("*more", "*")}
+        busy = self.busy_plugin_ids()
+        activity = {row["key"]: row["detail"] for row in self.plugin_activity()}
+        tiles = []
+        for plugin in self.plugins:
+            status = activity.get(plugin.identifier) or activity.get(str(plugin.entry.parent)) or ""
+            tiles.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon or "apps", "color": plugin.color,
+                          "status": status or (tr("Working") if plugin.identifier in busy else tr("Ready")),
+                          "busy": plugin.identifier in busy, "pinned": plugin.identifier in own})
+        x, y = getattr(self, "launcher_at", (0, 0))
+        return {"open": True, "x": x, "y": y, "tiles": tiles,
+                "words": {"title": tr("Plugins"), "pin": tr("Give it a button in the header"), "unpin": tr("Keep it in Plugins"),
+                          "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header"),
+                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there.")}}
+
+    def launcher_open_plugin(self, identifier):
+        """A tile in the launcher was chosen: open the plugin's window at its home, never a menu, even for a plugin
+        with menu entries of its own or an encode under way; its window has those controls."""
+        self.hide_launcher()
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        if plugin is not None:
+            self.open_plugin(plugin)
+
+    def pin_plugin(self, identifier, pinned):
+        """Give a plugin its own header button, in the last of those places, or move it back into the launcher."""
+        own = len([key for key, _plugins, _unlisted in self.plugin_button_groups() if key not in ("*more", "*")])
+        index = self.ICON_PLUGIN_BUTTONS - 1 if self.plugin_icons() else self.PLUGIN_BUTTONS - 2
+        self.move_plugin(identifier, max(0, min(index, own)) if pinned else len(self.plugins))
+        self.shell.bridge.schedule()
 
     def show_plugin_activity(self, key, position):
         """A plugin's pill in the status line was clicked: open that plugin, or its own menu with its encode controls.
@@ -1372,7 +1447,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if order == self.plugins:
             return
         self.plugins = order
-        self.settings.setValue(ORDER_KEY, ",".join(plugin.identifier for plugin in order))
+        # Plugins turned off keep their places after those on.
+        rest = [identifier for identifier in saved_order(self.settings) if identifier not in {plugin.identifier for plugin in order}]
+        self.settings.setValue(ORDER_KEY, ",".join([plugin.identifier for plugin in order] + rest))
         if getattr(self, "tray", None) is not None:
             self.tray.plugins_changed(self.plugins)
         self.shell.bridge.schedule()
@@ -1422,6 +1499,76 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             dialog.request_menu(request)
         QTimer.singleShot(400, dialog, lambda: self.offer_plugin_app(entry, dialog))
         return True
+
+    def configure_plugin(self, identifier, key=""):
+        """Open the plugin `identifier` on its settings, at the setting `key` from its flow when the plugin shows one,
+        as AutomationFlo's Open plugin does."""
+        plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
+        if plugin is None or not self.open_plugin(plugin):
+            return False
+        dialog = self.plugin_dialogs.get(plugin.entry.parent)
+        if dialog is not None and hasattr(dialog, "show_settings"):
+            QTimer.singleShot(150, dialog, lambda: dialog.show_settings(key))
+        return True
+
+    def show_flow_window(self):
+        """Open AutomationFlo in its own window, or bring it forward."""
+        from .flow_view import FlowWindow
+
+        if getattr(self, "flow_window", None) is None:
+            self.flow_window = FlowWindow(self)
+            self.flow_window.finished.connect(self.flow_window_closed)
+        self.flow_window.show()
+        self.flow_window.raise_()
+        self.flow_window.activateWindow()
+
+    def flow_window_closed(self, _result=0):
+        if getattr(self, "flow_window", None) is not None:
+            self.flow_window.deleteLater()
+            self.flow_window = None
+
+    def flow_button_state(self):
+        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+        from . import flow
+        remote = self.remote_button_state()
+        try:
+            problems = flow.build(self)["problems"]
+        except Exception:  # noqa: BLE001  The header must draw even when a plugin's flow can't be read.
+            problems = 0
+        tip = tr("AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)")
+        if problems:
+            tip += "\n" + plural(problems, "AutomationFlo: {v0} thing needs a look", "AutomationFlo: {v0} things need a look").format(v0=problems)
+        if remote["shared"]:
+            tip += "\n" + self.remote_status()
+        return {"shared": remote["shared"], "problems": problems, "tip": tip}
+
+    def show_flow_menu(self, position):
+        """The header's Flow ▾ menu: AutomationFlo and MediaFlo Remote, each with how it is now."""
+        from . import flow
+        menu = Menu(self)
+        try:
+            problems = flow.build(self)["problems"]
+        except Exception:  # noqa: BLE001  The menu still opens.
+            problems = 0
+        found = menu.addAction("AutomationFlo…" + ("  ·  " + plural(problems, "{v0} needs a look", "{v0} need a look").format(v0=problems)
+                                                   if problems else ""), self.show_flow_window)
+        found.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        found.setProperty("menuIcon", "flow")
+        shared = self.remote_button_state()["shared"]
+        remote_entry = menu.addAction(tr("MediaFlo Remote…") + "  ·  " + (tr("Shared") if shared else tr("Not shared")), self.show_remote_window)
+        remote_entry.setShortcut(QKeySequence("Ctrl+Shift+R"))
+        remote_entry.setProperty("menuIcon", "remote")
+        menu.popup(position)
+        self.flow_menu = menu
+
+    def flow_changed(self):
+        """A plugin said something new about its flow: AutomationFlo, where it is open, draws it again."""
+        window = getattr(self, "flow_window", None)
+        if window is not None:
+            window.refresh()
+        dialog = getattr(self, "settings_dialog", None)
+        if dialog is not None and hasattr(dialog, "refresh_flow"):
+            dialog.refresh_flow()
 
     def open_plugin_id(self, identifier):
         """Open the enabled plugin `identifier`'s window, for another plugin. False when it isn't installed and on."""
@@ -1827,6 +1974,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             if dialog.plugins_isolated.isChecked() != plugins_isolated(self.settings):
                 self.set_plugins_isolated(dialog.plugins_isolated.isChecked())
             self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
+            self.settings.setValue(OFF_KEY, ",".join(dialog.plugins_turned_off()))
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()
             destination = self.selected_destination_plugin()

@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_isolated, repository
+from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_isolated, repository, turned_off
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1484,12 +1484,19 @@ TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{s
                         ("Episode, two digits", "{episode:02d}"), ("Release tags", "{tags}"), ("Labels", "{labels}"))
 
 
+def installed_plugins(owner):
+    """Every plugin installed in `owner`, a main window, those turned off in Settings → Plugins included."""
+    return list(getattr(owner, "all_plugins", None) or getattr(owner, "plugins", None) or [])
+
+
 class SettingsDialog(QDialog):
     """Settings, drawn in QML. Each setting is a plain state control (see state_controls) kept as an attribute, which
     callers read when Settings is saved; the pages and cards say how QML lays them out."""
 
     def __init__(self, settings, appearance, options, parent=None):
         super().__init__(dialog_parent(parent))
+        # The main window Settings was opened from, which AutomationFlo draws (dialog_parent may pick another).
+        self.main = parent
         self.settings = settings
         self.owner = parent
         keep_open(self, parent)
@@ -1599,7 +1606,10 @@ class SettingsDialog(QDialog):
         # (plugin, field) for each plugin currently shown in the installed list.
         self.plugin_repositories = []
         # Plugin IDs in the order their buttons appear on the main window, saved with Settings.
-        self.plugin_order = [plugin.identifier for plugin in getattr(parent, "plugins", []) or []]
+        self.plugin_order = [plugin.identifier for plugin in installed_plugins(parent)]
+        # {plugin ID: its switch}, on for each plugin not turned off; saved with Settings.
+        self.plugin_switches = {}
+        self.plugins_off_at_start = turned_off(settings)
         # Checking for updates comes first, so it isn't pushed below a long list of plugins.
         self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub and in the updates folder."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
@@ -1614,7 +1624,7 @@ class SettingsDialog(QDialog):
                                 "are left alone."))
         installed_root = getattr(parent, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
-        for plugin in getattr(parent, "plugins", []) or []:
+        for plugin in installed_plugins(parent):
             self._add_installed_plugin_row(plugin, installed_root)
         self.no_plugins_hint = Static(tr("Plugins you add appear here, each with the repository its updates come from."), role="hint")
         if not self.plugin_repositories:
@@ -2072,6 +2082,11 @@ class SettingsDialog(QDialog):
         undo.add_row(tr("Keep changes"), self.undo_limit, self.undo_value,
                      note=tr("The most recent change is always kept. Older ones are removed when the limit is reached.") + used)
         self.undo_page = SettingsPage(tr("Undo history"), tr("How long the changes you can undo are kept."), undo)
+        self.flow_card = SettingsCard(tr("How files move"), tr(
+            "Where files come from, what your plugins do with them, and where MediaFlo puts them. Choose a tile to see its "
+            "folders and where it is set up."))
+        self.flow_card._add(kind="diagram", flow=self.flow_graph())
+        self.flow_page = SettingsPage("AutomationFlo", tr("A map of how files move into, through, and out of MediaFlo."), self.flow_card)
 
         # Keyboard shortcuts
         shortcut_cards = []
@@ -2105,12 +2120,12 @@ class SettingsDialog(QDialog):
         # The keys `settings:<key>` links use; see SETTINGS_PAGES.
         self.pages = {"general": general_page, "file_list": self.file_list_page, "metadata": metadata_page,
                       "filenames": self.filenames_page, "output": self.output_page, "subtitles": self.subtitle_page,
-                      "artwork": self.artwork_page, "automation": self.automation_page, "remote": self.remote_page, "undo": self.undo_page,
+                      "artwork": self.artwork_page, "automation": self.automation_page, "flow": self.flow_page, "remote": self.remote_page, "undo": self.undo_page,
                       "plugins": self.plugins_page, "shortcuts": self.shortcuts_page, "about": about_page}
         for group, members in (
                 (tr("App"), (general_page, self.file_list_page, self.plugins_page)),
                 (tr("Media workflow"), (metadata_page, self.filenames_page, self.output_page, self.subtitle_page, self.artwork_page)),
-                (tr("Automation & history"), (self.automation_page, self.remote_page, self.undo_page)),
+                (tr("Automation & history"), (self.automation_page, self.flow_page, self.remote_page, self.undo_page)),
                 (tr("Help"), (self.shortcuts_page, about_page))):
             for member in members:
                 member.group = group
@@ -2393,6 +2408,24 @@ class SettingsDialog(QDialog):
     def art_kinds(self):
         return tuple(key for key, box in self.art_boxes.items() if box.isChecked())
 
+    def flow_graph(self):
+        """AutomationFlo's graph for the window Settings belongs to, with the words its compact view shows."""
+        from . import flow
+        from .flow_view import flow_words
+        main = getattr(self, "main", None)
+        if not hasattr(main, "automation_status"):
+            return {}
+        words = flow_words()
+        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"]}
+
+    def refresh_flow(self):
+        """Draw AutomationFlo again, as a plugin said something new about its flow."""
+        for row in self.flow_card.rows:
+            if row.get("kind") == "diagram":
+                row["flow"] = self.flow_graph()
+        if hasattr(self, "settings_bridge"):
+            self.settings_bridge.sync()
+
     def new_remote_code(self):
         self.remote_code = remote.new_code()
         self.remote_code_label.setText(self.remote_code)
@@ -2460,6 +2493,11 @@ class SettingsDialog(QDialog):
         if directory:
             self.scan_folder.setText(directory)
 
+    def plugins_turned_off(self):
+        """The IDs of the plugins whose switch is off, in the order they are listed."""
+        return [identifier for identifier in self.plugin_order
+                if identifier in self.plugin_switches and not self.plugin_switches[identifier].isChecked()]
+
     def plugin_repository_choices(self):
         """{plugin ID: owner/name} as typed for each plugin, checked when Settings is saved."""
         return {plugin.identifier: field.text().strip() for plugin, field in self.plugin_repositories}
@@ -2474,6 +2512,17 @@ class SettingsDialog(QDialog):
         picture = Picture("file", str(plugin.logo), 72, 24) if plugin.logo else None
         # The arrows come last so they, Remove, and Add as app keep their places in every plugin's line.
         order_controls, app_controls = [], []
+        # On or off without removing it: off, it has no button, takes no part in Automation, metadata, or uploads,
+        # and AutomationFlo and MediaFlo Remote leave it out, until it is turned back on.
+        switch = self.plugin_switches.get(plugin.identifier)
+        if switch is None:
+            on = plugin.identifier not in self.plugins_off_at_start
+            switch = Switch(tr("On") if on else tr("Off"), on,
+                            tr("Turn {v0} on or off without removing it. Off, it has no button and does nothing until "
+                               "you turn it back on.").format(v0=plugin.name))
+            switch.setAccessibleName(tr("{v0} on").format(v0=plugin.name))
+            switch.toggled.connect(lambda checked, switch=switch: switch.setText(tr("On") if checked else tr("Off")))
+            self.plugin_switches[plugin.identifier] = switch
         if len(self.plugin_order) > 1:
             position = self.plugin_order.index(plugin.identifier) if plugin.identifier in self.plugin_order else -1
             up = Button("", tr("Move {v0} up, so its button comes earlier on the main window").format(v0=plugin.name),
@@ -2495,7 +2544,7 @@ class SettingsDialog(QDialog):
             app_controls = [app]
         self.plugins_card.add_row(plugin.name, field, note=where, heading=True, label_picture=picture,
                                   label_icon=plugin.icon, label_badge=badge, badge_tip=tip.format(v0=plugin.name),
-                                  label_detail=plugin.version, actions=(*app_controls, remove, *order_controls))
+                                  label_detail=plugin.version, actions=(switch, *app_controls, remove, *order_controls))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
@@ -2561,7 +2610,7 @@ class SettingsDialog(QDialog):
         self.plugin_repositories = []
         installed_root = getattr(self.owner, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
-        plugins = order_plugins(getattr(self.owner, "plugins", []) or [], self.plugin_order)
+        plugins = order_plugins(installed_plugins(self.owner), self.plugin_order)
         self.plugin_order = [plugin.identifier for plugin in plugins]
         plugin_rows = [self._add_installed_plugin_row(plugin, installed_root, fields.get(plugin.identifier))
                        for plugin in plugins]

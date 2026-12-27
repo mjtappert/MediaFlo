@@ -52,7 +52,7 @@ ApplicationWindow {
                 readonly property real labelledWidth: buttonsWidth("labelledWidth")
                 readonly property real iconWidth: buttonsWidth("iconWidth")
                 function buttonsWidth(kind) {
-                    var total = remoteButton[kind] + undoButton[kind] + settingsButton[kind] + 2 * spacing
+                    var total = flowButton[kind] + undoButton[kind] + settingsButton[kind] + 2 * spacing
                     for (var i = 0; i < pluginButtons.count; ++i) {
                         var button = pluginButtons.itemAt(i)
                         if (button)
@@ -85,6 +85,8 @@ ApplicationWindow {
                         text: modelData.text || ""
                         iconName: modelData.icon || ""
                         tip: modelData.tip || ""
+                        stack: modelData.stack || []
+                        extra: modelData.extra || 0
                         Accessible.description: tip
                         readonly property string activityStyle: window.s.pluginIndicator || "ring"
                         Rectangle {
@@ -147,24 +149,40 @@ ApplicationWindow {
                         }
                     }
                 }
-                // MediaFlo Remote: just its icon, with a dot while this MediaFlo is shared with other computers.
+                // Flow ▾: AutomationFlo and MediaFlo Remote, with a green dot while this MediaFlo is shared with other
+                // computers and an orange one while AutomationFlo marks something that needs a look.
                 DialogButton {
-                    id: remoteButton
-                    objectName: "remoteButton"
-                    alwaysIcon: true
-                    text: (s.words || {}).remote || ""
-                    iconName: "remote"
-                    tip: (s.remote || {}).tip || ""
+                    id: flowButton
+                    objectName: "flowButton"
+                    roomy: headerGrid.roomy
+                    text: ((s.words || {}).flow || "") + " ▾"
+                    iconName: "flow"
+                    tip: (s.flow || {}).tip || ""
+                    Accessible.role: Accessible.ButtonMenu
                     Accessible.description: tip
-                    onClicked: shell.remote()
-                    Rectangle {
-                        objectName: "remoteSharedDot"
+                    onClicked: {
+                        const point = mapToItem(window.contentItem, 0, height + 2)
+                        shell.flowMenu(point.x, point.y)
+                    }
+                    Row {
                         anchors { top: parent.top; right: parent.right; margins: 4 }
-                        width: 6
-                        height: width
-                        radius: width / 2
-                        color: theme.ready
-                        visible: !!(s.remote || {}).shared
+                        spacing: 2
+                        Rectangle {
+                            objectName: "flowProblemDot"
+                            width: 6
+                            height: width
+                            radius: width / 2
+                            color: theme.orange
+                            visible: ((s.flow || {}).problems || 0) > 0
+                        }
+                        Rectangle {
+                            objectName: "remoteSharedDot"
+                            width: 6
+                            height: width
+                            radius: width / 2
+                            color: theme.ready
+                            visible: !!(s.flow || {}).shared
+                        }
                     }
                 }
                 DialogButton {
@@ -363,6 +381,8 @@ ApplicationWindow {
         property string text: ""
         property string icon: ""
         property var menu: null
+        // The launcher's grid of tiles, while a tile is dragged from it.
+        property var grid: null
         property point point: Qt.point(0, 0)
         property int target: -1
         property bool overMore: false
@@ -372,11 +392,12 @@ ApplicationWindow {
         function movable(button) {
             return !!button.key && !button.key.startsWith("*") && !button.setup && (window.s.pluginButtons || []).length > 1
         }
-        function begin(dragKey, dragText, dragIcon, fromMenu) {
+        function begin(dragKey, dragText, dragIcon, fromMenu, fromGrid) {
             key = dragKey
             text = dragText
             icon = dragIcon
             menu = fromMenu
+            grid = fromGrid || null
             target = -1
         }
         function update(item, x, y) {
@@ -390,6 +411,7 @@ ApplicationWindow {
             }
             key = ""
             menu = null
+            grid = null
             target = -1
             overMore = false
             marker = Qt.rect(0, 0, 0, 0)
@@ -416,6 +438,38 @@ ApplicationWindow {
             overMore = false
             marker = Qt.rect(0, 0, 0, 0)
             const header = headerButtons()
+            // Within the launcher, between its tiles, in reading order: its place in the plugin order.
+            if (grid && grid.visible) {
+                const corner = grid.mapToItem(window.contentItem, 0, 0)
+                if (point.x >= corner.x - 8 && point.x <= corner.x + grid.width + 8 && point.y >= corner.y - 8
+                        && point.y <= corner.y + grid.height + 8) {
+                    const tiles = []
+                    for (let i = 0; i < grid.children.length; ++i) {
+                        const tile = grid.children[i]
+                        if (tile.modelData && tile.modelData.id && tile.visible)
+                            tiles.push(tile)
+                    }
+                    let before = 0, next = null
+                    for (const tile of tiles) {
+                        if (tile.modelData.id === key)
+                            continue
+                        const place = tile.mapToItem(window.contentItem, 0, 0)
+                        const earlierRow = place.y + tile.height < point.y
+                        const sameRow = !earlierRow && place.y <= point.y
+                        if (earlierRow || (sameRow && place.x + tile.width / 2 < point.x))
+                            ++before
+                        else if (!next)
+                            next = tile
+                    }
+                    target = before
+                    const anchor = next || tiles[tiles.length - 1]
+                    if (anchor) {
+                        const at = anchor.mapToItem(window.contentItem, 0, 0)
+                        marker = Qt.rect(next ? at.x - 5 : at.x + anchor.width + 3, at.y + 4, 2, anchor.height - 8)
+                    }
+                    return
+                }
+            }
             // Within the open More menu, between its plugins.
             if (menu && menu.visible) {
                 const entries = []
@@ -535,6 +589,134 @@ ApplicationWindow {
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                 }
+            }
+        }
+    }
+
+    // The plugin launcher, from the header's button of the plugins without one of their own: every plugin as a tile
+    // with what it is doing and a pin for a header button, and the ways to Settings → Plugins and AutomationFlo.
+    Popup {
+        id: launcher
+        objectName: "pluginLauncher"
+        readonly property var l: s.launcher || ({ open: false })
+        readonly property var w: l.words || ({})
+        visible: l.open === true
+        x: Math.max(8, Math.min((l.x || 0) - width + 40, window.width - width - 8))
+        y: Math.max(8, Math.min(l.y || 0, window.height - height - 8))
+        width: Math.min(460, window.width - 16)
+        padding: 14
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: if (l.open) shell.closeLauncher()
+        background: Rectangle {
+            radius: 14 * theme.corner
+            color: theme.window
+            border.color: theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { text: launcher.w.title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                Text { Layout.fillWidth: true; text: launcher.w.hint || ""; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
+            }
+            GridLayout {
+                id: launcherGrid
+                objectName: "launcherGrid"
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 8
+                rowSpacing: 8
+                Repeater {
+                    model: launcher.l.tiles || []
+                    Rectangle {
+                        id: tile
+                        required property var modelData
+                        readonly property color brand: (modelData.color || "") !== "" ? modelData.color : theme.accent
+                        objectName: "launcherTile_" + modelData.id
+                        Layout.fillWidth: true
+                        implicitHeight: 58
+                        radius: 10 * theme.corner
+                        color: tileMouse.containsMouse ? theme.raised : theme.panel
+                        border.color: modelData.busy ? theme.accent : theme.border
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.name + ", " + modelData.status
+                        MouseArea { id: tileMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: shell.launchPlugin(modelData.id) }
+                        // Dragged to reorder the plugins, or out onto the header to give it a button there.
+                        opacity: pluginDrag.key === modelData.id ? 0.4 : 1
+                        DragHandler {
+                            objectName: "launcherDragHandler"
+                            target: null
+                            onActiveChanged: active ? pluginDrag.begin(modelData.id, modelData.name, modelData.icon || "", null, launcherGrid)
+                                                    : pluginDrag.finish()
+                            onCentroidChanged: if (active) pluginDrag.update(tile, centroid.position.x, centroid.position.y)
+                        }
+                        RowLayout {
+                            anchors { fill: parent; leftMargin: 10; rightMargin: 6 }
+                            spacing: 10
+                            Rectangle {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: 8 * theme.corner
+                                color: Qt.rgba(tile.brand.r, tile.brand.g, tile.brand.b, theme.dark ? 0.24 : 0.14)
+                                border.color: Qt.rgba(tile.brand.r, tile.brand.g, tile.brand.b, theme.dark ? 0.5 : 0.35)
+                                ButtonIcon {
+                                    anchors.centerIn: parent
+                                    name: modelData.icon || "apps"
+                                    color: theme.dark ? Qt.lighter(tile.brand, 1.35) : Qt.darker(tile.brand, 1.15)
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text { Layout.fillWidth: true; text: modelData.name; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.pinned ? (launcher.w.pinned || "") + " · " + modelData.status : modelData.status
+                                    color: modelData.busy ? theme.accent : theme.muted
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            // The pin: a header button of its own, or back into this launcher.
+                            Rectangle {
+                                objectName: "launcherPin_" + modelData.id
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                radius: 7 * theme.corner
+                                color: pinMouse.containsMouse ? theme.selected : "transparent"
+                                ButtonIcon {
+                                    anchors.centerIn: parent
+                                    name: "pin"
+                                    color: modelData.pinned ? theme.accent : theme.muted
+                                    opacity: modelData.pinned || pinMouse.containsMouse ? 1 : 0.55
+                                }
+                                MouseArea {
+                                    id: pinMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: shell.pinPlugin(modelData.id, !modelData.pinned)
+                                }
+                                ToolTip.visible: pinMouse.containsMouse
+                                ToolTip.text: modelData.pinned ? launcher.w.unpin || "" : launcher.w.pin || ""
+                                ToolTip.delay: 400
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.checked: modelData.pinned === true
+                                Accessible.name: launcher.w.pin || ""
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                DialogButton { objectName: "launcherManage"; iconName: "settings"; text: launcher.w.manage || ""; onClicked: shell.launcherManage() }
+                DialogButton { objectName: "launcherFlow"; iconName: "flow"; text: launcher.w.flow || ""; onClicked: shell.launcherFlow() }
+                Item { Layout.fillWidth: true }
             }
         }
     }

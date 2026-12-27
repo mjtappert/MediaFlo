@@ -43,7 +43,14 @@ DRAWINGS = {
     "file": '<path d="M4 2.25h4.75l3.25 3.25v8.25H4z"/><path d="M8.75 2.25v3.25H12"/>',
     "server": '<rect x="2.5" y="2.75" width="11" height="4.5" rx="1"/><rect x="2.5" y="8.75" width="11" height="4.5" rx="1"/>'
               '<path d="M5 5h.01M5 11h.01M8.5 5h2.5M8.5 11h2.5"/>',
+    # A pushpin, for giving a plugin its own header button.
+    "pin": '<path d="M6 2.25h4M7 2.25v3.5L4.75 8.5h6.5L9 5.75v-3.5M8 8.5v5.25"/>',
+    # A disc going into a drive, for a disc drive in AutomationFlo.
+    "disc": '<path d="M3.75 9a4.25 4.25 0 0 1 8.5 0M6.75 9a1.25 1.25 0 0 1 2.5 0"/>'
+            '<rect x="1.75" y="9" width="12.5" height="4.5" rx="1"/><path d="M4 11.25h4.5M11.5 11.25h.01"/>',
     # A screen with waves coming off its corner: another computer, reached over the network.
+    # Three tiles joined by arrows, for AutomationFlo and the Flow menu.
+    "flow": '<rect x="1.5" y="6" width="4" height="4" rx="1"/><rect x="10.5" y="2" width="4" height="4" rx="1"/><rect x="10.5" y="10" width="4" height="4" rx="1"/><path d="M5.5 8h2c1 0 1.5-.5 1.5-1.5V5c0-.6.4-1 1-1M7.5 8h1c.3 0 .5.2.5.5v2.5c0 .6.4 1 1 1"/>',
     "remote": '<rect x="2.25" y="5.25" width="8.5" height="6" rx="1"/><path d="M4.5 13.75h4"/>'
               '<path d="M10.5 2.25a3.25 3.25 0 0 1 3.25 3.25M10.5 4.25a1.25 1.25 0 0 1 1.25 1.25"/>',
     "folder": '<path d="M2.25 4.25a1 1 0 0 1 1-1h2.75l1.5 1.5h5.25a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1z"/>',

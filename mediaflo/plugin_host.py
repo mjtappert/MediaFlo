@@ -134,6 +134,20 @@ class PluginHostApi:
         self.set_state(status=tr("{v0} cannot supply metadata until it loads without errors.").format(v0=self.plugin.name), statusLevel="error")
         return False
 
+    @Slot("QVariantMap", result=bool)
+    def setFlow(self, flow):
+        """Say what the plugin does and where its files come from and go, for AutomationFlo, replacing its manifest's
+        "flow": {does, how, inputs, outputs} (see flow.py and docs/plugins.md). MediaFlo keeps it for while the window is
+        closed. False when it isn't a flow."""
+        from . import flow as automation_flow
+        saved = automation_flow.save_plugin_flow(self.settings, self.plugin.identifier, dict(flow or {}))
+        if saved:
+            self.settings.sync()
+            changed = getattr(self.owner, "flow_changed", None)
+            if callable(changed):
+                changed()
+        return saved
+
     @Slot(str, str, result=bool)
     def saveSecret(self, name, value):
         """Keep a password or passphrase in the system keyring, or forget it when `value` is empty."""
@@ -649,6 +663,15 @@ class PluginHostApi:
             self.set_state(status=tr("{v0}: {v1}").format(v0=self.plugin.name, v1=error), statusLevel="error")
             return ""
         return "" if result is None else str(result)
+
+    def show_settings(self, key=""):
+        """Turn the plugin's window to its settings, as AutomationFlo's Open does: a top-level `showSettings` property
+        is set when the plugin has one, and configureRequested says which setting, or "settings" for none in
+        particular, so a plugin can show a page of its own or the setting itself."""
+        root = getattr(getattr(self, "view", None), "root", None)
+        if root is not None and isinstance(root.property("showSettings"), bool):
+            root.setProperty("showSettings", True)
+        self.configureRequested.emit(key or "settings")
 
     def request_menu(self, identifier):
         """Tell the plugin's QML which of its header button menu entries opened it; serial changes on each request."""

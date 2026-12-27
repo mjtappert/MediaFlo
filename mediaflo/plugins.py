@@ -45,6 +45,8 @@ class Plugin:
     worker: Path | None = None
     # Whether other plugins may send the plugin files, such as finished rips to an encoder, with sendFiles.
     receives: bool = False
+    # What the plugin does and where its files come from and go, for AutomationFlo, as JSON (see flow.py); "" for none.
+    flow: str = ""
 
 
 ISOLATE_KEY = "plugins/isolated"
@@ -172,9 +174,14 @@ def load_plugin(folder):
     receives = manifest.get("receives", False)
     if not isinstance(receives, bool):
         raise ValueError(tr("The plugin receives field must be true or false."))
+    from .flow import clean_flow
+    flow = manifest.get("flow")
+    if flow is not None and not clean_flow(flow):
+        raise ValueError(tr("The plugin flow must be a map with what it does and its inputs and outputs. See AutomationFlo in the plugin guide."))
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
-                  stage, metadata_path, badge.strip(), app, requires, worker_path, receives)
+                  stage, metadata_path, badge.strip(), app, requires, worker_path, receives,
+                  json.dumps(flow) if flow is not None else "")
 
 
 MENU_CONDITIONS = ("", "uploadReady")
@@ -273,6 +280,13 @@ def load_plugins(folder):
 ORDER_KEY = "plugins/order"
 # A folder, such as Downloads, where release .zip files of installed plugins are found as updates.
 UPDATE_FOLDER_KEY = "plugins/update_folder"
+# Plugin IDs, separated by commas, turned off in Settings → Plugins: installed, but left out until turned back on.
+OFF_KEY = "plugins/off"
+
+
+def turned_off(settings):
+    """The IDs of the plugins turned off in Settings → Plugins."""
+    return {identifier for identifier in settings.value(OFF_KEY, "", type=str).split(",") if identifier}
 
 
 def tray_key(identifier):
@@ -286,10 +300,11 @@ def update_key(identifier):
     return f"plugins/updates/{identifier}"
 
 
-def configured_plugins(settings, installed):
+def configured_plugins(settings, installed, include_off=False):
     """The plugins MediaFlo offers: those in the folder chosen in Settings, then those installed from GitHub into
-    `installed`, MediaFlo's own folder, whose IDs the chosen folder does not already use. Each plugin updates from
-    the repository saved for it in Settings, or else the one its manifest names."""
+    `installed`, MediaFlo's own folder, whose IDs the chosen folder does not already use, leaving out those turned off
+    unless `include_off`, as Settings → Plugins lists them. Each plugin updates from the repository saved for it in
+    Settings, or else the one its manifest names."""
     if not settings.value("plugins/enabled", False, type=bool):
         return []
     folder = settings.value("plugins/folder", "", type=str).strip()
@@ -299,6 +314,9 @@ def configured_plugins(settings, installed):
         plugins += [plugin for plugin in load_plugins(installed) if plugin.identifier not in used]
     plugins = [replace(plugin, updates=settings.value(update_key(plugin.identifier), plugin.updates, type=str))
                if settings.contains(update_key(plugin.identifier)) else plugin for plugin in plugins]
+    if not include_off:
+        off = turned_off(settings)
+        plugins = [plugin for plugin in plugins if plugin.identifier not in off]
     return order_plugins(plugins, saved_order(settings))
 
 
