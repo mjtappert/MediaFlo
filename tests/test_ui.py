@@ -2962,6 +2962,7 @@ class BatchWorkflowTests(unittest.TestCase):
         window.load_configured_plugin()
         self.assertEqual([plugin.identifier for plugin in window.plugins], ["alpha"])
         self.assertEqual([plugin.identifier for plugin in window.all_plugins], ["alpha", "beta"])
+        self.assertEqual(window.turned_off_note(), "1 plugin is turned off. Manage plugins… turns it back on.")
         self.assertEqual([plugin.identifier for plugin in configured_plugins(window.settings, window.installed_plugins_root())], ["alpha"])
         # Settings still lists it, switched off, so it can be turned back on.
         again = SettingsDialog(window.settings, "system", window.subtitle_options(), window)

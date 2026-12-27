@@ -1342,7 +1342,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         return {"open": True, "x": x, "y": y, "tiles": tiles,
                 "words": {"title": tr("Plugins"), "pin": tr("Give it a button in the header"), "unpin": tr("Keep it in Plugins"),
                           "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header"),
-                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there.")}}
+                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there."),
+                          "off": self.turned_off_note()}}
+
+    def turned_off_note(self):
+        """How many installed plugins are turned off, for the launcher: "" when none are."""
+        off = len(getattr(self, "all_plugins", []) or []) - len(self.plugins)
+        return plural(off, "{v0} plugin is turned off. Manage plugins… turns it back on.",
+                      "{v0} plugins are turned off. Manage plugins… turns them back on.").format(v0=off) if off > 0 else ""
 
     def launcher_open_plugin(self, identifier):
         """A tile in the launcher was chosen: open the plugin's window at its home, never a menu, even for a plugin

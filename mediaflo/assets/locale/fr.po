@@ -8206,3 +8206,9 @@ msgstr "Afficher les notifications"
 
 msgid "What each look applied, plugins finishing or failing, and other news while the window is closed. Plugins' notifications follow this too."
 msgstr "Ce que chaque passage a appliqué, les extensions qui terminent ou échouent, et les autres nouvelles quand la fenêtre est fermée. Les notifications des extensions suivent aussi ce réglage."
+
+msgid "{v0} plugin is turned off. Manage plugins… turns it back on."
+msgstr "{v0} extension est désactivée. Gérer les extensions… la réactive."
+
+msgid "{v0} plugins are turned off. Manage plugins… turns them back on."
+msgstr "{v0} extensions sont désactivées. Gérer les extensions… les réactive."
