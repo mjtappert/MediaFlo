@@ -681,7 +681,8 @@ class RemoteWindow(WindowSizes, QDialog):
     def panel_state(self, panel):
         if panel is None:
             return {"id": "", "name": "", "icon": "", "color": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
-                    "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": ""}
+                    "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": "",
+                    "busyNote": ""}
         items = panel.get("items", [])
         actions = [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])]
         bar = self.action_bar(actions)
@@ -695,7 +696,15 @@ class RemoteWindow(WindowSizes, QDialog):
                 "countText": (tr("{v0} selected").format(v0=len(self.panel_chosen))
                               if self.panel_chosen else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items))),
                 "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
-                "itemActions": any(action["items"] for action in panel.get("actions", []))}
+                "itemActions": any(action["items"] for action in panel.get("actions", [])),
+                # Working now, with some actions waiting until it is done: said once, above them.
+                "busyNote": tr("{v0} is busy. Some of its actions wait until it is done.").format(v0=panel["name"])
+                if self.panel_busy(panel) and any(not action.get("enabled", True) for action in actions) else ""}
+
+    def panel_busy(self, panel):
+        """Whether the plugin behind `panel` is at work there, as its activity in the shown state says."""
+        keys = set(panel.get("activity") or [])
+        return any(row.get("key") in keys for row in (self.remote or {}).get("plugins", []))
 
     def picker_state(self):
         picker = self.picker

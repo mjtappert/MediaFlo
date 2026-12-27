@@ -8197,3 +8197,6 @@ msgstr "Sélectionner, retirer, vérifier les correspondances, renommer et appli
 
 msgid "Side by side"
 msgstr "Côte à côte"
+
+msgid "{v0} is busy. Some of its actions wait until it is done."
+msgstr "{v0} est occupée. Certaines de ses actions attendent qu'elle ait fini."

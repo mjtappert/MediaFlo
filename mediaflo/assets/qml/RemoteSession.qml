@@ -923,6 +923,14 @@ Item {
                                 hint: words.noRemoteDetails
                             }
 
+                            InspectorBanner {
+                                objectName: "remotePluginBusy"
+                                Layout.fillWidth: true
+                                visible: (root.ui.panel.busyNote || "") !== ""
+                                level: "accent"
+                                headline: root.ui.panel.busyNote || ""
+                            }
+
                             // What it offers: its main actions as buttons, related ones and the rest in menus.
                             Flow {
                                 Layout.fillWidth: true
