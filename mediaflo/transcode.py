@@ -1321,8 +1321,14 @@ def run_sample(executable, arguments, target, row, start, length):
                            completed.stderr.decode(errors="replace").strip().splitlines()[-1] or tr("The sample could not be encoded."))
     size = Path(target).stat().st_size
     middle = length / 2
+    # Copied audio can start before the cut, which moves the sample's video later on its own timeline.
+    try:
+        video = next(stream for stream in probe_media(target)["streams"] if stream.get("codec_type") == "video")
+        offset = max(0.0, float(video.get("start_time") or 0))
+    except (OSError, RuntimeError, StopIteration, TypeError, ValueError, KeyError, subprocess.SubprocessError):
+        offset = 0.0
     source, _ = grab_frame(row["path"], start + middle, row["video"], preview_width=960)
-    sample, _ = grab_frame(target, middle, row["video"], preview_width=960)
+    sample, _ = grab_frame(target, offset + middle, row["video"], preview_width=960)
     uri = lambda data: "data:image/jpeg;base64," + base64.b64encode(data).decode()
     return size, uri(source), uri(sample)
 
