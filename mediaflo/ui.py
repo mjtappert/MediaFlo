@@ -1342,7 +1342,14 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         return {"open": True, "x": x, "y": y, "tiles": tiles,
                 "words": {"title": tr("Plugins"), "pin": tr("Give it a button in the header"), "unpin": tr("Keep it in Plugins"),
                           "manage": tr("Manage plugins…"), "flow": "AutomationFlo…", "pinned": tr("In the header"),
-                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there.")}}
+                          "hint": tr("Drag to reorder. Drag one onto the header, or pin it, to give it a button there."),
+                          "off": self.turned_off_note()}}
+
+    def turned_off_note(self):
+        """How many installed plugins are turned off, for the launcher: "" when none are."""
+        off = len(getattr(self, "all_plugins", []) or []) - len(self.plugins)
+        return plural(off, "{v0} plugin is turned off. Manage plugins… turns it back on.",
+                      "{v0} plugins are turned off. Manage plugins… turns them back on.").format(v0=off) if off > 0 else ""
 
     def launcher_open_plugin(self, identifier):
         """A tile in the launcher was chosen: open the plugin's window at its home, never a menu, even for a plugin
@@ -1437,7 +1444,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.plugin_menu.popup(position)
 
     def move_plugin(self, identifier, index):
-        """A plugin's header button, or its entry in the More plugins menu, was dragged to `index` in the plugin order
+        """A plugin's header button, or its tile in the Plugins ▾ launcher, was dragged to `index` in the plugin order
         without it. The order is saved as Settings → Plugins saves it, and the More menu, when open, is refilled."""
         plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
         if plugin is None:
@@ -1527,29 +1534,33 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.flow_window.deleteLater()
             self.flow_window = None
 
-    def flow_button_state(self):
-        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+    def flow_problems(self):
+        """How many things AutomationFlo marks, worked out at most every two seconds: the header asks often, and with
+        many plugins building the whole schematic each time would slow it."""
+        import time
         from . import flow
-        remote = self.remote_button_state()
+        now = time.monotonic()
+        cached = getattr(self, "_flow_problems", None)
+        if cached is not None and now - cached[0] < 2:
+            return cached[1]
         try:
             problems = flow.build(self)["problems"]
         except Exception:  # noqa: BLE001  The header must draw even when a plugin's flow can't be read.
             problems = 0
-        tip = tr("AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)")
-        if problems:
-            tip += "\n" + plural(problems, "AutomationFlo: {v0} thing needs a look", "AutomationFlo: {v0} things need a look").format(v0=problems)
-        if remote["shared"]:
-            tip += "\n" + self.remote_status()
-        return {"shared": remote["shared"], "problems": problems, "tip": tip}
+        self._flow_problems = (now, problems)
+        return problems
+
+    def flow_button_state(self):
+        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+        remote = self.remote_button_state()
+        problems = self.flow_problems()
+        # Just what it holds; what needs a look and whether this MediaFlo is shared are said in its menu.
+        return {"shared": remote["shared"], "problems": problems, "tip": tr("AutomationFlo and MediaFlo Remote")}
 
     def show_flow_menu(self, position):
         """The header's Flow ▾ menu: AutomationFlo and MediaFlo Remote, each with how it is now."""
-        from . import flow
         menu = Menu(self)
-        try:
-            problems = flow.build(self)["problems"]
-        except Exception:  # noqa: BLE001  The menu still opens.
-            problems = 0
+        problems = self.flow_problems()
         found = menu.addAction("AutomationFlo…" + ("  ·  " + plural(problems, "{v0} needs a look", "{v0} need a look").format(v0=problems)
                                                    if problems else ""), self.show_flow_window)
         found.setShortcut(QKeySequence("Ctrl+Shift+F"))
@@ -1563,6 +1574,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def flow_changed(self):
         """A plugin said something new about its flow: AutomationFlo, where it is open, draws it again."""
+        self._flow_problems = None
         window = getattr(self, "flow_window", None)
         if window is not None:
             window.refresh()
@@ -1818,6 +1830,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(0, self, self.finish_plugin_reloads)
 
     def notify_plugin(self, title, message, sound=False):
+        # Turned off in Settings → General: the plugin is told it was shown, so it doesn't fall back on its own.
+        if not appsettings.notifications(self.settings):
+            return True
         if sound:
             QApplication.beep()
         if self.tray is not None and self.tray.icon.isVisible() and QSystemTrayIcon.supportsMessages():
@@ -1959,6 +1974,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("subtitles/ignored_words", dialog.ignored_words.toPlainText().strip())
             self.settings.setValue("filenames/thumbnails", options.thumbnails)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
+            self.settings.setValue(appsettings.NOTIFICATIONS_SETTING, dialog.notifications.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
             scan_folder = dialog.scan_folder.text().strip()
             scan_now = scan_folder and scan_folder != self.settings.value("session/scan_folder", "", type=str)

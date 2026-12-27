@@ -1477,7 +1477,10 @@ KEYBOARD_SHORTCUTS = (
     ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
     ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the selected files"))),
     ("Applying", (("Ctrl+Return", "Apply the selected files"),)),
-    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open MediaFlo Remote"))),
+    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open MediaFlo Remote"), ("Ctrl+Shift+F", "Open AutomationFlo"))),
+    ("MediaFlo Remote window", (("Ctrl+1, Ctrl+2, Ctrl+3", "Automation, File queue, and Plugins"),
+                                ("F5 or Ctrl+R", "Ask the other computer again"),
+                                ("Ctrl+A, Delete, Ctrl+M, Ctrl+B, Ctrl+Return", "Select, remove, review matches for, rename, and apply files there"))),
 )
 
 TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{series}"), ("Season, two digits", "{season:02d}"),
@@ -1531,6 +1534,9 @@ class SettingsDialog(QDialog):
             self.keep_in_tray.setEnabled(False)
         background.add_row("", self.keep_in_tray, note=tray_note)
         background.add_row("", self.automation_login, note=tr("If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens."))
+        self.notifications = Switch(tr("Show notifications"), appsettings.notifications(settings))
+        background.add_row("", self.notifications, note=tr("What each look applied, plugins finishing or failing, and other news while "
+                                                           "the window is closed. Plugins' notifications follow this too."))
         general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
 
         # File list
@@ -1572,7 +1578,7 @@ class SettingsDialog(QDialog):
         self.button_labels.currentIndexChanged.connect(lambda _: self.follow_plugin_icons())
         self.follow_plugin_icons()
         plugins.add_row("", self.plugin_icons,
-                        note=tr("Fits three plugins at the top of the window before More, each named in its tooltip. "
+                        note=tr("Fits three plugins at the top of the window before Plugins ▾, each named in its tooltip. "
                                 "On by default with Adaptive button labels, and always with Icons only."))
         self.plugin_suggest = Switch(tr("Suggest plugins while none are installed"),
                                      settings.value("plugins/suggest", True, type=bool))
@@ -2416,7 +2422,8 @@ class SettingsDialog(QDialog):
         if not hasattr(main, "automation_status"):
             return {}
         words = flow_words()
-        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"]}
+        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"],
+                "working": words["working"], "offWord": words["off"], "sendsTo": words["sendsTo"], "byHand": words["byHand"]}
 
     def refresh_flow(self):
         """Draw AutomationFlo again, as a plugin said something new about its flow."""
@@ -2544,7 +2551,7 @@ class SettingsDialog(QDialog):
             app_controls = [app]
         self.plugins_card.add_row(plugin.name, field, note=where, heading=True, label_picture=picture,
                                   label_icon=plugin.icon, label_badge=badge, badge_tip=tip.format(v0=plugin.name),
-                                  label_detail=plugin.version, actions=(switch, *app_controls, remove, *order_controls))
+                                  label_detail=plugin.version, actions=(*app_controls, remove, *order_controls), lead=(switch,))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
@@ -2570,7 +2577,7 @@ class SettingsDialog(QDialog):
         text = tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates.")
         if len(self.plugin_order) > 1:
             text += " " + tr("The arrows set the order of the plugin buttons at the top right of the main window. "
-                             "From three plugins, the first keeps its button and the rest share a More plugins menu; "
+                             "From three plugins, the first keeps its button and the rest share Plugins ▾; "
                              "with plugin buttons as icons, the first three keep theirs from four plugins.")
         self.plugins_card.description = text
 

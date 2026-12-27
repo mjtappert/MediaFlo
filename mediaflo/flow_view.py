@@ -21,10 +21,24 @@ def flow_words():
     """The words AutomationFlo's QML shows, in the interface language."""
     return {"title": "AutomationFlo", "summary": tr("How files move into, through, and out of MediaFlo on this computer"),
             "automatic": tr("Automatic"), "byHand": tr("By hand"), "metadata": tr("Titles and artwork"), "problem": tr("Needs a look"),
-            "off": tr("Off"), "windowSize": tr("Window size"), "close": tr("Close"),
+            "off": tr("Off"), "working": tr("Working"), "sendsTo": tr("Sends to"), "windowSize": tr("Window size"), "close": tr("Close"),
             "missing": tr("This folder is not there"), "logo": LOGO.as_uri(),
             "hint": tr("Choose a tile to see its folders and where it is set up."),
-            "openFull": tr("Open full view")}
+            "openFull": tr("Open full view"),
+            "simplify": tr("Simplify"),
+            "simplifyTip": tr("Leave out what is turned off, so only what happens now is drawn."),
+            "help": tr("How to read AutomationFlo"),
+            "helpTitle": tr("How to read AutomationFlo"),
+            "helpText": tr("Files move left to right: where they come from, the plugins that prepare them, MediaFlo, "
+                           "what sends them on, and where they end up. Solid arrows happen on their own, dashed gray ones "
+                           "by hand, dashed blue ones bring titles and artwork, and orange ones need a look. Point at a "
+                           "tile to trace its arrows, and click it for its folders and where it is set up."),
+            "gotIt": tr("Got it"),
+            "emptyTitle": tr("Not much to show yet"),
+            "emptyText": tr("Files you add by hand go through MediaFlo to your folders. Choose watch folders for "
+                            "Automation, or add plugins, and AutomationFlo shows where else files come from and go."),
+            "setUpAutomation": tr("Set up Automation"),
+            "addPlugins": tr("Add plugins")}
 
 
 class FlowLinks:
@@ -68,7 +82,9 @@ class FlowWindow(FlowLinks, WindowSizes, QDialog):
         self.setGeometry(rect)
         self.view = None
         self._state = {"windowSize": "standard", "windowSizes": self.window_size_choices(), "fullScreen": False, "maximized": False,
-                       "flow": {"nodes": [], "edges": [], "lanes": []}}
+                       "flow": {"nodes": [], "edges": [], "lanes": []},
+                       "helpShown": not main.settings.value(flow.HELP_KEY, False, type=bool),
+                       "simplify": main.settings.value(flow.SIMPLIFY_KEY, False, type=bool)}
         self.timer = QTimer(self)
         self.timer.setInterval(REFRESH)
         self.timer.timeout.connect(self.refresh)
@@ -91,6 +107,25 @@ class FlowWindow(FlowLinks, WindowSizes, QDialog):
     @Slot()
     def refresh(self):
         self.set_state(flow=flow.build(self.main))
+
+    @Slot()
+    def dismissHelp(self):
+        """The help shown the first time AutomationFlo opens was read; it stays away until asked for again."""
+        self.main.settings.setValue(flow.HELP_KEY, True)
+        self.set_state(helpShown=False)
+
+    @Slot()
+    def showHelp(self):
+        self.set_state(helpShown=not self._state["helpShown"])
+
+    @Slot(bool)
+    def setSimplify(self, on):
+        self.main.settings.setValue(flow.SIMPLIFY_KEY, bool(on))
+        self.set_state(simplify=bool(on))
+        self.refresh()
+        changed = getattr(self.main, "flow_changed", None)
+        if callable(changed):
+            changed()
 
     def changeEvent(self, event):
         super().changeEvent(event)

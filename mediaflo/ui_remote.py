@@ -186,7 +186,7 @@ class RemoteControl:
 
     # What is shared.
 
-    def remote_state(self):
+    def remote_state(self, view=None):
         # Asked every few seconds by each device, so what was kept for files that have left the list goes here.
         self.remote_work.forget_gone(self.items)
         level, headline, details, words = self.automation_status()
@@ -208,8 +208,28 @@ class RemoteControl:
             looks.append({"key": str(id(look)), "time": clock(look.started), "summary": summary, "level": look.level,
                           "running": look.running, "files": files})
         items = []
-        for item in self.items[:MAX_REMOTE_ITEMS]:
+        # A device may ask for some of the list: files whose name has a word in it, those that need a look, are
+        # matched, or are not, and more than the first few hundred (MediaFlo 1.19.0).
+        view = view if isinstance(view, dict) else {}
+        search = str(view.get("search", "")).casefold().strip()[:200]
+        wanted = view.get("filter", "") if view.get("filter") in ("review", "matched", "unmatched") else ""
+        try:
+            limit = max(1, min(MAX_REMOTE_ITEMS * 10, int(view.get("limit", MAX_REMOTE_ITEMS))))
+        except (TypeError, ValueError):
+            limit = MAX_REMOTE_ITEMS
+        matching = 0
+        for item in self.items:
+            if search and search not in item.path.name.casefold() and search not in (item.filename or "").casefold():
+                continue
+            if wanted == "matched" and not item.matched or wanted == "unmatched" and item.matched:
+                continue
             group, item_level, state = self.status_state(item, self.subtitle_cache.get(id(item), []))
+            # Needing a look: a match to check or search again, or a problem to fix.
+            if wanted == "review" and item_level not in ("orange", "red", "yellow"):
+                continue
+            matching += 1
+            if len(items) >= limit:
+                continue
             items.append({"id": str(item.path), "name": item.path.name, "newName": item.filename or item.path.name,
                           "level": item_level, "state": state, "status": display_status(item.status), "group": group,
                           "matched": item.matched, "score": item.match_score if item.matched else 0, "locked": self.jobs.locked(item),
@@ -222,12 +242,15 @@ class RemoteControl:
             shared.update(canPause=encoding and bool(dialog.state.get("canPause")) and not dialog.state.get("paused"),
                           canResume=encoding and bool(dialog.state.get("paused")), canStop=encoding)
             plugins.append(shared)
+        from .quick import Theme
         return {"api": remote.API, "name": remote.computer_name(), "version": __version__, "platform": sys.platform,
+                # Light or dark, for a phone set to follow this computer's theme (MediaFlo 1.19.0).
+                "theme": "dark" if Theme.shared().dark else "light",
                 "busy": self.busy, "writing": self.jobs.active, "message": self.statusBar().currentMessage(),
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
-                "looks": looks, "items": items, "itemTotal": len(self.items), "plugins": plugins, "panels": self.remote_panels(),
+                "looks": looks, "items": items, "itemTotal": len(self.items), "itemMatches": matching, "plugins": plugins, "panels": self.remote_panels(),
                 "renamed": self.remote_work.renamed,
                 "places": remote.places(automation.options(self.settings).folders)}
 
@@ -729,7 +752,7 @@ class RemoteControl:
         """AutomationFlo for another computer or phone: the same graph this window draws (flow.py), without the links
         that only work here, such as opening a folder."""
         from . import flow
-        graph = flow.build(self)
+        graph = flow.build(self, simple=False)
         for node in graph["nodes"]:
             node["actions"] = [action for action in node["actions"] if action["kind"] != "folder"]
         return {"ok": True, "message": "", "flow": graph}

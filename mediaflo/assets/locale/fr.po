@@ -5300,8 +5300,8 @@ msgstr "Recherche : {v0}"
 msgid "Show plugin buttons as icons only"
 msgstr "Afficher les boutons d’extension en icônes seules"
 
-msgid "Fits three plugins at the top of the window before More, each named in its tooltip. On by default with Adaptive button labels, and always with Icons only."
-msgstr "Place trois extensions en haut de la fenêtre avant Plus, chacune nommée dans son info-bulle. Activé par défaut avec les libellés adaptatifs, et toujours avec les icônes seules."
+msgid "Fits three plugins at the top of the window before Plugins ▾, each named in its tooltip. On by default with Adaptive button labels, and always with Icons only."
+msgstr "Place trois extensions en haut de la fenêtre avant Extensions ▾, chacune nommée dans son info-bulle. Activé par défaut avec les libellés adaptatifs, et toujours avec les icônes seules."
 
 msgid "Name A–Z"
 msgstr "Nom A–Z"
@@ -5993,8 +5993,8 @@ msgstr "Monter {v0}, pour que son bouton apparaisse plus tôt dans la fenêtre p
 msgid "Move {v0} down, so its button comes later on the main window"
 msgstr "Descendre {v0}, pour que son bouton apparaisse plus tard dans la fenêtre principale"
 
-msgid "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share a More plugins menu; with plugin buttons as icons, the first three keep theirs from four plugins."
-msgstr "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent un menu Autres extensions ; avec des boutons d’extension en icônes, les trois premières gardent le leur à partir de quatre extensions."
+msgid "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share Plugins ▾; with plugin buttons as icons, the first three keep theirs from four plugins."
+msgstr "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent Extensions ▾ ; avec des boutons d’extension en icônes, les trois premières gardent le leur à partir de quatre extensions."
 
 msgid "Wait for plugin work to finish or cancel it before closing MediaFlo."
 msgstr "Attendez la fin du traitement de l’extension ou annulez-le avant de fermer MediaFlo."
@@ -8071,3 +8071,159 @@ msgstr "{v0} à vérifier"
 
 msgid "{v0} need a look"
 msgstr "{v0} à vérifier"
+
+msgid "{v0} tile turned off, not shown"
+msgstr "{v0} vignette désactivée, non affichée"
+
+msgid "{v0} tiles turned off, not shown"
+msgstr "{v0} vignettes désactivées, non affichées"
+
+msgid "Simplify"
+msgstr "Simplifier"
+
+msgid "Leave out what is turned off, so only what happens now is drawn."
+msgstr "Laisser de côté ce qui est désactivé, pour ne dessiner que ce qui se passe maintenant."
+
+msgid "How to read AutomationFlo"
+msgstr "Comment lire AutomationFlo"
+
+msgid "Files move left to right: where they come from, the plugins that prepare them, MediaFlo, what sends them on, and where they end up. Solid arrows happen on their own, dashed gray ones by hand, dashed blue ones bring titles and artwork, and orange ones need a look. Point at a tile to trace its arrows, and click it for its folders and where it is set up."
+msgstr "Les fichiers vont de gauche à droite : d'où ils viennent, les extensions qui les préparent, MediaFlo, ce qui les transmet et où ils aboutissent. Les flèches pleines se font seules, les grises en pointillé à la main, les bleues en pointillé apportent titres et images, et les orange sont à vérifier. Survolez une vignette pour suivre ses flèches, et cliquez-la pour ses dossiers et l'endroit où elle se règle."
+
+msgid "Got it"
+msgstr "Compris"
+
+msgid "Not much to show yet"
+msgstr "Pas grand-chose à montrer pour l'instant"
+
+msgid "Files you add by hand go through MediaFlo to your folders. Choose watch folders for Automation, or add plugins, and AutomationFlo shows where else files come from and go."
+msgstr "Les fichiers ajoutés à la main passent par MediaFlo jusqu'à vos dossiers. Choisissez des dossiers surveillés pour l'automatisation, ou ajoutez des extensions, et AutomationFlo montre d'où d'autres fichiers viennent et où ils vont."
+
+msgid "Set up Automation"
+msgstr "Configurer l'automatisation"
+
+msgid "just now"
+msgstr "à l'instant"
+
+msgid "Not seen yet"
+msgstr "Pas encore vu"
+
+msgid "Not answering"
+msgstr "Ne répond pas"
+
+msgid "Connecting"
+msgstr "Connexion"
+
+msgid "{v0} d ago"
+msgstr "il y a {v0} j"
+
+msgid "Local network"
+msgstr "Réseau local"
+
+msgid "Tailscale"
+msgstr "Tailscale"
+
+msgid "{v0} s ago"
+msgstr "il y a {v0} s"
+
+msgid "{v0} min ago"
+msgstr "il y a {v0} min"
+
+msgid "{v0} h ago"
+msgstr "il y a {v0} h"
+
+msgid "Last seen {v0}"
+msgstr "Vu pour la dernière fois {v0}"
+
+msgid "Answered on the local network in {v0} ms."
+msgstr "A répondu sur le réseau local en {v0} ms."
+
+msgid "Answered over Tailscale in {v0} ms."
+msgstr "A répondu via Tailscale en {v0} ms."
+
+msgid "Answered in {v0} ms."
+msgstr "A répondu en {v0} ms."
+
+msgid "Test connection"
+msgstr "Tester la connexion"
+
+msgid "renames"
+msgstr "renomme"
+
+msgid "moves"
+msgstr "déplace"
+
+msgid "removes the artwork"
+msgstr "retire l'image"
+
+msgid "embeds artwork"
+msgstr "intègre l'image"
+
+msgid "Applying: {v0}"
+msgstr "En appliquant : {v0}"
+
+msgid "writes {v0} tag"
+msgstr "écrit {v0} étiquette"
+
+msgid "writes {v0} tags"
+msgstr "écrit {v0} étiquettes"
+
+msgid "saves {v0} server image"
+msgstr "enregistre {v0} image pour le serveur"
+
+msgid "saves {v0} server images"
+msgstr "enregistre {v0} images pour le serveur"
+
+msgid "moves {v0} subtitle"
+msgstr "déplace {v0} sous-titre"
+
+msgid "moves {v0} subtitles"
+msgstr "déplace {v0} sous-titres"
+
+msgid "Open AutomationFlo"
+msgstr "Ouvrir AutomationFlo"
+
+msgid "MediaFlo Remote window"
+msgstr "Fenêtre MediaFlo Remote"
+
+msgid "Automation, File queue, and Plugins"
+msgstr "Automatisation, File de fichiers et Extensions"
+
+msgid "Ask the other computer again"
+msgstr "Interroger à nouveau l'autre ordinateur"
+
+msgid "Select, remove, review matches for, rename, and apply files there"
+msgstr "Sélectionner, retirer, vérifier les correspondances, renommer et appliquer des fichiers là-bas"
+
+msgid "Side by side"
+msgstr "Côte à côte"
+
+msgid "{v0} is busy. Some of its actions wait until it is done."
+msgstr "{v0} est occupée. Certaines de ses actions attendent qu'elle ait fini."
+
+msgid "Show notifications"
+msgstr "Afficher les notifications"
+
+msgid "What each look applied, plugins finishing or failing, and other news while the window is closed. Plugins' notifications follow this too."
+msgstr "Ce que chaque passage a appliqué, les extensions qui terminent ou échouent, et les autres nouvelles quand la fenêtre est fermée. Les notifications des extensions suivent aussi ce réglage."
+
+msgid "{v0} plugin is turned off. Manage plugins… turns it back on."
+msgstr "{v0} extension est désactivée. Gérer les extensions… la réactive."
+
+msgid "{v0} plugins are turned off. Manage plugins… turns them back on."
+msgstr "{v0} extensions sont désactivées. Gérer les extensions… les réactive."
+
+msgid "Showing {v0} of {v1}"
+msgstr "{v0} sur {v1} affichés"
+
+msgid "Search the file queue"
+msgstr "Rechercher dans la file"
+
+msgid "Matched"
+msgstr "Identifiés"
+
+msgid "Sends to"
+msgstr "Envoie à"
+
+msgid "AutomationFlo and MediaFlo Remote"
+msgstr "AutomationFlo et MediaFlo Remote"

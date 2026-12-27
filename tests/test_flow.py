@@ -84,6 +84,20 @@ class FlowTests(unittest.TestCase):
         self.assertEqual([(entry["path"], entry["note"]) for entry in folders],
                          [("/media/inbox", "Watch folder"), ("/media/subs", "Subtitles")])
 
+    def test_simplify_leaves_out_what_is_turned_off_and_tiles_it_leaves_alone(self):
+        graph = flow.Graph()
+        graph.node("watch", 0, "Watch folders", off=True)
+        graph.node("hand", 0, "Added by hand")
+        graph.node("mediaflo", 2, "MediaFlo")
+        graph.node("beside", 4, "Beside")
+        graph.node("lonely", 4, "Lonely")
+        graph.edge("watch", "mediaflo", "new videos", off=True)
+        graph.edge("hand", "mediaflo", "by hand")
+        graph.edge("mediaflo", "beside", "applied", off=True)
+        self.assertEqual(flow.simplify(graph), 3)
+        self.assertEqual([node["id"] for node in graph.nodes], ["hand", "mediaflo"])
+        self.assertEqual([(edge["from"], edge["to"]) for edge in graph.edges], [("hand", "mediaflo")])
+
     def test_plugins_that_hand_files_on_sit_one_under_the_next_after_those_that_dont(self):
         self.settings.setValue("plugins/spindle/settings", {"sendTo": "tme"})
         subtext = plugin("subtext", {}, receives=True)

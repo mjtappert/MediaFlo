@@ -3,6 +3,8 @@
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
+import json
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
@@ -53,6 +55,11 @@ class RemoteWindow(WindowSizes, QDialog):
         self.remote = None
         self.problem = ""
         self.note, self.note_level = "", "muted"
+        # When the computer shown last answered, and when Test connection asked it, by time.monotonic().
+        self.last_seen = None
+        self.testing = None
+        # The file list's search and filter ("", "review", "matched", or "unmatched").
+        self.file_search, self.file_filter = "", ""
         self.editing = not self.sessions
         self.draft = None
         self.adding = not self.sessions
@@ -75,7 +82,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "addTitle": "Add a computer", "editTitle": "Change this computer",
             "addHint": "On the other computer, turn on Settings → Remote access and copy its pairing code. Both computers need Tailscale running.",
             "add": "Add computer", "edit": "Edit…", "delete": "Remove…", "refresh": "Refresh", "computerMenu": "This computer",
-            "refreshTip": "Ask it again what it is doing now.",
+            "refreshTip": "Ask it again what it is doing now.", "testConnection": "Test connection",
             "connecting": "Connecting…", "notConnected": "Not connected", "tryAgain": "Try again",
             "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale or local address",
             "addressPlaceholder": "windows-vm, 100.101.102.103, or 192.168.1.20", "port": "Port", "code": "Pairing code",
@@ -106,7 +113,8 @@ class RemoteWindow(WindowSizes, QDialog):
             "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
             "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
             "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…", "browse": "Browse…",
-            "back": "Back to the list", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
+            "back": "Back to the list", "sideBySide": "Side by side", "close": "Close", "searchFiles": "Search the file queue", "filterAll": "All",
+            "filterReview": "Needs a look", "filterMatched": "Matched", "filterUnmatched": "Not matched", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
             "searchTip": "Search the sources again, with this search", "searchFor": "Search for", "movie": "Movie",
             "tv": "TV episode", "season": "Season", "episode": "Episode", "results": "Results", "use": "Use",
             "changesSection": "What applying changes", "nameSection": "New name", "saveName": "Save name",
@@ -229,6 +237,20 @@ class RemoteWindow(WindowSizes, QDialog):
 
     def received(self, answer):
         self.remote, self.problem = answer, ""
+        now = time.time()
+        self.last_seen = time.monotonic()
+        if self.testing is not None:
+            took = round((self.last_seen - self.testing) * 1000)
+            self.testing = None
+            kind = connection_kind(True, "", self.client)
+            self.note, self.note_level = (tr("Answered on the local network in {v0} ms.") if kind == tr("Local network")
+                                          else tr("Answered over Tailscale in {v0} ms.") if kind == tr("Tailscale")
+                                          else tr("Answered in {v0} ms.")).format(v0=took), "ready"
+        session = self.session()
+        # Kept with the computer, at most once a minute, for the tip on its button.
+        if session is not None and now - float(session.get("lastSeen", 0) or 0) >= 60:
+            session["lastSeen"] = now
+            remote.save_sessions(self.settings, self.sessions)
         ids = {item["id"] for item in answer.get("items", [])}
         self.chosen &= ids
         panel = self.panel()
@@ -248,6 +270,9 @@ class RemoteWindow(WindowSizes, QDialog):
 
     def unreachable(self, problem):
         self.remote, self.problem = None, problem
+        if self.testing is not None:
+            self.testing = None
+            self.note, self.note_level = problem, "orange"
         self.refresh()
 
     def action_finished(self, ok, message):
@@ -272,23 +297,35 @@ class RemoteWindow(WindowSizes, QDialog):
         where = f"{session['address']}:{session['port']}" if session is not None else ""
         form = (self.draft or session if session is not None and not self.adding
                 else self.draft or {"name": "", "address": "", "port": remote.DEFAULT_PORT, "code": ""})
-        items = shown.get("items", [])
+        items = [item for item in shown.get("items", []) if self.wanted(item)]
+        asking = bool(self.file_search or self.file_filter)
+        # The other computer's count is for this search once its answer is (nothing was left out here); until then, or
+        # from MediaFlo before 1.19.0, what is shown is all that is known.
+        answered = len(items) == len(shown.get("items", []))
+        matches = shown.get("itemMatches", len(items)) if asking and answered else len(items)
         state = {
             "sessions": [entry["name"] for entry in self.sessions], "current": self.current, "editing": self.editing,
             "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
             "note": self.note, "noteLevel": self.note_level, "message": shown.get("message", ""), "where": where,
             "connectionLevel": "ready" if connected else "red" if self.problem else "orange",
+            "connectionKind": connection_kind(connected, self.problem, self.client),
+            "connectionKindLevel": "ready" if connected and self.client is not None and self.client.secure
+            else "accent" if connected else "orange" if self.problem else "muted",
+            "sessionSeen": [last_seen_text(entry.get("lastSeen")) for entry in self.sessions],
             "connecting": session is not None and not connected and not self.problem and not self.editing,
             "automation": {"level": automation.get("level", "muted"), "headline": automation.get("headline", ""),
                            "details": automation.get("details", ""), "canRun": bool(automation.get("canRun")),
                            "canPause": bool(automation.get("canPause")), "paused": bool(automation.get("paused")),
                            "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
             "canClear": any(not look.get("running") for look in shown.get("looks", [])),
-            "fileCount": (plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
+            "fileCount": (tr("Showing {v0} of {v1}").format(v0=len(items), v1=max(matches, len(items))) if asking
+                          else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
                           else tr("The first {v0} of {v1} files").format(v0=len(items), v1=shown["itemTotal"])), "itemCount": len(items),
+            "fileSearch": self.file_search, "fileFilter": self.file_filter, "fileTotal": shown.get("itemTotal", len(items)),
             "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
+            "splitView": self.settings.value("remote/split_view", True, type=bool),
         }
         self.refresh_looks(shown.get("looks", []))
         item_rows = [{"itemId": item["id"], "name": item["name"], "newName": item["newName"], "level": item["level"],
@@ -428,6 +465,53 @@ class RemoteWindow(WindowSizes, QDialog):
     def refreshNow(self):
         self.fetch()
 
+    @Slot(str, str)
+    def setFileView(self, search, filter_):
+        """Show the files with `search` in their name, and only those needing a look, matched, or not."""
+        self.file_search = search.strip()[:200]
+        self.file_filter = filter_ if filter_ in ("review", "matched", "unmatched") else ""
+        if self.client is not None:
+            self.client.view = {"search": self.file_search, "filter": self.file_filter}
+            self.fetch()
+        self.refresh()
+
+    def wanted(self, item):
+        """Whether a file is one the search and filter ask for; MediaFlo 1.19.0 does this itself, earlier ones do not."""
+        search = self.file_search.casefold()
+        if search and search not in item["name"].casefold() and search not in item["newName"].casefold():
+            return False
+        return {"matched": item.get("matched"), "unmatched": not item.get("matched"),
+                "review": item["level"] in ("orange", "red", "yellow")}.get(self.file_filter, True)
+
+    @Slot(bool)
+    def setSplitView(self, on):
+        """Show a file beside the list in a wide window, or over it."""
+        self.settings.setValue("remote/split_view", bool(on))
+        self.refresh()
+
+    @Slot(result=str)
+    def fileCards(self):
+        """Which of a file page's cards are open, as JSON: {"match": true, ...}, the match and changes at first."""
+        return self.settings.value("remote/file_cards", '{"match": true, "changes": true}', type=str)
+
+    @Slot(str)
+    def saveFileCards(self, cards):
+        try:
+            chosen = json.loads(cards)
+        except ValueError:
+            return
+        if isinstance(chosen, dict):
+            self.settings.setValue("remote/file_cards", json.dumps({str(key)[:32]: bool(value) for key, value in list(chosen.items())[:20]}))
+
+    @Slot()
+    def testConnection(self):
+        """Ask the computer now, and say how it answered and how quickly, or why it did not."""
+        if self.client is not None:
+            self.note = ""
+            self.testing = time.monotonic()
+            self.fetch()
+            self.refresh()
+
     # Automation.
 
     def send(self, action, **values):
@@ -478,7 +562,8 @@ class RemoteWindow(WindowSizes, QDialog):
 
     @Slot(bool)
     def chooseAll(self, chosen):
-        items = (self.remote or {}).get("items", [])
+        # Every file shown, with the search and filter, not those it leaves out.
+        items = [item for item in (self.remote or {}).get("items", []) if self.wanted(item)]
         self.chosen = {item["id"] for item in items if not item["locked"]} if chosen else set()
         self.refresh()
 
@@ -625,7 +710,8 @@ class RemoteWindow(WindowSizes, QDialog):
     def panel_state(self, panel):
         if panel is None:
             return {"id": "", "name": "", "icon": "", "color": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
-                    "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": ""}
+                    "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": "",
+                    "busyNote": ""}
         items = panel.get("items", [])
         actions = [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])]
         bar = self.action_bar(actions)
@@ -639,7 +725,15 @@ class RemoteWindow(WindowSizes, QDialog):
                 "countText": (tr("{v0} selected").format(v0=len(self.panel_chosen))
                               if self.panel_chosen else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items))),
                 "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
-                "itemActions": any(action["items"] for action in panel.get("actions", []))}
+                "itemActions": any(action["items"] for action in panel.get("actions", [])),
+                # Working now, with some actions waiting until it is done: said once, above them.
+                "busyNote": tr("{v0} is busy. Some of its actions wait until it is done.").format(v0=panel["name"])
+                if self.panel_busy(panel) and any(not action.get("enabled", True) for action in actions) else ""}
+
+    def panel_busy(self, panel):
+        """Whether the plugin behind `panel` is at work there, as its activity in the shown state says."""
+        keys = set(panel.get("activity") or [])
+        return any(row.get("key") in keys for row in (self.remote or {}).get("plugins", []))
 
     def picker_state(self):
         picker = self.picker
@@ -1170,3 +1264,35 @@ class RemoteWindow(WindowSizes, QDialog):
     def closeRename(self):
         self.renaming = None
         self.refresh()
+
+
+def ago(seconds):
+    """How long ago, in a few words: just now, 40 s ago, 5 min ago, 3 h ago, or 2 d ago."""
+    seconds = max(0, int(seconds))
+    if seconds < 10:
+        return tr("just now")
+    if seconds < 60:
+        return tr("{v0} s ago").format(v0=seconds)
+    if seconds < 3600:
+        return tr("{v0} min ago").format(v0=seconds // 60)
+    if seconds < 86400:
+        return tr("{v0} h ago").format(v0=seconds // 3600)
+    return tr("{v0} d ago").format(v0=seconds // 86400)
+
+
+def last_seen_text(when):
+    """When a computer last answered, for the tip on its button."""
+    try:
+        when = float(when)
+    except (TypeError, ValueError):
+        return tr("Not seen yet")
+    return tr("Last seen {v0}").format(v0=ago(time.time() - when)) if when > 0 else tr("Not seen yet")
+
+
+def connection_kind(connected, problem, client):
+    """How this computer reaches the one shown: on the local network, over Tailscale, connecting, or not answering."""
+    if connected and client is not None:
+        if str(client.session.get("address", "")).strip("[]").lower() in ("127.0.0.1", "::1", "localhost"):
+            return tr("This computer")
+        return tr("Local network") if client.secure else tr("Tailscale")
+    return tr("Not answering") if problem else tr("Connecting")

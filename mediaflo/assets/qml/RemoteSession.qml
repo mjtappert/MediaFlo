@@ -11,6 +11,18 @@ Item {
     readonly property var ui: remote.state
     property int page: 0
 
+    // The main window's shortcuts where this window does the same, and a few of its own.
+    readonly property bool onFiles: !root.ui.editing && root.ui.connected && root.page === 1
+    Shortcut { sequences: ["Ctrl+1"]; enabled: root.ui.connected; onActivated: root.page = 0 }
+    Shortcut { sequences: ["Ctrl+2"]; enabled: root.ui.connected; onActivated: root.page = 1 }
+    Shortcut { sequences: ["Ctrl+3"]; enabled: root.ui.connected; onActivated: root.page = 2 }
+    Shortcut { sequences: [StandardKey.Refresh, "Ctrl+R"]; onActivated: remote.refreshNow() }
+    Shortcut { sequences: [StandardKey.SelectAll]; enabled: root.onFiles; onActivated: remote.chooseAll(true) }
+    Shortcut { sequences: [StandardKey.Delete]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.removeChosen() }
+    Shortcut { sequences: ["Ctrl+M"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.reviewMatches() }
+    Shortcut { sequences: ["Ctrl+B"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.batchRename() }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.applyChosen() }
+
     // A plugin's icon on a soft wash of its brand color, as on its button in the main window.
     component PluginGlyph: Rectangle {
         property string icon: ""
@@ -51,6 +63,8 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 18
+        // With a file open beside it in a wide window, the list takes the space left.
+        anchors.rightMargin: filePanel.visible && filePanel.split ? filePanel.width + 18 : 18
         spacing: 12
 
         // Title, with the window size menu plugin windows have.
@@ -95,6 +109,7 @@ Item {
                         chip: true
                         checked: index === root.ui.current && !root.ui.adding
                         text: modelData
+                        tip: (root.ui.sessionSeen || [])[index] || ""
                         onClicked: remote.chooseSession(index)
                     }
                 }
@@ -219,14 +234,40 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
+                    RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     Text {
                         objectName: "remoteTitle"
-                        Layout.fillWidth: true
+                        // As wide as it needs, up to the room the pill leaves.
+                        Layout.preferredWidth: Math.min(implicitWidth, parent.width - kindPill.width - 8)
                         text: root.ui.title
                         color: theme.text
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
+                    }
+                    // How this computer reaches it, always in sight.
+                    Rectangle {
+                        id: kindPill
+                        objectName: "remoteConnectionKind"
+                        visible: !root.ui.editing && root.ui.current >= 0
+                        readonly property color tone: theme[root.ui.connectionKindLevel || "muted"] || theme.muted
+                        implicitWidth: kindText.implicitWidth + 16
+                        implicitHeight: 18
+                        radius: 9
+                        color: Qt.rgba(tone.r, tone.g, tone.b, 0.14)
+                        border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.4)
+                        Text {
+                            id: kindText
+                            anchors.centerIn: parent
+                            text: root.ui.connectionKind || ""
+                            color: parent.tone
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
                     }
                     Text {
                         Layout.fillWidth: true
@@ -249,6 +290,7 @@ Item {
                     onClicked: sessionMenu.popup(sessionMenuButton, sessionMenuButton.width - sessionMenu.width, sessionMenuButton.height + 4)
                     Menu {
                         id: sessionMenu
+                        MenuItem { objectName: "remoteTestConnection"; text: words.testConnection; onTriggered: remote.testConnection() }
                         MenuItem { text: words.edit; onTriggered: remote.editSession() }
                         MenuItem { text: words.delete; onTriggered: remote.deleteSession() }
                     }
@@ -460,6 +502,33 @@ Item {
             // The file list.
             ColumnLayout {
                 spacing: 10
+                // Search and filters, asked of the other computer (MediaFlo 1.19.0) and done here for earlier ones.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: (root.ui.fileTotal || 0) > 0
+                    spacing: 8
+                    FormTextField {
+                        id: fileSearch
+                        objectName: "remoteFileSearch"
+                        Layout.fillWidth: true
+                        placeholderText: words.searchFiles
+                        text: root.ui.fileSearch || ""
+                        onTextEdited: searchPause.restart()
+                        Timer { id: searchPause; interval: 350; onTriggered: remote.setFileView(fileSearch.text, root.ui.fileFilter || "") }
+                    }
+                    Repeater {
+                        model: [{ key: "", text: words.filterAll }, { key: "review", text: words.filterReview },
+                                { key: "matched", text: words.filterMatched }, { key: "unmatched", text: words.filterUnmatched }]
+                        DialogButton {
+                            required property var modelData
+                            objectName: "remoteFilter_" + (modelData.key || "all")
+                            chip: true
+                            checked: (root.ui.fileFilter || "") === modelData.key
+                            text: modelData.text
+                            onClicked: remote.setFileView(fileSearch.text, modelData.key)
+                        }
+                    }
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     visible: files.count > 0
@@ -882,6 +951,14 @@ Item {
                                 hint: words.noRemoteDetails
                             }
 
+                            InspectorBanner {
+                                objectName: "remotePluginBusy"
+                                Layout.fillWidth: true
+                                visible: (root.ui.panel.busyNote || "") !== ""
+                                level: "accent"
+                                headline: root.ui.panel.busyNote || ""
+                            }
+
                             // What it offers: its main actions as buttons, related ones and the rest in menus.
                             Flow {
                                 Layout.fillWidth: true
@@ -1181,7 +1258,7 @@ Item {
         }
     }
 
-    RemoteFilePage { ui: root.ui }
+    RemoteFilePage { id: filePanel; ui: root.ui }
 
     RemoteReview { ui: root.ui }
 

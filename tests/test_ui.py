@@ -2934,7 +2934,8 @@ class BatchWorkflowTests(unittest.TestCase):
         gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")
         # The repository field fills its own line; Remove and the arrows sit at the end of the name's line, arrows last.
         self.assertEqual(len(gamma["controls"]), 1)
-        switch, remove, up, down = gamma["actions"]
+        remove, up, down = gamma["actions"]
+        (switch,) = gamma["lead"]
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.text(), "On")
         self.assertEqual(remove.text(), "Remove")
@@ -2961,6 +2962,7 @@ class BatchWorkflowTests(unittest.TestCase):
         window.load_configured_plugin()
         self.assertEqual([plugin.identifier for plugin in window.plugins], ["alpha"])
         self.assertEqual([plugin.identifier for plugin in window.all_plugins], ["alpha", "beta"])
+        self.assertEqual(window.turned_off_note(), "1 plugin is turned off. Manage plugins… turns it back on.")
         self.assertEqual([plugin.identifier for plugin in configured_plugins(window.settings, window.installed_plugins_root())], ["alpha"])
         # Settings still lists it, switched off, so it can be turned back on.
         again = SettingsDialog(window.settings, "system", window.subtitle_options(), window)
@@ -3773,11 +3775,43 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.textEdited.emit(edited)
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
+    def test_notifications_can_be_turned_off_for_mediaflo_and_its_plugins(self):
+        from mediaflo import appsettings
+        self.assertTrue(appsettings.notifications(self.window.settings))
+        self.window.settings.setValue(appsettings.NOTIFICATIONS_SETTING, False)
+        with patch.object(self.window, "toast") as toast, patch("mediaflo.ui.QApplication.beep") as beep:
+            self.assertTrue(self.window.notify_plugin("Courier", "Uploaded 3 files", sound=True))
+        toast.assert_not_called()
+        beep.assert_not_called()
+        dialog = SettingsDialog(self.window.settings, "system", self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.notifications.isChecked())
+
+    def test_automationflo_explains_itself_once_says_when_little_is_set_up_and_can_be_simplified(self):
+        from mediaflo.flow_view import FlowWindow
+        self.window.settings.setValue("automation/folders", "")
+        dialog = FlowWindow(self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertTrue(dialog.state["helpShown"])
+        self.assertTrue(dialog.state["flow"]["empty"])
+        watch = next(node for node in dialog.state["flow"]["nodes"] if node["id"] == "watch")
+        self.assertTrue(watch["off"])
+        dialog.dismissHelp()
+        self.assertFalse(dialog.state["helpShown"])
+        again = FlowWindow(self.window)
+        self.addCleanup(again.deleteLater)
+        self.assertFalse(again.state["helpShown"])
+        again.setSimplify(True)
+        self.assertTrue(again.state["flow"]["simplified"])
+        self.assertNotIn("watch", [node["id"] for node in again.state["flow"]["nodes"]])
+        self.assertIn("1 tile turned off", again.state["flow"]["hiddenText"])
+        # The phone gets everything and simplifies on its own.
+        self.assertIn("watch", [node["id"] for node in self.window.remote_flow({})["flow"]["nodes"]])
+
     def test_header_flow_menu_opens_automationflo_and_remote_mediaflo(self):
         button = scene_item(self.window, "flowButton")
         self.assertEqual(button.property("text"), "Flow ▾")
-        self.assertIn("Ctrl+Shift+F", button.property("tip"))
-        self.assertIn("Ctrl+Shift+R", button.property("tip"))
+        self.assertEqual(button.property("tip"), "AutomationFlo and MediaFlo Remote")
         self.assertFalse(self.window.shell_state()["flow"]["shared"])
         with patch.object(self.window, "show_flow_menu") as menu:
             click_item(self.window, button)
@@ -3801,7 +3835,7 @@ class BatchWorkflowTests(unittest.TestCase):
                           "Artwork", "Automation", "AutomationFlo", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
-        self.assertEqual(len(shortcuts), 11)
+        self.assertEqual(len(shortcuts), 15)
         toolbar = [scene_item(self.window, f"toolbar_{key}") for key in ("add", "search", "match_all", "remove")]
         self.assertEqual(len({button.height() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")

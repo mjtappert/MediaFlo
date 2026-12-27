@@ -8,6 +8,11 @@ its pairing code. Tailscale encrypts the connection, so the requests are plain H
 
 Requests carry the code as `Authorization: Bearer <code>`.
 
+Since MediaFlo 1.19.0, GET /api/v1/state takes ?search=<words>, ?filter=review|matched|unmatched, and ?limit=<n> for
+part of the file list (the first 500 otherwise); its answer gives "itemTotal", every file, and "itemMatches", those
+matching, and "theme", "light" or "dark". A file's details carry "summaries"."diff", what applying does in one line.
+Older MediaFlo ignores the query and leaves the new keys out, so devices filter what they get themselves.
+
 With local network access on too, it listens on every address and also answers private ones (192.168.x.x, 10.x.x.x,
 172.16–31.x.x, fd00::/8). Nothing encrypts those, so they must use HTTPS, with this computer's own certificate (see
 certificate()). The pairing link carries the certificate's SHA-256 fingerprint, so the other device trusts only it; a
@@ -367,6 +372,9 @@ def load_sessions(settings):
             print_ = session.get("fingerprint")
             if isinstance(print_, str) and re.fullmatch(r"[0-9a-f]{64}", print_):
                 kept[-1]["fingerprint"] = print_
+            # When it last answered, as seconds since 1970, for the tip on its button.
+            if isinstance(session.get("lastSeen"), (int, float)) and session["lastSeen"] > 0:
+                kept[-1]["lastSeen"] = float(session["lastSeen"])
     return kept
 
 
@@ -742,7 +750,10 @@ class Server(QObject):
             if path == "/api/v1/state":
                 if method != "GET":
                     return 405, {"error": "Use GET"}
-                return 200, self.handler.remote_state()
+                # ?search=, ?filter=review|matched|unmatched, and ?limit= ask for part of the file list.
+                from urllib.parse import parse_qs
+                asked = {key: values[0] for key, values in parse_qs(query).items() if key in ("search", "filter", "limit") and values}
+                return 200, self.handler.remote_state(asked) if asked else self.handler.remote_state()
             if path == "/api/v1/action":
                 if method != "POST":
                     return 405, {"error": "Use POST"}
@@ -804,6 +815,8 @@ class Client(QObject):
         self.pending = set()
         # A local network address is reached over HTTPS, trusting only the certificate it has been shown to have.
         self.secure = secure_host(self.session["address"])
+        # The part of the file list asked for: {"search", "filter", "limit"} (MediaFlo 1.19.0 answers to it).
+        self.view = {}
         self.waiting = []
         self.greeting = None
         self.seen = ""
@@ -881,7 +894,9 @@ class Client(QObject):
         self._go(self._fetch)
 
     def _fetch(self):
-        self.fetching = self.network.get(self.request("/api/v1/state"))
+        from urllib.parse import urlencode
+        asked = {key: value for key, value in self.view.items() if value}
+        self.fetching = self.network.get(self.request("/api/v1/state" + ("?" + urlencode(asked) if asked else "")))
         self.pending.add(self.fetching)
         self.fetching.finished.connect(lambda reply=self.fetching: self._state_finished(reply))
 

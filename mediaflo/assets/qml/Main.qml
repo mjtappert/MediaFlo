@@ -621,6 +621,8 @@ ApplicationWindow {
                 spacing: 2
                 Text { text: launcher.w.title || ""; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
                 Text { Layout.fillWidth: true; text: launcher.w.hint || ""; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
+                // Plugins turned off in Settings aren't here; say so, so they aren't thought gone.
+                Text { objectName: "launcherOff"; Layout.fillWidth: true; visible: text !== ""; text: launcher.w.off || ""; color: theme.muted; font.pixelSize: 11; font.italic: true; wrapMode: Text.Wrap }
             }
             GridLayout {
                 id: launcherGrid

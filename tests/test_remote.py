@@ -188,6 +188,26 @@ class HostTests(WindowCase):
         self.assertIn("Automation is off", answer["message"])
         self.assertFalse(self.window.remote_action({"action": "format_disk"})["ok"])
 
+    def test_a_files_page_says_in_one_line_what_applying_does(self):
+        from mediaflo import remote_files
+        details = {"matched": True, "problem": "", "name": "a.mkv", "folder": "/in", "target": "/media/Movies/A (2020).mkv",
+                   "fields": [{"changed": True}, {"changed": True}, {"changed": False}], "artwork": {"choice": "auto", "source": "TMDB"},
+                   "serverArt": [{"on": True}, {"on": False}], "subtitles": [{}]}
+        self.assertEqual(remote_files.diff_line(details),
+                         "Applying: renames · moves · writes 2 tags · embeds artwork · saves 1 server image · moves 1 subtitle")
+        self.assertEqual(remote_files.diff_line({**details, "problem": "Something is in the way"}), "")
+        self.assertEqual(remote_files.diff_line({**details, "matched": False}), "")
+
+    def test_a_device_can_ask_for_part_of_the_file_list(self):
+        names = lambda view: [item["name"] for item in self.window.remote_state(view)["items"]]
+        self.assertEqual(names({"search": "beta"}), ["Beta.mkv"])
+        self.assertEqual(names({"filter": "matched"}), ["Alpha.mkv", "Beta.mkv"])
+        self.assertEqual(names({"filter": "unmatched"}), [])
+        self.assertEqual(names({"limit": "1"}), ["Alpha.mkv"])
+        state = self.window.remote_state({"limit": "1"})
+        self.assertEqual((state["itemTotal"], state["itemMatches"]), (2, 2))
+        self.assertEqual(names({"limit": "nonsense"}), ["Alpha.mkv", "Beta.mkv"])
+
     def test_removes_only_the_files_asked_for(self):
         answer = self.window.remote_action({"action": "remove", "items": [str(self.videos[0]), "/not/listed.mkv"]})
         self.assertTrue(answer["ok"], answer)
@@ -310,6 +330,18 @@ class HostTests(WindowCase):
         self.assertEqual(remote.load_sessions(self.settings)[0]["name"], "VM")
         self.assertTrue(wait_until(lambda: viewer.state["connected"]), viewer.state)
         self.assertEqual([row["newName"] for row in viewer.item_rows.rows], ["Alpha (2020).mkv", "Beta (2020).mkv"])
+        # How it is reached, how quickly when tested, and when it was last seen, kept with the computer.
+        self.assertEqual(viewer.state["connectionKind"], "This computer")
+        viewer.testConnection()
+        self.assertTrue(wait_until(lambda: "Answered in" in viewer.state["note"]), viewer.state["note"])
+        self.assertEqual(viewer.state["sessionSeen"], ["Last seen just now"])
+        self.assertGreater(remote.load_sessions(self.settings)[0]["lastSeen"], 0)
+        # The file list's search and filter, asked of the other computer.
+        viewer.setFileView("beta", "")
+        self.assertTrue(wait_until(lambda: [row["name"] for row in viewer.item_rows.rows] == ["Beta.mkv"]), viewer.item_rows.rows)
+        self.assertEqual(viewer.state["fileCount"], "Showing 1 of 1")
+        viewer.setFileView("", "")
+        self.assertTrue(wait_until(lambda: len(viewer.item_rows.rows) == 2))
 
         viewer.toggleItem(str(self.videos[0]))
         self.assertEqual(viewer.state["chosenCount"], 1)

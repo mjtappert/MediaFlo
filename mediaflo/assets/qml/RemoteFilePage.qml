@@ -20,11 +20,25 @@ Rectangle {
     property string kind: "movie"
     property int season: 0
     property int episode: 0
-    function toggle(name) { var next = Object.assign({}, open); next[name] = !open[name]; open = next }
-    anchors.fill: parent
+    // Which cards are open is remembered between files and sessions.
+    function toggle(name) { var next = Object.assign({}, open); next[name] = !open[name]; open = next; remote.saveFileCards(JSON.stringify(next)) }
+    function remembered() { try { return JSON.parse(remote.fileCards()) } catch (e) { return { match: true, changes: true } } }
+    // In a wide window the file sits beside the list rather than over it, unless that is turned off.
+    readonly property bool split: parent !== null && parent.width >= 1200 && filePage.ui.splitView !== false
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    anchors.right: parent.right
+    width: split ? Math.max(640, parent.width * 0.56) : parent.width
+    Rectangle {
+        visible: filePage.split
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: 1
+        color: theme.border
+        z: 5
+    }
     visible: file.open
     color: theme.window
-    onVisibleChanged: { searchOpen = false; allFields = false; open = { match: true, changes: true } }
+    onVisibleChanged: { searchOpen = false; allFields = false; open = remembered() }
     onDChanged: if (!searchOpen && d.kind !== undefined) {
         kind = d.kind === "tv" ? "tv" : "movie"
         season = d.season || 0
@@ -51,6 +65,28 @@ Rectangle {
             asynchronous: true
         }
         Glyph { anchors.centerIn: parent; visible: posterImage.status !== Image.Ready; iconName: "video"; ink: theme.muted }
+        // A click shows it large.
+        MouseArea {
+            anchors.fill: parent
+            enabled: posterImage.status === Image.Ready
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: { posterView.url = parent.url; posterView.open() }
+        }
+    }
+
+    Popup {
+        id: posterView
+        objectName: "remoteFilePosterView"
+        property string url: ""
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        padding: 0
+        width: Math.min(parent ? parent.width - 80 : 480, (parent ? parent.height - 80 : 720) / 1.5)
+        height: width * 1.5
+        background: Rectangle { radius: 10 * theme.corner; color: theme.sunken; border.color: theme.border }
+        Image { anchors.fill: parent; anchors.margins: 1; source: posterView.url; fillMode: Image.PreserveAspectFit; asynchronous: true }
+        MouseArea { anchors.fill: parent; onClicked: posterView.close() }
     }
 
     // A card that folds to its title and a one-line summary, and opens to its content when its title is clicked.
@@ -139,6 +175,19 @@ Rectangle {
             }
         }
         Text { Layout.fillWidth: true; Layout.topMargin: 4; text: filePage.d.newName || ""; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 12; wrapMode: Text.WrapAnywhere }
+        // What applying does, in one line (MediaFlo 1.19.0 on the other computer).
+        Text {
+            objectName: "remoteFileDiff"
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            visible: text !== ""
+            text: filePage.sums.diff || ""
+            textFormat: Text.PlainText
+            color: theme.accent
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            wrapMode: Text.WordWrap
+        }
         Text {
             Layout.fillWidth: true
             visible: (filePage.d.name || "") !== (filePage.d.newName || "")
@@ -157,8 +206,15 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
-            DialogButton { objectName: "remoteFileBack"; iconName: "undo"; text: words.back; onClicked: remote.closeFile() }
+            DialogButton { objectName: "remoteFileBack"; iconName: "undo"; text: filePage.split ? words.close : words.back; onClicked: remote.closeFile() }
             Item { Layout.fillWidth: true }
+            FormSwitch {
+                objectName: "remoteFileSplit"
+                visible: filePage.parent !== null && filePage.parent.width >= 1200
+                text: words.sideBySide
+                checked: filePage.ui.splitView !== false
+                onToggled: remote.setSplitView(checked)
+            }
             DialogButton {
                 objectName: "remoteFileApply"
                 visible: !filePage.wide
