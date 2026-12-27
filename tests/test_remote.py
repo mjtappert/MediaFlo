@@ -188,6 +188,16 @@ class HostTests(WindowCase):
         self.assertIn("Automation is off", answer["message"])
         self.assertFalse(self.window.remote_action({"action": "format_disk"})["ok"])
 
+    def test_a_files_page_says_in_one_line_what_applying_does(self):
+        from mediaflo import remote_files
+        details = {"matched": True, "problem": "", "name": "a.mkv", "folder": "/in", "target": "/media/Movies/A (2020).mkv",
+                   "fields": [{"changed": True}, {"changed": True}, {"changed": False}], "artwork": {"choice": "auto", "source": "TMDB"},
+                   "serverArt": [{"on": True}, {"on": False}], "subtitles": [{}]}
+        self.assertEqual(remote_files.diff_line(details),
+                         "Applying: renames · moves · writes 2 tags · embeds artwork · saves 1 server image · moves 1 subtitle")
+        self.assertEqual(remote_files.diff_line({**details, "problem": "Something is in the way"}), "")
+        self.assertEqual(remote_files.diff_line({**details, "matched": False}), "")
+
     def test_a_device_can_ask_for_part_of_the_file_list(self):
         names = lambda view: [item["name"] for item in self.window.remote_state(view)["items"]]
         self.assertEqual(names({"search": "beta"}), ["Beta.mkv"])
