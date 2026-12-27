@@ -3,6 +3,7 @@
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
+import json
 import time
 from pathlib import Path
 
@@ -452,6 +453,20 @@ class RemoteWindow(WindowSizes, QDialog):
     @Slot()
     def refreshNow(self):
         self.fetch()
+
+    @Slot(result=str)
+    def fileCards(self):
+        """Which of a file page's cards are open, as JSON: {"match": true, ...}, the match and changes at first."""
+        return self.settings.value("remote/file_cards", '{"match": true, "changes": true}', type=str)
+
+    @Slot(str)
+    def saveFileCards(self, cards):
+        try:
+            chosen = json.loads(cards)
+        except ValueError:
+            return
+        if isinstance(chosen, dict):
+            self.settings.setValue("remote/file_cards", json.dumps({str(key)[:32]: bool(value) for key, value in list(chosen.items())[:20]}))
 
     @Slot()
     def testConnection(self):

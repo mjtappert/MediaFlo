@@ -20,11 +20,13 @@ Rectangle {
     property string kind: "movie"
     property int season: 0
     property int episode: 0
-    function toggle(name) { var next = Object.assign({}, open); next[name] = !open[name]; open = next }
+    // Which cards are open is remembered between files and sessions.
+    function toggle(name) { var next = Object.assign({}, open); next[name] = !open[name]; open = next; remote.saveFileCards(JSON.stringify(next)) }
+    function remembered() { try { return JSON.parse(remote.fileCards()) } catch (e) { return { match: true, changes: true } } }
     anchors.fill: parent
     visible: file.open
     color: theme.window
-    onVisibleChanged: { searchOpen = false; allFields = false; open = { match: true, changes: true } }
+    onVisibleChanged: { searchOpen = false; allFields = false; open = remembered() }
     onDChanged: if (!searchOpen && d.kind !== undefined) {
         kind = d.kind === "tv" ? "tv" : "movie"
         season = d.season || 0
