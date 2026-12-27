@@ -130,6 +130,12 @@ class Theme(QObject):
             self._size_units = units
             self.sizeUnitsChanged.emit()
 
+    @Property(str, constant=True)
+    def language(self):
+        """MediaFlo's interface language, such as "en" or "fr", read when MediaFlo starts."""
+        from .i18n import current_language
+        return current_language()
+
     @Property(str, notify=sizeUnitsChanged)
     def sizeUnits(self):
         """"decimal" or "binary": how MediaFlo shows file sizes."""

@@ -8536,3 +8536,9 @@ msgstr "Ensuite, {v0} à {v1} est invité à rechercher et actualiser ces fichie
 
 msgid "Then {v0} at {v1} is asked to scan and analyze these files"
 msgstr "Ensuite, {v0} à {v1} est invité à rechercher et analyser ces fichiers"
+
+msgid "Put subtitles and images with the video they're named for"
+msgstr "Mettre les sous-titres et images avec la vidéo dont ils portent le nom"
+
+msgid "A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."
+msgstr "Un sous-titre ou une image listé à part, comme dans un dossier Subs, qui porte le nom d’une vidéo sans sa langue ni ses marques, ou le portera une fois les deux associés, quitte la liste et est renommé avec cette vidéo. Les sous-titres à côté de leur vidéo vont toujours avec elle."

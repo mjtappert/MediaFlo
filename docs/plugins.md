@@ -1447,6 +1447,9 @@ msgstr[1] "%n fichiers"
   `host.tr("Reading {name}…").format(name=title)`.
 - Text the catalog doesn't have stays in English, so a catalog can be added a
   little at a time. A plugin's catalog only answers for its own QML files.
+- `theme.language` is MediaFlo's language, such as `"en"` or `"fr"`, for a
+  plugin that picks between singular and plural text itself: French uses the
+  singular for 0 and 1.
 - MediaFlo reads the language when it starts, so a change applies to plugins
   once MediaFlo is opened again, as it does to MediaFlo.
 

@@ -6,6 +6,9 @@
 - **Refresh metadata and artwork after the scan.** With **Refresh their metadata and artwork after the scan** on in Settings → Saving files → Media server, MediaFlo waits for Plex or Jellyfin to finish scanning the files it applied, then has the server reload their details and artwork, and their shows' and seasons', so new posters, backdrops, and .nfo files show at once.
 - **Analyze them too (Plex only)** has Plex read the files' codecs, resolution, and audio again, as after removing audio tracks or making an MP4 fast start.
 
+**The file queue**
+- **Subtitles go with the video they're named for, before matching.** With **Put subtitles and images with the video they're named for** on, a subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags goes with that video as soon as it is added, ignoring case: Subs/DUNE (2021).EN.srt goes with Dune (2021).mkv. Before, both had to be matched first.
+
 **For plugins**
 - **Your libraries, for plugins that look over them.** A plugin's worker can ask where the library is: MediaFlo's save location and collections, and the libraries the media server chosen in Settings → Saving files reports (Plex or Jellyfin), with their folders as this computer names them.
 - **A plugin can open Large the first time.** Its manifest can ask for its window's first size; after that MediaFlo remembers the size you leave it at.

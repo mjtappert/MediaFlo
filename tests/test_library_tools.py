@@ -40,6 +40,23 @@ class AlreadyCorrectTests(unittest.TestCase):
         self.assertEqual(pending_change(item, item.path, []), "")
 
 
+class CompanionFoldTests(unittest.TestCase):
+    def test_a_subtitle_in_a_subs_folder_goes_with_its_video_before_matching_whatever_the_case(self):
+        from mediaflo.core import companion_folds
+        video = Item(path=Path("/in/Dune (2021).mkv"))
+        english = Item(path=Path("/in/Subs/DUNE (2021).EN.srt"))
+        forced = Item(path=Path("/in/Subs/dune (2021).fr.FORCED.srt"))
+        other = Item(path=Path("/in/Subs/Arrival (2016).en.srt"))
+        folds = companion_folds([video, english, forced, other])
+        self.assertEqual([(file.path.name, chosen.path.name) for file, chosen in folds],
+                         [("DUNE (2021).EN.srt", "Dune (2021).mkv"), ("dune (2021).fr.FORCED.srt", "Dune (2021).mkv")])
+
+    def test_two_videos_with_the_name_leave_the_subtitle_on_its_own(self):
+        from mediaflo.core import companion_folds
+        files = [Item(path=Path("/in/Dune (2021).mkv")), Item(path=Path("/in/Dune (2021).mp4")), Item(path=Path("/in/Subs/Dune (2021).en.srt"))]
+        self.assertEqual(companion_folds(files), [])
+
+
 class QueueStateTests(unittest.TestCase):
     def test_the_queue_says_already_correct_and_tags_only(self):
         from mediaflo.ui_helpers import QUEUE_FILTERS, queue_state

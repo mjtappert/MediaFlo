@@ -2,7 +2,7 @@
 `locale/fr.po`, with its English text as the key, as MediaFlo's own catalog is. MediaFlo reads the one for its
 language (Settings → General → Language) and:
 
-- installs a translator for the plugin's QML files, so every qsTr("…") in them shows translated, with plurals for
+- installs a translator, from a .qm file it makes of the catalog in its app data, for the plugin's QML files, so every qsTr("…") in them shows translated, with plurals for
   qsTr("%n files", "", count) from `msgid_plural` and `msgstr[0]`, `msgstr[1]`;
 - translates the text in the plugin's AutomationFlo `flow` and header `menu`;
 - gives the plugin's Python adapter `host.tr(text, count=None)` for its own messages.
@@ -106,25 +106,66 @@ def translate(plugin, text, count=None):
     return found.replace("%n", str(count)) if count is not None else found
 
 
-class PluginTranslator(QTranslator):
-    """Answers Qt's lookups for one plugin's QML files, whose context is each file's name without .qml."""
+# Qt's .qm format, as QTranslator reads it: a magic number, then tagged sections.
+QM_MAGIC = bytes([0x3C, 0xB8, 0x64, 0x18, 0xCA, 0xEF, 0x9C, 0x95, 0xCD, 0x21, 0x1C, 0xBF, 0x60, 0xA1, 0xBD, 0xDD])
+QM_HASHES, QM_MESSAGES, QM_NUMERUS = 0x42, 0x69, 0x88
+TAG_END, TAG_TRANSLATION, TAG_SOURCE, TAG_CONTEXT, TAG_COMMENT = 1, 3, 6, 7, 8
+# Which plural form a count takes, in Qt's numerus rules: French and English as plural_index() says.
+NUMERUS = {"fr": bytes([0x03, 1]), "en": bytes([0x01, 1])}
 
-    def __init__(self, plugin, parent=None):
-        super().__init__(parent)
-        self.contexts = {path.stem for path in root_of(plugin).glob("*.qml")}
-        self.table = catalog(plugin)
 
-    def translate(self, context, source, disambiguation=None, n=-1):
-        if context not in self.contexts or source not in self.table:
-            # Nothing, not "", so Qt keeps the English.
-            return None
-        found = self.table[source]
-        if isinstance(found, list):
-            return found[min(plural_index(n if n is not None and n >= 0 else 2), len(found) - 1)]
-        return found
+def elf_hash(data):
+    value = 0
+    for byte in data:
+        value = ((value << 4) + byte) & 0xFFFFFFFF
+        high = value & 0xF0000000
+        if high:
+            value ^= high >> 24
+        value &= ~high & 0xFFFFFFFF
+    return value or 1
 
-    def isEmpty(self):
-        return not self.table
+
+def qm_bytes(table, contexts, language):
+    """A .qm file holding `table` ({English: translation or [forms]}) for each of the QML `contexts`."""
+    import struct
+
+    def field(tag, data):
+        return bytes([tag]) + struct.pack(">I", len(data)) + data
+
+    messages, hashes = bytearray(), []
+    for context in sorted(contexts):
+        for source, found in table.items():
+            forms = found if isinstance(found, list) else [found]
+            hashes.append((elf_hash(source.encode("utf-8")), len(messages)))
+            for form in forms:
+                messages += field(TAG_TRANSLATION, form.encode("utf-16-be"))
+            messages += field(TAG_SOURCE, source.encode("utf-8")) + field(TAG_COMMENT, b"")
+            messages += field(TAG_CONTEXT, context.encode("utf-8")) + bytes([TAG_END])
+    hashes.sort()
+    hash_data = b"".join(struct.pack(">II", value, offset) for value, offset in hashes)
+    return (QM_MAGIC + field(QM_HASHES, hash_data) + field(QM_MESSAGES, bytes(messages))
+            + field(QM_NUMERUS, NUMERUS.get(language, NUMERUS["en"])))
+
+
+def translator_file(plugin, language):
+    """The plugin's catalog for `language` as a .qm file in MediaFlo's app data, written again when the catalog
+    changes; None when there is nothing to translate."""
+    from .appsettings import state_root
+    table = catalog(plugin)
+    if not table:
+        return None
+    source = root_of(plugin) / "locale" / f"{language}.po"
+    target = state_root() / "plugin-data" / plugin.identifier / f"locale-{language}.qm"
+    try:
+        if not target.exists() or target.stat().st_mtime < source.stat().st_mtime:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            contexts = {path.stem for path in root_of(plugin).glob("*.qml")}
+            temporary = target.with_suffix(".part")
+            temporary.write_bytes(qm_bytes(table, contexts, language))
+            temporary.replace(target)
+    except OSError:
+        return None
+    return target
 
 
 def install(plugin):
@@ -136,7 +177,12 @@ def install(plugin):
     with _lock:
         translator = _translators.get(plugin.identifier)
         if translator is None:
-            translator = PluginTranslator(plugin, app)
+            # Qt's own translator reads a .qm made from the catalog: QML is read on a thread of its own, where a
+            # translator written in Python would wait on the main thread.
+            path = translator_file(plugin, i18n.current_language())
+            translator = QTranslator(app)
+            if path is None or not translator.load(str(path)):
+                return None
             _translators[plugin.identifier] = translator
             app.installTranslator(translator)
         return translator
