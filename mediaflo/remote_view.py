@@ -58,6 +58,8 @@ class RemoteWindow(WindowSizes, QDialog):
         # When the computer shown last answered, and when Test connection asked it, by time.monotonic().
         self.last_seen = None
         self.testing = None
+        # The file list's search and filter ("", "review", "matched", or "unmatched").
+        self.file_search, self.file_filter = "", ""
         self.editing = not self.sessions
         self.draft = None
         self.adding = not self.sessions
@@ -111,7 +113,8 @@ class RemoteWindow(WindowSizes, QDialog):
             "pickFiles": "Choose files there", "pickFolder": "Choose a folder there", "up": "Up",
             "useFolder": "Use this folder", "useChosen": "Use chosen", "emptyFolder": "Nothing to choose here",
             "moreFiles": "Only the first 2000 are listed.", "loading": "Loading…", "browse": "Browse…",
-            "back": "Back to the list", "sideBySide": "Side by side", "close": "Close", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
+            "back": "Back to the list", "sideBySide": "Side by side", "close": "Close", "searchFiles": "Search the file queue", "filterAll": "All",
+            "filterReview": "Needs a look", "filterMatched": "Matched", "filterUnmatched": "Not matched", "matchSection": "Match", "searchAgain": "Search again", "search": "Search",
             "searchTip": "Search the sources again, with this search", "searchFor": "Search for", "movie": "Movie",
             "tv": "TV episode", "season": "Season", "episode": "Episode", "results": "Results", "use": "Use",
             "changesSection": "What applying changes", "nameSection": "New name", "saveName": "Save name",
@@ -294,7 +297,9 @@ class RemoteWindow(WindowSizes, QDialog):
         where = f"{session['address']}:{session['port']}" if session is not None else ""
         form = (self.draft or session if session is not None and not self.adding
                 else self.draft or {"name": "", "address": "", "port": remote.DEFAULT_PORT, "code": ""})
-        items = shown.get("items", [])
+        items = [item for item in shown.get("items", []) if self.wanted(item)]
+        asking = bool(self.file_search or self.file_filter)
+        matches = shown.get("itemMatches", len(items)) if asking else len(items)
         state = {
             "sessions": [entry["name"] for entry in self.sessions], "current": self.current, "editing": self.editing,
             "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
@@ -310,8 +315,10 @@ class RemoteWindow(WindowSizes, QDialog):
                            "canPause": bool(automation.get("canPause")), "paused": bool(automation.get("paused")),
                            "pause": tr("Resume automation") if automation.get("paused") else tr("Pause automation")},
             "canClear": any(not look.get("running") for look in shown.get("looks", [])),
-            "fileCount": (plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
+            "fileCount": (tr("Showing {v0} of {v1}").format(v0=len(items), v1=max(matches, len(items))) if asking
+                          else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items)) if shown.get("itemTotal", len(items)) <= len(items)
                           else tr("The first {v0} of {v1} files").format(v0=len(items), v1=shown["itemTotal"])), "itemCount": len(items),
+            "fileSearch": self.file_search, "fileFilter": self.file_filter, "fileTotal": shown.get("itemTotal", len(items)),
             "chosenText": tr("{v0} selected").format(v0=len(self.chosen)),
             "chosenCount": len(self.chosen), "allChosen": bool(items) and all(item["id"] in self.chosen or item["locked"] for item in items),
             "busy": bool(shown.get("busy")),
@@ -455,6 +462,24 @@ class RemoteWindow(WindowSizes, QDialog):
     def refreshNow(self):
         self.fetch()
 
+    @Slot(str, str)
+    def setFileView(self, search, filter_):
+        """Show the files with `search` in their name, and only those needing a look, matched, or not."""
+        self.file_search = search.strip()[:200]
+        self.file_filter = filter_ if filter_ in ("review", "matched", "unmatched") else ""
+        if self.client is not None:
+            self.client.view = {"search": self.file_search, "filter": self.file_filter}
+            self.fetch()
+        self.refresh()
+
+    def wanted(self, item):
+        """Whether a file is one the search and filter ask for; MediaFlo 1.19.0 does this itself, earlier ones do not."""
+        search = self.file_search.casefold()
+        if search and search not in item["name"].casefold() and search not in item["newName"].casefold():
+            return False
+        return {"matched": item.get("matched"), "unmatched": not item.get("matched"),
+                "review": item["level"] in ("orange", "red", "yellow")}.get(self.file_filter, True)
+
     @Slot(bool)
     def setSplitView(self, on):
         """Show a file beside the list in a wide window, or over it."""
@@ -534,7 +559,8 @@ class RemoteWindow(WindowSizes, QDialog):
 
     @Slot(bool)
     def chooseAll(self, chosen):
-        items = (self.remote or {}).get("items", [])
+        # Every file shown, with the search and filter, not those it leaves out.
+        items = [item for item in (self.remote or {}).get("items", []) if self.wanted(item)]
         self.chosen = {item["id"] for item in items if not item["locked"]} if chosen else set()
         self.refresh()
 

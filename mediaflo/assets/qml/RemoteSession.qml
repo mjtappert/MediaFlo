@@ -501,6 +501,33 @@ Item {
             // The file list.
             ColumnLayout {
                 spacing: 10
+                // Search and filters, asked of the other computer (MediaFlo 1.19.0) and done here for earlier ones.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: (root.ui.fileTotal || 0) > 0
+                    spacing: 8
+                    FormTextField {
+                        id: fileSearch
+                        objectName: "remoteFileSearch"
+                        Layout.fillWidth: true
+                        placeholderText: words.searchFiles
+                        text: root.ui.fileSearch || ""
+                        onTextEdited: searchPause.restart()
+                        Timer { id: searchPause; interval: 350; onTriggered: remote.setFileView(fileSearch.text, root.ui.fileFilter || "") }
+                    }
+                    Repeater {
+                        model: [{ key: "", text: words.filterAll }, { key: "review", text: words.filterReview },
+                                { key: "matched", text: words.filterMatched }, { key: "unmatched", text: words.filterUnmatched }]
+                        DialogButton {
+                            required property var modelData
+                            objectName: "remoteFilter_" + (modelData.key || "all")
+                            chip: true
+                            checked: (root.ui.fileFilter || "") === modelData.key
+                            text: modelData.text
+                            onClicked: remote.setFileView(fileSearch.text, modelData.key)
+                        }
+                    }
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     visible: files.count > 0

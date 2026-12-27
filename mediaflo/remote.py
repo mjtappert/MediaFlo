@@ -810,6 +810,8 @@ class Client(QObject):
         self.pending = set()
         # A local network address is reached over HTTPS, trusting only the certificate it has been shown to have.
         self.secure = secure_host(self.session["address"])
+        # The part of the file list asked for: {"search", "filter", "limit"} (MediaFlo 1.19.0 answers to it).
+        self.view = {}
         self.waiting = []
         self.greeting = None
         self.seen = ""
@@ -887,7 +889,9 @@ class Client(QObject):
         self._go(self._fetch)
 
     def _fetch(self):
-        self.fetching = self.network.get(self.request("/api/v1/state"))
+        from urllib.parse import urlencode
+        asked = {key: value for key, value in self.view.items() if value}
+        self.fetching = self.network.get(self.request("/api/v1/state" + ("?" + urlencode(asked) if asked else "")))
         self.pending.add(self.fetching)
         self.fetching.finished.connect(lambda reply=self.fetching: self._state_finished(reply))
 

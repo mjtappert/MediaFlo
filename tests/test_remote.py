@@ -336,6 +336,12 @@ class HostTests(WindowCase):
         self.assertTrue(wait_until(lambda: "Answered in" in viewer.state["note"]), viewer.state["note"])
         self.assertEqual(viewer.state["sessionSeen"], ["Last seen just now"])
         self.assertGreater(remote.load_sessions(self.settings)[0]["lastSeen"], 0)
+        # The file list's search and filter, asked of the other computer.
+        viewer.setFileView("beta", "")
+        self.assertTrue(wait_until(lambda: [row["name"] for row in viewer.item_rows.rows] == ["Beta.mkv"]), viewer.item_rows.rows)
+        self.assertEqual(viewer.state["fileCount"], "Showing 1 of 1")
+        viewer.setFileView("", "")
+        self.assertTrue(wait_until(lambda: len(viewer.item_rows.rows) == 2))
 
         viewer.toggleItem(str(self.videos[0]))
         self.assertEqual(viewer.state["chosenCount"], 1)

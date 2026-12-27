@@ -8212,3 +8212,12 @@ msgstr "{v0} extension est désactivée. Gérer les extensions… la réactive."
 
 msgid "{v0} plugins are turned off. Manage plugins… turns them back on."
 msgstr "{v0} extensions sont désactivées. Gérer les extensions… les réactive."
+
+msgid "Showing {v0} of {v1}"
+msgstr "{v0} sur {v1} affichés"
+
+msgid "Search the file queue"
+msgstr "Rechercher dans la file"
+
+msgid "Matched"
+msgstr "Identifiés"
