@@ -413,8 +413,21 @@ def order_lanes(graph):
                 if lane_of.get(mine) == lane and theirs in position and lane_of.get(theirs) != lane:
                     others.setdefault(mine, []).append(position[theirs])
         start = [node["id"] for node in graph.nodes if node["lane"] == lane]
-        return place(lane, lambda node: (sum(others[node["id"]]) / len(others[node["id"]]) if node["id"] in others
-                                         else (start.index(node["id"]) + 0.5) / len(start), start.index(node["id"])))
+        reach = {}
+        for edge in main:
+            for mine, theirs in ((edge["from"], edge["to"]), (edge["to"], edge["from"])):
+                if lane_of.get(mine) == lane and theirs in position and lane_of.get(theirs) != lane:
+                    reach.setdefault(mine, []).append(abs(lane_of[theirs] - lane))
+
+        def key(node):
+            at = (sum(others[node["id"]]) / len(others[node["id"]]) if node["id"] in others
+                  else (start.index(node["id"]) + 0.5) / len(start))
+            # Level with each other: the one fed from farther away goes toward the edge its arrow already runs
+            # round the nearer lanes' tiles on, so the two arrows don't cross.
+            far = sum(reach.get(node["id"], [0])) / len(reach.get(node["id"], [0]))
+            return (round(at, 6), far if at >= 0.5 else -far, start.index(node["id"]))
+
+        return place(lane, key)
 
     lanes = {2: place(2, lambda node: 0), 1: place(1, lambda node: order[node["id"]])}
     for lane in (3, 0, 4):

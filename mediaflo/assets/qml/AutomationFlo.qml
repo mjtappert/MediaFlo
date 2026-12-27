@@ -175,8 +175,17 @@ Rectangle {
     }
     FontMetrics { id: measure; font.pixelSize: 11 }
 
+    // Whether a plugin's color can stand for its arrows: not so near the orange of "needs a look" that it reads as a
+    // problem, nor so gray that it reads as by hand or turned off.
+    function ownColor(value) {
+        if (!value)
+            return false
+        const mine = Qt.color(value), warning = Qt.color(theme.orange)
+        const apart = Math.abs(mine.hslHue - warning.hslHue)
+        return mine.hslSaturation >= 0.3 && Math.min(apart, 1 - apart) > 0.06
+    }
     function tint(edge) {
-        if (focusNode && inFocus(edge) && !edge.problem && focusTile && focusTile.kind === "plugin" && focusTile.color)
+        if (focusNode && inFocus(edge) && !edge.problem && focusTile && focusTile.kind === "plugin" && ownColor(focusTile.color))
             return focusTile.color
         return edge.problem ? theme.orange : edge.kind === "metadata" ? theme.rename : edge.manual ? theme.muted : theme.accent
     }
