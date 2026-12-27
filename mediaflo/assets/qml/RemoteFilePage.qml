@@ -51,6 +51,28 @@ Rectangle {
             asynchronous: true
         }
         Glyph { anchors.centerIn: parent; visible: posterImage.status !== Image.Ready; iconName: "video"; ink: theme.muted }
+        // A click shows it large.
+        MouseArea {
+            anchors.fill: parent
+            enabled: posterImage.status === Image.Ready
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: { posterView.url = parent.url; posterView.open() }
+        }
+    }
+
+    Popup {
+        id: posterView
+        objectName: "remoteFilePosterView"
+        property string url: ""
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        padding: 0
+        width: Math.min(parent ? parent.width - 80 : 480, (parent ? parent.height - 80 : 720) / 1.5)
+        height: width * 1.5
+        background: Rectangle { radius: 10 * theme.corner; color: theme.sunken; border.color: theme.border }
+        Image { anchors.fill: parent; anchors.margins: 1; source: posterView.url; fillMode: Image.PreserveAspectFit; asynchronous: true }
+        MouseArea { anchors.fill: parent; onClicked: posterView.close() }
     }
 
     // A card that folds to its title and a one-line summary, and opens to its content when its title is clicked.
@@ -139,6 +161,19 @@ Rectangle {
             }
         }
         Text { Layout.fillWidth: true; Layout.topMargin: 4; text: filePage.d.newName || ""; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 12; wrapMode: Text.WrapAnywhere }
+        // What applying does, in one line (MediaFlo 1.19.0 on the other computer).
+        Text {
+            objectName: "remoteFileDiff"
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            visible: text !== ""
+            text: filePage.sums.diff || ""
+            textFormat: Text.PlainText
+            color: theme.accent
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            wrapMode: Text.WordWrap
+        }
         Text {
             Layout.fillWidth: true
             visible: (filePage.d.name || "") !== (filePage.d.newName || "")

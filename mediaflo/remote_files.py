@@ -7,6 +7,7 @@ sees what this one would show."""
 import base64
 import hashlib
 from dataclasses import replace
+from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
 from PySide6.QtGui import QImage
@@ -168,6 +169,35 @@ def server_art(window, item):
     return shown
 
 
+def diff_line(details):
+    """What applying the file does, in one line for the top of its page: "Applying: renames · moves · writes 4 tags ·
+    saves 2 server images"; "" when it would not change anything or cannot be applied."""
+    if details.get("problem") or not details.get("matched"):
+        return ""
+    parts = []
+    target = Path(details["target"]) if details.get("target") else None
+    if target is not None and target.name != details.get("name"):
+        parts.append(tr("renames"))
+    if target is not None and str(target.parent) != details.get("folder"):
+        parts.append(tr("moves"))
+    changed = sum(bool(field.get("changed")) for field in details.get("fields") or [])
+    if changed:
+        parts.append(plural(changed, "writes {v0} tag", "writes {v0} tags").format(v0=changed))
+    art = details.get("artwork") or {}
+    choice = "keep" if art.get("locked") else art.get("choice", "auto")
+    if choice == "remove":
+        parts.append(tr("removes the artwork"))
+    elif choice in ("auto", "custom") and art.get("source"):
+        parts.append(tr("embeds artwork"))
+    images = sum(bool(kind.get("on")) for kind in details.get("serverArt") or [])
+    if images:
+        parts.append(plural(images, "saves {v0} server image", "saves {v0} server images").format(v0=images))
+    subtitles = len(details.get("subtitles") or [])
+    if subtitles:
+        parts.append(plural(subtitles, "moves {v0} subtitle", "moves {v0} subtitles").format(v0=subtitles))
+    return tr("Applying: {v0}").format(v0=" · ".join(parts)) if parts else ""
+
+
 def summaries(details):
     """What each card on MediaFlo Remote's file page says while folded, the same on the phone and in the window."""
     fields = details.get("fields") or []
@@ -178,6 +208,7 @@ def summaries(details):
     subtitles = len(details.get("subtitles") or [])
     kinds = details.get("serverArt") or []
     return {
+        "diff": diff_line(details),
         "match": (details.get("banner") or {}).get("headline", ""),
         "changes": details.get("problem") or details.get("summary", ""),
         "name": details.get("newName", ""),

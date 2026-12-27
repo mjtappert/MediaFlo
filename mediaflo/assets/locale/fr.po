@@ -8146,3 +8146,36 @@ msgstr "A répondu en {v0} ms."
 
 msgid "Test connection"
 msgstr "Tester la connexion"
+
+msgid "renames"
+msgstr "renomme"
+
+msgid "moves"
+msgstr "déplace"
+
+msgid "removes the artwork"
+msgstr "retire l'image"
+
+msgid "embeds artwork"
+msgstr "intègre l'image"
+
+msgid "Applying: {v0}"
+msgstr "En appliquant : {v0}"
+
+msgid "writes {v0} tag"
+msgstr "écrit {v0} étiquette"
+
+msgid "writes {v0} tags"
+msgstr "écrit {v0} étiquettes"
+
+msgid "saves {v0} server image"
+msgstr "enregistre {v0} image pour le serveur"
+
+msgid "saves {v0} server images"
+msgstr "enregistre {v0} images pour le serveur"
+
+msgid "moves {v0} subtitle"
+msgstr "déplace {v0} sous-titre"
+
+msgid "moves {v0} subtitles"
+msgstr "déplace {v0} sous-titres"
