@@ -10,7 +10,8 @@ Requests carry the code as `Authorization: Bearer <code>`.
 
 Since MediaFlo 1.19.0, GET /api/v1/state takes ?search=<words>, ?filter=review|matched|unmatched, and ?limit=<n> for
 part of the file list (the first 500 otherwise); its answer gives "itemTotal", every file, and "itemMatches", those
-matching, and "theme", "light" or "dark". A file's details carry "summaries"."diff", what applying does in one line.
+matching, and "theme", "light" or "dark"; 1.19.1 adds "palette", {"background", "foreground", "accent"} as #rrggbb,
+the colors this MediaFlo's others are mixed from. A file's details carry "summaries"."diff", what applying does in one line.
 Older MediaFlo ignores the query and leaves the new keys out, so devices filter what they get themselves.
 
 With local network access on too, it listens on every address and also answers private ones (192.168.x.x, 10.x.x.x,

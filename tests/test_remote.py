@@ -180,6 +180,9 @@ class HostTests(WindowCase):
     def test_shares_the_file_list_and_automation(self):
         state = self.window.remote_state()
         self.assertEqual(state["api"], remote.API)
+        # The colors a phone following this computer's theme mixes its own from.
+        self.assertEqual(sorted(state["palette"]), ["accent", "background", "foreground"])
+        self.assertRegex(state["palette"]["accent"], r"^#[0-9a-f]{6}$")
         self.assertEqual([(item["name"], item["newName"], item["score"]) for item in state["items"]],
                          [("Alpha.mkv", "Alpha (2020).mkv", 92), ("Beta.mkv", "Beta (2020).mkv", 92)])
         self.assertFalse(state["automation"]["canRun"])
