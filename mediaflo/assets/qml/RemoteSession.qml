@@ -239,8 +239,8 @@ Item {
                     spacing: 8
                     Text {
                         objectName: "remoteTitle"
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: implicitWidth
+                        // As wide as it needs, up to the room the pill leaves.
+                        Layout.preferredWidth: Math.min(implicitWidth, parent.width - kindPill.width - 8)
                         text: root.ui.title
                         color: theme.text
                         font.pixelSize: 15
@@ -249,6 +249,7 @@ Item {
                     }
                     // How this computer reaches it, always in sight.
                     Rectangle {
+                        id: kindPill
                         objectName: "remoteConnectionKind"
                         visible: !root.ui.editing && root.ui.current >= 0
                         readonly property color tone: theme[root.ui.connectionKindLevel || "muted"] || theme.muted
