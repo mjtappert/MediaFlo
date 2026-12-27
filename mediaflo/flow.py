@@ -182,6 +182,11 @@ def build(window, simple=None):
     plugins = list(getattr(window, "plugins", []))
     by_id = {plugin.identifier: plugin for plugin in plugins}
     busy = busy_plugins(window)
+    try:
+        work = plugin_work(window)
+    except Exception:  # noqa: BLE001  The schematic still draws without it.
+        work = {}
+    busy |= set(work)
     isolated = plugins_isolated(settings)
 
     # Files coming in.
@@ -249,8 +254,10 @@ def build(window, simple=None):
         identifier = f"plugin:{plugin.identifier}"
         uploads = upload is not None and plugin.identifier == upload.identifier
         lane = 3 if uploads or (plugin.upload is not None and not flow.get("inputs")) else 1
+        doing = work.get(plugin.identifier, {})
         node = graph.node(identifier, lane, plugin.name, kind="plugin", icon=plugin.icon, color=plugin.color, plugin=plugin.identifier,
-                          detail=flow.get("how") or "", note=flow.get("does") or "", busy=plugin.identifier in busy,
+                          detail=flow.get("how") or "", note=doing.get("status") or flow.get("does") or "", busy=plugin.identifier in busy,
+                          progress=doing.get("progress", -1),
                           card=flow.get("does") or "",
                           actions=[{"kind": "plugin", "plugin": plugin.identifier, "configure": "", "label": tr("Open {v0}").format(v0=plugin.name)}])
         if plugin.metadata is not None:
@@ -405,6 +412,19 @@ def watched_folder(path, settings):
         return any(Path(os.path.expanduser(folder)).resolve() == wanted for folder in automation.options(settings).folders)
     except (OSError, ValueError):
         return False
+
+
+def plugin_work(window):
+    """{plugin ID: {"progress", "status"}} for each plugin working now, as the footer shows it: progress from 0 to 1,
+    or -1 when the plugin can't say, and what it is doing."""
+    found = {}
+    rows = window.plugin_activity() if callable(getattr(window, "plugin_activity", None)) else []
+    by_folder = {str(folder): dialog.plugin.identifier for folder, dialog in getattr(window, "plugin_dialogs", {}).items()}
+    for row in rows:
+        identifier = by_folder.get(str(row.get("key", "")), str(row.get("key", "")))
+        found[identifier] = {"progress": -1 if row.get("busy") else round(float(row.get("value") or 0), 3),
+                             "status": str(row.get("detail") or "")[:120]}
+    return found
 
 
 def busy_plugins(window):

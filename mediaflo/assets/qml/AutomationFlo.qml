@@ -248,9 +248,18 @@ Rectangle {
                 g.beginPath()
                 g.moveTo(r.x1, r.y1)
                 const points = []
+                // Files on their way move along where the arrow runs straight: a lane-skipping run, or down a lane.
+                const along = (xa, ya, xb, yb) => {
+                    for (const t0 of [0, 0.33, 0.66]) {
+                        const t = (t0 + wires.phase) % 1
+                        points.push([xa + (xb - xa) * t, ya + (yb - ya) * t])
+                    }
+                }
                 if (r.vertical) {
                     g.lineTo(r.x2, r.y2 + (r.down ? -7 : 7))
+                    along(r.x1, r.y1, r.x2, r.y2)
                 } else if (r.bracket) {
+                    along(r.xo, r.y1, r.xo, r.y2)
                     const down = r.y2 > r.y1 ? 1 : -1, round = 6
                     g.lineTo(r.xo - round, r.y1)
                     g.quadraticCurveTo(r.xo, r.y1, r.xo, r.y1 + round * down)
@@ -261,6 +270,7 @@ Rectangle {
                     const b1 = Math.max(20, (r.run.from - r.x1) / 2), b2 = Math.max(20, (r.x2 - r.run.to) / 2)
                     g.bezierCurveTo(r.x1 + b1, r.y1, r.run.from - b1, r.run.y, r.run.from, r.run.y)
                     g.lineTo(r.run.to, r.run.y)
+                    along(r.run.from, r.run.y, r.run.to, r.run.y)
                     g.bezierCurveTo(r.run.to + b2, r.run.y, r.x2 - b2, r.y2, r.x2 - 7, r.y2)
                 } else {
                     const bend = r.s * Math.max(30, r.s * (r.x2 - r.x1) / 2), tip = r.x2 - 7 * r.s
@@ -459,6 +469,34 @@ Rectangle {
                         spacing: 6
                         StatusDot { level: modelData.level || "ready"; pulse: modelData.busy === true }
                         Text { id: hubNote; Layout.fillWidth: true; text: modelData.note || ""; color: theme.text; font.pixelSize: 11; elide: Text.ElideRight }
+                    }
+                }
+            }
+            // A plugin at work: how far along, or a sliding bar while it can't say.
+            Rectangle {
+                objectName: "automationFloProgress"
+                visible: modelData.busy === true && modelData.kind === "plugin"
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                height: 3
+                radius: 1.5
+                color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.18)
+                clip: true
+                Rectangle {
+                    id: bar
+                    readonly property real known: modelData.progress === undefined ? -1 : modelData.progress
+                    height: parent.height
+                    radius: parent.radius
+                    color: theme.accent
+                    width: known >= 0 ? parent.width * known : parent.width * 0.3
+                    onKnownChanged: if (known >= 0) x = 0
+                    Behavior on width { enabled: bar.known >= 0; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                    NumberAnimation on x {
+                        running: bar.parent.visible && bar.known < 0
+                        loops: Animation.Infinite
+                        from: -bar.parent.width * 0.3
+                        to: bar.parent.width
+                        duration: 1300
+                        easing.type: Easing.InOutQuad
                     }
                 }
             }
