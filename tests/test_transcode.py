@@ -2018,3 +2018,60 @@ Item {
                 dialog.process.waitForFinished(3000)
                 dialog.deleteLater()
                 app.processEvents()
+
+
+class HostAdditionsTests(unittest.TestCase):
+    """MediaFlo 1.19.2: AMD and Apple GPUs, sample encodes, and what to do with outputs already there."""
+
+    def test_gpu_backends_name_their_encoders(self):
+        from mediaflo import transcode
+        self.assertEqual(transcode.hardware_encoders("hevc", "nvidia"), ("hevc_nvenc",))
+        self.assertEqual(transcode.hardware_encoders("h264", "apple"), ("h264_videotoolbox",))
+        self.assertEqual(transcode.hardware_encoders("av1", "apple"), ())
+        with patch.object(transcode.sys, "platform", "linux"):
+            self.assertEqual(transcode.hardware_encoders("hevc", "amd"), ("hevc_vaapi",))
+        with patch.object(transcode.sys, "platform", "win32"):
+            self.assertEqual(transcode.hardware_encoders("hevc", "amd"), ("hevc_amf",))
+
+    def test_amd_and_apple_rate_control(self):
+        from mediaflo import transcode
+        encoding = Encoding(container="mkv", codec="hevc", quality=22, max_height=0, audio="aac", subtitles=False, backend="amd")
+        self.assertEqual(transcode.rate_args(encoding, "hevc_vaapi", "amd", "medium", 22), ["-rc_mode", "CQP", "-qp", "22"])
+        self.assertEqual(transcode.rate_args(encoding, "hevc_videotoolbox", "apple", "medium", 22), ["-allow_sw", "1", "-q:v", "65"])
+        self.assertEqual(transcode.rate_args(encoding, "hevc_amf", "amd", "slow", 22),
+                         ["-quality", "quality", "-rc", "cqp", "-qp_i", "22", "-qp_p", "22"])
+
+    def test_vaapi_encodes_upload_frames_from_the_gpu_device(self):
+        from mediaflo import transcode
+        row = {"path": "/in.mkv", "video": {"index": 0, "width": 1280, "height": 720}, "audio": [], "subtitleTracks": [],
+               "chapters": [], "duration": 10}
+        encoding = Encoding(container="mkv", codec="hevc", quality=24, max_height=0, audio="aac", subtitles=False, backend="amd")
+        with patch.object(transcode, "vaapi_device", return_value="/dev/dri/renderD128"):
+            args = encode_args(row, Path("/out.mkv"), encoding, "hevc_vaapi", "nv12")
+        self.assertLess(args.index("-vaapi_device"), args.index("-i"))
+        self.assertTrue(args[args.index("-vf") + 1].endswith(",format=nv12,hwupload"))
+        self.assertNotIn("-pix_fmt", args)
+
+    def test_a_sample_is_up_to_thirty_seconds_from_the_middle(self):
+        from mediaflo import transcode
+        self.assertEqual(transcode.sample_window(600), (285.0, 30.0))
+        self.assertEqual(transcode.sample_window(8), (0.0, 8.0))
+        args = transcode.sample_args(["-y", "-i", "/in.mkv", "-c:v", "x", "/out.mkv"], 285.0, 30.0)
+        self.assertEqual(args, ["-y", "-ss", "285.000", "-i", "/in.mkv", "-c:v", "x", "-t", "30.000", "/out.mkv"])
+
+    def test_an_output_already_there_is_skipped_numbered_or_replaced(self):
+        from mediaflo import transcode
+        with tempfile.TemporaryDirectory() as folder:
+            taken = Path(folder) / "Film.mkv"
+            taken.write_bytes(b"x")
+            (Path(folder) / "Film (2).mkv").write_bytes(b"x")
+            self.assertEqual(transcode.free_name(taken).name, "Film (3).mkv")
+            dialog = TranscoderDialog.__new__(TranscoderDialog)
+            job = ({"name": "Film"}, taken, "ffmpeg", "x", "p", 8, object(), "encoding")
+            other = ({"name": "Other"}, Path(folder) / "Other.mkv", "ffmpeg", "x", "p", 8, None, "encoding")
+            jobs, replacements = [job, other], [str(taken)]
+            self.assertEqual(dialog._resolve_existing(jobs, replacements, "skip", set()), ([other], [str(taken)]))
+            numbered, _ = dialog._resolve_existing(jobs, replacements, "number", set())
+            self.assertEqual([entry[1].name for entry in numbered], ["Film (3).mkv", "Other.mkv"])
+            self.assertIsNone(numbered[0][6])
+            self.assertEqual(dialog._resolve_existing(jobs, replacements, "replace", set()), (jobs, []))
