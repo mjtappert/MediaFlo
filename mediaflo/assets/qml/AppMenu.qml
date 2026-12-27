@@ -88,10 +88,10 @@ Menu {
             property string entryId: ""
             property string dragKey: ""
             onTriggered: menus.trigger(entryId)
-            opacity: menu.dragHost && dragKey !== "" && menu.dragHost.key === dragKey ? 0.4 : 1
+            opacity: menu && menu.dragHost && dragKey !== "" && menu.dragHost.key === dragKey ? 0.4 : 1
             DragHandler {
                 target: null
-                enabled: item.dragKey !== "" && !!menu.dragHost
+                enabled: item.dragKey !== "" && !!menu && !!menu.dragHost
                 onActiveChanged: active ? menu.dragHost.begin(item.dragKey, item.text.split("\t")[0], item.iconName, menu)
                                         : menu.dragHost.finish()
                 onCentroidChanged: if (active) menu.dragHost.update(item, centroid.position.x, centroid.position.y)

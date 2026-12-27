@@ -1,5 +1,13 @@
 # Change notes
 
+## 1.18.4
+
+- **AutomationFlo** draws how files move into, through, and out of MediaFlo on this computer, in five lanes: where they come from (watch folders, files you add by hand, a plugin's disc drive or watch folder), the plugins that prepare them, MediaFlo, what sends them on (media server artwork, an upload plugin such as Courier), and where they end up. Solid arrows happen on their own, dashed gray ones by hand, dashed blue ones bring titles and artwork, and orange ones need a look, such as a missing watch folder or a plugin that isn't taking files; moving dots mark work going on now. Point at a tile, or click it, to make its arrows stand out in a plugin's own color. A tile's card says what it does, lists its folders, which open in your file manager, and goes straight to where it is set up; opening a plugin from there opens its settings. Open it from **Flow ▾ → AutomationFlo…** or Ctrl+Shift+F, in a window with MediaFlo's size button, or small in **Settings → Automation & history → AutomationFlo**. MediaFlo Remote 0.2.4 shows it on the phone.
+- Plugins describe their own part of AutomationFlo with a `"flow"` in `plugin.json`, read from their saved settings, or with `transcoder.setFlow()`; a route a plugin has turned off isn't drawn, and its card names it instead. Spindle 0.4.3, TME 0.8.4, Subtext 0.4.5, Courier 0.6.6, and AniMatch 0.3.2 do. See AutomationFlo in the plugin guide.
+- **Flow ▾** at the top of the window holds AutomationFlo and MediaFlo Remote, in place of the MediaFlo Remote button. It shows a green dot while other computers can connect and an orange one while something in AutomationFlo needs a look. Undo keeps its own button.
+- **Plugins ▾** replaces the More plugins menu: it shows the other plugins' icons, and opens a launcher with every plugin, what each is doing, and a pin to give one its own button in the header. Clicking a plugin opens it. Drag plugins around the launcher to reorder them, or out onto the header to give one a button.
+- **Turn a plugin off without removing it** with the switch beside it in **Settings → Plugins**. A plugin that is off has no button, takes no part in Automation, metadata, or uploads, and AutomationFlo and MediaFlo Remote leave it out, until you turn it back on.
+
 ## 1.18.3
 
 - **Refresh** in the MediaFlo Remote window has a refresh icon instead of the search one.

@@ -34,6 +34,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Filename templates:** Build a naming pattern and see a live example. [Filename templates in light mode](screenshots/settings-light.png) · [Filename templates in dark mode](screenshots/settings-dark.png)
 - **General settings:** Choose the theme, button labels, and language, and control tray and startup behavior. [General settings in light mode](screenshots/automation-light.png) · [General settings in dark mode](screenshots/automation-dark.png)
 - **Automation activity:** Follow the current run and see what earlier runs applied or left for review. [Automation activity in light mode](screenshots/automation-activity-light.png) · [Automation activity in dark mode](screenshots/automation-activity-dark.png)
+- **AutomationFlo:** How files move into, through, and out of MediaFlo, with your plugins. [AutomationFlo in light mode](screenshots/automationflo-light.png) · [AutomationFlo in dark mode](screenshots/automationflo-dark.png) · [A tile's card in light mode](screenshots/automationflo-card-light.png) · [A tile's card in dark mode](screenshots/automationflo-card-dark.png) · [Drawn small in Settings, light mode](screenshots/automationflo-settings-light.png) · [Drawn small in Settings, dark mode](screenshots/automationflo-settings-dark.png)
 - **About:** Find provider credits and see which tools are available. [About in light mode](screenshots/about-light.png) · [About in dark mode](screenshots/about-dark.png)
 
 ## MediaFlo Remote
