@@ -8101,3 +8101,48 @@ msgstr "Les fichiers ajoutés à la main passent par MediaFlo jusqu'à vos dossi
 
 msgid "Set up Automation"
 msgstr "Configurer l'automatisation"
+
+msgid "just now"
+msgstr "à l'instant"
+
+msgid "Not seen yet"
+msgstr "Pas encore vu"
+
+msgid "Not answering"
+msgstr "Ne répond pas"
+
+msgid "Connecting"
+msgstr "Connexion"
+
+msgid "{v0} d ago"
+msgstr "il y a {v0} j"
+
+msgid "Local network"
+msgstr "Réseau local"
+
+msgid "Tailscale"
+msgstr "Tailscale"
+
+msgid "{v0} s ago"
+msgstr "il y a {v0} s"
+
+msgid "{v0} min ago"
+msgstr "il y a {v0} min"
+
+msgid "{v0} h ago"
+msgstr "il y a {v0} h"
+
+msgid "Last seen {v0}"
+msgstr "Vu pour la dernière fois {v0}"
+
+msgid "Answered on the local network in {v0} ms."
+msgstr "A répondu sur le réseau local en {v0} ms."
+
+msgid "Answered over Tailscale in {v0} ms."
+msgstr "A répondu via Tailscale en {v0} ms."
+
+msgid "Answered in {v0} ms."
+msgstr "A répondu en {v0} ms."
+
+msgid "Test connection"
+msgstr "Tester la connexion"

@@ -3,6 +3,7 @@
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
@@ -53,6 +54,9 @@ class RemoteWindow(WindowSizes, QDialog):
         self.remote = None
         self.problem = ""
         self.note, self.note_level = "", "muted"
+        # When the computer shown last answered, and when Test connection asked it, by time.monotonic().
+        self.last_seen = None
+        self.testing = None
         self.editing = not self.sessions
         self.draft = None
         self.adding = not self.sessions
@@ -75,7 +79,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "addTitle": "Add a computer", "editTitle": "Change this computer",
             "addHint": "On the other computer, turn on Settings → Remote access and copy its pairing code. Both computers need Tailscale running.",
             "add": "Add computer", "edit": "Edit…", "delete": "Remove…", "refresh": "Refresh", "computerMenu": "This computer",
-            "refreshTip": "Ask it again what it is doing now.",
+            "refreshTip": "Ask it again what it is doing now.", "testConnection": "Test connection",
             "connecting": "Connecting…", "notConnected": "Not connected", "tryAgain": "Try again",
             "name": "Name", "namePlaceholder": "Living room PC", "address": "Tailscale or local address",
             "addressPlaceholder": "windows-vm, 100.101.102.103, or 192.168.1.20", "port": "Port", "code": "Pairing code",
@@ -229,6 +233,20 @@ class RemoteWindow(WindowSizes, QDialog):
 
     def received(self, answer):
         self.remote, self.problem = answer, ""
+        now = time.time()
+        self.last_seen = time.monotonic()
+        if self.testing is not None:
+            took = round((self.last_seen - self.testing) * 1000)
+            self.testing = None
+            kind = connection_kind(True, "", self.client)
+            self.note, self.note_level = (tr("Answered on the local network in {v0} ms.") if kind == tr("Local network")
+                                          else tr("Answered over Tailscale in {v0} ms.") if kind == tr("Tailscale")
+                                          else tr("Answered in {v0} ms.")).format(v0=took), "ready"
+        session = self.session()
+        # Kept with the computer, at most once a minute, for the tip on its button.
+        if session is not None and now - float(session.get("lastSeen", 0) or 0) >= 60:
+            session["lastSeen"] = now
+            remote.save_sessions(self.settings, self.sessions)
         ids = {item["id"] for item in answer.get("items", [])}
         self.chosen &= ids
         panel = self.panel()
@@ -248,6 +266,9 @@ class RemoteWindow(WindowSizes, QDialog):
 
     def unreachable(self, problem):
         self.remote, self.problem = None, problem
+        if self.testing is not None:
+            self.testing = None
+            self.note, self.note_level = problem, "orange"
         self.refresh()
 
     def action_finished(self, ok, message):
@@ -278,6 +299,10 @@ class RemoteWindow(WindowSizes, QDialog):
             "adding": self.adding, "form": dict(form), "connected": connected, "title": title, "problem": self.problem,
             "note": self.note, "noteLevel": self.note_level, "message": shown.get("message", ""), "where": where,
             "connectionLevel": "ready" if connected else "red" if self.problem else "orange",
+            "connectionKind": connection_kind(connected, self.problem, self.client),
+            "connectionKindLevel": "ready" if connected and self.client is not None and self.client.secure
+            else "accent" if connected else "orange" if self.problem else "muted",
+            "sessionSeen": [last_seen_text(entry.get("lastSeen")) for entry in self.sessions],
             "connecting": session is not None and not connected and not self.problem and not self.editing,
             "automation": {"level": automation.get("level", "muted"), "headline": automation.get("headline", ""),
                            "details": automation.get("details", ""), "canRun": bool(automation.get("canRun")),
@@ -427,6 +452,15 @@ class RemoteWindow(WindowSizes, QDialog):
     @Slot()
     def refreshNow(self):
         self.fetch()
+
+    @Slot()
+    def testConnection(self):
+        """Ask the computer now, and say how it answered and how quickly, or why it did not."""
+        if self.client is not None:
+            self.note = ""
+            self.testing = time.monotonic()
+            self.fetch()
+            self.refresh()
 
     # Automation.
 
@@ -1170,3 +1204,35 @@ class RemoteWindow(WindowSizes, QDialog):
     def closeRename(self):
         self.renaming = None
         self.refresh()
+
+
+def ago(seconds):
+    """How long ago, in a few words: just now, 40 s ago, 5 min ago, 3 h ago, or 2 d ago."""
+    seconds = max(0, int(seconds))
+    if seconds < 10:
+        return tr("just now")
+    if seconds < 60:
+        return tr("{v0} s ago").format(v0=seconds)
+    if seconds < 3600:
+        return tr("{v0} min ago").format(v0=seconds // 60)
+    if seconds < 86400:
+        return tr("{v0} h ago").format(v0=seconds // 3600)
+    return tr("{v0} d ago").format(v0=seconds // 86400)
+
+
+def last_seen_text(when):
+    """When a computer last answered, for the tip on its button."""
+    try:
+        when = float(when)
+    except (TypeError, ValueError):
+        return tr("Not seen yet")
+    return tr("Last seen {v0}").format(v0=ago(time.time() - when)) if when > 0 else tr("Not seen yet")
+
+
+def connection_kind(connected, problem, client):
+    """How this computer reaches the one shown: on the local network, over Tailscale, connecting, or not answering."""
+    if connected and client is not None:
+        if str(client.session.get("address", "")).strip("[]").lower() in ("127.0.0.1", "::1", "localhost"):
+            return tr("This computer")
+        return tr("Local network") if client.secure else tr("Tailscale")
+    return tr("Not answering") if problem else tr("Connecting")

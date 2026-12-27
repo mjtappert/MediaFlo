@@ -367,6 +367,9 @@ def load_sessions(settings):
             print_ = session.get("fingerprint")
             if isinstance(print_, str) and re.fullmatch(r"[0-9a-f]{64}", print_):
                 kept[-1]["fingerprint"] = print_
+            # When it last answered, as seconds since 1970, for the tip on its button.
+            if isinstance(session.get("lastSeen"), (int, float)) and session["lastSeen"] > 0:
+                kept[-1]["lastSeen"] = float(session["lastSeen"])
     return kept
 
 

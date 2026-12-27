@@ -310,6 +310,12 @@ class HostTests(WindowCase):
         self.assertEqual(remote.load_sessions(self.settings)[0]["name"], "VM")
         self.assertTrue(wait_until(lambda: viewer.state["connected"]), viewer.state)
         self.assertEqual([row["newName"] for row in viewer.item_rows.rows], ["Alpha (2020).mkv", "Beta (2020).mkv"])
+        # How it is reached, how quickly when tested, and when it was last seen, kept with the computer.
+        self.assertEqual(viewer.state["connectionKind"], "This computer")
+        viewer.testConnection()
+        self.assertTrue(wait_until(lambda: "Answered in" in viewer.state["note"]), viewer.state["note"])
+        self.assertEqual(viewer.state["sessionSeen"], ["Last seen just now"])
+        self.assertGreater(remote.load_sessions(self.settings)[0]["lastSeen"], 0)
 
         viewer.toggleItem(str(self.videos[0]))
         self.assertEqual(viewer.state["chosenCount"], 1)

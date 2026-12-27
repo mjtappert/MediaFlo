@@ -95,6 +95,7 @@ Item {
                         chip: true
                         checked: index === root.ui.current && !root.ui.adding
                         text: modelData
+                        tip: (root.ui.sessionSeen || [])[index] || ""
                         onClicked: remote.chooseSession(index)
                     }
                 }
@@ -219,14 +220,39 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
+                    RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     Text {
                         objectName: "remoteTitle"
                         Layout.fillWidth: true
+                        Layout.maximumWidth: implicitWidth
                         text: root.ui.title
                         color: theme.text
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
+                    }
+                    // How this computer reaches it, always in sight.
+                    Rectangle {
+                        objectName: "remoteConnectionKind"
+                        visible: !root.ui.editing && root.ui.current >= 0
+                        readonly property color tone: theme[root.ui.connectionKindLevel || "muted"] || theme.muted
+                        implicitWidth: kindText.implicitWidth + 16
+                        implicitHeight: 18
+                        radius: 9
+                        color: Qt.rgba(tone.r, tone.g, tone.b, 0.14)
+                        border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.4)
+                        Text {
+                            id: kindText
+                            anchors.centerIn: parent
+                            text: root.ui.connectionKind || ""
+                            color: parent.tone
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
                     }
                     Text {
                         Layout.fillWidth: true
@@ -249,6 +275,7 @@ Item {
                     onClicked: sessionMenu.popup(sessionMenuButton, sessionMenuButton.width - sessionMenu.width, sessionMenuButton.height + 4)
                     Menu {
                         id: sessionMenu
+                        MenuItem { objectName: "remoteTestConnection"; text: words.testConnection; onTriggered: remote.testConnection() }
                         MenuItem { text: words.edit; onTriggered: remote.editSession() }
                         MenuItem { text: words.delete; onTriggered: remote.deleteSession() }
                     }
