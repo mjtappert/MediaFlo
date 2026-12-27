@@ -219,6 +219,7 @@ class SizeUnitsTests(unittest.TestCase):
         theme.set_size_units("decimal")
         self.assertEqual((changed, theme.sizeText(4_690_000_000)), (["decimal"], "4.69 GB"))
         self.assertEqual(theme.sizeText("junk"), "")
+        self.assertEqual((theme.sizeText(16), theme.sizeText(0)), ("1 KB", "0 KB"))
 
 
 class PluginTranslationTests(unittest.TestCase):

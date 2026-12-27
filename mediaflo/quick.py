@@ -147,9 +147,12 @@ class Theme(QObject):
         change: `theme.sizeUnits, theme.sizeText(bytes)`."""
         from .properties import size_text
         try:
-            return size_text(max(0, int(float(size or 0))), self._size_units)
+            size = max(0, int(float(size or 0)))
         except (TypeError, ValueError):
             return ""
+        if 0 < size < 1000:
+            size = 1024 if self._size_units != "decimal" else 1000  # never "0 KB" for something that is there
+        return size_text(size, self._size_units)
 
     def set_button_labels(self, mode):
         """Show buttons with an icon with their labels ("labels"), as just the icon ("icons"), or with their labels
