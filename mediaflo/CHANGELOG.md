@@ -1,5 +1,29 @@
 # Change notes
 
+## 1.19.0
+
+**AutomationFlo**
+- The first time it opens, a card says how to read it; **?** brings it back. **Simplify** leaves out what is turned off, so only what happens now is drawn. With no watch folders and no plugins, it offers **Set up Automation** and **Add plugins**.
+- A plugin at work shows what it is doing and how far along on its tile, and files move along every arrow it uses, the long ones across lanes included.
+- Watch folders count as off while none are chosen.
+- Screen readers hear each tile's state in words and where it sends files, and activating a tile opens its card.
+- Flow ▾ works out what needs a look at most every two seconds, so many plugins don't slow the window.
+
+**MediaFlo Remote window**
+- A pill beside the computer's name says how it is reached: **Local network**, **Tailscale**, **Connecting**, or **Not answering**. **Test connection** in the gear menu says how it answered and how quickly, and pointing at a computer's button says when it last answered.
+- The **File queue** has a search box and filters for files needing a look, matched, or not. MediaFlo 1.19.0 on the other computer searches its whole list, past the first 500 files.
+- In a window 1200 pixels wide or more, a file opens beside the list; turn off **Side by side** to have it fill the window.
+- A file's page starts with what applying does in one line, such as *Applying: renames · moves · writes 6 tags · saves 2 server images*. Its cards stay open or folded as you left them, and its poster shows large when clicked.
+- Keyboard shortcuts as in the main window: **Ctrl+A**, **Delete**, **Ctrl+M**, **Ctrl+B**, and **Ctrl+Return**, with **Ctrl+1** to **Ctrl+3** for the tabs and **F5** to refresh. Settings → Keyboard shortcuts lists them.
+- A plugin at work says once, above its actions, that some wait until it is done.
+
+**Settings**
+- **Show notifications** in Settings → General → In the background, on until turned off, decides whether MediaFlo and its plugins show desktop notifications.
+- Each plugin's on and off switch in Settings → Plugins leads its line, so the switches line up; the Plugins ▾ launcher says how many plugins are turned off.
+
+**For MediaFlo Remote on phones (0.3.0)**
+- The remote state takes a search, a filter, and a limit, and says how many files match and whether this MediaFlo is light or dark. See `mediaflo/remote.py`.
+
 ## 1.18.4
 
 - **AutomationFlo** draws how files move into, through, and out of MediaFlo on this computer, in five lanes: where they come from (watch folders, files you add by hand, a plugin's disc drive or watch folder), the plugins that prepare them, MediaFlo, what sends them on (media server artwork, an upload plugin such as Courier), and where they end up. Solid arrows happen on their own, dashed gray ones by hand, dashed blue ones bring titles and artwork, and orange ones need a look, such as a missing watch folder or a plugin that isn't taking files; moving dots mark work going on now. Point at a tile, or click it, to make its arrows stand out in a plugin's own color. A tile's card says what it does, lists its folders, which open in your file manager, and goes straight to where it is set up; opening a plugin from there opens its settings. Open it from **Flow ▾ → AutomationFlo…** or Ctrl+Shift+F, in a window with MediaFlo's size button, or small in **Settings → Automation & history → AutomationFlo**. MediaFlo Remote 0.2.4 shows it on the phone.
