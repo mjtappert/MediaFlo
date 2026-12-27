@@ -38,7 +38,7 @@ def posterdb_url(item):
 CONFIDENCE_TEXT = {"exact": "exact title", "close": "similar title", "weak": "different title"}
 
 # Settings pages that text elsewhere can link to, as `settings:<key>`, with the titles shown in Settings.
-SETTINGS_PAGES = {"general": "General", "file_list": "File list", "metadata": "Matching & metadata", "filenames": "Filenames",
+SETTINGS_PAGES = {"general": "General", "file_list": "File queue", "metadata": "Matching & metadata", "filenames": "Filenames",
                   "output": "Saving files", "subtitles": "Subtitles", "artwork": "Artwork", "automation": "Automation", "flow": "AutomationFlo",
                   "remote": "Remote access", "undo": "Undo history", "plugins": "Plugins", "shortcuts": "Keyboard shortcuts", "about": "About"}
 
@@ -82,8 +82,9 @@ def display_status(status):
     return glyph + tr(status)
 
 
-def queue_state(item, entries):
-    """(group, level, text) for a file's status pill. The group is the filter it is counted under."""
+def queue_state(item, entries, change=""):
+    """(group, level, text) for a file's status pill. The group is the filter it is counted under. `change` is
+    core.pending_change() for the file: "none" when applying would change nothing, "tags" when only its tags."""
     status = item.status
     if status == "Done":
         return "done", "ready", tr("Done")
@@ -103,6 +104,10 @@ def queue_state(item, entries):
         return "check", "orange", tr("Video details unreadable")
     if status.startswith("Check match") or item.match_confidence in LOW_CONFIDENCE:
         return "check", "orange", tr("Check match")
+    if change == "none":
+        return "correct", "muted", tr("Already correct")
+    if change == "tags":
+        return "ready", "ready", tr("Tags only")
     return "ready", "ready", tr("Ready")
 
 
@@ -132,7 +137,7 @@ def sidecar_pill(item, entries):
 
 
 QUEUE_FILTERS = (("all", "All"), ("review", "Needs review"), ("match", "Needs a match"), ("check", "Check"), ("attention", "Needs attention"),
-                 ("ready", "Ready"), ("done", "Done"))
+                 ("ready", "Ready"), ("correct", "Already correct"), ("done", "Done"))
 
 
 def review_issues(item, entries):

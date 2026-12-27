@@ -213,6 +213,13 @@ def media_details(data):
         details["channels"] = layout[:3] if layout[:1].isdigit() and layout[1:2] == "." else CHANNELS.get(count, f"{count}.0" if count else "")
         details["language"] = language_code(audio)
         details["languages"] = "+".join(dict.fromkeys(filter(None, map(language_code, [audio, *tracks]))))
+    # The length in minutes, for the file list's length: rule; not a filename field.
+    try:
+        seconds = float((data.get("format") or {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        seconds = 0
+    if seconds > 0:
+        details["minutes"] = round(seconds / 60, 1)
     return details
 
 

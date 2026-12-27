@@ -9,12 +9,12 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, library
+from . import appsettings, library, mediaserver
 from .batch_rename import rename_entry, rename_plan
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text
-from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, name_ending, path_key, plan_apply, safe_component, sidecar_kind
-from .dialogs import BatchRenameDialog, HealthCheckDialog, UndoDialog, ApplyPreviewDialog
+from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, name_ending, path_key, plan_apply, safe_component, save_location_problem, sidecar_kind
+from .dialogs import BatchRenameDialog, HealthCheckDialog, LibraryCheckDialog, UndoDialog, ApplyPreviewDialog
 from .health import default_fix, duplicates, file_issues
 from .audio_tracks import audio_tracks
 from .properties import probe_media
@@ -317,6 +317,30 @@ class Applying:
             return results
 
         self.run_worker(read_all, self.show_health, message=tr("Checking files…"), progress=True)
+
+    def check_library(self):
+        """Look over the shows and movies already in the save location for what doesn't add up, and offer to add
+        those files to the list to match again."""
+        if self.busy:
+            return
+        root = self.settings.value("output/directory", "", type=str).strip()
+        problem = save_location_problem(Path(root)) if root else tr("Choose a save location in Settings → Saving files first.")
+        if problem:
+            QMessageBox.information(None, tr("Check the library"), problem)
+            return
+        from . import library_check
+        self.run_worker(lambda control: library_check.check(Path(root), control),
+                        lambda rows: self.show_library_check(Path(root), rows), message=tr("Checking the library…"), progress=True)
+
+    def show_library_check(self, root, rows):
+        if self.last_cancelled:
+            return
+        dialog = LibraryCheckDialog(root, rows, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.action != "queue":
+            return
+        files = list(dict.fromkeys(path for path, _, _ in rows if path.is_file()))
+        if files:
+            self.add_paths(files)
 
     def show_health(self, results):
         if not results or self.last_cancelled:
@@ -677,6 +701,10 @@ class Applying:
         for kind, template in ((tr("Movies"), layout.movie if layout else ""), (tr("TV"), layout.tv if layout else "")):
             if template.strip():
                 location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
+        server = mediaserver.load_settings(self.settings)
+        if server["kind"]:
+            location += "\n" + tr("Then {v0} at {v1} is asked to refresh these files").format(
+                v0=mediaserver.KINDS[server["kind"]], v1=server["url"] or tr("no address"))
         dialog = ApplyPreviewDialog(rows, location, self, trash=trash, rebuild=plan_rows)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
@@ -760,6 +788,8 @@ class Applying:
             destination, _layout = self.output_location()
             library.record_applied(destination, [item.path for item in selected if item.status in {"Done", "Done with warning"}
                                                  and id(item) not in uploaded_away])
+            self.refresh_media_server([item.path for item in selected if item.status in {"Done", "Done with warning"}
+                                       and id(item) not in uploaded_away])
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)
@@ -789,6 +819,19 @@ class Applying:
             self.show_results("Apply results", summary, rows)
         else:
             self.toast(summary, "warning" if cancelled or rows else "good")
+
+    def refresh_media_server(self, paths):
+        """Ask the media server chosen in Settings → Saving files to look at the files just applied, in the background;
+        the status bar says how it went."""
+        config = mediaserver.load_settings(self.settings)
+        if not config["kind"] or not paths or not self.settings.value("mediaserver/refresh", True, type=bool):
+            return
+        from .workers import Worker
+        paths = [str(path) for path in paths]
+        worker = Worker(lambda: mediaserver.refresh(config, paths))
+        worker.signals.finished.connect(lambda outcome: outcome[0] and self.toast(outcome[0], "good" if outcome[1] else "warning", 10_000))
+        worker.start(self.pool)
+        self.media_server_worker = worker
 
     def remove_finished(self, items, gone=()):
         """Take files that were applied without problems out of the list, and those in `gone`, whose local copies no

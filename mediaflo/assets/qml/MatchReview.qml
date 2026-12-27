@@ -214,6 +214,14 @@ DialogPage {
                 headline: dialog.state.bannerHeadline
                 details: dialog.state.bannerDetails
             }
+            DialogButton {
+                objectName: "matchSameShow"
+                Layout.fillWidth: true
+                visible: (dialog.state.sameShowCount || 0) > 0
+                text: dialog.state.sameShowText || ""
+                tip: words.sameShowTip
+                onClicked: dialog.use_for_same_show()
+            }
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true

@@ -1,5 +1,24 @@
 # Change notes
 
+## 1.19.3
+
+**Matching**
+- **Already correct.** A matched file whose name, folder, subtitles, tags, and artwork already are what the match gives says **Already correct**, with a filter of its own, so review covers only real changes; one that only needs its tags or artwork written says **Tags only**.
+- **Use for the rest of this show.** In Choose matches, once the right show is picked for one episode, one button gives it to the other files of that show in the window, from the same name or folder. Each keeps its own season and episode.
+- **A movie's length counts.** When several results have the same title, a result whose length is close to the file's scores higher and one far off lower, as the score's reasons say. Extended cuts aren't marked down.
+- **Work offline.** Every answer TMDB, TheTVDB, and TVmaze give is kept, without your keys, and used when they can't be reached. **Work offline** in Settings → Matching & metadata doesn't go online at all; saved answers can be cleared there, and ones older than 90 days are removed.
+
+**Your library**
+- **Refresh Plex or Jellyfin after applying.** Settings → Saving files → **Media server** takes the server's address and token (kept in the keyring), with **Test connection**. After each apply MediaFlo asks the server to look at the files it changed; Review changes says it will, and a note says how it went. **Server path** is for a server that sees the save location under another name.
+- **Check the library.** **More ▾ → Check the library…** looks over the shows and movies in the save location for an episode there twice, gaps in a season, an episode in another season's folder, an episode without a season and episode, a movie folder with more than one copy, and a year that differs from its folder. Nothing is changed; the files can be added to the list to match again.
+
+**The file queue**
+- **Filter rules.** Besides words, the filter takes rules such as `codec:hevc`, `res:2160p`, `audio:dts`, `hdr:dv`, `lang:fra`, `length:>90`, `size:>4g`, `score:<70`, `kind:tv`, `season:2`, `ext:mkv`, or a pattern between slashes, `/S0[12]E/`. Select all then picks just the files that fit.
+- Settings → File list is now **File queue**, as the queue is called everywhere else.
+
+**AutomationFlo**
+- Pointing at any plugin draws its arrows in its own color, Subtext's orange and Spindle's gray included. An arrow needing a look keeps its orange and ⚠.
+
 ## 1.19.2
 
 **Encoding for plugins**

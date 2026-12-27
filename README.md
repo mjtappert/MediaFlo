@@ -10,9 +10,10 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ## Why MediaFlo?
 
-- **Review changes before writing.** See proposed names, folders, tags, artwork, and subtitles together. Filter to **Needs review** and use **Next issue** to jump to anything that needs attention.
+- **Review changes before writing.** See proposed names, folders, tags, artwork, and subtitles together. Filter to **Needs review** and use **Next issue** to jump to anything that needs attention; files that are **Already correct** say so, and filter rules such as `codec:hevc length:>90` narrow the queue.
+- **Match with confidence.** Every result is scored from 0 to 100 with its reasons, including whether a movie's length fits the file. Pick the right show for one episode and give it to the rest of the season in one click. Answers are kept, so matching works offline too.
 - **Undo more than a rename.** Review and reverse supported changes to names, folders, embedded tags, artwork, and subtitles. Try a small batch first and keep backups of important files.
-- **Name files for your library.** Use filename and folder templates, add labels such as `4K` or a Plex ID, and put new episodes alongside shows you already have. Match by aired, DVD, or absolute episode order.
+- **Name files for your library.** Use filename and folder templates, add labels such as `4K` or a Plex ID, and put new episodes alongside shows you already have. Match by aired, DVD, or absolute episode order. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex or Jellyfin is asked to refresh after each apply.
 - **Handle artwork, subtitles, and tracks in batches.** Embed tags and cover art, export artwork and `.nfo` files for media servers, and link, rename, or clean up subtitles. Compare tracks across a season and correct their language labels.
 - **Automate when you're ready.** Optional watch folders process confident matches and leave uncertain files for you to review. Run automation from the desktop or with `mediaflo-cli` on a headless server.
 - **Extend it with plugins.** Install plugins from GitHub or a .zip file, keep them updated alongside MediaFlo, and follow their progress from the main window. [Learn about plugins](#plugins).
@@ -25,6 +26,26 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 [![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AniMatch button, Plugins ▾ with Courier's and Subtext's icons, and Flow ▾ in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
 
 [Open the full-size light screenshot](docs/screenshots/main-window-light.png) · [Open the full-size dark screenshot](docs/screenshots/main-window-dark.png)
+
+### Already correct, filter rules, and one show for a whole season
+
+A file that is already named, filed, and tagged as its match says **Already correct**, with a filter of its own. The filter box takes rules such as `kind:tv codec:h264`, so Select all reaches just those files. In Choose matches, the show picked for one episode can go to the rest of the season in one click.
+
+[![The file queue with Arrival (2016).mkv marked Already correct, an Already correct filter beside Needs a match and Ready, and Severance episodes marked Ready](docs/screenshots/already-correct-light.png)](docs/screenshots/already-correct-light.png)
+
+[![The queue filtered with kind:tv codec:h264, showing only the four TV episodes](docs/screenshots/filter-rules-light.png)](docs/screenshots/filter-rules-light.png)
+
+[![Choose matches with Severance (2022) chosen for the first episode, scored 92 with Title matches +70 and Year matches +20, and a Use for 2 more files of this show button](docs/screenshots/same-show-light.png)](docs/screenshots/same-show-light.png)
+
+Already correct (light: [full size](docs/screenshots/already-correct-light.png) · dark: [full size](docs/screenshots/already-correct-dark.png)) · Filter rules (light: [full size](docs/screenshots/filter-rules-light.png) · dark: [full size](docs/screenshots/filter-rules-dark.png)) · One show for the season (light: [full size](docs/screenshots/same-show-light.png) · dark: [full size](docs/screenshots/same-show-dark.png))
+
+### Your library: Plex and Jellyfin, and checking what is there
+
+[![Settings → Saving files → Media server with Plex chosen, its address, a hidden token, Server path /data/media, and Test connection saying Plex answered with 3 libraries](docs/screenshots/media-server-light.png)](docs/screenshots/media-server-light.png)
+
+[![Check the library listing an episode with no season and episode, an episode there twice, one in another season's folder, missing episodes 3 to 5, and a movie folder with a second copy whose year differs, with Add 4 files to the list](docs/screenshots/library-check-light.png)](docs/screenshots/library-check-light.png)
+
+Media server (light: [full size](docs/screenshots/media-server-light.png) · dark: [full size](docs/screenshots/media-server-dark.png)) · Check the library (light: [full size](docs/screenshots/library-check-light.png) · dark: [full size](docs/screenshots/library-check-dark.png))
 
 ### The welcome screen
 
