@@ -745,7 +745,10 @@ class Server(QObject):
             if path == "/api/v1/state":
                 if method != "GET":
                     return 405, {"error": "Use GET"}
-                return 200, self.handler.remote_state()
+                # ?search=, ?filter=review|matched|unmatched, and ?limit= ask for part of the file list.
+                from urllib.parse import parse_qs
+                asked = {key: values[0] for key, values in parse_qs(query).items() if key in ("search", "filter", "limit") and values}
+                return 200, self.handler.remote_state(asked) if asked else self.handler.remote_state()
             if path == "/api/v1/action":
                 if method != "POST":
                     return 405, {"error": "Use POST"}

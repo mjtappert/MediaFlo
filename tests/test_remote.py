@@ -188,6 +188,16 @@ class HostTests(WindowCase):
         self.assertIn("Automation is off", answer["message"])
         self.assertFalse(self.window.remote_action({"action": "format_disk"})["ok"])
 
+    def test_a_device_can_ask_for_part_of_the_file_list(self):
+        names = lambda view: [item["name"] for item in self.window.remote_state(view)["items"]]
+        self.assertEqual(names({"search": "beta"}), ["Beta.mkv"])
+        self.assertEqual(names({"filter": "matched"}), ["Alpha.mkv", "Beta.mkv"])
+        self.assertEqual(names({"filter": "unmatched"}), [])
+        self.assertEqual(names({"limit": "1"}), ["Alpha.mkv"])
+        state = self.window.remote_state({"limit": "1"})
+        self.assertEqual((state["itemTotal"], state["itemMatches"]), (2, 2))
+        self.assertEqual(names({"limit": "nonsense"}), ["Alpha.mkv", "Beta.mkv"])
+
     def test_removes_only_the_files_asked_for(self):
         answer = self.window.remote_action({"action": "remove", "items": [str(self.videos[0]), "/not/listed.mkv"]})
         self.assertTrue(answer["ok"], answer)
