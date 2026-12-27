@@ -222,6 +222,7 @@ class UploadHost:
     def __init__(self, plugin, report=None, cancelled=None, prompts=None, background=False):
         self.name = plugin.name
         self.identifier = plugin.identifier
+        self._plugin = plugin
         self.cancelled = cancelled or threading.Event()
         self.memory = _MEMORY.setdefault(plugin.identifier, {})
         self._report = report
@@ -282,6 +283,26 @@ class UploadHost:
         from .core import subtitle_language, subtitle_suffix
         code = subtitle_language(language or "")
         return subtitle_suffix(code, captions, forced) if code and code != "und" else ""
+
+    def tr(self, text, count=None):
+        """`text` in MediaFlo's interface language, from the plugin's locale/<language>.po, or `text` itself. With
+        `count`, a plural entry gives the form for it, and %n in it becomes the count. Format the result afterwards,
+        as in host.tr("Reading {name}…").format(name=title)."""
+        from . import plugin_i18n
+        return plugin_i18n.translate(self._plugin, text, count)
+
+    def libraries(self):
+        """Where the user's library is, for plugins that look over it: MediaFlo's save location and collections, and
+        the libraries the media server chosen in Settings → Saving files reports, with their folders as this computer
+        names them. Asks the server, so call it from a worker thread. Returns {"saveLocation", "collections",
+        "server": {"kind", "name", "libraries": [{"name", "kind", "paths"}], "error"}}; kind is "movies", "shows", or
+        "other", and server's kind is "" when none is chosen."""
+        from . import mediaserver
+        settings = appsettings.open_settings()
+        collections = list(appsettings.folder_layout(settings).collections)
+        server, error = mediaserver.libraries(mediaserver.load_settings(settings))
+        return {"saveLocation": settings.value("output/directory", "", type=str).strip(), "collections": collections,
+                "server": {**server, "error": error}}
 
     @property
     def interactive(self):

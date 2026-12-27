@@ -1789,6 +1789,12 @@ class SettingsDialog(QDialog):
         self.server_remote = LineEdit(chosen_server["remote"], tr("Only if the server sees the save location elsewhere"))
         server.add_row(tr("Server path"), self.server_remote, note=tr("What the server calls the save location, when it runs on another computer "
                                                                       "or in a container, such as /data/media."))
+        self.server_metadata = Switch(tr("Refresh their metadata and artwork after the scan"), chosen_server["metadata"])
+        server.add_row("", self.server_metadata, note=tr("Once the server has scanned the files, it reloads their details and artwork, and their shows' and "
+                                                         "seasons', so posters, backdrops, and details MediaFlo saved beside them show at once."))
+        self.server_analyze = Switch(tr("Analyze them too (Plex only)"), chosen_server["analyze"])
+        server.add_row("", self.server_analyze, note=tr("Plex reads their codecs, resolution, and audio again, as after removing "
+                                                        "audio tracks or making an MP4 fast start. New files are analyzed by Plex anyway."))
         self.server_check = Button(tr("Test connection"), tr("Ask the server whether the address and token work."))
         self.server_check.clicked.connect(self.check_media_server)
         self.server_status = Label("", role="hint")
@@ -2397,7 +2403,8 @@ class SettingsDialog(QDialog):
         """The media server as these settings have it, before they are saved."""
         return {"kind": self.server_kind.currentData() or "", "url": self.server_url.text().strip().rstrip("/"),
                 "token": self.server_token.text().strip(), "local": self.output_directory.text().strip(),
-                "remote": self.server_remote.text().strip()}
+                "remote": self.server_remote.text().strip(), "metadata": self.server_metadata.isChecked(),
+                "analyze": self.server_analyze.isChecked()}
 
     def check_media_server(self):
         config = self.media_server_config()

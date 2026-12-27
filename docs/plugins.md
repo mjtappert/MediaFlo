@@ -52,6 +52,7 @@ Manifest fields:
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
 | `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
+| `window` | No | The size the plugin's window first opens at, before the user picks one: `"small"`, `"standard"` (the default, the size the QML asks for), or `"large"`. MediaFlo 1.19.4 or later; older versions open at standard. |
 | `receives` | No | `true` when other plugins may send the plugin files, such as one plugin handing the files it finishes to another to work on next. The user must also let the plugin take them, in the plugin; see [Sending files to another plugin](#sending-files-to-another-plugin). MediaFlo 1.15.0 or later; older versions ignore it. |
 
 ### Python adapters
@@ -275,7 +276,7 @@ What a plugin's QML can use:
 | `MediaFlo.PluginControls 1.0` | MediaFlo's shared controls, listed below. |
 | `QtQuick.Controls` | Qt's controls, drawn in MediaFlo's style: menus, menu items, separators, and tooltips match the app without extra work. |
 | `transcoder` | The host: state, settings, queue, actions, notes, notifications, and window size. See [The QML window](#the-qml-window). |
-| `theme` | MediaFlo's colours, including the status colours, for the current light, dark, or Omarchy theme. |
+| `theme` | MediaFlo's colours, including the status colours, for the current light, dark, or Omarchy theme. From MediaFlo 1.19.4, `theme.sizeUnits` (`"binary"` or `"decimal"`, from **Settings → General → Appearance**) and `theme.sizeText(bytes)`, a size as MediaFlo shows it, such as 4.37 GiB or 4.69 GB. Read `theme.sizeUnits` in the same binding so the text follows a change. |
 | `icons` | MediaFlo's line icons, by name, for `iconName`. |
 
 The shared controls:
@@ -817,6 +818,14 @@ every call to the plugin, which is where a transfer queue can live. It also
 offers `background`, described above, `activity(text, progress=None)`, and
 `tool(name)`, the path of the `"ffmpeg"` or `"ffprobe"` MediaFlo uses (its own
 copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
+From MediaFlo 1.19.4 it also offers `libraries()`, for plugins that look over
+the user's library: `{"saveLocation", "collections", "server"}`, where
+`server` is `{"kind", "name", "libraries", "error"}` for the media server
+chosen in **Settings → Saving files** (`kind` is `"plex"`, `"jellyfin"`, or
+`""` for none), and each library is `{"name", "kind", "paths"}` with `kind`
+`"movies"`, `"shows"`, or `"other"` and its folders as this computer names
+them, after **Server path**. It asks the server, so call it from `action()`,
+not `query()`.
 From MediaFlo 1.14.8 it also offers `subtitle_settings()`, `subtitle_kind()`,
 and `subtitle_suffix()`, described in
 [Plugins that make subtitles](#plugins-that-make-subtitles).
@@ -1410,6 +1419,36 @@ this computer, and the window may be hidden. MediaFlo's own questions, such as
 the one `transcoder.clearQueue()` asks, are taken as answered while a remote
 request is handled; give the action a `confirm` so the user is asked there
 instead.
+
+## Translations
+
+A plugin can show in MediaFlo's interface language, chosen in **Settings →
+General → Language** (MediaFlo 1.19.4 or later). Put a gettext catalog for
+each language beside `plugin.json`, such as `locale/fr.po`, with the English
+text as the key, as MediaFlo's own catalog is:
+
+```
+msgid "Scan library"
+msgstr "Analyser la bibliothèque"
+
+msgid "%n files"
+msgid_plural "%n files"
+msgstr[0] "%n fichier"
+msgstr[1] "%n fichiers"
+```
+
+- Every `qsTr("…")` in the plugin's QML files shows translated. For counts,
+  write `qsTr("%n files", "", count)` and give the plural forms, as above;
+  French uses the first for 0 and 1.
+- The `does`, `how`, `label`, and `note` text of the manifest's `flow`, and
+  its `menu` entries, are looked up in the same catalog.
+- A Python adapter translates its own messages with `host.tr(text,
+  count=None)`; format them afterwards, as in
+  `host.tr("Reading {name}…").format(name=title)`.
+- Text the catalog doesn't have stays in English, so a catalog can be added a
+  little at a time. A plugin's catalog only answers for its own QML files.
+- MediaFlo reads the language when it starts, so a change applies to plugins
+  once MediaFlo is opened again, as it does to MediaFlo.
 
 ## Plugins as apps
 

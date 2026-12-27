@@ -8494,3 +8494,45 @@ msgstr "Plusieurs exemplaires"
 
 msgid "Year differs from its folder"
 msgstr "Année différente de son dossier"
+
+msgid "The plugin window field must be small, standard, or large."
+msgstr "Le champ window du plugin doit être small, standard ou large."
+
+msgid "Refresh their metadata and artwork after the scan"
+msgstr "Actualiser leurs métadonnées et illustrations après l’analyse"
+
+msgid "Analyze them too (Plex only)"
+msgstr "Les analyser aussi (Plex seulement)"
+
+msgid "Once the server has scanned the files, it reloads their details and artwork, and their shows' and seasons', so posters, backdrops, and details MediaFlo saved beside them show at once."
+msgstr "Une fois les fichiers recherchés, le serveur recharge leurs détails et illustrations, ainsi que ceux de leurs séries et saisons, pour que les affiches, fonds et détails enregistrés par MediaFlo à côté apparaissent aussitôt."
+
+msgid "Plex reads their codecs, resolution, and audio again, as after removing audio tracks or making an MP4 fast start. New files are analyzed by Plex anyway."
+msgstr "Plex relit leurs codecs, leur résolution et leur audio, comme après la suppression de pistes audio ou le passage d’un MP4 en démarrage rapide. Plex analyse de toute façon les nouveaux fichiers."
+
+msgid "scan, refresh, and analyze"
+msgstr "rechercher, actualiser et analyser"
+
+msgid "scan and refresh"
+msgstr "rechercher et actualiser"
+
+msgid "scan and analyze"
+msgstr "rechercher et analyser"
+
+msgid "Asked {v0} to {v1} {v2} of {v3} files."
+msgstr "{v0} a été invité à {v1} {v2} fichiers sur {v3}."
+
+msgid "{v0} scanned {v1} files, but they weren't in its library yet to refresh. Its own refresh will pick them up."
+msgstr "{v0} a recherché {v1} fichiers, mais ils n’étaient pas encore dans sa bibliothèque pour être actualisés. Sa propre actualisation les prendra en compte."
+
+msgid "{v0} scanned {v1} files, but couldn't refresh them: {v2}"
+msgstr "{v0} a recherché {v1} fichiers, mais n’a pas pu les actualiser : {v2}"
+
+msgid "Then {v0} at {v1} is asked to scan, refresh, and analyze these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher, actualiser et analyser ces fichiers"
+
+msgid "Then {v0} at {v1} is asked to scan and refresh these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher et actualiser ces fichiers"
+
+msgid "Then {v0} at {v1} is asked to scan and analyze these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher et analyser ces fichiers"

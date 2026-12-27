@@ -703,7 +703,12 @@ class Applying:
                 location += "\n" + tr("{v0} go into {v1}").format(v0=kind, v1=template.strip())
         server = mediaserver.load_settings(self.settings)
         if server["kind"]:
-            location += "\n" + tr("Then {v0} at {v1} is asked to refresh these files").format(
+            location += "\n" + (tr("Then {v0} at {v1} is asked to scan, refresh, and analyze these files")
+                                 if server["metadata"] and server["analyze"] and server["kind"] == "plex"
+                                 else tr("Then {v0} at {v1} is asked to scan and refresh these files") if server["metadata"]
+                                 else tr("Then {v0} at {v1} is asked to scan and analyze these files")
+                                 if server["analyze"] and server["kind"] == "plex"
+                                 else tr("Then {v0} at {v1} is asked to refresh these files")).format(
                 v0=mediaserver.KINDS[server["kind"]], v1=server["url"] or tr("no address"))
         dialog = ApplyPreviewDialog(rows, location, self, trash=trash, rebuild=plan_rows)
         if dialog.exec() != QDialog.DialogCode.Accepted:
