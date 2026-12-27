@@ -157,6 +157,44 @@ def trash_replaced(settings):
     return settings.value("output/trash_replaced", True, type=bool)
 
 
+# What applying writes: tags and artwork into the video, images beside it, an .nfo file beside it, in these
+# combinations. "images_nfo" leaves the video itself unchanged, unless an MP4 is made fast start. "embed_nfo" is
+# what a setup from before 1.19.6 with .nfo files but no images had, kept as it was.
+WRITE_MODES = ("embed", "embed_images", "embed_images_nfo", "images_nfo")
+WRITE_MODE_PARTS = {"embed": (True, False, False), "embed_images": (True, True, False), "embed_images_nfo": (True, True, True),
+                    "images_nfo": (False, True, True), "embed_nfo": (True, False, True)}
+
+
+def write_mode(settings):
+    """One of WRITE_MODES, or "embed_nfo"; before it was chosen, what the .nfo and sidecar image settings had."""
+    mode = settings.value("output/write_mode", "", type=str)
+    if mode in WRITE_MODE_PARTS:
+        return mode
+    images = settings.value("artwork/save_sidecar", False, type=bool)
+    nfo = settings.value("output/write_nfo", False, type=bool)
+    return {(False, False): "embed", (True, False): "embed_images", (True, True): "embed_images_nfo", (False, True): "embed_nfo"}[images, nfo]
+
+
+def set_write_mode(settings, mode):
+    """Choose what applying writes. Sidecar images become the Artwork tab's default to match; .nfo files follow too."""
+    if mode not in WRITE_MODE_PARTS:
+        return
+    _, images, nfo = WRITE_MODE_PARTS[mode]
+    settings.setValue("output/write_mode", mode)
+    settings.setValue("output/write_nfo", nfo)
+    settings.setValue("artwork/save_sidecar", images)
+
+
+def embeds(settings):
+    """Whether applying writes tags and artwork into the video. Off only when images and an .nfo file stand in for them."""
+    return WRITE_MODE_PARTS[write_mode(settings)][0]
+
+
+def writes_nfo(settings):
+    """Whether applying writes an .nfo file beside each video."""
+    return WRITE_MODE_PARTS[write_mode(settings)][2]
+
+
 def keep_fast_start(settings):
     """Whether MP4s are written with their index first ("fast start"), even when that means writing the whole file
     again. On unless turned off."""

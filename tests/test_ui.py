@@ -1575,7 +1575,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertTrue(search.hasActiveFocus())
         QTest.keyClicks(view, "nfo")
         self.assertEqual(results.property("count"), 1)
-        self.assertIn(".nfo", results.property("currentItem").property("text"))
+        # .nfo files are one of the choices under What applying writes.
+        self.assertEqual(results.property("currentItem").property("text"), "What applying writes")
         QTest.keyClick(view, Qt.Key.Key_Return)
         QTest.qWait(50)
         self.assertEqual(search.property("text"), "")
@@ -4528,10 +4529,10 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_artwork_warning_setting_persists(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
         self.assertTrue(dialog.warn_overwrite.isChecked())
-        self.assertFalse(dialog.save_sidecar.isChecked())
+        self.assertEqual(dialog.write_mode.currentData(), "embed")
         self.assertFalse(self.window.sidecar.isChecked())
         dialog.warn_overwrite.setChecked(False)
-        dialog.save_sidecar.setChecked(True)
+        dialog.write_mode.setCurrentIndex(dialog.write_mode.findData("embed_images"))
         with patch("mediaflo.ui.SettingsDialog", return_value=dialog), \
              patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
             self.window.configure()

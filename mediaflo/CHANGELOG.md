@@ -1,5 +1,11 @@
 # Change notes
 
+## 1.19.6
+
+**Saving files**
+- **Choose what applying writes.** Settings → Saving files → What applying writes picks one of: tags and artwork embedded in the video only; embedded, with artwork images beside it; embedded, with images and an .nfo file; or only images and an .nfo file beside it, which leaves the video itself unchanged. It takes the place of the .nfo and sidecar artwork switches, and starts as they were set.
+- **Without embedding, the video isn't written to.** Applying renames or moves it and writes its .nfo file and images, and Review changes says the tags inside it stay as they are. Keep MP4s fast start still applies: an MP4 that isn't fast start is written again with its index first, its tags and artwork as they were. Undo removes the .nfo file and images and leaves the video's tags alone.
+
 ## 1.19.5
 
 **The file queue**

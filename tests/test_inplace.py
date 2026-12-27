@@ -448,3 +448,83 @@ class FastStartTests(InPlaceTests.__bases__[0]):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to create test videos")
+class WithoutEmbeddingTests(unittest.TestCase):
+    """What applying writes, when tags and artwork go only in the .nfo file and images beside the video."""
+    setUp = InPlaceTests.setUp
+    make_video = InPlaceTests.make_video
+    make_item = FastStartTests.make_item
+
+    def jpeg(self):
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QGuiApplication, QImage
+        QGuiApplication.instance() or QGuiApplication([])
+        image = QImage(8, 12, QImage.Format.Format_RGB32)
+        image.fill(QColor("#336699"))
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "JPG")
+        return bytes(data)
+
+    def test_the_video_is_only_renamed_and_its_details_go_beside_it(self):
+        video = self.make_video("movie.mp4", faststart=True)
+        original = video.read_bytes()
+        item = self.make_item(video, "Movie (2021).mp4", title="Movie", description="A plot.")
+        item.tmdb_artwork = self.jpeg()
+        plan = plan_apply(item, sidecar=True, embed=False)
+        kinds = [kind for kind, _, _ in apply_steps(item, plan, nfo=True)]
+        self.assertIn("unembedded", kinds)
+        self.assertNotIn("tags", kinds)
+        self.assertNotIn("artwork", kinds)
+        with patch("mediaflo.core.write_in_place", side_effect=AssertionError("written")), \
+             patch("mediaflo.core.write_mp4_tags", side_effect=AssertionError("written")):
+            apply_item(item, sidecar=True, nfo=True, backup_folder=self.recovery, embed=False)
+        target = self.folder / "Movie (2021).mp4"
+        self.assertEqual(target.read_bytes(), original)
+        self.assertIn("<plot>A plot.</plot>", target.with_suffix(".nfo").read_text(encoding="utf-8"))
+        self.assertTrue(plan.sidecar_path.is_file())
+        # Undo has no tags to put back, and removes the .nfo file and image it made.
+        self.assertIsNone(item.undo_log["tags"])
+        self.assertEqual(sorted(item.undo_log["created"]), sorted([str(plan.sidecar_path), str(target.with_suffix(".nfo"))]))
+
+    def test_an_mp4_that_isnt_fast_start_is_made_so_with_its_tags_as_they_were(self):
+        video = self.make_video("movie.mp4")
+        write_tags_safely(video, InPlaceTests.set_title("The old title"), keep_fast_start=False)
+        self.assertFalse(fast_start(video))
+        before = packets(video)
+        item = self.make_item(video, "Movie (2021).mp4", title="A new title")
+        apply_item(item, nfo=True, backup_folder=self.recovery, embed=False)
+        target = self.folder / "Movie (2021).mp4"
+        self.assertTrue(fast_start(target))
+        self.assertEqual(MP4(target).tags["\xa9nam"], ["The old title"])
+        self.assertEqual(packets(target), before)
+        self.assertIn("<title>A new title</title>", target.with_suffix(".nfo").read_text(encoding="utf-8"))
+
+    def test_without_fast_start_it_isnt_touched_at_all(self):
+        video = self.make_video("movie.mp4")
+        original = video.read_bytes()
+        item = self.make_item(video, title="A new title")
+        apply_item(item, nfo=True, backup_folder=self.recovery, fast_start=False, embed=False)
+        self.assertEqual(video.read_bytes(), original)
+
+    def test_an_mkv_isnt_tagged(self):
+        video = self.make_video("movie.mp4")
+        mkv = self.folder / "movie.mkv"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-c", "copy", "-y", str(mkv)], check=True)
+        original = mkv.read_bytes()
+        item = Item(path=mkv, filename="Movie (2021).mkv")
+        item.values, item.matched = {"title": "Movie"}, True
+        item.match_signature = (item.kind, item.query, item.season, item.episode)
+        with patch("mediaflo.core.write_mkv_item", side_effect=AssertionError("tagged")):
+            apply_item(item, nfo=True, backup_folder=self.recovery, embed=False)
+        self.assertEqual((self.folder / "Movie (2021).mkv").read_bytes(), original)
+
+    def test_the_queue_doesnt_call_it_tags_only(self):
+        from mediaflo.core import pending_change
+        video = self.make_video("movie.mp4", faststart=True)
+        item = self.make_item(video, title="A new title")
+        self.assertEqual(pending_change(item, video, []), "tags")
+        self.assertEqual(pending_change(item, video, [], embed=False), "")

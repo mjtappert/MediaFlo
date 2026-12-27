@@ -560,7 +560,8 @@ class Applying:
         sidecar = self.sidecar.isChecked()
         subtitles = self.subtitles.isChecked()
         subtitle_options = self.subtitle_options()
-        write_nfo_files = self.settings.value("output/write_nfo", False, type=bool)
+        write_nfo_files = appsettings.writes_nfo(self.settings)
+        embed = appsettings.embeds(self.settings)
         backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
         fast_start = appsettings.keep_fast_start(self.settings)
         write_posters = appsettings.poster_kinds(self.settings)
@@ -589,7 +590,7 @@ class Applying:
                     where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
                                           backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where), fast_start,
-                                          trash_replaced)
+                                          trash_replaced, embed)
                     if cleaning:
                         warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
@@ -663,7 +664,7 @@ class Applying:
         whether those go to the trash). Settings → Saving files chooses the trash; Review changes can change it for this
         apply only."""
         peers = [replace(item, values=item.values.copy()) for item in self.items]
-        nfo = self.settings.value("output/write_nfo", False, type=bool)
+        nfo = appsettings.writes_nfo(self.settings)
         posters_on, art_kinds = appsettings.poster_kinds(self.settings), appsettings.art_kinds(self.settings)
         # Nothing changes until Apply is chosen, so the files' folders are listed once for all of them.
         listings = {}
@@ -675,7 +676,8 @@ class Applying:
             for item in selected:
                 try:
                     plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout,
-                                      listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings))
+                                      listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings),
+                                      embed=appsettings.embeds(self.settings))
                     plan.trash = trash
                     # Two selected files going to one place would otherwise have the second replace the first.
                     keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}

@@ -1945,6 +1945,9 @@ class ApplyPlan:
     fast_start: bool = False
     # Whether the files in `replaces` go to the trash rather than being deleted for good.
     trash: bool = False
+    # Whether tags and artwork are written into the video. Without, it is only moved or renamed, and made fast start
+    # when `fast_start` asks for it; its details go in the .nfo file and images beside it instead.
+    embed: bool = True
 
 
 @dataclass
@@ -1973,7 +1976,7 @@ def replaceable(path, sources):
 
 
 def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None,
-               replace=False, fast_start=True):
+               replace=False, fast_start=True, embed=True):
     """What applying will do to a file. `listings` shares folder listings between files planned together, so only
     pass it when nothing is changed between them, as in the preview before applying. With `replace`, files already at
     the destination are listed in the plan's `replaces` instead of stopping it."""
@@ -2027,7 +2030,7 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     if score and "viewer_score" not in item.locks and not (
             re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", score) and 0 <= float(score) <= 10):
         raise ValueError(tr("Viewer score must be a number from 0 to 10."))
-    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start)
+    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start, embed=embed)
 
 
 def fstab_mount_points(fstab=Path("/etc/fstab")):
@@ -2110,14 +2113,16 @@ def apply_steps(item, plan, nfo=False):
         else:
             steps.append(("rename", tr("Rename to {v0}").format(v0=plan.target.name), 0))
     if not sidecar_kind(item.path):
-        fields = changed_fields(item)
+        fields = changed_fields(item) if plan.embed else []
         if fields:
             steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
-        if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
+        if not plan.embed and (changed_fields(item) or artwork_changes(item)):
+            steps.append(("unembedded", tr("Leave the tags and artwork inside the video as they are; the .nfo file and images beside it have the new details"), 0))
+        if plan.embed and item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
             steps.append(("warning", tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"), 0))
         if plan.fast_start and is_fast_start(item.path) is False:
             steps.append(("faststart", tr("Make it fast start: the whole file is written again with its index first, so it plays while it downloads"), 0))
-        if not item.lock_artwork:
+        if plan.embed and not item.lock_artwork:
             if item.artwork_choice == "remove" and item.existing_artwork:
                 steps.append(("artwork", tr("Remove the embedded artwork"), 0))
             elif item.artwork and item.artwork != item.existing_artwork_data:
@@ -2151,7 +2156,7 @@ def artwork_changes(item):
     return bool(item.artwork) and item.artwork != item.existing_artwork_data
 
 
-def pending_change(item, target, entries):
+def pending_change(item, target, entries, embed=True):
     """What applying a matched video would change, without looking at the disk: "none" when its name, folder, linked
     subtitles, tags, and artwork are already as the match has them, "tags" when only its tags or artwork change, and
     "" when it is renamed or moved, its subtitles are, or it isn't matched. `target` is where it would go and
@@ -2160,7 +2165,10 @@ def pending_change(item, target, entries):
         return ""
     if any(entry.destination is not None and entry.destination != entry.path for entry in entries):
         return ""
-    return "tags" if changed_fields(item) or artwork_changes(item) else "none"
+    if not changed_fields(item) and not artwork_changes(item):
+        return "none"
+    # Not written into the video, new details still go in the .nfo file and images beside it.
+    return "tags" if embed else ""
 
 
 def change_summary(steps):
@@ -2255,6 +2263,8 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
     with step(tr("Making the folder {v0}").format(v0=plan.target.parent)):
         plan.target.parent.mkdir(parents=True, exist_ok=True)
     staged = StagedApply(None)
+    if not plan.embed:
+        return stage_unembedded(item, plan, staged, backup_folder, progress)
     if item.path.suffix.lower() in MKV_SUFFIXES:
         return stage_mkv(item, plan, staged, backup_folder, progress)
     try:
@@ -2280,6 +2290,27 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
                     copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
                 with step(tr("Writing tags into the copy of {v0}").format(v0=item.path.name)):
                     retry_refused(write_mp4_tags, staged.temp, tag_changer(item))
+        stage_extras(item, plan, staged)
+    except Exception:
+        discard_staged(staged)
+        raise
+    return staged
+
+
+def stage_unembedded(item, plan, staged, backup_folder, progress=None):
+    """Stage a video whose tags and artwork aren't written into it: it is only moved or renamed, unless it is an MP4
+    to be made fast start, which is written again with its index first and its tags and artwork as they are."""
+    try:
+        # Making it fast start always writes the whole file again, so it is written to a copy, as when tagging one.
+        if plan.fast_start and item.path.suffix.lower() in MP4_SUFFIXES and is_fast_start(item.path) is False:
+            staged.temp = make_temp(item, plan)
+            try:
+                with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
+                    write_fast_start(item.path, staged.temp, None, progress)
+            except DoesNotFit:
+                # It can't be laid out fast start, such as a fragmented MP4; it is moved as it is.
+                staged.temp.unlink(missing_ok=True)
+                staged.temp = None
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
@@ -2442,7 +2473,7 @@ def finish_apply(item, plan, staged, nfo=False):
 
     plugin_badges.moved(item.path, plan.target)
     item.path = plan.target
-    if not item.lock_artwork:
+    if plan.embed and not item.lock_artwork:
         if item.artwork_choice == "remove":
             item.existing_artwork = False
             item.existing_artwork_data = None
@@ -2479,13 +2510,14 @@ def approved_plan(plan, replace):
 
 
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
-               backup_folder=None, replace=(), progress=None, fast_start=True, trash_replaced=False):
+               backup_folder=None, replace=(), progress=None, fast_start=True, trash_replaced=False, embed=True):
     """Write one file. `replace` holds the existing files at the destination the user agreed to replace, which go to
     the trash with `trash_replaced` and are otherwise deleted for good. `progress` is called with (bytes copied, size)
     while the video is copied to another drive."""
     if sidecar_kind(item.path):
         return apply_sidecar(item, subtitle_options, destination, layout, replace, progress, trash_replaced)
-    tags_written = item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()
+    # Undo puts back only the tags applying writes: none at all when they stay out of the video.
+    tags_written = embed and (item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable())
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
     if original["tags"] is not None:
@@ -2497,7 +2529,7 @@ def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers
         if fields := custom_fields.registered():
             original["tags"]["custom_fields"] = custom_fields.snapshot(fields)
     plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
-                                    fast_start=fast_start), replace)
+                                    fast_start=fast_start, embed=embed), replace)
     plan.trash = trash_replaced
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []

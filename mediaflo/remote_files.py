@@ -57,10 +57,11 @@ def planned(window, item):
     """(new path or None, the steps applying would take as [{"kind", "text", "level"}], a problem or "")."""
     destination, layout = window.output_location()
     peers = [replace(peer, values=peer.values.copy()) for peer in window.items]
-    nfo = window.settings.value("output/write_nfo", False, type=bool)
+    nfo = appsettings.writes_nfo(window.settings)
     try:
         plan = plan_apply(item, window.sidecar.isChecked(), window.subtitles.isChecked(), window.subtitle_options(), peers,
-                          destination, layout, {}, replace=True, fast_start=appsettings.keep_fast_start(window.settings))
+                          destination, layout, {}, replace=True, fast_start=appsettings.keep_fast_start(window.settings),
+                          embed=appsettings.embeds(window.settings))
         plan.trash = appsettings.trash_replaced(window.settings)
         steps = window.planned_steps(item, plan, layout, nfo, appsettings.poster_kinds(window.settings),
                                      appsettings.art_kinds(window.settings))
