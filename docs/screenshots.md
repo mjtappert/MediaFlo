@@ -22,6 +22,14 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open a [busy plugin's menu](screenshots/plugins-controls.png), follow [plugin progress in the footer](screenshots/plugins-progress.png), and hover it for the [progress card](screenshots/plugins-progress-card.png).
 - **Settings → Plugins:** [Browse available plugins, install them from GitHub or a .zip file, set update repositories, order the plugin buttons, check for plugin updates, and remove plugins](screenshots/plugins-settings.png).
 
+## Matching and the library
+
+- **Already correct:** Files already named, filed, and tagged as matched say so, with a filter of their own. [Already correct in light mode](screenshots/already-correct-light.png) · [Already correct in dark mode](screenshots/already-correct-dark.png)
+- **Filter rules:** Narrow the queue with rules such as `kind:tv codec:h264`. [Filter rules in light mode](screenshots/filter-rules-light.png) · [Filter rules in dark mode](screenshots/filter-rules-dark.png)
+- **One show for the season:** Give the show chosen for one episode to the others. [Choose matches in light mode](screenshots/same-show-light.png) · [Choose matches in dark mode](screenshots/same-show-dark.png)
+- **Media server:** Have Plex or Jellyfin refresh after each apply. [Media server in light mode](screenshots/media-server-light.png) · [Media server in dark mode](screenshots/media-server-dark.png)
+- **Check the library:** Find episodes there twice, gaps, and stray copies in the save location. [Check the library in light mode](screenshots/library-check-light.png) · [Check the library in dark mode](screenshots/library-check-dark.png)
+
 ## Subtitles and tracks
 
 - **Subtitles tab:** Review each linked subtitle and adjust its language, CC/SDH, or forced flag. [Subtitles tab in light mode](screenshots/subtitles-tab-light.png) · [Subtitles tab in dark mode](screenshots/subtitles-tab-dark.png)

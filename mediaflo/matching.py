@@ -1,6 +1,7 @@
 """Searching every source for a file and using the result chosen for it, shared by the window and the command line."""
 
-from .core import CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename, score_candidates
+from .core import (CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename,
+                   score_candidates, score_runtimes, sidecar_kind)
 from .i18n import tr
 from .providers import make_client
 
@@ -52,7 +53,27 @@ def gather_candidates(clients, item, match_by_title=False):
     year = known_year(item)
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], bool(year) and pair[1].year != year, pair[0]))
     ordered = score_candidates(item, [candidate for _, candidate in candidates])
+    if item.kind == "movie" and len(ordered) > 1:
+        ordered = score_runtimes(ordered, file_minutes(item), lambda candidate: movie_runtime(clients, candidate))
     return item, ordered, "" if ordered else "; ".join(errors)
+
+
+def file_minutes(item):
+    """How long a video is, in minutes, or 0 when it can't be read."""
+    if sidecar_kind(item.path):
+        return 0
+    try:
+        from .properties import probe_media
+        return float(probe_media(item.path)["format"].get("duration") or 0) / 60
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+        return 0
+
+
+def movie_runtime(clients, candidate):
+    """A movie result's length in minutes from its source, or 0 when the source doesn't give lengths."""
+    client = clients.get(candidate.source)
+    lookup = getattr(client, "runtime", None)
+    return lookup("movie", candidate.result["id"]) if callable(lookup) and not isinstance(client, Unavailable) else 0
 
 
 # How many results with the same title are tried for an episode the first ones do not have.

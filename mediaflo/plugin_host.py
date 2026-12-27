@@ -291,7 +291,7 @@ class PluginHostApi:
         self.settings.setValue("session/scan_folder", chosen)
         self.settings.sync()
         self.set_state(status=tr("{v0} is now MediaFlo's default folder, scanned each time MediaFlo opens. Change it in "
-                                 "Settings → File list.").format(v0=chosen), statusLevel="ready")
+                                 "Settings → File queue.").format(v0=chosen), statusLevel="ready")
         return chosen
 
     @Slot(result=str)

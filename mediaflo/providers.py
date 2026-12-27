@@ -6,6 +6,7 @@ import requests
 
 from .core import TMDB, EpisodeMissing, show_words, viewer_score
 from .credits import is_producer, joined_names
+from . import metadata_cache
 from .i18n import tr
 
 
@@ -131,9 +132,7 @@ class TVMaze:
         self.list_cache = {}
 
     def get(self, endpoint, **params):
-        response = self.session.get("https://api.tvmaze.com/" + endpoint, params=params, timeout=20)
-        response.raise_for_status()
-        return response.json()
+        return metadata_cache.get_json(self.session, "https://api.tvmaze.com/" + endpoint, params)
 
     def redact(self, text):
         return str(text)
@@ -268,13 +267,23 @@ class TVDB:
             self.session.headers["Authorization"] = f"Bearer {self.token}"
 
     def get(self, endpoint, **params):
-        self.login()
-        response = self.session.get(self.base + endpoint, params=params, timeout=20)
-        response.raise_for_status()
-        return response.json().get("data")
+        if not metadata_cache.offline():
+            try:
+                self.login()
+            except (requests.ConnectionError, requests.Timeout):
+                # TheTVDB can't be reached to log in: an answer saved before still serves.
+                cached = metadata_cache.load(metadata_cache.key(self.base + endpoint, params))
+                if cached is None:
+                    raise
+                return cached
+        return metadata_cache.get_json(self.session, self.base + endpoint, params, unwrap=lambda data: data.get("data"))
 
     def episode_by_title(self, item, include_folder=False):
         return None
+
+    def runtime(self, kind, identifier):
+        """A movie's length in minutes, or 0 when TheTVDB doesn't say."""
+        return int((self.get(f"movies/{identifier}") or {}).get("runtime") or 0) if kind == "movie" else 0
 
     def search(self, kind, query):
         if not query.strip():

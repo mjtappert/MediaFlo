@@ -14,7 +14,7 @@ from pathlib import Path
 from string import Formatter
 
 import requests
-from . import custom_fields
+from . import custom_fields, metadata_cache
 from .credits import MOVIE_INFO_ATOM, is_producer, joined_names, read_movie_info, write_movie_info
 from .i18n import plural, tr
 from .nfo import write_nfo
@@ -922,15 +922,17 @@ class TMDB:
         self.episode_group_cache = {}
 
     def get(self, endpoint, **params):
-        response = self.session.get("https://api.themoviedb.org/3/" + endpoint,
-                                    params={"api_key": self.key, "language": self.language, "region": self.region, **params}, timeout=20)
-        response.raise_for_status()
-        return response.json()
+        return metadata_cache.get_json(self.session, "https://api.themoviedb.org/3/" + endpoint,
+                                       {"api_key": self.key, "language": self.language, "region": self.region, **params})
 
     def search(self, kind, query):
         if not query.strip():
             raise ValueError(tr("Enter a search term."))
         return self.get(f"search/{kind}", query=query.strip()).get("results", [])
+
+    def runtime(self, kind, identifier):
+        """A movie's length in minutes, or 0 when TMDB doesn't say."""
+        return int(self.get(f"movie/{identifier}").get("runtime") or 0) if kind == "movie" else 0
 
     def episode_by_title(self, item, include_folder=False):
         guessed = guess(item.path)
@@ -1225,6 +1227,51 @@ def score_candidates(item, candidates, query=None):
             score += 5
         scored.append(replace(candidate, score=max(0, min(100, score)), reasons=tuple(reasons)))
     return scored
+
+
+# Files shorter than this are samples, trailers, or extras, whose length says nothing about which movie they are.
+RUNTIME_LEAST = 40
+
+
+def runtime_reason(file_minutes, minutes):
+    """(text, points, value) for how a movie's listed length compares with the file's, or None when it says nothing:
+    within 8% or 5 minutes agrees, and more than 35% and 20 minutes apart disagrees. Extended and director's cuts
+    run longer than listed, so only a large gap counts against a result."""
+    if file_minutes < RUNTIME_LEAST or minutes <= 0:
+        return None
+    gap = abs(file_minutes - minutes)
+    if gap <= max(5, 0.08 * minutes):
+        return ("Length matches ({v0} min)", 10, minutes)
+    if gap > max(20, 0.35 * minutes):
+        return ("Length differs: {v0}", -15, f"{minutes} min, file {round(file_minutes)} min")
+    return None
+
+
+def score_runtimes(candidates, file_minutes, runtime, tries=3):
+    """The movie results with their scores changed by how their length compares with the file's, best first. Only
+    the first `tries` results within 25 points of the best are looked up, since each takes a request. `runtime` is
+    called with a result and gives its length in minutes. Returns the results unchanged when none was looked up."""
+    if file_minutes < RUNTIME_LEAST or len(candidates) < 2:
+        return candidates
+    best = max(candidate.score for candidate in candidates)
+    changed, looked = list(candidates), 0
+    for index, candidate in enumerate(candidates):
+        if looked >= tries:
+            break
+        if candidate.inferred or candidate.score < best - 25:
+            continue
+        looked += 1
+        try:
+            minutes = runtime(candidate)
+        except Exception:
+            continue
+        reason = runtime_reason(file_minutes, minutes)
+        if reason:
+            changed[index] = replace(candidate, score=max(0, min(100, candidate.score + reason[1])),
+                                     reasons=candidate.reasons + (reason,))
+    if changed == list(candidates):
+        return candidates
+    return sorted(changed, key=lambda candidate: -candidate.score)
 
 
 def score_text(reasons, separator="\n"):
@@ -2053,9 +2100,7 @@ def apply_steps(item, plan, nfo=False):
         else:
             steps.append(("rename", tr("Rename to {v0}").format(v0=plan.target.name), 0))
     if not sidecar_kind(item.path):
-        fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
-                  and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
-        fields += [field.label for _, field in custom_fields.changed(item.values, item.existing, item.locks)]
+        fields = changed_fields(item)
         if fields:
             steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
         if item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
@@ -2078,6 +2123,34 @@ def apply_steps(item, plan, nfo=False):
         if nfo and not plan.target.with_suffix(".nfo").exists():
             steps.append(("nfo", tr("Write {v0}").format(v0=plan.target.with_suffix(".nfo").name), 0))
     return steps or [("none", tr("No changes"), 0)]
+
+
+def changed_fields(item):
+    """The labels of the tags applying writes because they differ from the file's own."""
+    fields = [tr(label) for name, (label, _) in FIELDS.items() if name not in item.locks
+              and item.values.get(name, "").strip() and item.values.get(name, "").strip() != item.existing.get(name, "").strip()]
+    return fields + [field.label for _, field in custom_fields.changed(item.values, item.existing, item.locks)]
+
+
+def artwork_changes(item):
+    """Whether applying embeds new artwork or removes the file's."""
+    if item.lock_artwork:
+        return False
+    if item.artwork_choice == "remove":
+        return bool(item.existing_artwork)
+    return bool(item.artwork) and item.artwork != item.existing_artwork_data
+
+
+def pending_change(item, target, entries):
+    """What applying a matched video would change, without looking at the disk: "none" when its name, folder, linked
+    subtitles, tags, and artwork are already as the match has them, "tags" when only its tags or artwork change, and
+    "" when it is renamed or moved, its subtitles are, or it isn't matched. `target` is where it would go and
+    `entries` its linked subtitles, as the queue already knows them."""
+    if not item.matched or sidecar_kind(item.path) or target != item.path:
+        return ""
+    if any(entry.destination is not None and entry.destination != entry.path for entry in entries):
+        return ""
+    return "tags" if changed_fields(item) or artwork_changes(item) else "none"
 
 
 def change_summary(steps):

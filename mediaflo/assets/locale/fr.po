@@ -8263,3 +8263,234 @@ msgstr "Ce GPU ne sait pas encoder en {v0}{v1}. Choisissez un autre codec ou le 
 
 msgid " at 10-bit"
 msgstr " en 10 bits"
+
+msgid "Check the library"
+msgstr "Vérifier la bibliothèque"
+
+msgid "Nothing to look at."
+msgstr "Rien à vérifier."
+
+msgid "Only names and folders are read; nothing is changed. Add the files to the list to match them again, then apply to rename or move them. Missing episodes are only those between ones you have."
+msgstr "Seuls les noms et les dossiers sont lus ; rien n’est modifié. Ajoutez les fichiers à la liste pour les associer à nouveau, puis appliquez pour les renommer ou les déplacer. Les épisodes manquants sont seulement ceux entre des épisodes que vous avez."
+
+msgid "What the queue holds when MediaFlo opens, and after files are applied."
+msgstr "Ce que contient la file à l’ouverture de MediaFlo, et après l’application des fichiers."
+
+msgid "Media server"
+msgstr "Serveur multimédia"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Token or API key"
+msgstr "Jeton ou clé d’API"
+
+msgid "Token"
+msgstr "Jeton"
+
+msgid "Only if the server sees the save location elsewhere"
+msgstr "Seulement si le serveur voit l’emplacement d’enregistrement ailleurs"
+
+msgid "Server path"
+msgstr "Chemin sur le serveur"
+
+msgid "Ask the server whether the address and token work."
+msgstr "Demander au serveur si l’adresse et le jeton fonctionnent."
+
+msgid "Offline"
+msgstr "Hors ligne"
+
+msgid "Work offline"
+msgstr "Travailler hors ligne"
+
+msgid "Match with only what the sources answered before, without going online."
+msgstr "Associer uniquement avec ce que les sources ont déjà répondu, sans aller en ligne."
+
+msgid "Clear saved answers"
+msgstr "Effacer les réponses enregistrées"
+
+msgid "Remove every saved answer from the metadata sources."
+msgstr "Supprimer toutes les réponses enregistrées des sources de métadonnées."
+
+msgid "No saved answers yet."
+msgstr "Aucune réponse enregistrée pour l’instant."
+
+msgid "Asking the server…"
+msgstr "Interrogation du serveur…"
+
+msgid "Choose this show for the other files of it in this window, from the same name or folder. Each keeps its own season and episode."
+msgstr "Choisir cette série pour ses autres fichiers dans cette fenêtre, de même nom ou de même dossier. Chacun garde sa saison et son épisode."
+
+msgid "After applying, MediaFlo asks the server to look at the files it changed, so new names, tags, and artwork show without waiting for the server's own scan."
+msgstr "Après l’application, MediaFlo demande au serveur d’examiner les fichiers modifiés, pour que les nouveaux noms, balises et illustrations apparaissent sans attendre l’analyse du serveur."
+
+msgid "Plex uses port 32400 and Jellyfin 8096 unless they were changed."
+msgstr "Plex utilise le port 32400 et Jellyfin le port 8096, sauf s’ils ont été changés."
+
+msgid "For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin, an API key from Dashboard → API Keys. It is kept in the keyring."
+msgstr "Pour Plex, le X-Plex-Token dans l’adresse lorsque vous affichez le XML d’un élément de la bibliothèque. Pour Jellyfin, une clé d’API depuis Tableau de bord → Clés d’API. Il est conservé dans le trousseau."
+
+msgid "What the server calls the save location, when it runs on another computer or in a container, such as /data/media."
+msgstr "Le nom que le serveur donne à l’emplacement d’enregistrement, lorsqu’il tourne sur un autre ordinateur ou dans un conteneur, comme /data/media."
+
+msgid "MediaFlo keeps every answer TMDB, TheTVDB, and TVmaze give, and uses it whenever they can't be reached. Turn this on to not go online at all: only shows and movies looked up before can be matched, and artwork not downloaded before is left out. Answers older than 90 days are removed."
+msgstr "MediaFlo conserve chaque réponse de TMDB, TheTVDB et TVmaze, et s’en sert chaque fois qu’ils sont injoignables. Activez cette option pour ne jamais aller en ligne : seuls les séries et films déjà recherchés peuvent être associés, et les illustrations non téléchargées auparavant sont omises. Les réponses de plus de 90 jours sont supprimées."
+
+msgid "Found {v0} thing to look at in {v1}."
+msgstr "{v0} point à vérifier dans {v1}."
+
+msgid "Found {v0} things to look at in {v1}."
+msgstr "{v0} points à vérifier dans {v1}."
+
+msgid "Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, and one copy of each movie."
+msgstr "Toutes les séries et tous les films de {v0} sont cohérents : aucun épisode en double, aucun manque, aucun épisode dans le dossier d’une autre saison, et un seul exemplaire de chaque film."
+
+msgid "{v0} saved answer, {v1}"
+msgstr "{v0} réponse enregistrée, {v1}"
+
+msgid "{v0} saved answers, {v1}"
+msgstr "{v0} réponses enregistrées, {v1}"
+
+msgid "Add {v0} file to the list"
+msgstr "Ajouter {v0} fichier à la liste"
+
+msgid "Add {v0} files to the list"
+msgstr "Ajouter {v0} fichiers à la liste"
+
+msgid "Use for {v0} more file of this show"
+msgstr "Utiliser pour {v0} autre fichier de cette série"
+
+msgid "Use for {v0} more files of this show"
+msgstr "Utiliser pour {v0} autres fichiers de cette série"
+
+msgid "Its name has no season and episode, such as S01E02."
+msgstr "Son nom n’indique ni saison ni épisode, comme S01E02."
+
+msgid "{v0} has {v1} videos that aren't extras."
+msgstr "{v0} contient {v1} vidéos qui ne sont pas des bonus."
+
+msgid "Season {v0} by its name, in the folder for season {v1}."
+msgstr "Saison {v0} d’après son nom, dans le dossier de la saison {v1}."
+
+msgid "Season {v0} has no episode {v1}."
+msgstr "Il manque à la saison {v0} l’épisode {v1}."
+
+msgid "Season {v0} has no episodes {v1}."
+msgstr "Il manque à la saison {v0} les épisodes {v1}."
+
+msgid "{v0} by its name, {v1} by its folder."
+msgstr "{v0} d’après son nom, {v1} d’après son dossier."
+
+msgid "S{v0:02d}E{v1:02d} is also {v2}."
+msgstr "S{v0:02d}E{v1:02d} est aussi {v2}."
+
+msgid "The media server"
+msgstr "Le serveur multimédia"
+
+msgid "Choose a media server in Settings → Saving files first."
+msgstr "Choisissez d’abord un serveur multimédia dans Paramètres → Enregistrement."
+
+msgid "Enter the media server's address, such as http://192.168.1.20:32400."
+msgstr "Saisissez l’adresse du serveur multimédia, comme http://192.168.1.20:32400."
+
+msgid "Enter the media server's token or API key in Settings → Saving files."
+msgstr "Saisissez le jeton ou la clé d’API du serveur multimédia dans Paramètres → Enregistrement."
+
+msgid "Plex answered with {v0} libraries."
+msgstr "Plex a répondu avec {v0} bibliothèques."
+
+msgid "{v0} answered: Jellyfin {v1}."
+msgstr "{v0} a répondu : Jellyfin {v1}."
+
+msgid "{v0} refused the token. Check it in Settings → Saving files."
+msgstr "{v0} a refusé le jeton. Vérifiez-le dans Paramètres → Enregistrement."
+
+msgid "{v0} didn't answer at that address."
+msgstr "{v0} n’a pas répondu à cette adresse."
+
+msgid "{v0} sent an answer MediaFlo couldn't read."
+msgstr "{v0} a envoyé une réponse illisible pour MediaFlo."
+
+msgid "{v0} couldn't be reached: {v1}"
+msgstr "{v0} est injoignable : {v1}"
+
+msgid "Asked {v0} to refresh {v1} of {v2} files."
+msgstr "{v0} a été invité à actualiser {v1} fichiers sur {v2}."
+
+msgid "Not refreshed in {v0}: no library holds these folders. Check Server path in Settings → Saving files."
+msgstr "Non actualisé dans {v0} : aucune bibliothèque ne contient ces dossiers. Vérifiez Chemin sur le serveur dans Paramètres → Enregistrement."
+
+msgid "Not refreshed in {v0}: {v1}"
+msgstr "Non actualisé dans {v0} : {v1}"
+
+msgid "Working offline, and this wasn't looked up before."
+msgstr "Travail hors ligne, et cela n’a jamais été recherché."
+
+msgid "{v0} is now MediaFlo's default folder, scanned each time MediaFlo opens. Change it in Settings → File queue."
+msgstr "{v0} est maintenant le dossier par défaut de MediaFlo, analysé à chaque ouverture. Modifiez-le dans Paramètres → File de fichiers."
+
+msgid "The pattern between slashes isn't valid: {v0}"
+msgstr "Le motif entre barres obliques n’est pas valide : {v0}"
+
+msgid "“{v0}” needs a number, such as {v1}:>90 or {v1}:40-60."
+msgstr "« {v0} » demande un nombre, comme {v1}:>90 ou {v1}:40-60."
+
+msgid "Check the library…"
+msgstr "Vérifier la bibliothèque…"
+
+msgid "Look over the shows and movies in the save location for episodes there twice, gaps in a season, episodes in the wrong season folder, and movie folders with more than one copy."
+msgstr "Examiner les séries et films de l’emplacement d’enregistrement : épisodes en double, manques dans une saison, épisodes dans le mauvais dossier de saison, et dossiers de films avec plusieurs exemplaires."
+
+msgid "Filter files by name or by rules"
+msgstr "Filtrer les fichiers par nom ou par règles"
+
+msgid "Filter files… or codec:hevc, length:>90"
+msgstr "Filtrer les fichiers… ou codec:hevc, length:>90"
+
+msgid "Words in the name, or rules such as codec:hevc, res:2160p, length:>90, size:>4g, score:<70, kind:tv, or /a pattern/. Select all then picks just these."
+msgstr "Des mots du nom, ou des règles comme codec:hevc, res:2160p, length:>90, size:>4g, score:<70, kind:tv, ou /un motif/. Tout sélectionner ne prend alors que ceux-ci."
+
+msgid "Reading video details for the filter…"
+msgstr "Lecture des détails vidéo pour le filtre…"
+
+msgid "Choose a save location in Settings → Saving files first."
+msgstr "Choisissez d’abord un emplacement d’enregistrement dans Paramètres → Enregistrement."
+
+msgid "Checking the library…"
+msgstr "Vérification de la bibliothèque…"
+
+msgid "Then {v0} at {v1} is asked to refresh these files"
+msgstr "Ensuite, {v0} à {v1} est invité à actualiser ces fichiers"
+
+msgid "no address"
+msgstr "aucune adresse"
+
+msgid "Already correct"
+msgstr "Déjà correct"
+
+msgid "Tags only"
+msgstr "Balises seulement"
+
+msgid "Length matches ({v0} min)"
+msgstr "Durée identique ({v0} min)"
+
+msgid "Length differs: {v0}"
+msgstr "Durée différente : {v0}"
+
+msgid "Episode there twice"
+msgstr "Épisode en double"
+
+msgid "Missing episodes"
+msgstr "Épisodes manquants"
+
+msgid "In another season's folder"
+msgstr "Dans le dossier d’une autre saison"
+
+msgid "No season and episode"
+msgstr "Ni saison ni épisode"
+
+msgid "More than one copy"
+msgstr "Plusieurs exemplaires"
+
+msgid "Year differs from its folder"
+msgstr "Année différente de son dossier"

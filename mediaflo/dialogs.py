@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, plugin_apps, remote, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
+from .core import normalized_name
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
 from .artwork import ART, DEFAULT_NAMING, NAMING, kind_name, name_template_error, naming_title
 from .frames import ffmpeg_executable, grab_frame, timestamp
@@ -595,6 +596,40 @@ class HealthCheckDialog(QuickDialog):
                  "details": tr("Details"), "close": tr("Close"), "empty": tr("Nothing to fix."),
                  "hint": tr("Each fix acts on the files with that problem. Nothing is re-encoded; fixing the default audio "
                             "track changes the file in place and can be undone.")}
+        self.show_qml("HealthCheck", words, healthRows=self.model, fixes=self.fixes)
+
+    @Slot(str)
+    def choose(self, kind):
+        self.action = kind
+        self.accept()
+
+
+class LibraryCheckDialog(QuickDialog):
+    """What the library check found in the save location, with a button to add those files to the list."""
+
+    def __init__(self, root, rows, parent=None):
+        super().__init__(tr("Check the library"), parent, size=(900, 560))
+        from .library_check import ISSUES
+        self.action = None
+        files = {path for path, kind, _ in rows if kind != "gap"}
+        summary = (plural(len(rows), "Found {v0} thing to look at in {v1}.", "Found {v0} things to look at in {v1}.").format(v0=len(rows), v1=root)
+                   if rows else tr("Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, "
+                                   "and one copy of each movie.").format(v0=root))
+
+        def shown(path):
+            try:
+                return str(path.relative_to(root))
+            except ValueError:
+                return str(path)
+
+        self.model = RowModel(("file", "problem", "details", "level"), self)
+        self.model.set_rows([dict(file=shown(path), problem=tr(ISSUES[kind]), details=details,
+                                  level="yellow" if kind in ("gap", "unnumbered") else "orange") for path, kind, details in rows])
+        self.fixes = [{"kind": "queue", "label": plural(len(files), "Add {v0} file to the list", "Add {v0} files to the list").format(v0=len(files))}] if files else []
+        words = {"title": tr("Check the library"), "summary": summary, "file": tr("File"), "problem": tr("Problem"),
+                 "details": tr("Details"), "close": tr("Close"), "empty": tr("Nothing to look at."),
+                 "hint": tr("Only names and folders are read; nothing is changed. Add the files to the list to match them again, "
+                            "then apply to rename or move them. Missing episodes are only those between ones you have.")}
         self.show_qml("HealthCheck", words, healthRows=self.model, fixes=self.fixes)
 
     @Slot(str)
@@ -1553,7 +1588,7 @@ class SettingsDialog(QDialog):
                                       settings.value("queue/remove_finished", True, type=bool),
                                       tr("Files with warnings or failures stay in the list. Undo adds files back."))
         finished.add_row("", self.remove_finished, note=tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        self.file_list_page = SettingsPage(tr("File list"), tr("What the list holds when MediaFlo opens, and after files are applied."), opening, finished)
+        self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, and after files are applied."), opening, finished)
 
         plugins = SettingsCard(tr("Local plugins"))
         self.plugin_enabled = Switch(tr("Enable local plugins"), settings.value("plugins/enabled", False, type=bool))
@@ -1740,7 +1775,26 @@ class SettingsDialog(QDialog):
         self.write_nfo = Switch(tr("Write .nfo files for Kodi®, Plex, and Jellyfin"), settings.value("output/write_nfo", False, type=bool),
                                 tr("Saves the title, plot, content rating, and ID in an XML file beside each video."))
         writing.add_row("", self.write_nfo, note=tr("A small XML file beside each video with its title, plot, content rating, and ID."))
-        self.output_page = SettingsPage(tr("Saving files"), tr("Where applied files go, and what is saved with them."), folders, writing)
+        server = SettingsCard(tr("Media server"))
+        chosen_server = mediaserver.load_settings(settings)
+        self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin")))
+        self.server_kind.setCurrentIndex(max(0, self.server_kind.findData(chosen_server["kind"])))
+        server.add_row(tr("Refresh"), self.server_kind, note=tr("After applying, MediaFlo asks the server to look at the files it changed, "
+                                                                 "so new names, tags, and artwork show without waiting for the server's own scan."))
+        self.server_url = LineEdit(chosen_server["url"], "http://192.168.1.20:32400")
+        server.add_row(tr("Address"), self.server_url, note=tr("Plex uses port 32400 and Jellyfin 8096 unless they were changed."))
+        self.server_token = LineEdit(chosen_server["token"], tr("Token or API key"), password=True)
+        server.add_row(tr("Token"), self.server_token, note=tr("For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin, "
+                                                              "an API key from Dashboard → API Keys. It is kept in the keyring."))
+        self.server_remote = LineEdit(chosen_server["remote"], tr("Only if the server sees the save location elsewhere"))
+        server.add_row(tr("Server path"), self.server_remote, note=tr("What the server calls the save location, when it runs on another computer "
+                                                                      "or in a container, such as /data/media."))
+        self.server_check = Button(tr("Test connection"), tr("Ask the server whether the address and token work."))
+        self.server_check.clicked.connect(self.check_media_server)
+        self.server_status = Label("", role="hint")
+        server.add_row("", self.server_check, static=(self.server_status,))
+        self.server_worker = None
+        self.output_page = SettingsPage(tr("Saving files"), tr("Where applied files go, and what is saved with them."), folders, writing, server)
         self.update_folder_example()
 
         # Automation
@@ -2067,8 +2121,19 @@ class SettingsDialog(QDialog):
         self.metadata_country.setCurrentIndex(max(0, self.metadata_country.findData(settings.value("metadata/country", "US", type=str))))
         languages.add_row(tr("Country"), self.metadata_country,
                           note=tr("Country affects TMDB search results and content ratings; TVmaze and TheTVDB do not offer languages or countries."))
+        cache = SettingsCard(tr("Offline"))
+        self.work_offline = Switch(tr("Work offline"), settings.value(metadata_cache.SETTING, False, type=bool),
+                                   tr("Match with only what the sources answered before, without going online."))
+        cache.add_row("", self.work_offline, note=tr("MediaFlo keeps every answer TMDB, TheTVDB, and TVmaze give, and uses it whenever "
+                                                     "they can't be reached. Turn this on to not go online at all: only shows and movies "
+                                                     "looked up before can be matched, and artwork not downloaded before is left out. "
+                                                     "Answers older than 90 days are removed."))
+        self.cache_status = Label(self.cache_text(), role="hint")
+        self.clear_cache_button = Button(tr("Clear saved answers"), tr("Remove every saved answer from the metadata sources."))
+        self.clear_cache_button.clicked.connect(self.clear_metadata_cache)
+        cache.add_row("", self.clear_cache_button, static=(self.cache_status,))
         metadata_page = SettingsPage(tr("Matching & metadata"), tr("Where titles and details come from, and how MediaFlo matches your files."),
-                                     sources, tv_matching, languages)
+                                     sources, tv_matching, languages, cache)
         undo = SettingsCard(tr("Retention"), tr("Applied changes and renames can be undone until they are removed from this history."))
         self.undo_limit = Choice(((tr("For a number of days"), "days"), (tr("A number of changes"), "count"), (tr("Up to a storage size"), "size")))
         self.undo_limit.setAccessibleName(tr("How Undo history is limited"))
@@ -2317,6 +2382,36 @@ class SettingsDialog(QDialog):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose save location"), self.output_directory.text().strip())
         if directory:
             self.output_directory.setText(directory)
+
+    @staticmethod
+    def cache_text():
+        count, total = metadata_cache.size()
+        return plural(count, "{v0} saved answer, {v1}", "{v0} saved answers, {v1}").format(v0=count, v1=size_text(total)) if count \
+            else tr("No saved answers yet.")
+
+    def clear_metadata_cache(self):
+        metadata_cache.clear()
+        self.cache_status.setText(self.cache_text())
+
+    def media_server_config(self):
+        """The media server as these settings have it, before they are saved."""
+        return {"kind": self.server_kind.currentData() or "", "url": self.server_url.text().strip().rstrip("/"),
+                "token": self.server_token.text().strip(), "local": self.output_directory.text().strip(),
+                "remote": self.server_remote.text().strip()}
+
+    def check_media_server(self):
+        config = self.media_server_config()
+        self.server_status.setText(tr("Asking the server…"))
+        self.server_check.setEnabled(False)
+        self.server_worker = Worker(lambda: mediaserver.check(config))
+
+        def answered(result):
+            self.server_worker = None
+            self.server_check.setEnabled(True)
+            self.server_status.setText(("✓ " if result[1] else "✗ ") + result[0])
+
+        self.server_worker.signals.finished.connect(answered)
+        self.server_worker.start()
 
     def reread_library(self):
         """Read the save location's shows and movies again in the background, saying how far it has got; while it
@@ -2878,7 +2973,7 @@ class MatchReviewDialog(QuickDialog):
                  "summary": tr("Results from {v0}. Pick one for each file, or leave it as is. Nothing is written until you apply.").format(v0=sources),
                  "searchPlaceholder": tr("Search another title for this file…"), "search": tr("Search"), "selected": tr("Selected"),
                  "dataFrom": tr("Data from"), "episodeOrder": tr("Episode order"), "top": tr("Use top suggestions"),
-                 "topTip": tr("Choose the first suggestion for every file that has one."), "leaveAll": tr("Leave all unchanged"),
+                 "topTip": tr("Choose the first suggestion for every file that has one."), "sameShowTip": tr("Choose this show for the other files of it in this window, from the same name or folder. Each keeps its own season and episode."), "leaveAll": tr("Leave all unchanged"),
                  "kind": tr("TV episode order"), "cancel": tr("Cancel"),
                  "kindTip": tr("The order TV files in this window are numbered in. Each show uses its own order of this kind; pick a show's order under Selected to change just that show.")}
         kinds = [{"value": value, "label": tr(name)} for value, name in ORDER_KINDS.items()]
@@ -2892,6 +2987,7 @@ class MatchReviewDialog(QuickDialog):
         self.current_row = row
         self.set_state(currentRow=row)
         self.show_candidates(row)
+        self.update_same_show()
 
     def client(self, source):
         return make_client(source, self.keys.get(source, ""), *self.languages)
@@ -3002,9 +3098,52 @@ class MatchReviewDialog(QuickDialog):
         if key and key not in self.poster_urls:
             self.request_thumbnail(*key)
 
+    def same_show_rows(self, row):
+        """The other TV files in the window from the same show as file `row`: the same name searched for, or the same
+        folder, and not yet given this file's show."""
+        if not 0 <= row < len(self.rows):
+            return []
+        item, choice = self.rows[row][0], self.choices[row]
+        if choice is None or choice.inferred or item.kind != "tv":
+            return []
+        wanted = normalized_name(item.query)
+        same = []
+        for other, (peer, _) in enumerate(self.rows):
+            if other == row or peer.kind != "tv":
+                continue
+            mine = self.choices[other]
+            if mine is not None and (mine.source, mine.result.get("id")) == (choice.source, choice.result.get("id")):
+                continue
+            if (wanted and normalized_name(peer.query) == wanted) or peer.path.parent == item.path.parent:
+                same.append(other)
+        return same
+
+    def update_same_show(self):
+        count = len(self.same_show_rows(self.current_row))
+        self.set_state(sameShowCount=count, sameShowText=plural(count, "Use for {v0} more file of this show",
+                                                                 "Use for {v0} more files of this show").format(v0=count) if count else "")
+
+    @Slot()
+    def use_for_same_show(self):
+        """Give the other files of the selected file's show the show chosen for it, as when the right one had to be
+        searched for by hand. Each keeps its own season and episode."""
+        row = self.current_row
+        choice = self.choices[row] if 0 <= row < len(self.rows) else None
+        for other in self.same_show_rows(row):
+            peer, candidates = self.rows[other]
+            known = next((candidate for candidate in candidates if (candidate.source, candidate.result.get("id"))
+                          == (choice.source, choice.result.get("id")) and not candidate.inferred), None)
+            if known is None:
+                known = choice
+                self.rows[other] = (peer, [choice, *candidates])
+            self.choices[other] = known
+            self.update_file_row(other)
+        self.update_summary()
+
     def update_summary(self):
         count = sum(choice is not None for choice in self.choices)
         self.set_state(okText=plural(count, "Match {v0} file", "Match {v0} files").format(v0=count) if count else tr("Match files"), okEnabled=count > 0)
+        self.update_same_show()
 
     def set_all(self, choices):
         self.choices = choices

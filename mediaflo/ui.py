@@ -15,8 +15,9 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, pickers, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
+                   pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .footer_view import AppFooter
@@ -29,7 +30,7 @@ from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProg
 from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
-from .properties import size_text
+from .properties import read_media_details, size_text
 from .plugins import (ISOLATE_KEY, OFF_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin,
                       saved_order, tray_key, turned_off, update_key)
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
@@ -136,6 +137,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.plugin_reloads = {}
         self.load_configured_plugin()
         set_tag_delimiters(self.settings.value("filenames/tag_delimiters", DEFAULT_TAG_DELIMITERS, type=str))
+        # Saved metadata answers serve when the sources can't be reached, or always with Work offline on.
+        metadata_cache.configure(self.settings)
+        Worker(metadata_cache.prune).start()
         self.theme = ThemeController.shared(QApplication.instance(), self.settings)
         self.pool = QThreadPool.globalInstance()
         self.items = []
@@ -416,6 +420,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.health_action = more_menu.addAction(tr("Health check…"), self.health_check)
         self.health_action.setToolTip(tr("Look for files that are not fast start, audio with no language, no single default audio track, "
                                          "or duplicates, and fix them in one go."))
+        self.library_check_action = more_menu.addAction(tr("Check the library…"), self.check_library)
+        self.library_check_action.setToolTip(tr("Look over the shows and movies in the save location for episodes there twice, gaps in "
+                                                "a season, episodes in the wrong season folder, and movie folders with more than one copy."))
         more_menu.addSeparator()
         self.automation_action = more_menu.addAction(tr("Run automation now"), lambda: self.run_automation(manual=True))
         self.automation_action.setToolTip(tr("Look through the watched folders now and apply what can be applied on its own."))
@@ -434,7 +441,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         for action, icon in ((self.batch_edit_action, "edit"), (self.renumber_action, "sort"), (self.batch_rename_action, "rename"),
                              (self.labels_menu.menuAction(), "tag"), (self.episode_order_menu.menuAction(), "tv"),
                              (self.cleanup_menu.menuAction(), "wand"), (self.fast_start_action, "bolt"),
-                             (self.reread_details_action, "info"), (self.health_action, "check"),
+                             (self.reread_details_action, "info"), (self.health_action, "check"), (self.library_check_action, "search"),
                              (self.automation_action, "play"), (automation_activity, "history"), (flow_action, "flow"), (remote_action, "remote"),
                              (self.clear_queue_action, "clear")):
             action.setProperty("menuIcon", icon)
@@ -459,8 +466,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.queue_filter_button.role = "chip"
         self.queue_filter_button.setCheckable(True)
         self.queue_filter_button.setAccessibleName(tr("Filter files by name"))
-        self.queue_filter_text = LineEdit(placeholder=tr("Filter files…"), parent=self)
-        self.queue_filter_text.setAccessibleName(tr("Filter files by name"))
+        self.queue_filter_text = LineEdit(placeholder=tr("Filter files… or codec:hevc, length:>90"), parent=self)
+        self.queue_filter_text.setAccessibleName(tr("Filter files by name or by rules"))
         self.queue_filter_open = False
         self.queue_filter_text.textChanged.connect(self.apply_queue_filter)
         self.queue_filter_text.textChanged.connect(self.update_queue_filter_button)
@@ -927,6 +934,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             (tr("Subtitle tracks…"), "", self.change_subtitle_tracks), (tr("Track names…"), "", self.change_track_names),
             (tr("Track order…"), "", self.change_track_order),
             (tr("Make fast start"), "", self.make_fast_start), (tr("Health check…"), "", self.health_check),
+            (tr("Check the library…"), "", self.check_library),
             (tr("Remove from list"), "Delete", self.remove_selected), (tr("Clear queue"), "", self.clear_queue),
             (tr("Run automation now"), "", lambda: self.run_automation(manual=True)),
             (tr("Automation activity…"), "", self.show_automation_activity), (tr("MediaFlo Remote…"), "Ctrl+Shift+R", self.show_remote_window),
@@ -1963,6 +1971,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("output/write_in_place", dialog.write_in_place.isChecked())
             self.settings.setValue("output/fast_start", dialog.keep_fast_start.isChecked())
             self.settings.setValue("output/trash_replaced", dialog.trash_replaced.isChecked())
+            self.settings.setValue(metadata_cache.SETTING, dialog.work_offline.isChecked())
+            metadata_cache.configure(self.settings)
+            server = dialog.media_server_config()
+            mediaserver.save_settings(self.settings, server["kind"], server["url"], server["token"], server["remote"])
             self.history.keep_fast_start = dialog.keep_fast_start.isChecked()
             appsettings.set_poster_kinds(self.settings, dialog.poster_kinds())
             self.settings.setValue("output/write_art", " ".join(dialog.art_kinds()))
@@ -2245,6 +2257,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         listings = {}
         self.subtitle_cache = {}
         self.queue_groups = {}
+        self.change_cache = {}
         options = self.subtitle_options()
         # Where each file goes is shown beside its new name while files are moved into collections.
         destination, layout = self.output_location()
@@ -2279,6 +2292,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 entries, subtitle_names = [], []
                 subtitles = "Could not inspect"
                 pill = ("red", tr("Could not inspect"))
+            # Whether applying would change anything: a file already named, filed, and tagged as matched says so.
+            try:
+                self.change_cache[id(item)] = pending_change(item, self.planned_target(item)[0].path, entries) if item.matched else ""
+            except (OSError, ValueError):
+                self.change_cache[id(item)] = ""
             group, level, state = self.status_state(item, entries)
             self.queue_groups[id(item)] = group
             check.setData(group, Qt.ItemDataRole.UserRole)
@@ -2360,7 +2378,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def status_state(self, item, entries):
         """(group, level, text) for a file's Status pill, including where it is in the write queue."""
-        group, level, state = queue_state(item, entries)
+        group, level, state = queue_state(item, entries, getattr(self, "change_cache", {}).get(id(item), ""))
         writing = self.jobs.state(item)
         if writing:
             level, state = {"running": ("rename", tr("Writing…")), "written": ("ready", tr("Written"))}.get(writing, ("muted", tr("Queued")))
@@ -2375,6 +2393,11 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             return
         self.table.blockSignals(True)
         for row, item in enumerate(self.items):
+            try:
+                self.change_cache[id(item)] = (pending_change(item, self.planned_target(item)[0].path, self.subtitle_cache.get(id(item), []))
+                                               if item.matched else "")
+            except (OSError, ValueError):
+                self.change_cache[id(item)] = ""
             group, level, state = self.status_state(item, self.subtitle_cache.get(id(item), []))
             self.queue_groups[id(item)] = group
             check, cell = self.table.item(row, 0), self.table.item(row, 4)
@@ -2413,7 +2436,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             button.setText(f"{tr(label)}  {counts[key]}")
             button.setVisible(key == "all" or counts[key] > 0 or button.isChecked())
         chosen = next((key for key, button in self.filter_buttons.items() if button.isChecked()), "all")
-        words = self.queue_filter_text.text().strip().casefold()
+        rules = queue_rules.parse(self.queue_filter_text.text())
+        if rules.needs_media:
+            self.read_details_for_rules()
         if counts["review"] != getattr(self, "review_issue_count", 0):
             # The review panel's Next issue button shows the count.
             self.review_issue_count = counts["review"]
@@ -2421,8 +2446,37 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         for row, item in enumerate(self.items):
             shown = (chosen in ("all", self.queue_groups.get(id(item), "match"))
                      if chosen != "review" else bool(review_issues(item, self.subtitle_cache.get(id(item), []))))
-            shown = shown and (not words or words in item.path.name.casefold() or words in item.filename.casefold())
+            shown = shown and (not rules or queue_rules.fits(item, rules, file_size(item) if any(name == "size" for name, _ in rules.rules) else None))
             self.table.setRowHidden(row, not shown)
+        self.queue_filter_text.setToolTip(rules.error or tr("Words in the name, or rules such as codec:hevc, res:2160p, length:>90, "
+                                                            "size:>4g, score:<70, kind:tv, or /a pattern/. Select all then picks just these."))
+
+    def read_details_for_rules(self):
+        """Read the video details a filter rule such as codec:hevc needs, once, for the videos not read yet."""
+        if not hasattr(self, "rules_tried"):
+            self.rules_tried = set()
+        tried = self.rules_tried
+        pending = [item for item in self.items if item.media is None and id(item) not in tried
+                   and not sidecar_kind(item.path) and not self.jobs.locked(item)]
+        if not pending or self.busy:
+            return
+        tried.update(id(item) for item in pending)
+
+        def read_all(control):
+            results = []
+            for index, item in enumerate(pending):
+                if control.cancelled:
+                    break
+                control.report(index, len(pending))
+                results.append(read_media_details(item.path))
+            return results
+
+        def read(results):
+            for item, details in zip(pending, results):
+                item.media = details or {}
+            self.apply_queue_filter()
+
+        self.run_worker(read_all, read, message=tr("Reading video details for the filter…"), progress=True)
 
     def next_review_issue(self):
         issues = [(row, item, kind, tab, reason)

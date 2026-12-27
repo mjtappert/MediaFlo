@@ -19,6 +19,13 @@ from mediaflo.quick import Theme, theme_colors
 from mediaflo.theme import CORNERS, MenuStyle, ThemeController, make_palette, read_omarchy_colors
 
 
+def wait_for(done, milliseconds):
+    """Process events until `done()` is true or `milliseconds` have passed."""
+    deadline = time.monotonic() + milliseconds / 1000
+    while not done() and time.monotonic() < deadline:
+        QTest.qWait(10)
+
+
 class ThemeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -138,7 +145,8 @@ class ThemeTests(unittest.TestCase):
         self.addCleanup(window.close)
         QApplication.setPalette(make_palette(QColor("#000000"), QColor("#ffffff"), QColor("#3366ff")))
         theme.follow_palette()
-        QTest.qWait(theme.DURATION + 150)
+        # A loaded machine can run the fade's last frames late, so wait for it to end rather than a fixed time.
+        wait_for(lambda: theme.property("window").name() == "#000000", theme.DURATION + 3000)
         self.assertEqual(theme.property("window").name(), "#000000")
 
         QApplication.setPalette(make_palette(QColor("#ffffff"), QColor("#000000"), QColor("#3366ff")))
@@ -153,5 +161,5 @@ class ThemeTests(unittest.TestCase):
         QTest.qWait(theme.DURATION // 2)
         self.assertLess(0, theme.property("window").lightness())
         self.assertLess(theme.property("window").lightness(), 255)
-        QTest.qWait(theme.DURATION + 150)
+        wait_for(lambda: theme.property("window").name() == "#ffffff", theme.DURATION + 3000)
         self.assertEqual(theme.property("window").name(), "#ffffff")

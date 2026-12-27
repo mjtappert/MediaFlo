@@ -9,7 +9,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from . import __version__, appsettings
+from . import __version__, appsettings, metadata_cache
 from .batch_rename import rename_entry, rename_plan
 from .fileops import error_text
 from .core import (SOURCE_NAMES, apply_item, apply_steps, change_summary, collect, collect_sidecars,
@@ -238,6 +238,7 @@ def command_scan(args):
 
 def command_match(args):
     settings = appsettings.open_settings()
+    metadata_cache.configure(settings)
     out = (lambda text: print(text, file=sys.stderr)) if args.json else print
     items, problems = load_items(args.paths)
     for problem in problems:
@@ -302,6 +303,7 @@ def command_match(args):
 
 def command_rename(args):
     settings = appsettings.open_settings()
+    metadata_cache.configure(settings)
     items, problems = load_items(args.paths)
     for problem in problems:
         print("Could not read " + problem, file=sys.stderr)
@@ -366,6 +368,7 @@ def frame_rates(text):
 
 def command_clean_subtitles(args):
     settings = appsettings.open_settings()
+    metadata_cache.configure(settings)
     files = subtitle_files(args.paths)
     if not files:
         raise Stop("No SRT subtitles found.")
@@ -474,6 +477,7 @@ def command_watch(args):
     from .automation import Owner, options, run_pass
 
     settings = appsettings.open_settings()
+    metadata_cache.configure(settings)
     owner = Owner()
     if not owner.claim():
         raise Stop("Automation is already running in another MediaFlo, in its window or another mediaflo-cli watch.")
@@ -500,6 +504,7 @@ def command_watch(args):
 
 def command_undo(args):
     settings = appsettings.open_settings()
+    metadata_cache.configure(settings)
     store = history(settings)
     batches = store.batches()
     if not batches:
