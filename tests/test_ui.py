@@ -2934,7 +2934,8 @@ class BatchWorkflowTests(unittest.TestCase):
         gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")
         # The repository field fills its own line; Remove and the arrows sit at the end of the name's line, arrows last.
         self.assertEqual(len(gamma["controls"]), 1)
-        switch, remove, up, down = gamma["actions"]
+        remove, up, down = gamma["actions"]
+        (switch,) = gamma["lead"]
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.text(), "On")
         self.assertEqual(remove.text(), "Remove")

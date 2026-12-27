@@ -5300,8 +5300,8 @@ msgstr "Recherche : {v0}"
 msgid "Show plugin buttons as icons only"
 msgstr "Afficher les boutons d’extension en icônes seules"
 
-msgid "Fits three plugins at the top of the window before More, each named in its tooltip. On by default with Adaptive button labels, and always with Icons only."
-msgstr "Place trois extensions en haut de la fenêtre avant Plus, chacune nommée dans son info-bulle. Activé par défaut avec les libellés adaptatifs, et toujours avec les icônes seules."
+msgid "Fits three plugins at the top of the window before Plugins ▾, each named in its tooltip. On by default with Adaptive button labels, and always with Icons only."
+msgstr "Place trois extensions en haut de la fenêtre avant Extensions ▾, chacune nommée dans son info-bulle. Activé par défaut avec les libellés adaptatifs, et toujours avec les icônes seules."
 
 msgid "Name A–Z"
 msgstr "Nom A–Z"
@@ -5993,8 +5993,8 @@ msgstr "Monter {v0}, pour que son bouton apparaisse plus tôt dans la fenêtre p
 msgid "Move {v0} down, so its button comes later on the main window"
 msgstr "Descendre {v0}, pour que son bouton apparaisse plus tard dans la fenêtre principale"
 
-msgid "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share a More plugins menu; with plugin buttons as icons, the first three keep theirs from four plugins."
-msgstr "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent un menu Autres extensions ; avec des boutons d’extension en icônes, les trois premières gardent le leur à partir de quatre extensions."
+msgid "The arrows set the order of the plugin buttons at the top right of the main window. From three plugins, the first keeps its button and the rest share Plugins ▾; with plugin buttons as icons, the first three keep theirs from four plugins."
+msgstr "Les flèches règlent l’ordre des boutons d’extension en haut à droite de la fenêtre principale. À partir de trois extensions, la première garde son bouton et les autres partagent Extensions ▾ ; avec des boutons d’extension en icônes, les trois premières gardent le leur à partir de quatre extensions."
 
 msgid "Wait for plugin work to finish or cancel it before closing MediaFlo."
 msgstr "Attendez la fin du traitement de l’extension ou annulez-le avant de fermer MediaFlo."

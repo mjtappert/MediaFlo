@@ -1437,7 +1437,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.plugin_menu.popup(position)
 
     def move_plugin(self, identifier, index):
-        """A plugin's header button, or its entry in the More plugins menu, was dragged to `index` in the plugin order
+        """A plugin's header button, or its tile in the Plugins ▾ launcher, was dragged to `index` in the plugin order
         without it. The order is saved as Settings → Plugins saves it, and the More menu, when open, is refilled."""
         plugin = next((plugin for plugin in self.plugins if plugin.identifier == identifier), None)
         if plugin is None:

@@ -396,8 +396,22 @@ Item {
                                                 + (action.label ? Math.max(72, actionFont.advanceWidth(action.label) + (action.icon ? 22 : 0) + 26) : 22), 0)
                                             readonly property real leadingWidth: [rowImage, rowIcon, rowLabel, rowDetail, rowBadge]
                                                 .reduce((total, item) => total + (item.visible ? (item === rowImage ? item.Layout.preferredWidth : item.implicitWidth) + spacing : 0), 0)
+                                                + (modelData.labelLead || []).length * (44 + spacing)
                                             // Too narrow for the labels: the actions show only their icons, with their tips.
                                             readonly property bool compactActions: actions.length > 0 && width < card.headerNeed
+                                            // Controls before the label, such as a plugin's on and off switch, so they line up
+                                            // from row to row however many actions each row has.
+                                            Repeater {
+                                                model: modelData.labelLead || []
+                                                delegate: SettingsField {
+                                                    required property var modelData
+                                                    objectName: modelData.key
+                                                    field: Object.assign({}, modelData, { label: "" })
+                                                    bridge: settings
+                                                    showLabel: false
+                                                    Layout.preferredWidth: implicitWidth
+                                                }
+                                            }
                                             Image {
                                                 id: rowImage
                                                 visible: modelData.labelImage !== ""

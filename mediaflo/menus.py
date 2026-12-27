@@ -155,7 +155,7 @@ class Menu(QObject):
                 "icon": action.property("menuIcon") or "",
                 "logoLight": (action.property("menuLogo") or ("", ""))[0],
                 "logoDark": (action.property("menuLogo") or ("", ""))[1],
-                # A plugin's ID on its entry in the More plugins menu, which can be dragged to reorder the plugins.
+                # A plugin's ID on its entry in the Plugins ▾ launcher, which can be dragged to reorder the plugins.
                 "dragKey": action.property("dragKey") or "",
             })
         return entries

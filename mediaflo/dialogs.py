@@ -1572,7 +1572,7 @@ class SettingsDialog(QDialog):
         self.button_labels.currentIndexChanged.connect(lambda _: self.follow_plugin_icons())
         self.follow_plugin_icons()
         plugins.add_row("", self.plugin_icons,
-                        note=tr("Fits three plugins at the top of the window before More, each named in its tooltip. "
+                        note=tr("Fits three plugins at the top of the window before Plugins ▾, each named in its tooltip. "
                                 "On by default with Adaptive button labels, and always with Icons only."))
         self.plugin_suggest = Switch(tr("Suggest plugins while none are installed"),
                                      settings.value("plugins/suggest", True, type=bool))
@@ -2544,7 +2544,7 @@ class SettingsDialog(QDialog):
             app_controls = [app]
         self.plugins_card.add_row(plugin.name, field, note=where, heading=True, label_picture=picture,
                                   label_icon=plugin.icon, label_badge=badge, badge_tip=tip.format(v0=plugin.name),
-                                  label_detail=plugin.version, actions=(switch, *app_controls, remove, *order_controls))
+                                  label_detail=plugin.version, actions=(*app_controls, remove, *order_controls), lead=(switch,))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
@@ -2570,7 +2570,7 @@ class SettingsDialog(QDialog):
         text = tr("Each plugin's GitHub repository, which MediaFlo checks for a newer release when it checks for its own updates.")
         if len(self.plugin_order) > 1:
             text += " " + tr("The arrows set the order of the plugin buttons at the top right of the main window. "
-                             "From three plugins, the first keeps its button and the rest share a More plugins menu; "
+                             "From three plugins, the first keeps its button and the rest share Plugins ▾; "
                              "with plugin buttons as icons, the first three keep theirs from four plugins.")
         self.plugins_card.description = text
 
