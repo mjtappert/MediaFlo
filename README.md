@@ -41,6 +41,8 @@ Already correct (light: [full size](docs/screenshots/already-correct-light.png) 
 
 ### Your library: Plex and Jellyfin, and checking what is there
 
+Choose Plex or Jellyfin in **Settings → Saving files → Media server**, and MediaFlo has it scan the files it applies. Turn on **Refresh their metadata and artwork after the scan** to have the server reload their details and artwork once its scan is done, so new posters and .nfo files show at once, and **Analyze them too (Plex only)** to have Plex read their codecs, resolution, and audio again. **More ▾ → Check the library…** looks over the files already there for episodes there twice, missing episodes, and stray copies. To browse the whole library as posters, add the [Stacks](https://github.com/mjtappert/Stacks) plugin.
+
 [![Settings → Saving files → Media server with Plex chosen, its address, a hidden token, Server path /data/media, and Test connection saying Plex answered with 3 libraries](docs/screenshots/media-server-light.png)](docs/screenshots/media-server-light.png)
 
 [![Check the library listing an episode with no season and episode, an episode there twice, one in another season's folder, missing episodes 3 to 5, and a movie folder with a second copy whose year differs, with Add 4 files to the list](docs/screenshots/library-check-light.png)](docs/screenshots/library-check-light.png)
@@ -91,6 +93,7 @@ Plugins add their own windows and tools to MediaFlo, such as an encoder that wor
 
 - **[AniMatch](https://github.com/mjtappert/AniMatch)**: Find the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.
 - **[Courier](https://github.com/mjtappert/Courier)**: Uploads the files you apply to your own servers over SFTP, with saved connections and background transfers.
+- **[Stacks](https://github.com/mjtappert/Stacks)**: Your whole library, on the shelf. Shows every movie and show in your Plex or Jellyfin libraries, or MediaFlo's save location, as posters from the artwork beside your files, with filters by library and collection. It lists what needs a look, such as episodes there twice, missing episodes, and copies in more than one quality, and sends those files to MediaFlo's queue. It only reads your library. Needs MediaFlo 1.19.4 or later.
 - **[Subtext](https://github.com/mjtappert/Subtext)**: Reads the picture subtitles from discs and saves them as SRT text subtitles, with Tesseract OCR. Needs MediaFlo 1.14.7 or later.
 
 Install any of them from **Settings → Plugins** by entering its repository, such as `mjtappert/AniMatch`.
