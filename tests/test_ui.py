@@ -28,7 +28,7 @@ from mediaflo.history import History, Retention
 from mediaflo.properties import media_details
 from mediaflo.queue_table import DETAIL_ROLE, PILL_ROLE, QueueHeader
 from mediaflo.library import LazyIndex
-from mediaflo.plugins import Plugin
+from mediaflo.plugins import Plugin, configured_plugins
 from mediaflo.ui import MainWindow, linked_subtitle_labels
 
 
@@ -2934,10 +2934,45 @@ class BatchWorkflowTests(unittest.TestCase):
         gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")
         # The repository field fills its own line; Remove and the arrows sit at the end of the name's line, arrows last.
         self.assertEqual(len(gamma["controls"]), 1)
-        remove, up, down = gamma["actions"]
+        switch, remove, up, down = gamma["actions"]
+        self.assertTrue(switch.isChecked())
+        self.assertEqual(switch.text(), "On")
         self.assertEqual(remove.text(), "Remove")
         self.assertFalse(up.isEnabled())
         self.assertTrue(down.isEnabled())
+
+    def test_a_plugin_turned_off_in_settings_stays_installed_but_is_left_out_until_turned_back_on(self):
+        window = self.window
+        for identifier, name in (("alpha", "Alpha"), ("beta", "Beta")):
+            folder = self.folder / identifier
+            folder.mkdir()
+            (folder / "Main.qml").write_text("import QtQuick\nItem {}", encoding="utf-8")
+            (folder / "plugin.json").write_text(f'{{"api": 1, "id": "{identifier}", "name": "{name}", "entry": "Main.qml"}}',
+                                                encoding="utf-8")
+        window.settings.setValue("plugins/enabled", True)
+        window.settings.setValue("plugins/folder", str(self.folder))
+        window.load_configured_plugin()
+        dialog = SettingsDialog(window.settings, "system", window.subtitle_options(), window)
+        self.addCleanup(dialog.deleteLater)
+        dialog.plugin_switches["beta"].click()
+        self.assertEqual(dialog.plugin_switches["beta"].text(), "Off")
+        self.assertEqual(dialog.plugins_turned_off(), ["beta"])
+        window.settings.setValue("plugins/off", ",".join(dialog.plugins_turned_off()))
+        window.load_configured_plugin()
+        self.assertEqual([plugin.identifier for plugin in window.plugins], ["alpha"])
+        self.assertEqual([plugin.identifier for plugin in window.all_plugins], ["alpha", "beta"])
+        self.assertEqual([plugin.identifier for plugin in configured_plugins(window.settings, window.installed_plugins_root())], ["alpha"])
+        # Settings still lists it, switched off, so it can be turned back on.
+        again = SettingsDialog(window.settings, "system", window.subtitle_options(), window)
+        self.addCleanup(again.deleteLater)
+        self.assertEqual([row["plugin"] for row in again.plugins_card.rows if "plugin" in row], ["alpha", "beta"])
+        self.assertFalse(again.plugin_switches["beta"].isChecked())
+        # Dragging the buttons that are on keeps its place in the order.
+        window.move_plugin("alpha", 0)
+        window.settings.setValue("plugins/order", "alpha,beta")
+        window.settings.setValue("plugins/off", "")
+        window.load_configured_plugin()
+        self.assertEqual([plugin.identifier for plugin in window.plugins], ["alpha", "beta"])
 
         window.settings.setValue("plugins/order", "beta")
         window.load_configured_plugin()

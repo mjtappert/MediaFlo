@@ -258,11 +258,19 @@ def build(window):
                                 folders=[folder_entry(watched["folder"])],
                                 actions=[{"kind": "plugin", "plugin": plugin.identifier, "configure": "watch", "label": tr("Open {v0}").format(v0=plugin.name)}])
             graph.edge(folder["id"], identifier, tr("new files"))
-        # What it says it takes and makes.
-        for route in flow.get("inputs", []):
-            add_route(graph, plugin, identifier, route, True, by_id, isolated, settings, busy)
-        for route in flow.get("outputs", []):
-            add_route(graph, plugin, identifier, route, False, by_id, isolated, settings, busy)
+        # What it says it takes and makes. Routes it has turned off aren't drawn, which as plugins add up would
+        # crowd the schematic with what isn't happening; its card names them instead.
+        unused = []
+        for side, incoming in (("inputs", True), ("outputs", False)):
+            for route in flow.get(side, []):
+                if route["on"]:
+                    add_route(graph, plugin, identifier, route, incoming, by_id, isolated, settings, busy)
+                else:
+                    unused.append(route_name(route, by_id))
+        unused = [name for name in unused if name]
+        if unused:
+            off = tr("Turned off in {v0}: {v1}").format(v0=plugin.name, v1=", ".join(unused))
+            node["card"] = f"{node['card']}\n\n{off}" if node["card"] else off
         # The folders it reads from and saves to, on its own card too, so they can be opened from there.
         node["folders"] = plugin_folders(flow, watched)
         if plugin.receives and not accepts_files(settings, plugin):
@@ -336,6 +344,16 @@ def add_route(graph, plugin, identifier, route, incoming, by_id, isolated, setti
     else:
         graph.edge(identifier, node["id"], {"beside": tr("beside the video"), "server": tr("sends")}.get(kind, tr("saves")), off=off,
                    manual=manual, moving=plugin.identifier in busy)
+
+
+def route_name(route, by_id):
+    """What a route is called on its plugin's card: its label, or what it goes to or comes from."""
+    label = route["label"] if isinstance(route["label"], str) else ""
+    if route["kind"] == "plugin":
+        other = by_id.get(str(route["to"] or route["from"] or "").strip())
+        return label or (other.name if other is not None else "")
+    path = str(route["path"] or "")
+    return label or (short_path(path) if path else "")
 
 
 def plugin_folders(flow, watched):

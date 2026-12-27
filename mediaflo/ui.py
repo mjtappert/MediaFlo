@@ -30,7 +30,8 @@ from .history import History
 from .fileops import same_drive
 from .inplace import fast_start as is_fast_start
 from .properties import size_text
-from .plugins import ISOLATE_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin, tray_key, update_key
+from .plugins import (ISOLATE_KEY, OFF_KEY, ORDER_KEY, UPDATE_FOLDER_KEY, accepts_files, plugins_isolated, configured_plugins, load_plugin,
+                      saved_order, tray_key, turned_off, update_key)
 from .transcode import SOURCE_SUFFIXES, TranscoderDialog, metadata_state
 from .inplace import recover_interrupted
 from .jobs import JobQueue
@@ -1040,11 +1041,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def load_configured_plugin(self):
         self.plugins = []
+        # Every installed plugin, those turned off in Settings → Plugins included, for Settings to list.
+        self.all_plugins = []
         if self.settings.value("plugins/enabled", False, type=bool):
             try:
-                self.plugins = configured_plugins(self.settings, self.installed_plugins_root())
+                self.all_plugins = configured_plugins(self.settings, self.installed_plugins_root(), include_off=True)
             except (OSError, ValueError, RuntimeError) as error:
                 self.toast(tr("Could not load plugin: {v0}").format(v0=error), "bad", 10_000)
+        off = turned_off(self.settings)
+        self.plugins = [plugin for plugin in self.all_plugins if plugin.identifier not in off]
+        # A plugin turned off closes its window, as if it were not installed.
+        for folder, dialog in list(getattr(self, "plugin_dialogs", {}).items()):
+            if dialog.plugin.identifier in off:
+                dialog.close()
         self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
         if getattr(self, "automate", False):
@@ -1438,7 +1447,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if order == self.plugins:
             return
         self.plugins = order
-        self.settings.setValue(ORDER_KEY, ",".join(plugin.identifier for plugin in order))
+        # Plugins turned off keep their places after those on.
+        rest = [identifier for identifier in saved_order(self.settings) if identifier not in {plugin.identifier for plugin in order}]
+        self.settings.setValue(ORDER_KEY, ",".join([plugin.identifier for plugin in order] + rest))
         if getattr(self, "tray", None) is not None:
             self.tray.plugins_changed(self.plugins)
         self.shell.bridge.schedule()
@@ -1963,6 +1974,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             if dialog.plugins_isolated.isChecked() != plugins_isolated(self.settings):
                 self.set_plugins_isolated(dialog.plugins_isolated.isChecked())
             self.settings.setValue(ORDER_KEY, ",".join(dialog.plugin_order))
+            self.settings.setValue(OFF_KEY, ",".join(dialog.plugins_turned_off()))
             self.save_plugin_repositories(dialog.plugin_repository_choices())
             self.load_configured_plugin()
             destination = self.selected_destination_plugin()

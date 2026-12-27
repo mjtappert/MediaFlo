@@ -29,7 +29,7 @@ from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
-from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_isolated, repository
+from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_isolated, repository, turned_off
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
@@ -1484,6 +1484,11 @@ TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{s
                         ("Episode, two digits", "{episode:02d}"), ("Release tags", "{tags}"), ("Labels", "{labels}"))
 
 
+def installed_plugins(owner):
+    """Every plugin installed in `owner`, a main window, those turned off in Settings → Plugins included."""
+    return list(getattr(owner, "all_plugins", None) or getattr(owner, "plugins", None) or [])
+
+
 class SettingsDialog(QDialog):
     """Settings, drawn in QML. Each setting is a plain state control (see state_controls) kept as an attribute, which
     callers read when Settings is saved; the pages and cards say how QML lays them out."""
@@ -1601,7 +1606,10 @@ class SettingsDialog(QDialog):
         # (plugin, field) for each plugin currently shown in the installed list.
         self.plugin_repositories = []
         # Plugin IDs in the order their buttons appear on the main window, saved with Settings.
-        self.plugin_order = [plugin.identifier for plugin in getattr(parent, "plugins", []) or []]
+        self.plugin_order = [plugin.identifier for plugin in installed_plugins(parent)]
+        # {plugin ID: its switch}, on for each plugin not turned off; saved with Settings.
+        self.plugin_switches = {}
+        self.plugins_off_at_start = turned_off(settings)
         # Checking for updates comes first, so it isn't pushed below a long list of plugins.
         self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub and in the updates folder."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
@@ -1616,7 +1624,7 @@ class SettingsDialog(QDialog):
                                 "are left alone."))
         installed_root = getattr(parent, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
-        for plugin in getattr(parent, "plugins", []) or []:
+        for plugin in installed_plugins(parent):
             self._add_installed_plugin_row(plugin, installed_root)
         self.no_plugins_hint = Static(tr("Plugins you add appear here, each with the repository its updates come from."), role="hint")
         if not self.plugin_repositories:
@@ -2485,6 +2493,11 @@ class SettingsDialog(QDialog):
         if directory:
             self.scan_folder.setText(directory)
 
+    def plugins_turned_off(self):
+        """The IDs of the plugins whose switch is off, in the order they are listed."""
+        return [identifier for identifier in self.plugin_order
+                if identifier in self.plugin_switches and not self.plugin_switches[identifier].isChecked()]
+
     def plugin_repository_choices(self):
         """{plugin ID: owner/name} as typed for each plugin, checked when Settings is saved."""
         return {plugin.identifier: field.text().strip() for plugin, field in self.plugin_repositories}
@@ -2499,6 +2512,17 @@ class SettingsDialog(QDialog):
         picture = Picture("file", str(plugin.logo), 72, 24) if plugin.logo else None
         # The arrows come last so they, Remove, and Add as app keep their places in every plugin's line.
         order_controls, app_controls = [], []
+        # On or off without removing it: off, it has no button, takes no part in Automation, metadata, or uploads,
+        # and AutomationFlo and MediaFlo Remote leave it out, until it is turned back on.
+        switch = self.plugin_switches.get(plugin.identifier)
+        if switch is None:
+            on = plugin.identifier not in self.plugins_off_at_start
+            switch = Switch(tr("On") if on else tr("Off"), on,
+                            tr("Turn {v0} on or off without removing it. Off, it has no button and does nothing until "
+                               "you turn it back on.").format(v0=plugin.name))
+            switch.setAccessibleName(tr("{v0} on").format(v0=plugin.name))
+            switch.toggled.connect(lambda checked, switch=switch: switch.setText(tr("On") if checked else tr("Off")))
+            self.plugin_switches[plugin.identifier] = switch
         if len(self.plugin_order) > 1:
             position = self.plugin_order.index(plugin.identifier) if plugin.identifier in self.plugin_order else -1
             up = Button("", tr("Move {v0} up, so its button comes earlier on the main window").format(v0=plugin.name),
@@ -2520,7 +2544,7 @@ class SettingsDialog(QDialog):
             app_controls = [app]
         self.plugins_card.add_row(plugin.name, field, note=where, heading=True, label_picture=picture,
                                   label_icon=plugin.icon, label_badge=badge, badge_tip=tip.format(v0=plugin.name),
-                                  label_detail=plugin.version, actions=(*app_controls, remove, *order_controls))
+                                  label_detail=plugin.version, actions=(switch, *app_controls, remove, *order_controls))
         self.plugins_card.rows[-1]["plugin"] = plugin.identifier
         self.plugin_repositories.append((plugin, field))
         return self.plugins_card.rows[-1]
@@ -2586,7 +2610,7 @@ class SettingsDialog(QDialog):
         self.plugin_repositories = []
         installed_root = getattr(self.owner, "installed_plugins_root", None)
         installed_root = installed_root().resolve() if installed_root else None
-        plugins = order_plugins(getattr(self.owner, "plugins", []) or [], self.plugin_order)
+        plugins = order_plugins(installed_plugins(self.owner), self.plugin_order)
         self.plugin_order = [plugin.identifier for plugin in plugins]
         plugin_rows = [self._add_installed_plugin_row(plugin, installed_root, fields.get(plugin.identifier))
                        for plugin in plugins]
