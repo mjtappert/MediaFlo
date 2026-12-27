@@ -7784,3 +7784,290 @@ msgstr "Dossier surveillé"
 msgid "applied files"
 msgstr "fichiers appliqués"
 
+
+# AutomationFlo, the plugin launcher, and turning plugins off (1.18.4)
+
+msgid "How files move"
+msgstr "Le parcours des fichiers"
+
+msgid "Where files come from, what your plugins do with them, and where MediaFlo puts them. Choose a tile to see its folders and where it is set up."
+msgstr "D'où viennent les fichiers, ce que vos extensions en font et où MediaFlo les range. Choisissez une vignette pour voir ses dossiers et où elle se règle."
+
+msgid "A map of how files move into, through, and out of MediaFlo."
+msgstr "Une carte du parcours des fichiers vers MediaFlo, à travers lui et au-delà."
+
+msgid "On"
+msgstr "Activée"
+
+msgid "Off"
+msgstr "Désactivée"
+
+msgid "Turn {v0} on or off without removing it. Off, it has no button and does nothing until you turn it back on."
+msgstr "Activer ou désactiver {v0} sans la supprimer. Désactivée, elle n'a plus de bouton et ne fait rien jusqu'à ce que vous la réactiviez."
+
+msgid "{v0} on"
+msgstr "{v0} activée"
+
+msgid "Watch folders"
+msgstr "Dossiers surveillés"
+
+msgid "None chosen"
+msgstr "Aucun choisi"
+
+msgid "Choose them in Settings → Automation"
+msgstr "Choisissez-les dans Paramètres → Automatisation"
+
+msgid "Automation is off, so these are not looked through."
+msgstr "L'automatisation est désactivée, ces dossiers ne sont donc pas parcourus."
+
+msgid "new videos"
+msgstr "nouvelles vidéos"
+
+msgid "Added by hand"
+msgstr "Ajoutés à la main"
+
+msgid "by hand"
+msgstr "à la main"
+
+msgid "Add files · Scan folder"
+msgstr "Ajouter des fichiers · Analyser un dossier"
+
+msgid "Dropped on the window, too"
+msgstr "Ou déposés sur la fenêtre"
+
+msgid "Files you add, scan for, or drop on MediaFlo's window join the queue to match and apply."
+msgstr "Les fichiers que vous ajoutez, recherchez ou déposez sur la fenêtre de MediaFlo rejoignent la file pour être identifiés et appliqués."
+
+msgid "Files are matched, renamed, tagged, and moved here when they are applied, by hand or by Automation."
+msgstr "Les fichiers sont identifiés, renommés, étiquetés et déplacés ici quand ils sont appliqués, à la main ou par l'automatisation."
+
+msgid "A temporary folder, emptied once uploaded"
+msgstr "Un dossier temporaire, vidé une fois l'envoi terminé"
+
+msgid "Their own folders"
+msgstr "Leurs propres dossiers"
+
+msgid "saves"
+msgstr "enregistre"
+
+msgid "Comes from"
+msgstr "Provient de"
+
+msgid "Sends on"
+msgstr "Transmet à"
+
+msgid "Ends up in"
+msgstr "Aboutit dans"
+
+msgid "Everything is set up"
+msgstr "Tout est prêt"
+
+msgid "Folder"
+msgstr "Dossier"
+
+msgid "Disc drive"
+msgstr "Lecteur de disque"
+
+msgid "Server"
+msgstr "Serveur"
+
+msgid "Beside each video"
+msgstr "À côté de chaque vidéo"
+
+msgid "Made when first used"
+msgstr "Créé à la première utilisation"
+
+msgid "Automation looks through these every {v0} minutes and adds videos once nothing in them has changed for {v1} minutes."
+msgstr "L'automatisation les parcourt toutes les {v0} minutes et ajoute les vidéos une fois que rien n'y a changé depuis {v1} minutes."
+
+msgid "Missing: {v0}"
+msgstr "Introuvable : {v0}"
+
+msgid "TV Shows"
+msgstr "Séries"
+
+msgid "Renamed where they are"
+msgstr "Renommés sur place"
+
+msgid "Moving files is off"
+msgstr "Le déplacement des fichiers est désactivé"
+
+msgid "Applied files are renamed and tagged in the folders they are already in."
+msgstr "Les fichiers appliqués sont renommés et étiquetés dans les dossiers où ils se trouvent déjà."
+
+msgid "Saved beside the files"
+msgstr "Enregistrées à côté des fichiers"
+
+msgid "Saved beside applied files, named for your media server."
+msgstr "Enregistrées à côté des fichiers appliqués, nommées pour votre serveur multimédia."
+
+msgid "Metadata source"
+msgstr "Source de métadonnées"
+
+msgid "titles and artwork"
+msgstr "titres et images"
+
+msgid "Uploads applied files"
+msgstr "Envoie les fichiers appliqués"
+
+msgid "upload"
+msgstr "envoi"
+
+msgid "Not set up yet"
+msgstr "Pas encore configurée"
+
+msgid "new files"
+msgstr "nouveaux fichiers"
+
+msgid "Not taking files from other plugins"
+msgstr "N'accepte pas les fichiers des autres extensions"
+
+msgid "files you add"
+msgstr "fichiers que vous ajoutez"
+
+msgid "Plugins can't send each other files"
+msgstr "Les extensions ne peuvent pas s'envoyer de fichiers"
+
+msgid "files"
+msgstr "fichiers"
+
+msgid "Show in Settings"
+msgstr "Afficher dans les paramètres"
+
+msgid "waits {v0} min"
+msgstr "attend {v0} min"
+
+msgid "{v0} file in the queue"
+msgstr "{v0} fichier dans la file"
+
+msgid "{v0} files in the queue"
+msgstr "{v0} fichiers dans la file"
+
+msgid "Looked through with Automation"
+msgstr "Parcouru avec l'automatisation"
+
+msgid "Turned off in {v0}: {v1}"
+msgstr "Désactivé dans {v0} : {v1}"
+
+msgid "{v0} thing needs a look"
+msgstr "{v0} point à vérifier"
+
+msgid "{v0} things need a look"
+msgstr "{v0} points à vérifier"
+
+msgid "into the queue"
+msgstr "dans la file"
+
+msgid "{v0} isn't taking files"
+msgstr "{v0} n'accepte pas de fichiers"
+
+msgid "sends files"
+msgstr "envoie des fichiers"
+
+msgid "takes files"
+msgstr "reçoit des fichiers"
+
+msgid "{v0} folder"
+msgstr "{v0} dossier"
+
+msgid "{v0} folders"
+msgstr "{v0} dossiers"
+
+msgid "Temporary"
+msgstr "Temporaire"
+
+msgid "show posters"
+msgstr "affiches de série"
+
+msgid "season posters"
+msgstr "affiches de saison"
+
+msgid "{v0} watch folder"
+msgstr "Dossier surveillé de {v0}"
+
+msgid "beside the video"
+msgstr "à côté de la vidéo"
+
+msgid "sends"
+msgstr "envoie"
+
+msgid "Applied files go here, in the folders the {v0} template names."
+msgstr "Les fichiers appliqués vont ici, dans les dossiers que nomme le modèle {v0}."
+
+msgid "Through {v0}"
+msgstr "Via {v0}"
+
+msgid "Collections: {v0}"
+msgstr "Collections : {v0}"
+
+msgid "How files move into, through, and out of MediaFlo on this computer"
+msgstr "Le parcours des fichiers vers MediaFlo, à travers lui et au-delà, sur cet ordinateur"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "By hand"
+msgstr "À la main"
+
+msgid "Titles and artwork"
+msgstr "Titres et images"
+
+msgid "Needs a look"
+msgstr "À vérifier"
+
+msgid "This folder is not there"
+msgstr "Ce dossier n'existe pas"
+
+msgid "Choose a tile to see its folders and where it is set up."
+msgstr "Choisissez une vignette pour voir ses dossiers et où elle se règle."
+
+msgid "Open full view"
+msgstr "Ouvrir en grand"
+
+msgid "The plugin flow must be a map with what it does and its inputs and outputs. See AutomationFlo in the plugin guide."
+msgstr "Le flux de l'extension doit être un dictionnaire indiquant ce qu'elle fait, ses entrées et ses sorties. Voir AutomationFlo dans le guide des extensions."
+
+msgid "AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)"
+msgstr "AutomationFlo (Ctrl+Maj+F) et MediaFlo Remote (Ctrl+Maj+R)"
+
+msgid "Flow"
+msgstr "Flux"
+
+msgid "See how files move into, through, and out of MediaFlo, with your plugins."
+msgstr "Voir le parcours des fichiers vers MediaFlo, à travers lui et au-delà, avec vos extensions."
+
+msgid "Give it a button in the header"
+msgstr "Lui donner un bouton dans l'en-tête"
+
+msgid "Keep it in Plugins"
+msgstr "La garder dans Extensions"
+
+msgid "Manage plugins…"
+msgstr "Gérer les extensions…"
+
+msgid "In the header"
+msgstr "Dans l'en-tête"
+
+msgid "Drag to reorder. Drag one onto the header, or pin it, to give it a button there."
+msgstr "Faites glisser pour réordonner. Faites-en glisser une sur l'en-tête, ou épinglez-la, pour lui donner un bouton."
+
+msgid "Shared"
+msgstr "Partagé"
+
+msgid "Not shared"
+msgstr "Non partagé"
+
+msgid "AutomationFlo: {v0} thing needs a look"
+msgstr "AutomationFlo : {v0} point à vérifier"
+
+msgid "AutomationFlo: {v0} things need a look"
+msgstr "AutomationFlo : {v0} points à vérifier"
+
+msgid "Plugins: {v0}"
+msgstr "Extensions : {v0}"
+
+msgid "{v0} needs a look"
+msgstr "{v0} à vérifier"
+
+msgid "{v0} need a look"
+msgstr "{v0} à vérifier"
