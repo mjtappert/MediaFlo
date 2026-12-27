@@ -21,7 +21,7 @@ def flow_words():
     """The words AutomationFlo's QML shows, in the interface language."""
     return {"title": "AutomationFlo", "summary": tr("How files move into, through, and out of MediaFlo on this computer"),
             "automatic": tr("Automatic"), "byHand": tr("By hand"), "metadata": tr("Titles and artwork"), "problem": tr("Needs a look"),
-            "off": tr("Off"), "windowSize": tr("Window size"), "close": tr("Close"),
+            "off": tr("Off"), "working": tr("Working"), "sendsTo": tr("Sends to"), "windowSize": tr("Window size"), "close": tr("Close"),
             "missing": tr("This folder is not there"), "logo": LOGO.as_uri(),
             "hint": tr("Choose a tile to see its folders and where it is set up."),
             "openFull": tr("Open full view"),

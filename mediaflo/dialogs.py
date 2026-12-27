@@ -2422,7 +2422,8 @@ class SettingsDialog(QDialog):
         if not hasattr(main, "automation_status"):
             return {}
         words = flow_words()
-        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"]}
+        return {**flow.build(main), "logo": words["logo"], "missing": words["missing"], "hint": words["hint"], "openFull": words["openFull"],
+                "working": words["working"], "offWord": words["off"], "sendsTo": words["sendsTo"], "byHand": words["byHand"]}
 
     def refresh_flow(self):
         """Draw AutomationFlo again, as a plugin said something new about its flow."""

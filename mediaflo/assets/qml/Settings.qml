@@ -521,6 +521,10 @@ Item {
                                                 controller: settings
                                                 labels: ({ logo: modelData.flowDiagram === true ? (modelData.flow.logo || "") : "",
                                                            missing: modelData.flowDiagram === true ? (modelData.flow.missing || "") : "",
+                                                           working: modelData.flowDiagram === true ? (modelData.flow.working || "") : "",
+                                                           off: modelData.flowDiagram === true ? (modelData.flow.offWord || "") : "",
+                                                           sendsTo: modelData.flowDiagram === true ? (modelData.flow.sendsTo || "") : "",
+                                                           byHand: modelData.flowDiagram === true ? (modelData.flow.byHand || "") : "",
                                                            close: "" })
                                             }
                                             RowLayout {

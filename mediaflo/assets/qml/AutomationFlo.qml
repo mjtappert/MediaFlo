@@ -380,7 +380,15 @@ Rectangle {
             opacity: (modelData.off ? 0.55 : 1) * (!board.focusNode || board.focusLinked[modelData.id] ? 1 : 0.45)
             Behavior on opacity { NumberAnimation { duration: 120 } }
             Accessible.role: Accessible.Button
-            Accessible.name: [modelData.title, modelData.detail, modelData.problem].filter(Boolean).join(", ")
+            // The arrows and dots are drawn, so a screen reader is told them in words: its state, and where it sends files.
+            Accessible.name: [modelData.title, modelData.detail, modelData.problem,
+                              modelData.busy ? board.labels.working : "", modelData.off ? board.labels.off : ""].filter(Boolean).join(", ")
+            Accessible.description: board.edges.filter(edge => edge.from === modelData.id).map(edge => {
+                const to = board.find(edge.to)
+                return [board.labels.sendsTo + " " + (to ? to.title : ""), edge.label, edge.manual ? board.labels.byHand : "",
+                        edge.problem].filter(Boolean).join(", ")
+            }).join(". ")
+            Accessible.onPressAction: { board.openNode = modelData.id; board.tileChosen(modelData.id) }
 
             // Compact: the icon and the name under it.
             ColumnLayout {
