@@ -8224,3 +8224,6 @@ msgstr "Identifiés"
 
 msgid "Sends to"
 msgstr "Envoie à"
+
+msgid "AutomationFlo and MediaFlo Remote"
+msgstr "AutomationFlo et MediaFlo Remote"

@@ -3811,8 +3811,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_header_flow_menu_opens_automationflo_and_remote_mediaflo(self):
         button = scene_item(self.window, "flowButton")
         self.assertEqual(button.property("text"), "Flow ▾")
-        self.assertIn("Ctrl+Shift+F", button.property("tip"))
-        self.assertIn("Ctrl+Shift+R", button.property("tip"))
+        self.assertEqual(button.property("tip"), "AutomationFlo and MediaFlo Remote")
         self.assertFalse(self.window.shell_state()["flow"]["shared"])
         with patch.object(self.window, "show_flow_menu") as menu:
             click_item(self.window, button)

@@ -1554,12 +1554,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
         remote = self.remote_button_state()
         problems = self.flow_problems()
-        tip = tr("AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)")
-        if problems:
-            tip += "\n" + plural(problems, "AutomationFlo: {v0} thing needs a look", "AutomationFlo: {v0} things need a look").format(v0=problems)
-        if remote["shared"]:
-            tip += "\n" + self.remote_status()
-        return {"shared": remote["shared"], "problems": problems, "tip": tip}
+        # Just what it holds; what needs a look and whether this MediaFlo is shared are said in its menu.
+        return {"shared": remote["shared"], "problems": problems, "tip": tr("AutomationFlo and MediaFlo Remote")}
 
     def show_flow_menu(self, position):
         """The header's Flow ▾ menu: AutomationFlo and MediaFlo Remote, each with how it is now."""

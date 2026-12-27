@@ -7,7 +7,7 @@
 - A plugin at work shows what it is doing and how far along on its tile, and files move along every arrow it uses, the long ones across lanes included.
 - Watch folders count as off while none are chosen.
 - Screen readers hear each tile's state in words and where it sends files, and activating a tile opens its card.
-- Flow ▾ works out what needs a look at most every two seconds, so many plugins don't slow the window.
+- Flow ▾ works out what needs a look at most every two seconds, so many plugins don't slow the window, and its tooltip just says what it holds; its menu says what needs a look.
 
 **MediaFlo Remote window**
 - A pill beside the computer's name says how it is reached: **Local network**, **Tailscale**, **Connecting**, or **Not answering**. **Test connection** in the gear menu says how it answered and how quickly, and pointing at a computer's button says when it last answered.
