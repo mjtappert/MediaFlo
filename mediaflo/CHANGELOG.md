@@ -1,5 +1,15 @@
 # Change notes
 
+## 1.19.2
+
+**Encoding for plugins**
+- **AMD and Apple GPUs.** Encoding can use AMD graphics (VAAPI on Linux, AMF on Windows) and Apple's VideoToolbox, besides Intel and NVIDIA. Plugins are told which encoders this computer can use, and an AMD GPU that can't encode the chosen codec, such as AV1 on older cards, is reported before the queue starts.
+- **Sample encodes.** A plugin can encode 30 seconds from the middle of a file to show how big it comes out and how it looks beside the source.
+- **Outputs already there.** A plugin can choose to skip those files, add a number to the new name, or replace them, besides asking as before.
+- **Sizes.** Plugins see each file's size, about how big an average-bitrate encode comes out, and how big each file came out.
+- **Update a preset** with new settings, keeping its name.
+- Audio formats read the everyday way in encoders' file summaries, such as AAC for "LC" and Dolby Digital (AC-3) for ac3.
+
 ## 1.19.1
 
 - **Pairing a phone works before saving.** Turning sharing or local network access on or off in Settings → Remote access, showing the QR code, copying the link, and making a new code while the QR code shows put sharing to use at once, so a phone scanning the code can connect without pressing Save first.
