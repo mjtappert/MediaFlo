@@ -1534,14 +1534,26 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.flow_window.deleteLater()
             self.flow_window = None
 
-    def flow_button_state(self):
-        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+    def flow_problems(self):
+        """How many things AutomationFlo marks, worked out at most every two seconds: the header asks often, and with
+        many plugins building the whole schematic each time would slow it."""
+        import time
         from . import flow
-        remote = self.remote_button_state()
+        now = time.monotonic()
+        cached = getattr(self, "_flow_problems", None)
+        if cached is not None and now - cached[0] < 2:
+            return cached[1]
         try:
             problems = flow.build(self)["problems"]
         except Exception:  # noqa: BLE001  The header must draw even when a plugin's flow can't be read.
             problems = 0
+        self._flow_problems = (now, problems)
+        return problems
+
+    def flow_button_state(self):
+        """The header's Flow ▾ button: whether this MediaFlo is shared, how many things AutomationFlo marks, and its tip."""
+        remote = self.remote_button_state()
+        problems = self.flow_problems()
         tip = tr("AutomationFlo (Ctrl+Shift+F) and MediaFlo Remote (Ctrl+Shift+R)")
         if problems:
             tip += "\n" + plural(problems, "AutomationFlo: {v0} thing needs a look", "AutomationFlo: {v0} things need a look").format(v0=problems)
@@ -1551,12 +1563,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def show_flow_menu(self, position):
         """The header's Flow ▾ menu: AutomationFlo and MediaFlo Remote, each with how it is now."""
-        from . import flow
         menu = Menu(self)
-        try:
-            problems = flow.build(self)["problems"]
-        except Exception:  # noqa: BLE001  The menu still opens.
-            problems = 0
+        problems = self.flow_problems()
         found = menu.addAction("AutomationFlo…" + ("  ·  " + plural(problems, "{v0} needs a look", "{v0} need a look").format(v0=problems)
                                                    if problems else ""), self.show_flow_window)
         found.setShortcut(QKeySequence("Ctrl+Shift+F"))
@@ -1570,6 +1578,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def flow_changed(self):
         """A plugin said something new about its flow: AutomationFlo, where it is open, draws it again."""
+        self._flow_problems = None
         window = getattr(self, "flow_window", None)
         if window is not None:
             window.refresh()

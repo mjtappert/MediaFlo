@@ -3836,7 +3836,7 @@ class BatchWorkflowTests(unittest.TestCase):
                           "Artwork", "Automation", "AutomationFlo", "Remote access", "Undo history", "Keyboard shortcuts", "About"])
         shortcuts = [row["label"] for card in settings_page(dialog, "Keyboard shortcuts")["cards"] for row in card["rows"] if row["pair"]]
         self.assertIn(QKeySequence("Ctrl+M").toString(QKeySequence.SequenceFormat.NativeText), shortcuts)
-        self.assertEqual(len(shortcuts), 11)
+        self.assertEqual(len(shortcuts), 15)
         toolbar = [scene_item(self.window, f"toolbar_{key}") for key in ("add", "search", "match_all", "remove")]
         self.assertEqual(len({button.height() for button in toolbar}), 1)
         self.assertEqual(dialog.appearance.currentData(), "system")
