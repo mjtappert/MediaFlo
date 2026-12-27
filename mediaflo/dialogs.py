@@ -1828,6 +1828,9 @@ class SettingsDialog(QDialog):
             "connections are encrypted with this computer's own certificate, and the QR code and link carry its "
             "fingerprint, so MediaFlo Remote trusts only this computer."))
         self.remote_lan.toggled.connect(lambda _on: self.refresh_remote_qr())
+        # Sharing starts or stops as soon as it is turned on or off, so a phone can pair before Settings is saved.
+        self.remote_enabled.toggled.connect(lambda _on: self.apply_remote_now())
+        self.remote_lan.toggled.connect(lambda _on: self.apply_remote_now())
         if sys.platform.startswith("linux"):
             command = remote.linux_firewall_command(shared.port, remote.lan_networks())
             copy_command = Button(tr("Copy"), tr("Copy the firewall command"), icon="file")
@@ -1865,11 +1868,11 @@ class SettingsDialog(QDialog):
         copy_link = Button(tr("Copy link"), tr("Copy the pairing link, to send to your phone or tablet"), icon="file")
         copy_link.clicked.connect(self.copy_remote_link)
         self.remote_pairing.add_row("", self.remote_qr_button, copy_link, note=tr(
-            "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. If you changed the port or made a "
-            "new code, save first."))
+            "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. Showing the code or copying the "
+            "link puts these settings to use at once, without saving."))
         self.remote_port.valueChanged.connect(lambda _value: self.refresh_remote_qr())
         connecting = SettingsCard(tr("Connect to another MediaFlo"), tr(
-            "MediaFlo Remote, from its button beside Undo in the main window or Ctrl+Shift+R, shows another computer's "
+            "MediaFlo Remote, from Flow ▾ in the main window or Ctrl+Shift+R, shows another computer's "
             "MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins."))
         open_remote = Button(tr("Open MediaFlo Remote…"), icon="remote")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
@@ -2436,6 +2439,9 @@ class SettingsDialog(QDialog):
     def new_remote_code(self):
         self.remote_code = remote.new_code()
         self.remote_code_label.setText(self.remote_code)
+        # The QR code on show carries the new code, so it is put to use now too.
+        if getattr(self, "remote_qr_shown", False):
+            self.apply_remote_now()
         self.refresh_remote_qr()
         self.settings_bridge.sync()
 
@@ -2450,7 +2456,15 @@ class SettingsDialog(QDialog):
         return remote.pairing_link(remote.computer_name(), addresses[0] if addresses else "", self.remote_port.value(), self.remote_code,
                                    lan[0] if lan else "", print_)
 
+    def apply_remote_now(self):
+        """Put the sharing settings on this page to use now, as Save would, so what the QR code or link says works."""
+        apply = getattr(self.owner, "apply_remote_choices", None)
+        if callable(apply):
+            apply(self.remote_enabled.isChecked(), self.remote_port.value(), self.remote_code, self.remote_plugins.isChecked(),
+                  self.remote_lan.isChecked())
+
     def copy_remote_link(self):
+        self.apply_remote_now()
         link = self.remote_link()
         if link:
             QGuiApplication.clipboard().setText(link)
@@ -2461,6 +2475,8 @@ class SettingsDialog(QDialog):
         """Show the QR code and link under the pairing buttons, or hide them again."""
         shown = any(row.get("pairing") for row in self.remote_pairing.rows)
         self.remote_qr_shown = (not shown) if show is None else show
+        if self.remote_qr_shown:
+            self.apply_remote_now()
         self.refresh_remote_qr()
 
     def refresh_remote_qr(self):

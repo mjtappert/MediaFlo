@@ -8227,3 +8227,9 @@ msgstr "Envoie à"
 
 msgid "AutomationFlo and MediaFlo Remote"
 msgstr "AutomationFlo et MediaFlo Remote"
+
+msgid "MediaFlo Remote, from Flow ▾ in the main window or Ctrl+Shift+R, shows another computer's MediaFlo and lets you run its automation, match and apply files in its list, and use its plugins."
+msgstr "MediaFlo Remote, depuis Flux ▾ dans la fenêtre principale ou Ctrl+Maj+R, affiche le MediaFlo d'un autre ordinateur et vous permet de lancer son automatisation, d'identifier et d'appliquer les fichiers de sa liste, et d'utiliser ses extensions."
+
+msgid "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. Showing the code or copying the link puts these settings to use at once, without saving."
+msgstr "Dans MediaFlo Remote, choisissez Ajouter un ordinateur, puis Scanner le code QR ou Coller le lien. Afficher le code ou copier le lien met ces réglages en service aussitôt, sans enregistrer."

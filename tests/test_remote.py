@@ -273,6 +273,10 @@ class HostTests(WindowCase):
             seen["shown"] = [item["text"] for card in page["cards"] for row in card["rows"] for item in row["static"]]
             with patch.object(remote, "tailscale_addresses", return_value=["100.101.12.34"]):
                 dialog.toggle_remote_qr()
+            # Showing the code shares this MediaFlo as the page says at once, so a phone scanning it can connect
+            # before Settings is saved.
+            seen["applied"] = remote.options(self.settings)
+            seen["updates"] = update.call_count
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
             pairing = next(card for card in page["cards"] if card["title"] == "Pair a phone or tablet")
             seen["qr"] = [item for row in pairing["rows"] for item in row["static"]]
@@ -283,9 +287,13 @@ class HostTests(WindowCase):
             seen["hidden"] = [item for row in pairing["rows"] for item in row["static"]]
             return QDialog.DialogCode.Accepted
 
-        with patch.object(SettingsDialog, "exec", share), patch.object(MainWindow, "update_remote_server") as update:
+        update = patch.object(MainWindow, "update_remote_server").start()
+        self.addCleanup(patch.stopall)
+        with patch.object(SettingsDialog, "exec", share):
             self.window.configure(page="remote")
         self.assertEqual(seen["cards"], ["Share this MediaFlo", "Pair a phone or tablet", "Connect to another MediaFlo"])
+        self.assertEqual((seen["applied"].enabled, seen["applied"].port, seen["applied"].code), (True, 48000, seen["new"]))
+        self.assertGreater(seen["updates"], 0)
         # The QR code and its link show the code as it is now, before saving, and hide again.
         self.assertTrue(seen["qr"][0]["image"].startswith("image://"), seen["qr"])
         self.assertNotIn(seen["new"], seen["qr"][0]["image"])

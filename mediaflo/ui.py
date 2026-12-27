@@ -1518,6 +1518,15 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(150, dialog, lambda: dialog.show_settings(key))
         return True
 
+    def apply_remote_choices(self, enabled, port, code, plugins, lan):
+        """Share this MediaFlo as Settings → Remote access says, now rather than when Settings is saved, as when a
+        phone is about to scan the QR code."""
+        remote.save_options(self.settings, enabled, port, code, plugins, lan)
+        self.settings.sync()
+        self.update_remote_server()
+        if hasattr(self, "shell"):
+            self.shell.bridge.schedule()
+
     def show_flow_window(self):
         """Open AutomationFlo in its own window, or bring it forward."""
         from .flow_view import FlowWindow
