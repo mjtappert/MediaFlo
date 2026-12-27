@@ -1588,7 +1588,10 @@ class SettingsDialog(QDialog):
                                       settings.value("queue/remove_finished", True, type=bool),
                                       tr("Files with warnings or failures stay in the list. Undo adds files back."))
         finished.add_row("", self.remove_finished, note=tr("Files with warnings or failures stay in the list. Undo adds files back."))
-        self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, and after files are applied."), opening, finished)
+        adding = SettingsCard(tr("When files are added"))
+        self.fold_companions = Switch(tr("Put subtitles and images with the video they're named for"), appsettings.fold_companions(settings))
+        adding.add_row("", self.fold_companions, note=tr("A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."))
+        self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, when files are added, and after they are applied."), opening, adding, finished)
 
         plugins = SettingsCard(tr("Local plugins"))
         self.plugin_enabled = Switch(tr("Enable local plugins"), settings.value("plugins/enabled", False, type=bool))
@@ -2001,8 +2004,6 @@ class SettingsDialog(QDialog):
         renaming.add_row("", self.rename_standard)
         self.rename_captions = Switch(tr("Rename CC / SDH captions"), options.rename_captions)
         renaming.add_row("", self.rename_captions)
-        self.fold_companions = Switch(tr("Put subtitles and images with the video they're named for"), settings.value("queue/fold_companions", False, type=bool))
-        renaming.add_row("", self.fold_companions, note=tr("A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."))
         cleanup = SettingsCard(tr("Subtitle cleanup"), tr("More ▾ → Clean up subtitles fixes common problems in SRT files."))
         self.clean_on_apply = Switch(tr("Clean up linked subtitles when applying"), settings.value("subtitles/clean_on_apply", False, type=bool))
         cleanup.add_row("", self.clean_on_apply, note=tr("Uses the fixes last chosen in Fix common errors. Undo puts the subtitles back."))

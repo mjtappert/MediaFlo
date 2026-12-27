@@ -1,5 +1,10 @@
 # Change notes
 
+## 1.19.5
+
+**The file queue**
+- **Subtitles and images go with the video they're named for, from the start.** **Put subtitles and images with the video they're named for** is on unless you turn it off, and has moved to Settings → File queue → When files are added.
+
 ## 1.19.4
 
 **Your media server**

@@ -722,6 +722,7 @@ class BatchWorkflowTests(unittest.TestCase):
         video = Item(path=video_path, filename="Dune (2021).mkv", matched=True, media={})
         subtitle = Item(path=subtitle_path, filename="Dune (2021).es.srt", matched=True)
         subtitle.subtitle_overrides[str(subtitle_path)] = {"language": "es"}
+        self.window.settings.setValue("queue/fold_companions", False)
         self.window.items = [video, subtitle]
         self.window.refresh()
         self.assertEqual(len(self.window.items), 2)
@@ -1729,6 +1730,7 @@ class BatchWorkflowTests(unittest.TestCase):
         QTest.qWait(30)
         self.assertTrue(any(item.isVisible() and item.property("text") == "Scan on start"
                             for item in find_items(root, "settingsRowLabel")))
+        self.assertIn("When files are added", [card["title"] for card in pages[dialog.tabs.indexOf(dialog.file_list_page)]["cards"]])
 
         metadata_page = next(index for index, page in enumerate(pages) if page["title"] == "Matching & metadata")
         bridge.selectPage(metadata_page)
@@ -4656,7 +4658,8 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertFalse(subtitle.exists())
         self.assertEqual(self.window.history.batches()[-1]["entries"][0]["renames"], [[str(subtitle), str(self.folder / "Dune (2021).fr.srt")]])
 
-    def test_a_subtitle_listed_on_its_own_does_not_follow_a_video_added_later(self):
+    def test_with_folding_off_a_subtitle_listed_on_its_own_does_not_follow_a_video_added_later(self):
+        self.window.settings.setValue("queue/fold_companions", False)
         subtitle = self.folder / "Movie.en.srt"
         subtitle.write_text("subtitle")
         video = self.folder / "Movie.mp4"
