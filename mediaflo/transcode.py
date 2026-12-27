@@ -1482,7 +1482,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
                        canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
                        # MediaFlo 1.19.2: startEncoding takes "existingOutputs", and encodeSample() tries the settings on part of a file.
-                       existingOutputs=True, sampleEncode=True, sample=dict(IDLE_SAMPLE), backends=available_backends(),
+                       existingOutputs=True, sampleEncode=True, presetUpdate=True, sample=dict(IDLE_SAMPLE), backends=available_backends(),
                        remoteControl=True, remoteFolders=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
@@ -1639,6 +1639,23 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         presets = self.state["userPresets"]
         try:
             name = self._preset_name(name, presets)
+            encoding = Encoding.from_options(options)
+        except (TypeError, ValueError) as error:
+            self.set_state(presetNotice=str(error))
+            return False
+        return self._write_presets({**presets, name: asdict(encoding)})
+
+    @Slot(str, "QVariantMap", result=bool)
+    def updateUserPreset(self, name, options):
+        """Save `options` over the saved preset `name`, keeping its name."""
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        presets = self.state["userPresets"]
+        if name not in presets:
+            self.set_state(presetNotice=tr("That preset no longer exists."))
+            return False
+        try:
             encoding = Encoding.from_options(options)
         except (TypeError, ValueError) as error:
             self.set_state(presetNotice=str(error))
