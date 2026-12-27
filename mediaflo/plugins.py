@@ -47,6 +47,8 @@ class Plugin:
     receives: bool = False
     # What the plugin does and where its files come from and go, for AutomationFlo, as JSON (see flow.py); "" for none.
     flow: str = ""
+    # The size the plugin's window first opens at, before the user picks one: "small", "standard", or "large".
+    window: str = "standard"
 
 
 ISOLATE_KEY = "plugins/isolated"
@@ -174,6 +176,9 @@ def load_plugin(folder):
     receives = manifest.get("receives", False)
     if not isinstance(receives, bool):
         raise ValueError(tr("The plugin receives field must be true or false."))
+    window = manifest.get("window", "standard")
+    if window not in ("small", "standard", "large"):
+        raise ValueError(tr("The plugin window field must be small, standard, or large."))
     from .flow import clean_flow
     flow = manifest.get("flow")
     if flow is not None and not clean_flow(flow):
@@ -181,7 +186,7 @@ def load_plugin(folder):
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
                   stage, metadata_path, badge.strip(), app, requires, worker_path, receives,
-                  json.dumps(flow) if flow is not None else "")
+                  json.dumps(flow) if flow is not None else "", window)
 
 
 MENU_CONDITIONS = ("", "uploadReady")

@@ -97,6 +97,9 @@ def main():
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MediaFlo")
     configure_language(QSettings().value("appearance/language", "system", type=str))
+    # MediaFlo's own QML text, such as the Match, Metadata, and Artwork tabs, in that language.
+    from .plugin_i18n import install_app
+    install_app()
     qt_translator = QTranslator()
     if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)

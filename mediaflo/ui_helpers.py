@@ -233,7 +233,7 @@ def match_banner(item):
         headline = tr("Check this match · score {v0}").format(v0=item.match_score) if item.match_score else tr("Check this match")
         return "orange", headline, tr("The title from {v0} differs from the filename. Make sure it is the right one.").format(
             v0=source or tr("the source"))
-    confidence = CONFIDENCE_TEXT.get(item.match_confidence, "checked")
+    confidence = tr(CONFIDENCE_TEXT.get(item.match_confidence, "checked"))
     headline = tr("Matched to {v0} · {v1}").format(v0=source or tr("the source"), v1=confidence)
     if item.match_score:
         headline = tr("{v0} · score {v1}").format(v0=headline, v1=item.match_score)

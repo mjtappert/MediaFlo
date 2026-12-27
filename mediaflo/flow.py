@@ -107,10 +107,17 @@ def plugin_flow(settings, plugin):
     flow = clean_flow(given) if given else clean_flow(json.loads(plugin.flow) if plugin.flow else {})
     saved = settings.value(f"plugins/{plugin.identifier}/settings", {})
     saved = saved if isinstance(saved, dict) else {}
+    from .plugin_i18n import translate
+    for key in ("does", "how"):
+        if flow.get(key):
+            flow[key] = translate(plugin, flow[key])
     for side in ("inputs", "outputs"):
         for route in flow.get(side, []):
             for key in ("label", "path", "from", "to", "note", "on"):
                 route[key] = resolve(route[key], saved)
+            for key in ("label", "note"):
+                if isinstance(route[key], str):
+                    route[key] = translate(plugin, route[key])
             route["on"] = route["on"] not in (False, "", "false", "False", "0")
     return flow
 

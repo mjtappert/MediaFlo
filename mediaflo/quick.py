@@ -63,6 +63,7 @@ class Theme(QObject):
     colorsChanged = Signal()
     shapeChanged = Signal()
     buttonLabelsChanged = Signal()
+    sizeUnitsChanged = Signal()
     DURATION = 260
     # Below this window width, buttons in the adaptive label mode show just their icon.
     COMPACT_WIDTH = 760
@@ -71,6 +72,7 @@ class Theme(QObject):
         super().__init__(parent)
         from . import appsettings
         self._button_labels = appsettings.button_labels(QSettings())
+        self._size_units = appsettings.size_units(QSettings())
         self.target = theme_colors()
         self.shown = dict(self.target)
         self.start = dict(self.target)
@@ -120,6 +122,37 @@ class Theme(QObject):
     @Property(float, notify=shapeChanged)
     def corner(self):
         return self.shown["corner"]
+
+    def set_size_units(self, units):
+        """Show file sizes in decimal (GB) or binary (GiB) units, as Settings → General → Appearance says, in every
+        panel and plugin window at once."""
+        if units in ("decimal", "binary") and units != self._size_units:
+            self._size_units = units
+            self.sizeUnitsChanged.emit()
+
+    @Property(str, constant=True)
+    def language(self):
+        """MediaFlo's interface language, such as "en" or "fr", read when MediaFlo starts."""
+        from .i18n import current_language
+        return current_language()
+
+    @Property(str, notify=sizeUnitsChanged)
+    def sizeUnits(self):
+        """"decimal" or "binary": how MediaFlo shows file sizes."""
+        return self._size_units
+
+    @Slot("QVariant", result=str)
+    def sizeText(self, size):
+        """A size in bytes as MediaFlo shows sizes, such as 4.37 GiB or 4.69 GB. Bind to sizeUnits as well to follow a
+        change: `theme.sizeUnits, theme.sizeText(bytes)`."""
+        from .properties import size_text
+        try:
+            size = max(0, int(float(size or 0)))
+        except (TypeError, ValueError):
+            return ""
+        if 0 < size < 1000:
+            size = 1024 if self._size_units != "decimal" else 1000  # never "0 KB" for something that is there
+        return size_text(size, self._size_units)
 
     def set_button_labels(self, mode):
         """Show buttons with an icon with their labels ("labels"), as just the icon ("icons"), or with their labels

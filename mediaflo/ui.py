@@ -1301,7 +1301,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if any(when == "uploadReady" for *_rest, when in plugin.menu):
             chosen, target = self.upload_target()
             ready = chosen is not None and chosen.identifier == plugin.identifier and bool(target and target["ready"])
-        return [(identifier, text, icon) for identifier, text, icon, when in plugin.menu
+        from .plugin_i18n import translate
+        return [(identifier, translate(plugin, text), icon) for identifier, text, icon, when in plugin.menu
                 if when == "" or (when == "uploadReady" and ready)]
 
     def open_plugin_button(self, key, position):
@@ -1974,7 +1975,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue(metadata_cache.SETTING, dialog.work_offline.isChecked())
             metadata_cache.configure(self.settings)
             server = dialog.media_server_config()
-            mediaserver.save_settings(self.settings, server["kind"], server["url"], server["token"], server["remote"])
+            mediaserver.save_settings(self.settings, server["kind"], server["url"], server["token"], server["remote"],
+                                      server["metadata"], server["analyze"])
             self.history.keep_fast_start = dialog.keep_fast_start.isChecked()
             appsettings.set_poster_kinds(self.settings, dialog.poster_kinds())
             self.settings.setValue("output/write_art", " ".join(dialog.art_kinds()))
@@ -2036,6 +2038,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
             self.settings.setValue("artwork/language", dialog.artwork_language.currentData())
             self.settings.setValue("appearance/size_units", dialog.size_units.currentData())
+            Theme.shared().set_size_units(dialog.size_units.currentData())
             self.theme.set_mode(dialog.appearance.currentData())
             save_button_labels(self.settings, dialog.button_labels.currentData())
             previous_language = self.settings.value("appearance/language", "system", type=str)

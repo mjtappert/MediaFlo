@@ -795,29 +795,39 @@ def companion_name(item, subtitle_options=None):
 
 
 def companion_folds(items, subtitle_options=None):
-    """(file, video) for each subtitle or image listed on its own that is matched to the same name as one video in
-    its folder, or in the folder just above, as for a Subs folder beside the video. Files whose name more than one
-    video shares stay listed on their own."""
-    videos = {}
+    """(file, video) for each subtitle or image listed on its own that has the same name as one video in its folder,
+    or in the folder just above, as for a Subs folder beside the video: the same name as it is now, without its
+    language and flags (Dune (2021).en.cc.srt goes with Dune (2021).mkv), or, once both are matched, the same name
+    they will get. Files whose name more than one video shares stay listed on their own."""
+    proposed, current = {}, {}
     for video in items:
-        if not sidecar_kind(video.path) and video.matched and video.filename:
-            videos.setdefault((path_key(video.path.parent), Path(video.filename).stem.casefold()), []).append(video)
+        if sidecar_kind(video.path):
+            continue
+        current.setdefault((path_key(video.path.parent), video.path.stem.casefold()), []).append(video)
+        if video.matched and video.filename:
+            proposed.setdefault((path_key(video.path.parent), Path(video.filename).stem.casefold()), []).append(video)
     folds = []
     for item in items:
-        if not sidecar_kind(item.path) or not item.matched or not item.filename:
+        if not sidecar_kind(item.path):
             continue
-        try:
-            name = companion_name(item, subtitle_options).casefold()
-        except (OSError, ValueError):
-            continue
-        for folder in (item.path.parent, item.path.parent.parent):
-            found = videos.get((path_key(folder), name))
-            if found:
-                if len(found) == 1:
-                    folds.append((item, found[0]))
+        names = [(current, sidecar_stem(item.path).casefold())]
+        if item.matched and item.filename:
+            try:
+                names.insert(0, (proposed, companion_name(item, subtitle_options).casefold()))
+            except (OSError, ValueError):
+                pass
+        chosen = None
+        for videos, name in names:
+            for folder in (item.path.parent, item.path.parent.parent):
+                found = videos.get((path_key(folder), name))
+                if found:
+                    chosen = found[0] if len(found) == 1 else False
+                    break
+            if chosen is not None:
                 break
+        if chosen:
+            folds.append((item, chosen))
     return folds
-
 
 def companion_images(item, filename, subtitle_options=None):
     """(old, new) for the images that go with a video, named after the name it will have."""

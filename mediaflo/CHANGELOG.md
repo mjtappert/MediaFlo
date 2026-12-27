@@ -1,5 +1,21 @@
 # Change notes
 
+## 1.19.4
+
+**Your media server**
+- **Refresh metadata and artwork after the scan.** With **Refresh their metadata and artwork after the scan** on in Settings → Saving files → Media server, MediaFlo waits for Plex or Jellyfin to finish scanning the files it applied, then has the server reload their details and artwork, and their shows' and seasons', so new posters, backdrops, and .nfo files show at once.
+- **Analyze them too (Plex only)** has Plex read the files' codecs, resolution, and audio again, as after removing audio tracks or making an MP4 fast start.
+
+**The file queue**
+- **French everywhere again.** The file queue's column headings, the Match, Metadata, and Artwork tabs, and a few artwork hints and field names showed in English with MediaFlo in French. They are in French now.
+- **Subtitles go with the video they're named for, before matching.** With **Put subtitles and images with the video they're named for** on, a subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags goes with that video as soon as it is added, ignoring case: Subs/DUNE (2021).EN.srt goes with Dune (2021).mkv. Before, both had to be matched first.
+
+**For plugins**
+- **Your libraries, for plugins that look over them.** A plugin's worker can ask where the library is: MediaFlo's save location and collections, and the libraries the media server chosen in Settings → Saving files reports (Plex or Jellyfin), with their folders as this computer names them.
+- **A plugin can open Large the first time.** Its manifest can ask for its window's first size; after that MediaFlo remembers the size you leave it at.
+- **Plugins in your language.** Plugins can come with their own translations, and show in the language chosen in Settings → General → Language, as MediaFlo does.
+- **File sizes in plugins follow Settings → General → Appearance**, in decimal (GB) or binary (GiB) units, and change in every open plugin window when the setting does.
+
 ## 1.19.3
 
 **Matching**

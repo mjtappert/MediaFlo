@@ -1278,7 +1278,7 @@ class SidecarTests(unittest.TestCase):
         item.match_signature = (item.kind, item.query, item.season, item.episode)
         return item
 
-    def test_files_matched_to_a_videos_name_fold_into_that_video_only(self):
+    def test_files_named_for_a_video_fold_into_that_video_only(self):
         from mediaflo.core import companion_folds
         subs = self.folder / "Subs"
         subs.mkdir()
@@ -1294,7 +1294,8 @@ class SidecarTests(unittest.TestCase):
         unmatched = guess(self.folder / "dune.de.srt")
         unmatched.filename = "Dune (2021).de.srt"
         folds = companion_folds([video, beside, below, thumb, other, unmatched])
-        self.assertEqual([(file, target) for file, target in folds], [(beside, video), (below, video), (thumb, video)])
+        # One not matched yet goes too, by its name as it is now: dune.de.srt is dune.mkv's.
+        self.assertEqual([(file, target) for file, target in folds], [(beside, video), (below, video), (thumb, video), (unmatched, video)])
         # Two videos with that name: neither takes the file.
         twin = self.matched_video("dune copy.mkv", "Dune (2021).mkv")
         self.assertEqual(companion_folds([video, twin, beside]), [])

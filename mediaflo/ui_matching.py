@@ -31,7 +31,7 @@ class Matching:
         self.save_current()
         items = self.target_items()
         if not items:
-            self.statusBar().showMessage("Select one or more files to find matches for.", 8000)
+            self.statusBar().showMessage(tr("Select one or more files to find matches for."), 8000)
             return
         keys = self.source_keys()
         languages = self.language_settings()

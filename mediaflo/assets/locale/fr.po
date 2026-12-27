@@ -8494,3 +8494,192 @@ msgstr "Plusieurs exemplaires"
 
 msgid "Year differs from its folder"
 msgstr "Année différente de son dossier"
+
+msgid "The plugin window field must be small, standard, or large."
+msgstr "Le champ window du plugin doit être small, standard ou large."
+
+msgid "Refresh their metadata and artwork after the scan"
+msgstr "Actualiser leurs métadonnées et illustrations après l’analyse"
+
+msgid "Analyze them too (Plex only)"
+msgstr "Les analyser aussi (Plex seulement)"
+
+msgid "Once the server has scanned the files, it reloads their details and artwork, and their shows' and seasons', so posters, backdrops, and details MediaFlo saved beside them show at once."
+msgstr "Une fois les fichiers recherchés, le serveur recharge leurs détails et illustrations, ainsi que ceux de leurs séries et saisons, pour que les affiches, fonds et détails enregistrés par MediaFlo à côté apparaissent aussitôt."
+
+msgid "Plex reads their codecs, resolution, and audio again, as after removing audio tracks or making an MP4 fast start. New files are analyzed by Plex anyway."
+msgstr "Plex relit leurs codecs, leur résolution et leur audio, comme après la suppression de pistes audio ou le passage d’un MP4 en démarrage rapide. Plex analyse de toute façon les nouveaux fichiers."
+
+msgid "scan, refresh, and analyze"
+msgstr "rechercher, actualiser et analyser"
+
+msgid "scan and refresh"
+msgstr "rechercher et actualiser"
+
+msgid "scan and analyze"
+msgstr "rechercher et analyser"
+
+msgid "Asked {v0} to {v1} {v2} of {v3} files."
+msgstr "{v0} a été invité à {v1} {v2} fichiers sur {v3}."
+
+msgid "{v0} scanned {v1} files, but they weren't in its library yet to refresh. Its own refresh will pick them up."
+msgstr "{v0} a recherché {v1} fichiers, mais ils n’étaient pas encore dans sa bibliothèque pour être actualisés. Sa propre actualisation les prendra en compte."
+
+msgid "{v0} scanned {v1} files, but couldn't refresh them: {v2}"
+msgstr "{v0} a recherché {v1} fichiers, mais n’a pas pu les actualiser : {v2}"
+
+msgid "Then {v0} at {v1} is asked to scan, refresh, and analyze these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher, actualiser et analyser ces fichiers"
+
+msgid "Then {v0} at {v1} is asked to scan and refresh these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher et actualiser ces fichiers"
+
+msgid "Then {v0} at {v1} is asked to scan and analyze these files"
+msgstr "Ensuite, {v0} à {v1} est invité à rechercher et analyser ces fichiers"
+
+msgid "Put subtitles and images with the video they're named for"
+msgstr "Mettre les sous-titres et images avec la vidéo dont ils portent le nom"
+
+msgid "A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."
+msgstr "Un sous-titre ou une image listé à part, comme dans un dossier Subs, qui porte le nom d’une vidéo sans sa langue ni ses marques, ou le portera une fois les deux associés, quitte la liste et est renommé avec cette vidéo. Les sous-titres à côté de leur vidéo vont toujours avec elle."
+
+msgid "Select a file"
+msgstr "Choisissez un fichier"
+
+msgid "Next issue (%1) ›"
+msgstr "Problème suivant (%1) ›"
+
+msgid "Open on %1 ↗"
+msgstr "Ouvrir sur %1 ↗"
+
+msgid "Search for a match"
+msgstr "Chercher une correspondance"
+
+msgid "↺ Reset all"
+msgstr "↺ Tout rétablir"
+
+msgid "Put every edited field back to the proposed value"
+msgstr "Remettre chaque champ modifié à la valeur proposée"
+
+msgid "Keep all"
+msgstr "Tout garder"
+
+msgid "Keep the file's current value for every field"
+msgstr "Garder la valeur actuelle du fichier pour chaque champ"
+
+msgid "Separate multiple names with semicolons."
+msgstr "Séparez plusieurs noms par des points-virgules."
+
+msgid "Save artwork as an image beside the video"
+msgstr "Enregistrer l’illustration comme image à côté de la vidéo"
+
+msgid "Images saved beside the files for Plex, Jellyfin, and Kodi. Choose a tile to replace its image."
+msgstr "Images enregistrées à côté des fichiers pour Plex, Jellyfin et Kodi. Choisissez une vignette pour remplacer son image."
+
+msgid "1 imported poster will be saved when you apply this file."
+msgstr "1 affiche importée sera enregistrée quand vous appliquerez ce fichier."
+
+msgid "%1 imported posters will be saved when you apply this file."
+msgstr "%1 affiches importées seront enregistrées quand vous appliquerez ce fichier."
+
+msgid "Discard"
+msgstr "Abandonner"
+
+msgid "No preview"
+msgstr "Pas d’aperçu"
+
+msgid "Rename matching subtitles with the video"
+msgstr "Renommer les sous-titres correspondants avec la vidéo"
+
+msgid "Episode order: %1"
+msgstr "Ordre des épisodes : %1"
+
+msgid "Open on %1"
+msgstr "Ouvrir sur %1"
+
+msgid "%1, %2"
+msgstr "%1, %2"
+
+msgid "exact title"
+msgstr "titre exact"
+
+msgid "similar title"
+msgstr "titre proche"
+
+msgid "different title"
+msgstr "titre différent"
+
+msgid "checked"
+msgstr "vérifié"
+
+msgid "Unlock artwork to choose a different option."
+msgstr "Déverrouillez l’illustration pour choisir une autre option."
+
+msgid "Match this file to browse its artwork."
+msgstr "Associez ce fichier pour parcourir ses illustrations."
+
+msgid "Changes are written when you apply the file."
+msgstr "Les changements sont écrits quand vous appliquez le fichier."
+
+msgid "Select one or more files to find matches for."
+msgstr "Choisissez un ou plusieurs fichiers à associer."
+
+msgid "Use matched image"
+msgstr "Image associée"
+
+msgid "Keep embedded"
+msgstr "Garder l’intégrée"
+
+msgid "Remove artwork"
+msgstr "Retirer l’illustration"
+
+msgid "Chosen image"
+msgstr "Image choisie"
+
+msgid "Light"
+msgstr "Clair"
+
+msgid "Dark"
+msgstr "Sombre"
+
+msgid "Release date"
+msgstr "Date de sortie"
+
+msgid "Description"
+msgstr "Description"
+
+msgid "Genres"
+msgstr "Genres"
+
+msgid "Episode ID"
+msgstr "ID d’épisode"
+
+msgid "Network"
+msgstr "Chaîne"
+
+msgid "Album"
+msgstr "Album"
+
+msgid "Artist"
+msgstr "Artiste"
+
+msgid "Comment"
+msgstr "Commentaire"
+
+msgid "Original air date"
+msgstr "Date de première diffusion"
+
+msgid "Absolute"
+msgstr "Absolu"
+
+msgid "Digital"
+msgstr "Numérique"
+
+msgid "Story arc"
+msgstr "Arc narratif"
+
+msgid "Production"
+msgstr "Production"
+
+msgid "Join two short lines, break lines longer than 43 characters, and remove empty lines."
+msgstr "Joindre deux lignes courtes, couper les lignes de plus de 43 caractères, et retirer les lignes vides."

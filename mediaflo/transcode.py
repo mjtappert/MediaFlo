@@ -1494,6 +1494,9 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         self.taskbar = self._taskbar()
         if self.taskbar is not None:
             self.changed.connect(self.update_taskbar)
+        # The plugin's own catalog, in MediaFlo's language, before its QML is read.
+        from . import plugin_i18n
+        plugin_i18n.install(plugin)
         view = self.show_qml(plugin.entry, transcoder=self)
         self._add_message_toast(view)
         width, height = view.root.implicitWidth(), view.root.implicitHeight()
@@ -1508,6 +1511,9 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         # A preset reopens at its size now, which a plugin update may have changed since the window was closed.
         if settings.value(self.size_name_key, "") in ("small", "standard", "large"):
             self.resize(self._preset_size(settings.value(self.size_name_key)))
+        elif (not isinstance(geometry, QByteArray) or geometry.isEmpty()) and getattr(plugin, "window", "standard") != "standard":
+            # Never opened before: the size the plugin asks for in plugin.json.
+            self.resize(self._preset_size(plugin.window))
         self._sync_window_state()
 
     def update_taskbar(self, force=False):

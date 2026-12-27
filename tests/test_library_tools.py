@@ -40,6 +40,23 @@ class AlreadyCorrectTests(unittest.TestCase):
         self.assertEqual(pending_change(item, item.path, []), "")
 
 
+class CompanionFoldTests(unittest.TestCase):
+    def test_a_subtitle_in_a_subs_folder_goes_with_its_video_before_matching_whatever_the_case(self):
+        from mediaflo.core import companion_folds
+        video = Item(path=Path("/in/Dune (2021).mkv"))
+        english = Item(path=Path("/in/Subs/DUNE (2021).EN.srt"))
+        forced = Item(path=Path("/in/Subs/dune (2021).fr.FORCED.srt"))
+        other = Item(path=Path("/in/Subs/Arrival (2016).en.srt"))
+        folds = companion_folds([video, english, forced, other])
+        self.assertEqual([(file.path.name, chosen.path.name) for file, chosen in folds],
+                         [("DUNE (2021).EN.srt", "Dune (2021).mkv"), ("dune (2021).fr.FORCED.srt", "Dune (2021).mkv")])
+
+    def test_two_videos_with_the_name_leave_the_subtitle_on_its_own(self):
+        from mediaflo.core import companion_folds
+        files = [Item(path=Path("/in/Dune (2021).mkv")), Item(path=Path("/in/Dune (2021).mp4")), Item(path=Path("/in/Subs/Dune (2021).en.srt"))]
+        self.assertEqual(companion_folds(files), [])
+
+
 class QueueStateTests(unittest.TestCase):
     def test_the_queue_says_already_correct_and_tags_only(self):
         from mediaflo.ui_helpers import QUEUE_FILTERS, queue_state
@@ -81,13 +98,58 @@ class MediaServerTests(unittest.TestCase):
         session = MagicMock()
         sections = (b'<MediaContainer><Directory key="2" title="TV"><Location path="/data/TV"/></Directory>'
                     b'<Directory key="1" title="Movies"><Location path="/data/Movies"/></Directory></MediaContainer>')
-        session.get.return_value = SimpleNamespace(content=sections, raise_for_status=lambda: None)
+        session.request.return_value = SimpleNamespace(content=sections, raise_for_status=lambda: None)
         config = {"kind": "plex", "url": "http://plex:32400", "token": "secret", "local": "/srv/media", "remote": "/data"}
         message = mediaserver.refresh(config, ["/srv/media/TV/Show/Season 01/S01E01.mkv", "/srv/media/Other/x.mkv"], session)
         self.assertEqual(message, ("Asked Plex to refresh 1 of 2 files.", True))
-        scan = session.get.call_args_list[-1]
-        self.assertEqual(scan.args[0], "http://plex:32400/library/sections/2/refresh")
+        scan = session.request.call_args_list[-1]
+        self.assertEqual(scan.args[:2], ("GET", "http://plex:32400/library/sections/2/refresh"))
         self.assertEqual(scan.kwargs["params"]["path"], "/data/TV/Show/Season 01")
+
+    def test_plex_refreshes_and_analyzes_the_items_once_its_scan_ends(self):
+        sections = [b'<MediaContainer><Directory key="2" type="show" refreshing="1"><Location path="/data/TV"/></Directory></MediaContainer>',
+                    b'<MediaContainer><Directory key="2" type="show" refreshing="0"><Location path="/data/TV"/></Directory></MediaContainer>']
+        episodes = (b'<MediaContainer><Video ratingKey="55" parentRatingKey="54" grandparentRatingKey="50"><Media>'
+                    b'<Part file="/data/TV/Show/Season 01/S01E01.mkv"/></Media></Video>'
+                    b'<Video ratingKey="56" parentRatingKey="54" grandparentRatingKey="50"><Media><Part file="/data/TV/Show/Season 01/S01E02.mkv"/>'
+                    b'</Media></Video></MediaContainer>')
+        calls, polls = [], iter([sections[0], sections[0], sections[1], sections[1]])
+
+        def answer(method, url, params=None, **_):
+            calls.append((method, url.replace("http://plex:32400", ""), dict(params or {})))
+            if url.endswith("/library/sections"):
+                content = next(polls, sections[1])
+            elif url.endswith("/all"):
+                content = episodes if params.get("type") == "4" else b"<MediaContainer/>"
+            else:
+                content = b"<MediaContainer/>"
+            return SimpleNamespace(content=content, raise_for_status=lambda: None)
+
+        session = MagicMock()
+        session.request.side_effect = answer
+        config = {"kind": "plex", "url": "http://plex:32400", "token": "t", "local": "/srv/media", "remote": "/data",
+                  "metadata": True, "analyze": True}
+        message = mediaserver.refresh(config, ["/srv/media/TV/Show/Season 01/S01E01.mkv"], session, wait=5, poll=0)
+        self.assertEqual(message, ("Asked Plex to scan, refresh, and analyze 1 of 1 files.", True))
+        puts = [(method, url) for method, url, _ in calls if method == "PUT"]
+        # The episode, its season, and its show are refreshed, each once, and the episode's file analyzed.
+        self.assertEqual(puts, [("PUT", "/library/metadata/55/refresh"), ("PUT", "/library/metadata/54/refresh"),
+                                ("PUT", "/library/metadata/50/refresh"), ("PUT", "/library/metadata/55/analyze")])
+        self.assertLess(calls.index(next(call for call in calls if call[0] == "PUT")),
+                        len(calls), "refreshing waits for the scan")
+        self.assertGreaterEqual(sum(1 for _, url, _ in calls if url == "/library/sections"), 3)
+
+    def test_jellyfin_refreshes_the_items_and_their_shows(self):
+        session = MagicMock()
+        session.headers = {}
+        session.post.return_value = SimpleNamespace(raise_for_status=lambda: None)
+        session.get.return_value = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"Items": [
+            {"Id": "e1", "SeriesId": "s1", "Path": "/m/TV/Show/S01E01.mkv"}, {"Id": "m9", "Path": "/m/Other.mkv"}]})
+        config = {"kind": "jellyfin", "url": "http://jf:8096", "token": "k", "local": "", "remote": "", "metadata": True, "analyze": True}
+        message = mediaserver.refresh(config, ["/m/TV/Show/S01E01.mkv"], session, wait=5, poll=0)
+        self.assertEqual(message, ("Asked Jellyfin to scan and refresh 1 of 1 files.", True))
+        refreshed = [call.args[0] for call in session.post.call_args_list if "/Refresh" in call.args[0]]
+        self.assertEqual(refreshed, ["http://jf:8096/Items/e1/Refresh", "http://jf:8096/Items/s1/Refresh"])
 
     def test_jellyfin_is_told_which_files_changed(self):
         session = MagicMock()
@@ -101,13 +163,129 @@ class MediaServerTests(unittest.TestCase):
     def test_a_refused_token_is_said_plainly_and_never_shown(self):
         session = MagicMock()
         refused = requests.HTTPError(response=SimpleNamespace(status_code=401))
-        session.get.return_value = SimpleNamespace(content=b"", raise_for_status=MagicMock(side_effect=refused))
+        session.request.return_value = SimpleNamespace(content=b"", raise_for_status=MagicMock(side_effect=refused))
         config = {"kind": "plex", "url": "http://plex:32400", "token": "secret", "local": "", "remote": ""}
         message, worked = mediaserver.refresh(config, ["/a.mkv"], session)
         self.assertFalse(worked)
         self.assertIn("refused the token", message)
         self.assertNotIn("secret", message)
         self.assertEqual(mediaserver.check({**config, "url": "plex"})[1], False)
+
+
+class ServerLibraryTests(unittest.TestCase):
+    def test_plex_libraries_come_back_with_this_computers_paths(self):
+        session = MagicMock()
+        sections = (b'<MediaContainer><Directory key="2" type="show" title="TV Shows"><Location path="/data/TV"/></Directory>'
+                    b'<Directory key="1" type="movie" title="Films"><Location path="/data/Movies"/><Location path="/other/Films"/></Directory>'
+                    b'</MediaContainer>')
+        session.request.return_value = SimpleNamespace(content=sections, raise_for_status=lambda: None)
+        config = {"kind": "plex", "url": "http://plex:32400", "token": "t", "local": "/srv/media", "remote": "/data"}
+        found, error = mediaserver.libraries(config, session)
+        self.assertEqual(error, "")
+        self.assertEqual(found["libraries"], [{"name": "TV Shows", "kind": "shows", "paths": [str(Path("/srv/media/TV"))]},
+                                              {"name": "Films", "kind": "movies", "paths": [str(Path("/srv/media/Movies")), "/other/Films"]}])
+
+    def test_jellyfin_libraries_and_no_server(self):
+        session = MagicMock()
+        session.headers = {}
+        session.get.return_value = SimpleNamespace(json=lambda: [{"Name": "Kids", "CollectionType": "movies", "Locations": ["/m/kids"]},
+                                                                 {"Name": "Music", "CollectionType": "music", "Locations": ["/m/music"]}],
+                                                   raise_for_status=lambda: None)
+        config = {"kind": "jellyfin", "url": "http://jf:8096", "token": "k", "local": "", "remote": ""}
+        found, _ = mediaserver.libraries(config, session)
+        self.assertEqual([(library["name"], library["kind"]) for library in found["libraries"]], [("Kids", "movies"), ("Music", "other")])
+        self.assertEqual(mediaserver.libraries({**config, "kind": ""})[0]["libraries"], [])
+
+    def test_the_worker_host_says_where_the_library_is(self):
+        from mediaflo.plugin_upload import UploadHost
+        from mediaflo.plugins import Plugin
+        host = UploadHost(Plugin("Stacks", Path("/p/Stacks.qml"), "stacks"))
+        with patch("mediaflo.mediaserver.libraries", return_value=({"kind": "", "name": "", "libraries": []}, "")):
+            found = host.libraries()
+        self.assertEqual(set(found), {"saveLocation", "collections", "server"})
+        self.assertEqual(found["server"]["error"], "")
+
+
+class SizeUnitsTests(unittest.TestCase):
+    def test_plugins_show_sizes_in_mediaflos_units(self):
+        QApplication.instance() or QApplication([])
+        from mediaflo.quick import Theme
+        theme = Theme.shared()
+        self.addCleanup(theme.set_size_units, theme.sizeUnits)
+        theme.set_size_units("binary")
+        self.assertEqual(theme.sizeText(4_690_000_000), "4.37 GiB")
+        changed = []
+        theme.sizeUnitsChanged.connect(lambda: changed.append(theme.sizeUnits))
+        theme.set_size_units("decimal")
+        self.assertEqual((changed, theme.sizeText(4_690_000_000)), (["decimal"], "4.69 GB"))
+        self.assertEqual(theme.sizeText("junk"), "")
+        self.assertEqual((theme.sizeText(16), theme.sizeText(0)), ("1 KB", "0 KB"))
+
+
+class PluginTranslationTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        from mediaflo import i18n, plugin_i18n
+        from mediaflo.plugins import load_plugin
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "Demo.qml").write_text('import QtQuick\nItem { property string one: qsTr("Scan library"); '
+                                       'property string many: qsTr("%n files", "", 3); property string single: qsTr("%n files", "", 1); '
+                                       'property string missing: qsTr("Not here") }')
+        (root / "plugin.json").write_text(json.dumps({"api": 1, "id": "demo", "name": "Demo", "version": "0.1.0", "entry": "Demo.qml",
+                                                      "menu": [{"id": "scan", "text": "Scan library"}]}))
+        (root / "locale").mkdir()
+        (root / "locale" / "fr.po").write_text('msgid ""\nmsgstr ""\n\nmsgid "Scan library"\nmsgstr "Analyser la bibliothèque"\n\n'
+                                               '#, qt-format\nmsgid "%n files"\nmsgid_plural "%n files"\nmsgstr[0] "%n fichier"\n'
+                                               'msgstr[1] "%n fichiers"\n\nmsgid "Untranslated"\nmsgstr ""\n', encoding="utf-8")
+        self.root, self.plugin_i18n = root, plugin_i18n
+        previous = i18n.current_language()
+        self.addCleanup(i18n.configure, previous)
+        self.addCleanup(plugin_i18n.forget)
+        i18n.configure("fr")
+        plugin_i18n.forget()
+        self.plugin = load_plugin(root)
+
+    def test_a_plugins_qml_shows_in_mediaflos_language(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtQml import QQmlComponent, QQmlEngine
+        self.plugin_i18n.install(self.plugin)
+        engine = QQmlEngine()
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(self.root / "Demo.qml")))
+        item = component.create()
+        self.assertEqual([item.property(name) for name in ("one", "many", "single", "missing")],
+                         ["Analyser la bibliothèque", "3 fichiers", "1 fichier", "Not here"])
+
+    def test_the_worker_and_its_menu_are_translated_too(self):
+        from mediaflo.plugin_upload import UploadHost
+        host = UploadHost(self.plugin)
+        self.assertEqual(host.tr("Scan library"), "Analyser la bibliothèque")
+        self.assertEqual((host.tr("%n files", 0), host.tr("%n files", 4)), ("0 fichier", "4 fichiers"))
+        self.assertEqual(host.tr("Untranslated"), "Untranslated")
+
+    def test_english_needs_no_catalog(self):
+        from mediaflo import i18n
+        i18n.configure("en")
+        self.plugin_i18n.forget()
+        self.assertEqual(self.plugin_i18n.translate(self.plugin, "%n files", 2), "2 files")
+        self.assertIsNone(self.plugin_i18n.install(self.plugin))
+
+
+class WindowFieldTests(unittest.TestCase):
+    def test_a_plugin_can_ask_to_open_large(self):
+        import json
+        from mediaflo.plugins import load_plugin
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "P.qml").write_text("import QtQuick\nItem {}")
+            manifest = {"api": 1, "id": "big", "name": "Big", "version": "0.1.0", "entry": "P.qml", "window": "large"}
+            (root / "plugin.json").write_text(json.dumps(manifest))
+            self.assertEqual(load_plugin(root).window, "large")
+            (root / "plugin.json").write_text(json.dumps({**manifest, "window": "huge"}))
+            with self.assertRaises(ValueError):
+                load_plugin(root)
 
 
 class MetadataCacheTests(unittest.TestCase):

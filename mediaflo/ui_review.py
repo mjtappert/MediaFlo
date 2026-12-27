@@ -1241,11 +1241,11 @@ class ReviewTabs:
         self.artwork_tmdb.setEnabled(not locked and can_browse)
         source = SOURCE_NAMES.get(item.match_source, "")
         self.artwork_tmdb.setText(tr("Browse artwork"))
-        self.artwork_tmdb.setToolTip("Choose a poster or episode image from the matched source." if can_browse
-                                     else "Match the file first.")
-        self.artwork_hint.setText("Unlock artwork to choose a different option." if locked else
-                                  "Match this file to browse its artwork." if not can_browse else
-                                  "Changes are written when you apply the file.")
+        self.artwork_tmdb.setToolTip(tr("Choose a poster or episode image from the matched source.") if can_browse
+                                     else tr("Match the file first."))
+        self.artwork_hint.setText(tr("Unlock artwork to choose a different option.") if locked else
+                                  tr("Match this file to browse its artwork.") if not can_browse else
+                                  tr("Changes are written when you apply the file."))
         self.artwork_mode.setEnabled(not locked)
         self.artwork_local.setEnabled(not locked)
         self.artwork_frame.setEnabled(not locked)
