@@ -159,8 +159,24 @@ def folder_entry(path, note=""):
     return {"path": expanded, "shown": short_path(expanded), "note": note, "exists": bool(expanded) and os.path.isdir(expanded)}
 
 
-def build(window):
-    """The AutomationFlo graph for `window`, a MediaFlo main window: {"lanes", "nodes", "edges", "summary"}."""
+SIMPLIFY_KEY = "flow/simplify"
+HELP_KEY = "flow/help_seen"
+
+
+def simplify(graph):
+    """Leave out what isn't happening: tiles and arrows that are turned off, and tiles left with no arrows but MediaFlo."""
+    graph.edges = [edge for edge in graph.edges if not edge["off"]]
+    linked = {edge["from"] for edge in graph.edges} | {edge["to"] for edge in graph.edges} | {"mediaflo"}
+    hidden = [node for node in graph.nodes if node["off"] or node["id"] not in linked]
+    graph.nodes = [node for node in graph.nodes if node not in hidden]
+    graph.edges = [edge for edge in graph.edges if edge["from"] in {node["id"] for node in graph.nodes}
+                   and edge["to"] in {node["id"] for node in graph.nodes}]
+    return len(hidden)
+
+
+def build(window, simple=None):
+    """The AutomationFlo graph for `window`, a MediaFlo main window: {"lanes", "nodes", "edges", "summary", "empty",
+    "simplified", "hidden"}. `simple` leaves out what is turned off (see simplify()); None follows the saved choice."""
     settings = window.settings
     graph = Graph()
     plugins = list(getattr(window, "plugins", []))
@@ -170,7 +186,8 @@ def build(window):
 
     # Files coming in.
     chosen = automation.options(settings)
-    watch = graph.node("watch", 0, tr("Watch folders"), icon="folder", off=not chosen.enabled,
+    watching = chosen.enabled and bool(chosen.folders)
+    watch = graph.node("watch", 0, tr("Watch folders"), icon="folder", off=not watching,
                        actions=[{"kind": "settings", "page": "automation", "label": tr("Show in Settings")}])
     watch["folders"] = [folder_entry(folder, "") for folder in chosen.folders]
     count = len(chosen.folders)
@@ -182,7 +199,7 @@ def build(window):
     missing = [entry["shown"] for entry in watch["folders"] if not entry["exists"]]
     if missing:
         watch["problem"] = tr("Missing: {v0}").format(v0=", ".join(missing))
-    graph.edge("watch", "mediaflo", tr("new videos"), off=not chosen.enabled)
+    graph.edge("watch", "mediaflo", tr("new videos"), off=not watching)
     graph.node("hand", 0, tr("Added by hand"), icon="add", detail=tr("Add files · Scan folder"), note=tr("Dropped on the window, too"),
                       card=tr("Files you add, scan for, or drop on MediaFlo's window join the queue to match and apply."))
     graph.edge("hand", "mediaflo", tr("by hand"), manual=True)
@@ -282,10 +299,16 @@ def build(window):
             if edge["from"] == "mediaflo" and (edge["to"] in ("movies", "tv", "beside") or edge["to"] == uploader):
                 # Quieter than the files' own arrows, and no label: the tile says it is saved beside the files.
                 graph.edge("artwork", edge["to"], "", off=edge["off"], secondary=True)
+    # Next to nothing set up: no watch folders and no plugins, so the schematic is only MediaFlo and its folders.
+    empty = not chosen.folders and not plugins
+    simple = settings.value(SIMPLIFY_KEY, False, type=bool) if simple is None else simple
+    hidden = simplify(graph) if simple else 0
     route_gaps(graph)
     problems = sum(1 for node in graph.nodes if node["problem"]) + sum(1 for edge in graph.edges if edge["problem"])
     return {"lanes": [tr("Comes from"), tr("Plugins"), "MediaFlo", tr("Sends on"), tr("Ends up in")],
-            "nodes": graph.nodes, "edges": graph.edges, "problems": problems,
+            "nodes": graph.nodes, "edges": graph.edges, "problems": problems, "empty": empty, "simplified": bool(simple),
+            "hidden": hidden, "hiddenText": plural(hidden, "{v0} tile turned off, not shown", "{v0} tiles turned off, not shown").format(v0=hidden)
+            if hidden else "",
             "summary": plural(problems, "{v0} thing needs a look", "{v0} things need a look").format(v0=problems) if problems
             else tr("Everything is set up")}
 

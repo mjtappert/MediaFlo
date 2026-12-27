@@ -3774,6 +3774,27 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.textEdited.emit(edited)
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
+    def test_automationflo_explains_itself_once_says_when_little_is_set_up_and_can_be_simplified(self):
+        from mediaflo.flow_view import FlowWindow
+        self.window.settings.setValue("automation/folders", "")
+        dialog = FlowWindow(self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertTrue(dialog.state["helpShown"])
+        self.assertTrue(dialog.state["flow"]["empty"])
+        watch = next(node for node in dialog.state["flow"]["nodes"] if node["id"] == "watch")
+        self.assertTrue(watch["off"])
+        dialog.dismissHelp()
+        self.assertFalse(dialog.state["helpShown"])
+        again = FlowWindow(self.window)
+        self.addCleanup(again.deleteLater)
+        self.assertFalse(again.state["helpShown"])
+        again.setSimplify(True)
+        self.assertTrue(again.state["flow"]["simplified"])
+        self.assertNotIn("watch", [node["id"] for node in again.state["flow"]["nodes"]])
+        self.assertIn("1 tile turned off", again.state["flow"]["hiddenText"])
+        # The phone gets everything and simplifies on its own.
+        self.assertIn("watch", [node["id"] for node in self.window.remote_flow({})["flow"]["nodes"]])
+
     def test_header_flow_menu_opens_automationflo_and_remote_mediaflo(self):
         button = scene_item(self.window, "flowButton")
         self.assertEqual(button.property("text"), "Flow ▾")

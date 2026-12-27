@@ -729,7 +729,7 @@ class RemoteControl:
         """AutomationFlo for another computer or phone: the same graph this window draws (flow.py), without the links
         that only work here, such as opening a folder."""
         from . import flow
-        graph = flow.build(self)
+        graph = flow.build(self, simple=False)
         for node in graph["nodes"]:
             node["actions"] = [action for action in node["actions"] if action["kind"] != "folder"]
         return {"ok": True, "message": "", "flow": graph}

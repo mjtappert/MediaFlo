@@ -8071,3 +8071,33 @@ msgstr "{v0} à vérifier"
 
 msgid "{v0} need a look"
 msgstr "{v0} à vérifier"
+
+msgid "{v0} tile turned off, not shown"
+msgstr "{v0} vignette désactivée, non affichée"
+
+msgid "{v0} tiles turned off, not shown"
+msgstr "{v0} vignettes désactivées, non affichées"
+
+msgid "Simplify"
+msgstr "Simplifier"
+
+msgid "Leave out what is turned off, so only what happens now is drawn."
+msgstr "Laisser de côté ce qui est désactivé, pour ne dessiner que ce qui se passe maintenant."
+
+msgid "How to read AutomationFlo"
+msgstr "Comment lire AutomationFlo"
+
+msgid "Files move left to right: where they come from, the plugins that prepare them, MediaFlo, what sends them on, and where they end up. Solid arrows happen on their own, dashed gray ones by hand, dashed blue ones bring titles and artwork, and orange ones need a look. Point at a tile to trace its arrows, and click it for its folders and where it is set up."
+msgstr "Les fichiers vont de gauche à droite : d'où ils viennent, les extensions qui les préparent, MediaFlo, ce qui les transmet et où ils aboutissent. Les flèches pleines se font seules, les grises en pointillé à la main, les bleues en pointillé apportent titres et images, et les orange sont à vérifier. Survolez une vignette pour suivre ses flèches, et cliquez-la pour ses dossiers et l'endroit où elle se règle."
+
+msgid "Got it"
+msgstr "Compris"
+
+msgid "Not much to show yet"
+msgstr "Pas grand-chose à montrer pour l'instant"
+
+msgid "Files you add by hand go through MediaFlo to your folders. Choose watch folders for Automation, or add plugins, and AutomationFlo shows where else files come from and go."
+msgstr "Les fichiers ajoutés à la main passent par MediaFlo jusqu'à vos dossiers. Choisissez des dossiers surveillés pour l'automatisation, ou ajoutez des extensions, et AutomationFlo montre d'où d'autres fichiers viennent et où ils vont."
+
+msgid "Set up Automation"
+msgstr "Configurer l'automatisation"
