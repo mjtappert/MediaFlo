@@ -1534,6 +1534,9 @@ class SettingsDialog(QDialog):
             self.keep_in_tray.setEnabled(False)
         background.add_row("", self.keep_in_tray, note=tray_note)
         background.add_row("", self.automation_login, note=tr("If MediaFlo keeps running in the tray, it starts as just its icon there; otherwise its window opens."))
+        self.notifications = Switch(tr("Show notifications"), appsettings.notifications(settings))
+        background.add_row("", self.notifications, note=tr("What each look applied, plugins finishing or failing, and other news while "
+                                                           "the window is closed. Plugins' notifications follow this too."))
         general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
 
         # File list

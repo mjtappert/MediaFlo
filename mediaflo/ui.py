@@ -1818,6 +1818,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(0, self, self.finish_plugin_reloads)
 
     def notify_plugin(self, title, message, sound=False):
+        # Turned off in Settings → General: the plugin is told it was shown, so it doesn't fall back on its own.
+        if not appsettings.notifications(self.settings):
+            return True
         if sound:
             QApplication.beep()
         if self.tray is not None and self.tray.icon.isVisible() and QSystemTrayIcon.supportsMessages():
@@ -1959,6 +1962,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue("subtitles/ignored_words", dialog.ignored_words.toPlainText().strip())
             self.settings.setValue("filenames/thumbnails", options.thumbnails)
             self.settings.setValue("updates/check_on_start", dialog.check_updates_on_start.isChecked())
+            self.settings.setValue(appsettings.NOTIFICATIONS_SETTING, dialog.notifications.isChecked())
             self.settings.setValue("session/restore_queue", dialog.restore_queue.isChecked())
             scan_folder = dialog.scan_folder.text().strip()
             scan_now = scan_folder and scan_folder != self.settings.value("session/scan_folder", "", type=str)

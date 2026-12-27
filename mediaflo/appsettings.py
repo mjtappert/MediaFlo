@@ -47,6 +47,13 @@ def button_labels(settings):
 
 
 PLUGIN_ICONS_SETTING = "plugins/icon_buttons"
+# Whether MediaFlo and its plugins show desktop notifications, such as what a look applied; on until turned off.
+NOTIFICATIONS_SETTING = "app/notifications"
+
+
+def notifications(settings):
+    """Whether desktop notifications are shown (Settings → General → In the background)."""
+    return settings.value(NOTIFICATIONS_SETTING, True, type=bool)
 
 
 def plugin_icon_buttons(settings, labels=None):

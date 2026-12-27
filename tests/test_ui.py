@@ -3774,6 +3774,18 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.filename.textEdited.emit(edited)
         self.assertEqual(self.window.table.item(0, 2).text(), edited)
 
+    def test_notifications_can_be_turned_off_for_mediaflo_and_its_plugins(self):
+        from mediaflo import appsettings
+        self.assertTrue(appsettings.notifications(self.window.settings))
+        self.window.settings.setValue(appsettings.NOTIFICATIONS_SETTING, False)
+        with patch.object(self.window, "toast") as toast, patch("mediaflo.ui.QApplication.beep") as beep:
+            self.assertTrue(self.window.notify_plugin("Courier", "Uploaded 3 files", sound=True))
+        toast.assert_not_called()
+        beep.assert_not_called()
+        dialog = SettingsDialog(self.window.settings, "system", self.window.subtitle_options(), self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.notifications.isChecked())
+
     def test_automationflo_explains_itself_once_says_when_little_is_set_up_and_can_be_simplified(self):
         from mediaflo.flow_view import FlowWindow
         self.window.settings.setValue("automation/folders", "")

@@ -8200,3 +8200,9 @@ msgstr "Côte à côte"
 
 msgid "{v0} is busy. Some of its actions wait until it is done."
 msgstr "{v0} est occupée. Certaines de ses actions attendent qu'elle ait fini."
+
+msgid "Show notifications"
+msgstr "Afficher les notifications"
+
+msgid "What each look applied, plugins finishing or failing, and other news while the window is closed. Plugins' notifications follow this too."
+msgstr "Ce que chaque passage a appliqué, les extensions qui terminent ou échouent, et les autres nouvelles quand la fenêtre est fermée. Les notifications des extensions suivent aussi ce réglage."

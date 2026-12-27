@@ -133,6 +133,9 @@ class Tray(QObject):
         self.window.activateWindow()
 
     def notify(self, text, title=None):
+        from . import appsettings
+        if not appsettings.notifications(self.window.settings):
+            return
         if self.icon.isVisible() and QSystemTrayIcon.supportsMessages():
             self.icon.showMessage(title or tr("MediaFlo"), text, self.window.windowIcon(), 10_000)
 
