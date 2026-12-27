@@ -8179,3 +8179,18 @@ msgstr "déplace {v0} sous-titre"
 
 msgid "moves {v0} subtitles"
 msgstr "déplace {v0} sous-titres"
+
+msgid "Open AutomationFlo"
+msgstr "Ouvrir AutomationFlo"
+
+msgid "MediaFlo Remote window"
+msgstr "Fenêtre MediaFlo Remote"
+
+msgid "Automation, File queue, and Plugins"
+msgstr "Automatisation, File de fichiers et Extensions"
+
+msgid "Ask the other computer again"
+msgstr "Interroger à nouveau l'autre ordinateur"
+
+msgid "Select, remove, review matches for, rename, and apply files there"
+msgstr "Sélectionner, retirer, vérifier les correspondances, renommer et appliquer des fichiers là-bas"

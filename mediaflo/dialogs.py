@@ -1477,7 +1477,10 @@ KEYBOARD_SHORTCUTS = (
     ("Matching", (("Ctrl+M", "Match the selected files"), ("Ctrl+Shift+M", "Match every unmatched file"))),
     ("Editing", (("Ctrl+E", "Edit fields in the selected files"), ("Ctrl+B", "Batch rename the selected files"))),
     ("Applying", (("Ctrl+Return", "Apply the selected files"),)),
-    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open MediaFlo Remote"))),
+    ("MediaFlo", (("Ctrl+,", "Open settings"), ("Ctrl+Shift+R", "Open MediaFlo Remote"), ("Ctrl+Shift+F", "Open AutomationFlo"))),
+    ("MediaFlo Remote window", (("Ctrl+1, Ctrl+2, Ctrl+3", "Automation, File queue, and Plugins"),
+                                ("F5 or Ctrl+R", "Ask the other computer again"),
+                                ("Ctrl+A, Delete, Ctrl+M, Ctrl+B, Ctrl+Return", "Select, remove, review matches for, rename, and apply files there"))),
 )
 
 TEMPLATE_FIELD_NAMES = (("Title", "{title}"), ("Year", "{year}"), ("Series", "{series}"), ("Season, two digits", "{season:02d}"),

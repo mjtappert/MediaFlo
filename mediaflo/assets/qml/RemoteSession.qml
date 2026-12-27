@@ -11,6 +11,18 @@ Item {
     readonly property var ui: remote.state
     property int page: 0
 
+    // The main window's shortcuts where this window does the same, and a few of its own.
+    readonly property bool onFiles: !root.ui.editing && root.ui.connected && root.page === 1
+    Shortcut { sequences: ["Ctrl+1"]; enabled: root.ui.connected; onActivated: root.page = 0 }
+    Shortcut { sequences: ["Ctrl+2"]; enabled: root.ui.connected; onActivated: root.page = 1 }
+    Shortcut { sequences: ["Ctrl+3"]; enabled: root.ui.connected; onActivated: root.page = 2 }
+    Shortcut { sequences: [StandardKey.Refresh, "Ctrl+R"]; onActivated: remote.refreshNow() }
+    Shortcut { sequences: [StandardKey.SelectAll]; enabled: root.onFiles; onActivated: remote.chooseAll(true) }
+    Shortcut { sequences: [StandardKey.Delete]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.removeChosen() }
+    Shortcut { sequences: ["Ctrl+M"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.reviewMatches() }
+    Shortcut { sequences: ["Ctrl+B"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.batchRename() }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.onFiles && root.ui.chosenCount > 0; onActivated: remote.applyChosen() }
+
     // A plugin's icon on a soft wash of its brand color, as on its button in the main window.
     component PluginGlyph: Rectangle {
         property string icon: ""
