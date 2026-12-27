@@ -14,7 +14,8 @@ class QueueHeader(QObject):
     sectionMoved = Signal(int, int, int)
     sectionResized = Signal(int, int, int)
 
-    LABELS = ("", tr("Original"), tr("New name"), tr("Subtitles"), tr("Status"), tr("Size"))
+    # In English here; translated when shown, since this is read before MediaFlo knows its language.
+    LABELS = ("", "Original", "New name", "Subtitles", "Status", "Size")
     DEFAULT_WIDTHS = (24, 170, 340, 130, 150, 90)
 
     def __init__(self, parent=None):
@@ -77,7 +78,7 @@ class QueueHeader(QObject):
     def horizontalHeaderItem(self, logical):
         if not 0 <= logical < self.count():
             return None
-        item = QStandardItem(self.LABELS[logical])
+        item = QStandardItem(tr(self.LABELS[logical]) if self.LABELS[logical] else "")
         item.setToolTip(tr("Drag the heading to reorder columns; drag its edge to change the width."))
         item.setTextAlignment((Qt.AlignmentFlag.AlignRight if logical == 5 else Qt.AlignmentFlag.AlignLeft)
                               | Qt.AlignmentFlag.AlignVCenter)

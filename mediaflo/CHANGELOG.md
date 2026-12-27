@@ -7,6 +7,7 @@
 - **Analyze them too (Plex only)** has Plex read the files' codecs, resolution, and audio again, as after removing audio tracks or making an MP4 fast start.
 
 **The file queue**
+- **French everywhere again.** The file queue's column headings, the Match, Metadata, and Artwork tabs, and a few artwork hints and field names showed in English with MediaFlo in French. They are in French now.
 - **Subtitles go with the video they're named for, before matching.** With **Put subtitles and images with the video they're named for** on, a subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags goes with that video as soon as it is added, ignoring case: Subs/DUNE (2021).EN.srt goes with Dune (2021).mkv. Before, both had to be matched first.
 
 **For plugins**

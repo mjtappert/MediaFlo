@@ -188,6 +188,50 @@ def install(plugin):
         return translator
 
 
+QS = __import__("re").compile(r'qsTr\(\s*"((?:[^"\\]|\\.)*)"')
+_app_translator = []
+
+
+def install_app():
+    """Translate MediaFlo's own QML, whose qsTr() text is looked up in MediaFlo's catalog: a .qm made of the strings
+    its QML files use, for each file's context, written to its app data once for each version and language."""
+    import json
+    from . import __version__
+    from .appsettings import state_root
+    from .quick import QML_DIR
+    language = i18n.current_language()
+    app = QCoreApplication.instance()
+    if language == "en" or app is None or _app_translator:
+        return None
+    table, contexts = {}, set()
+    for path in QML_DIR.rglob("*.qml"):
+        try:
+            found = QS.findall(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if found:
+            contexts.add(path.stem)
+        for text in found:
+            english = json.loads('"' + text + '"')
+            if english in i18n.FRENCH:
+                table[english] = i18n.FRENCH[english]
+    target = state_root() / f"locale-{language}-{__version__}.qm"
+    try:
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".part")
+            temporary.write_bytes(qm_bytes(table, contexts, language))
+            temporary.replace(target)
+    except OSError:
+        return None
+    translator = QTranslator(app)
+    if not translator.load(str(target)):
+        return None
+    app.installTranslator(translator)
+    _app_translator.append(translator)
+    return translator
+
+
 def forget_plugin(identifier):
     """Read a plugin's catalog again next time, as after it is installed or updated."""
     app = QCoreApplication.instance()
