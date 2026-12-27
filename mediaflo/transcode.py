@@ -2493,6 +2493,21 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                 "language": language_label(language.lower()) if language else "",
                 "title": settings.get("title") or track.get("tags", {}).get("title", ""),
             })
+        # MediaFlo 1.19.2: whether the planned file is already in the output folder, and with an average bitrate, about
+        # how big the file comes out (video and audio bitrates over its length; copied audio at the source's rate).
+        output = self.state.get("output") or ""
+        summary["exists"] = bool(output) and (Path(output) / summary["filename"]).exists()
+        if encoding.rate_control == "bitrate" and row.get("duration"):
+            audio = 0
+            for track, codec, channels, bitrate in plan:
+                rate = audio_layout(track, codec, channels, bitrate)[2]
+                if codec == "copy" or not rate:
+                    try:
+                        rate = int(track.get("bit_rate") or 0) // 1000
+                    except ValueError:
+                        rate = 0
+                audio += rate
+            summary["estimate"] = round((encoding.video_bitrate + audio) * 1000 / 8 * float(row["duration"]))
         return summary
 
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int)
@@ -3037,6 +3052,13 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         except (OSError, ValueError) as error:
             self._stop(tr("Could not publish the encoded file: {v0}").format(v0=error))
             return
+        # For a plugin's history: how big the file came out, beside how big its source was (MediaFlo 1.19.2).
+        try:
+            made = self.target.stat().st_size
+        except OSError:
+            made = 0
+        self.set_state(lastOutput={"source": self.row["path"], "path": str(self.target), "bytes": made,
+                                   "sourceBytes": int(self.row.get("size") or 0)})
         if self.destination_transfer is not None:
             self._send_to_destination()
             return
