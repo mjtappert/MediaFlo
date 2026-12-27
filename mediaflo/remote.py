@@ -8,6 +8,11 @@ its pairing code. Tailscale encrypts the connection, so the requests are plain H
 
 Requests carry the code as `Authorization: Bearer <code>`.
 
+Since MediaFlo 1.19.0, GET /api/v1/state takes ?search=<words>, ?filter=review|matched|unmatched, and ?limit=<n> for
+part of the file list (the first 500 otherwise); its answer gives "itemTotal", every file, and "itemMatches", those
+matching, and "theme", "light" or "dark". A file's details carry "summaries"."diff", what applying does in one line.
+Older MediaFlo ignores the query and leaves the new keys out, so devices filter what they get themselves.
+
 With local network access on too, it listens on every address and also answers private ones (192.168.x.x, 10.x.x.x,
 172.16–31.x.x, fd00::/8). Nothing encrypts those, so they must use HTTPS, with this computer's own certificate (see
 certificate()). The pairing link carries the certificate's SHA-256 fingerprint, so the other device trusts only it; a

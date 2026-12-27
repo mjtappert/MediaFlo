@@ -1271,6 +1271,12 @@ Connections {
 }
 ```
 
+While a plugin works, its tile shows what it is doing and a bar with its
+progress, from `transcoder.setActivity(text, progress)` or `host.activity(text,
+progress)` (see [Background work](#background-work)), and files move along its
+arrows; give a progress where you can (MediaFlo 1.19.0). **Simplify** leaves out
+what is turned off, routes with `"on": false` included.
+
 MediaFlo before 1.18.4 ignores `"flow"`, so it is safe to add without raising
 the plugin's `mediaflo` version.
 
