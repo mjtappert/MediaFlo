@@ -22,7 +22,7 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ### The file queue and match review
 
-[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AniMatch and Courier plugin buttons in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
+[![MediaFlo file queue showing proposed filenames, status and subtitle badges, alongside details for the selected match, with the AniMatch button, Plugins ▾ with Courier's and Subtext's icons, and Flow ▾ in the header](docs/screenshots/main-window-light.png)](docs/screenshots/main-window-light.png)
 
 [Open the full-size light screenshot](docs/screenshots/main-window-light.png) · [Open the full-size dark screenshot](docs/screenshots/main-window-dark.png)
 
@@ -52,7 +52,7 @@ AutomationFlo (light: [full size](docs/screenshots/automationflo-light.png) · d
 - **Icons only**: buttons show just their icons, and each one names itself in a tooltip. Buttons that open a menu keep a small ▾ after the icon. The plugin buttons at the top of the window shrink to icons too, so three plugins fit before **Plugins ▾** instead of one.
 - **Adaptive**: labels stay while they fit and drop as the window narrows, so a wide window looks like Icons and labels and a narrow one like Icons only. In the main window, the empty queue's **Add files** and **Scan folder** buttons always show just their icons.
 
-[![MediaFlo's main window with Icons only: the toolbar, the match card, Apply, and the header's AniMatch, Courier, and Spindle buttons show just their icons, followed by More ▾](docs/screenshots/button-labels-icons-light.png)](docs/screenshots/button-labels-icons-light.png)
+[![MediaFlo's main window with Icons only: the toolbar, the match card, Apply, and the header's AniMatch, Courier, and Subtext buttons show just their icons, followed by Flow ▾, Undo, and Settings](docs/screenshots/button-labels-icons-light.png)](docs/screenshots/button-labels-icons-light.png)
 
 [![A narrow MediaFlo window with Adaptive: Undo, Settings, Apply, and the plugin buttons have dropped their labels, while the toolbar, which still fits, keeps them](docs/screenshots/button-labels-adaptive-light.png)](docs/screenshots/button-labels-adaptive-light.png)
 
@@ -78,7 +78,7 @@ Install any of them from **Settings → Plugins** by entering its repository, su
 
 Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Browse plugins** there opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
 
-[![MediaFlo header with the outlined Add plugins button next to Undo and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
+[![MediaFlo header with the outlined Add plugins button next to Flow ▾, Undo, and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
 There are three ways to add a plugin:
 
@@ -92,7 +92,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 **Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
 
-[![Settings → Plugins with the plugin folder, busy indicator, and plugin suggestions switch, Install a plugin with Browse plugins, from GitHub, or from a .zip file, and Installed plugins listing AniMatch and Courier with their logos, Courier's BETA badge, repositories, arrows to order the plugin buttons, Remove buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
+[![Settings → Plugins with the plugin folder, busy indicator, and plugin suggestions switch, Install a plugin with Browse plugins, from GitHub, or from a .zip file, and Installed plugins listing AniMatch, Courier, and Subtext with their logos, on and off switches, BETA badges, repositories, Add as app, Remove buttons, arrows to order the plugin buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
 - **Update checks:** When MediaFlo checks for its own updates, at startup or with **Settings → About → Check for updates now**, it also checks each plugin's repository for a newer release. Click **Check plugins now** to check only your plugins.
 - **Updates folder:** Choose a folder, such as Downloads, under **Settings → Plugins → Updates folder**. Each check also looks there for release .zip files of plugins you have installed and offers to install newer ones. This is how plugins from private repositories stay up to date: download the release .zip into that folder. Other .zip files there are left alone.
@@ -103,9 +103,9 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Use plugins
 
-Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and **Plugins ▾**, drawn as the other plugins' icons, opens a launcher with every plugin, what each is doing, and a pin to give one its own button. With **Show plugin buttons as icons only** on in **Settings → Plugins**, up to three plugins get their own icon buttons, and from four, the first three keep theirs beside **Plugins ▾**. It is on by default when **Button labels** is **Adaptive**, always on with **Icons only**, and can be turned on with labels too. Drag a plugin's button sideways, or drag plugins around the launcher, to change the order; drag one out of the launcher onto the header to give it a button there. The up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** do the same. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, Courier is uploading in the background, and its menu has its own Transfers entry.
+Enabled plugins appear in the top-right corner of the main window and in the tray menu. With one or two plugins, each gets its own button. With three or more, the first plugin keeps its button and **Plugins ▾**, drawn as the other plugins' icons, opens a launcher with every plugin, what each is doing, and a pin to give one its own button. With **Show plugin buttons as icons only** on in **Settings → Plugins**, up to three plugins get their own icon buttons, and from four, the first three keep theirs beside **Plugins ▾**. It is on by default when **Button labels** is **Adaptive**, always on with **Icons only**, and can be turned on with labels too. Drag a plugin's button sideways, or drag plugins around the launcher, to change the order; drag one out of the launcher onto the header to give it a button there. The up and down arrows beside each plugin under **Settings → Plugins → Installed plugins** do the same. While a plugin is working, its button becomes a menu that can reopen its window, or pause, resume, or stop its work. Plugins can also add their own entries to that menu. A plugin window's size choices (Small, Standard, Large, Maximize) work on Hyprland too, and the window reopens at the size you last chose. Below, the launcher is open: AniMatch is pinned to the header, and Courier and Subtext wait in **Plugins ▾**.
 
-[![AniMatch and Courier buttons in the MediaFlo header, with Courier's menu open showing Open Courier and Transfers](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
+[![The Plugins ▾ launcher open under the MediaFlo header, listing AniMatch, Courier, and Subtext with what each is doing and a pin, AniMatch pinned to the header, with Manage plugins and AutomationFlo](docs/screenshots/plugins-controls.png)](docs/screenshots/plugins-controls.png)
 
 A progress pill stays at the bottom left, opposite Automation, even when the plugin window is closed. With several plugins at work, each has its own pill. Click one to open that plugin, or for its own controls while it encodes. The plugin button marks busy work with a gentle pulsing ring by default; choose a pulsing underline or a dot instead under **Settings → Plugins → Busy indicator**.
 
