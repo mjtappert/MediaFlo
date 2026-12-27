@@ -350,7 +350,7 @@ def scan_inputs(paths, control, size_units="binary"):
                        stream.get("codec_name", "?"), file_size_text(path, size_units),
                        runtime.zfill(8) if runtime != "Unknown" else ""]
             if best is not None:
-                audio_name = best.get("profile") or best.get("codec_long_name") or best.get("codec_name")
+                audio_name = audio_codec_label(best)
                 if audio_name:
                     details.append(audio_name)
             summary = " · ".join(filter(None, details))
@@ -1255,6 +1255,27 @@ def watched_output(path, chosen, save_directory):
                 destination in watched.parents or (directory != destination and destination not in directory.parents)):
             return True
     return False
+
+
+# Everyday names for audio formats, by ffprobe's codec_name, and for AAC and DTS by profile.
+AUDIO_CODEC_NAMES = {"aac": "AAC", "ac3": "Dolby Digital (AC-3)", "eac3": "Dolby Digital Plus (E-AC-3)", "truehd": "Dolby TrueHD",
+                     "dts": "DTS", "flac": "FLAC", "opus": "Opus", "mp3": "MP3", "mp2": "MP2", "vorbis": "Vorbis", "alac": "ALAC"}
+AUDIO_PROFILE_NAMES = {("aac", "lc"): "AAC", ("aac", "he-aac"): "HE-AAC", ("aac", "he-aacv2"): "HE-AAC v2",
+                       ("dts", "dts-hd ma"): "DTS-HD Master Audio", ("dts", "dts-hd ma + dts:x"): "DTS-HD Master Audio + DTS:X",
+                       ("dts", "dts-hd hra"): "DTS-HD High Resolution", ("dts", "dts-es"): "DTS-ES",
+                       ("dts", "dts 96/24"): "DTS 96/24", ("dts", "dts express"): "DTS Express"}
+
+
+def audio_codec_label(track):
+    """An audio track's format the way people know it, such as "AAC" for ffprobe's "LC" profile, or "Dolby Digital
+    (AC-3)" for ac3; otherwise ffprobe's profile or codec name."""
+    codec = str(track.get("codec_name") or "").lower()
+    profile = str(track.get("profile") or "")
+    if (codec, profile.lower()) in AUDIO_PROFILE_NAMES:
+        return AUDIO_PROFILE_NAMES[codec, profile.lower()]
+    if codec.startswith("pcm_"):
+        return "PCM"
+    return AUDIO_CODEC_NAMES.get(codec) or profile or str(track.get("codec_long_name") or "") or codec
 
 
 # What startEncoding's "existingOutputs" may say for an output already there.
@@ -2487,7 +2508,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
             language = output_language(track, encoding, settings.get("language", ""))
             summary["audio"].append({
                 "codec": codec,
-                "sourceCodec": track.get("profile") or track.get("codec_name") or "",
+                "sourceCodec": audio_codec_label(track),
                 "channels": count,
                 "bitrate": rate,
                 "language": language_label(language.lower()) if language else "",

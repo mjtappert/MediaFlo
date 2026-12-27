@@ -2023,6 +2023,14 @@ Item {
 class HostAdditionsTests(unittest.TestCase):
     """MediaFlo 1.19.2: AMD and Apple GPUs, sample encodes, and what to do with outputs already there."""
 
+    def test_audio_codec_label_uses_everyday_names(self):
+        from mediaflo.transcode import audio_codec_label as label
+        self.assertEqual(label({"codec_name": "aac", "profile": "LC"}), "AAC")
+        self.assertEqual(label({"codec_name": "ac3"}), "Dolby Digital (AC-3)")
+        self.assertEqual(label({"codec_name": "dts", "profile": "DTS-HD MA"}), "DTS-HD Master Audio")
+        self.assertEqual(label({"codec_name": "pcm_s24le"}), "PCM")
+        self.assertEqual(label({"codec_name": "wmapro", "profile": ""}), "wmapro")
+
     def test_gpu_backends_name_their_encoders(self):
         from mediaflo import transcode
         self.assertEqual(transcode.hardware_encoders("hevc", "nvidia"), ("hevc_nvenc",))
