@@ -148,6 +148,31 @@ depends on the selected FFmpeg build, encoder, and filters.
 - `transcoder.pauseEncoding()`, `resumeEncoding()`, and `stopEncoding()` for
   an active batch.
 - `transcoder.outputSummary(index, options)` to preview the output plan.
+- MediaFlo 1.19.2 adds, for encoding plugins (check each before use):
+  - `state.backends` lists the encoders this computer can use, from
+    `software`, `intel`, `nvidia`, `amd` (VAAPI on Linux, AMF on Windows), and
+    `apple` (VideoToolbox). Pass one as the `backend` option. An AMD GPU that
+    can't encode the chosen codec fails before the queue starts.
+  - Where `state.existingOutputs` is true, `startEncoding`'s options may hold
+    `existingOutputs`: `"ask"` (the default, the confirmation as before),
+    `"skip"` to leave those files out, `"number"` to add ` (2)`, ` (3)`, and so
+    on before the extension, or `"replace"` to replace them once the new file
+    is verified.
+  - Where `state.sampleEncode` is true, `transcoder.encodeSample(path, options,
+    videoOverrides)` encodes up to 30 seconds from the middle of a queued file
+    as `startEncoding` would, then deletes it. `state.sample` says
+    `{running, path, error, seconds, bytes, perMinute, estimate, sourceBytes,
+    sourceFrame, sampleFrame}`: its size, about how big the whole file comes
+    out, and a frame of it beside the same frame of the source, as JPEG data
+    URIs.
+  - `outputSummary` adds `exists`, whether the planned output is already in the
+    output folder, and, for an average bitrate, `estimate` in bytes. Each
+    queued row has its `size` in bytes, and after each file is verified
+    `state.lastOutput` says `{source, path, bytes, sourceBytes}`.
+  - Where `state.presetUpdate` is true, `transcoder.updateUserPreset(name,
+    options)` saves options over a saved preset.
+  - Rows' summaries and `outputSummary`'s `sourceCodec` name audio formats the
+    everyday way, such as AAC and Dolby Digital (AC-3).
 - `transcoder.setWindowSize(name)` to offer small, standard, large, maximized,
   and full-screen sizes when the host supports it. `state.windowSize` names the
   current preset, so a size menu can check it. MediaFlo remembers the preset

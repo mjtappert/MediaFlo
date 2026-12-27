@@ -8233,3 +8233,33 @@ msgstr "MediaFlo Remote, depuis Flux ▾ dans la fenêtre principale ou Ctrl+Maj
 
 msgid "In MediaFlo Remote, choose Add computer, then Scan QR code or Paste link. Showing the code or copying the link puts these settings to use at once, without saving."
 msgstr "Dans MediaFlo Remote, choisissez Ajouter un ordinateur, puis Scanner le code QR ou Coller le lien. Afficher le code ou copier le lien met ces réglages en service aussitôt, sans enregistrer."
+
+msgid "Apple GPUs encode H.264 and HEVC, not AV1. Choose another codec or the CPU."
+msgstr "Les GPU Apple encodent en H.264 et HEVC, pas en AV1. Choisissez un autre codec ou le processeur."
+
+msgid "No free name for {v0}."
+msgstr "Aucun nom libre pour {v0}."
+
+msgid "The sample could not be encoded."
+msgstr "L'extrait n'a pas pu être encodé."
+
+msgid "The file is no longer in the queue."
+msgstr "Le fichier n'est plus dans la file."
+
+msgid "The video's length is unknown, so no sample can be taken."
+msgstr "La durée de la vidéo est inconnue, aucun extrait ne peut donc être pris."
+
+msgid "Skipped {v0} file whose output is already there."
+msgstr "{v0} fichier ignoré, sa sortie existe déjà."
+
+msgid "Skipped {v0} files whose output is already there."
+msgstr "{v0} fichiers ignorés, leur sortie existe déjà."
+
+msgid "No GPU was found to encode on with VAAPI."
+msgstr "Aucun GPU n'a été trouvé pour encoder avec VAAPI."
+
+msgid "This GPU can't encode {v0}{v1}. Choose another codec or the CPU."
+msgstr "Ce GPU ne sait pas encoder en {v0}{v1}. Choisissez un autre codec ou le processeur."
+
+msgid " at 10-bit"
+msgstr " en 10 bits"

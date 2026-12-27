@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -349,13 +350,15 @@ def scan_inputs(paths, control, size_units="binary"):
                        stream.get("codec_name", "?"), file_size_text(path, size_units),
                        runtime.zfill(8) if runtime != "Unknown" else ""]
             if best is not None:
-                audio_name = best.get("profile") or best.get("codec_long_name") or best.get("codec_name")
+                audio_name = audio_codec_label(best)
                 if audio_name:
                     details.append(audio_name)
             summary = " · ".join(filter(None, details))
             row = dict(path=str(path.absolute()), name=path.name, video=stream, audio=audio_tracks,
                        duration=duration, summary=summary, chapters=chapters,
-                       subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks), interlaced=interlaced_source(stream))
+                       subtitleTracks=subtitle_tracks, subtitleCount=len(subtitle_tracks), interlaced=interlaced_source(stream),
+                       # In bytes, for a plugin's size estimates (MediaFlo 1.19.2).
+                       size=path.stat().st_size)
             if disc is not None:
                 named = disc_clip_names(disc_folder(path)).get(path.stem)
                 row.update(name=f"{disc} · {path.name}", disc=disc,
@@ -475,6 +478,70 @@ def video_depth(video):
 
 
 PIXEL_FORMATS = {8: ("yuv420p", "nv12"), 10: ("yuv420p10le", "p010le"), 12: ("yuv420p12le", "p012le")}
+# Where encodes run: the CPU, or an Intel, NVIDIA, AMD (VAAPI on Linux, AMF on Windows), or Apple (VideoToolbox) GPU.
+BACKENDS = ("software", "intel", "nvidia", "amd", "apple")
+# Frames go up to a VAAPI encoder in these formats, by bit depth.
+VAAPI_FORMATS = {8: "nv12", 10: "p010"}
+
+
+def hardware_encoders(codec, backend):
+    """The FFmpeg encoders a GPU backend uses for `codec`; () when it has none, such as AV1 on Apple."""
+    if backend == "intel":
+        return (f"{codec}_qsv",)
+    if backend == "nvidia":
+        return (f"{codec}_nvenc",)
+    if backend == "amd":
+        return (f"{codec}_amf",) if sys.platform == "win32" else (f"{codec}_vaapi",)
+    if backend == "apple":
+        return {"h264": ("h264_videotoolbox",), "hevc": ("hevc_videotoolbox",)}.get(codec, ())
+    return ()
+
+
+@lru_cache(maxsize=1)
+def vaapi_device():
+    """The render node of an AMD GPU, for VAAPI encoders, or else the first render node; "" with none."""
+    nodes = sorted(Path("/dev/dri").glob("renderD*")) if Path("/dev/dri").is_dir() else []
+    for node in nodes:
+        try:
+            if (Path("/sys/class/drm") / node.name / "device" / "vendor").read_text().strip() == "0x1002":
+                return str(node)
+        except OSError:
+            continue
+    return str(nodes[0]) if nodes else ""
+
+
+@lru_cache(maxsize=16)
+def vaapi_encodes(executable, encoder, pixel):
+    """Whether the GPU can really encode with `encoder`: FFmpeg lists every VAAPI encoder it was built with, whether or
+    not the GPU has it, such as AV1 on older AMD GPUs. One small frame is tried."""
+    try:
+        result = subprocess.run([executable, "-hide_banner", "-loglevel", "error", "-vaapi_device", vaapi_device(),
+                                 "-f", "lavfi", "-i", "color=size=256x144:rate=1", "-frames:v", "1",
+                                 "-vf", f"format={pixel},hwupload", "-c:v", encoder, "-f", "null", "-"],
+                                capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+@lru_cache(maxsize=1)
+def available_backends():
+    """The backends this computer's FFmpeg can use: the CPU always, and each GPU whose encoders it has (and, for AMD on
+    Linux, a GPU render node to run them on)."""
+    found = {"software"}
+    for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
+        if not executable:
+            continue
+        try:
+            encoders = available_encoders(executable)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            continue
+        for backend in BACKENDS[1:]:
+            names = {name for codec in SOFTWARE for name in hardware_encoders(codec, backend)}
+            if names & encoders and (backend != "amd" or sys.platform == "win32" or (
+                    vaapi_device() and vaapi_encodes(executable, "h264_vaapi", "nv12"))):
+                found.add(backend)
+    return [backend for backend in BACKENDS if backend in found]
 ENCODING_PRESETS = ("veryfast", "fast", "medium", "slow", "veryslow")
 PICTURE_FIELDS = ("crop", "crop_top", "crop_bottom", "crop_left", "crop_right", "deinterlace", "detelecine", "denoise",
                   "denoise_method", "deblock", "sharpen", "grayscale", "rotate", "flip", "max_width", "scaler",
@@ -531,9 +598,11 @@ def output_stamp(path):
 
 def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level="auto", *,
                    audio_encoders: frozenset[str] = frozenset(), filters: frozenset[str] = frozenset(), two_pass=False):
-    if codec not in SOFTWARE or backend not in ("software", "intel", "nvidia"):
+    if codec not in SOFTWARE or backend not in BACKENDS:
         raise ValueError(tr("Invalid encoding options."))
-    names = SOFTWARE[codec] if backend == "software" else (f"{codec}_{'qsv' if backend == 'intel' else 'nvenc'}",)
+    names = SOFTWARE[codec] if backend == "software" else hardware_encoders(codec, backend)
+    if not names:
+        raise ValueError(tr("Apple GPUs encode H.264 and HEVC, not AV1. Choose another codec or the CPU."))
     if tune != "none":
         if backend != "software" or codec not in TUNE_ENCODERS:
             raise ValueError(tr("Tuning requires software H.264 (libx264) or HEVC (libx265)."))
@@ -544,7 +613,7 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
         names = tuple(name for name in names if name in LEVEL_SOFTWARE)
     if two_pass and backend == "software":
         names = tuple(name for name in names if name in TWO_PASS_SOFTWARE)
-    if two_pass and backend == "intel" or not names:
+    if two_pass and backend in ("intel", "amd", "apple") or not names:
         raise ValueError(tr("Two-pass encoding needs software H.264, HEVC, or AV1 (libaom), or an NVIDIA GPU."))
     missing_audio = missing_filters = None
     for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
@@ -556,6 +625,22 @@ def select_encoder(codec, backend, preset="medium", depth=8, tune="none", level=
                 continue
             encoders = available_encoders(executable)
             for name in names:
+                if name in encoders and name.endswith("_vaapi"):
+                    # Frames are uploaded to the GPU in its own format, so the encoder lists only "vaapi".
+                    if depth not in VAAPI_FORMATS:
+                        continue
+                    if not vaapi_device():
+                        raise ValueError(tr("No GPU was found to encode on with VAAPI."))
+                    if not vaapi_encodes(executable, name, VAAPI_FORMATS[depth]):
+                        raise ValueError(tr("This GPU can't encode {v0}{v1}. Choose another codec or the CPU.").format(
+                            v0={"h264": "H.264", "hevc": "HEVC", "av1": "AV1"}.get(codec, codec),
+                            v1=tr(" at 10-bit") if depth == 10 else ""))
+                    missing = audio_encoders - encoders
+                    if not missing:
+                        return executable, name, VAAPI_FORMATS[depth]
+                    if missing_audio is None or len(missing) < len(missing_audio):
+                        missing_audio = missing
+                    continue
                 if name in encoders:
                     formats = pixel_formats(executable, name)
                     for pixel in PIXEL_FORMATS.get(depth, ()):
@@ -679,7 +764,7 @@ class Encoding:
     def __post_init__(self):
         if (self.container not in ("mp4", "mkv") or self.codec not in SOFTWARE or not 0 <= self.quality <= 51
                 or self.max_height not in (0, 480, 720, 1080, 2160) or self.audio not in ("copy", "copy-best", *AUDIO_ENCODERS)
-                or (self.subtitles and self.container != "mkv") or self.backend not in ("software", "intel", "nvidia")
+                or (self.subtitles and self.container != "mkv") or self.backend not in BACKENDS
                 or self.subtitle_mode not in ("legacy", "none", "copy", "forced")
                 or self.frame_rate not in ("vfr", "cfr", *FIXED_FRAME_RATES) or self.preset not in ENCODING_PRESETS
                 or self.bit_depth not in (0, 8, 10, 12) or self.tune not in ("none", "animation", "grain")):
@@ -986,6 +1071,19 @@ def rate_args(encoding, encoder, backend, preset, quality, pass_number=0, passlo
         return args
     if backend == "intel":
         return ["-preset", preset] + (["-b:v", rate] if bitrate else ["-global_quality", str(max(1, quality))])
+    if encoder.endswith("_vaapi"):
+        # Constant quality is a fixed quantizer, which every VAAPI driver offers.
+        return ["-rc_mode", "VBR", "-b:v", rate] if bitrate else ["-rc_mode", "CQP", "-qp", str(max(1, quality))]
+    if encoder.endswith("_amf"):
+        speed = {"veryfast": "speed", "fast": "speed", "medium": "balanced", "slow": "quality", "veryslow": "quality"}[preset]
+        if bitrate:
+            return ["-quality", speed, "-rc", "vbr_peak", "-b:v", rate]
+        qp = str(max(1, quality))
+        return ["-quality", speed, "-rc", "cqp", "-qp_i", qp, "-qp_p", qp] + (["-qp_b", qp] if encoder == "h264_amf" else [])
+    if encoder.endswith("_videotoolbox"):
+        # VideoToolbox's quality runs 1 to 100, higher better; RF 22 comes out near 65. allow_sw lets it run without
+        # the media engine, as in a virtual machine.
+        return ["-allow_sw", "1"] + (["-b:v", rate] if bitrate else ["-q:v", str(min(100, max(1, round(100 - quality * 1.6))))])
     speed = {"veryfast": "p1", "fast": "p3", "medium": "p4", "slow": "p6", "veryslow": "p7"}[preset]
     args = ["-preset", speed, "-rc", "vbr"] + (["-b:v", rate] if bitrate else ["-cq", str(max(1, quality)), "-b:v", "0"])
     if encoding.two_pass:
@@ -1016,6 +1114,9 @@ def encode_args(row, target, encoding, encoder, pixel, pass_number=0, passlog=""
             "-protocol_whitelist", "file"]
     if encoding.align:
         args += ["-copyts", "-start_at_zero"]
+    vaapi = encoder.endswith("_vaapi")
+    if vaapi:
+        args += ["-vaapi_device", vaapi_device()]
     args += ["-i", row["path"]]
     chapter_input = "0" if encoding.keep_chapters else "-1"
     if encoding.keep_chapters and row.get("chaptersEdited") and not analysing:
@@ -1023,8 +1124,11 @@ def encode_args(row, target, encoding, encoder, pixel, pass_number=0, passlog=""
         if chapter_input == "1":
             args += ["-protocol_whitelist", "pipe", "-f", "ffmetadata", "-i", "pipe:0"]
     args += ["-map_metadata:s:v:0", "0:s:v:0"]
-    args += ["-map", f'0:{video["index"]}', "-vf", video_filters(row, encoding),
-             "-c:v", encoder, "-pix_fmt", pixel]
+    if vaapi:
+        # Filtered on the CPU as usual, then uploaded to the GPU in the format its encoder takes.
+        args += ["-map", f'0:{video["index"]}', "-vf", f"{video_filters(row, encoding)},format={pixel},hwupload", "-c:v", encoder]
+    else:
+        args += ["-map", f'0:{video["index"]}', "-vf", video_filters(row, encoding), "-c:v", encoder, "-pix_fmt", pixel]
     if analysing:
         audio = []
     for track, _, _, _ in audio:
@@ -1153,6 +1257,82 @@ def watched_output(path, chosen, save_directory):
     return False
 
 
+# Everyday names for audio formats, by ffprobe's codec_name, and for AAC and DTS by profile.
+AUDIO_CODEC_NAMES = {"aac": "AAC", "ac3": "Dolby Digital (AC-3)", "eac3": "Dolby Digital Plus (E-AC-3)", "truehd": "Dolby TrueHD",
+                     "dts": "DTS", "flac": "FLAC", "opus": "Opus", "mp3": "MP3", "mp2": "MP2", "vorbis": "Vorbis", "alac": "ALAC"}
+AUDIO_PROFILE_NAMES = {("aac", "lc"): "AAC", ("aac", "he-aac"): "HE-AAC", ("aac", "he-aacv2"): "HE-AAC v2",
+                       ("dts", "dts-hd ma"): "DTS-HD Master Audio", ("dts", "dts-hd ma + dts:x"): "DTS-HD Master Audio + DTS:X",
+                       ("dts", "dts-hd hra"): "DTS-HD High Resolution", ("dts", "dts-es"): "DTS-ES",
+                       ("dts", "dts 96/24"): "DTS 96/24", ("dts", "dts express"): "DTS Express"}
+
+
+def audio_codec_label(track):
+    """An audio track's format the way people know it, such as "AAC" for ffprobe's "LC" profile, or "Dolby Digital
+    (AC-3)" for ac3; otherwise ffprobe's profile or codec name."""
+    codec = str(track.get("codec_name") or "").lower()
+    profile = str(track.get("profile") or "")
+    if (codec, profile.lower()) in AUDIO_PROFILE_NAMES:
+        return AUDIO_PROFILE_NAMES[codec, profile.lower()]
+    if codec.startswith("pcm_"):
+        return "PCM"
+    return AUDIO_CODEC_NAMES.get(codec) or profile or str(track.get("codec_long_name") or "") or codec
+
+
+# What startEncoding's "existingOutputs" may say for an output already there.
+EXISTING_OUTPUTS = ("ask", "skip", "number", "replace")
+# The sample encode, while none has been made: see TranscoderDialog.encodeSample.
+IDLE_SAMPLE = {"running": False, "key": "", "path": "", "error": "", "seconds": 0.0, "bytes": 0, "perMinute": 0,
+               "estimate": 0, "sourceBytes": 0, "sourceFrame": "", "sampleFrame": ""}
+SAMPLE_SECONDS = 30
+
+
+def free_name(target, seen=()):
+    """`target` with " (2)", " (3)", and so on before its extension, the first that no file and nothing in `seen` uses."""
+    target = Path(target)
+    for number in range(2, 1000):
+        candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
+        if not candidate.exists() and os.path.normcase(str(candidate)) not in seen:
+            return candidate
+    raise ValueError(tr("No free name for {v0}.").format(v0=target.name))
+
+
+def sample_window(duration):
+    """(start, length) in seconds for a sample encode: up to SAMPLE_SECONDS from the middle of a video."""
+    length = min(float(SAMPLE_SECONDS), max(duration, 0.0))
+    return max(0.0, duration / 2 - length / 2), length
+
+
+def sample_args(arguments, start, length):
+    """`arguments` for a whole encode, changed to encode `length` seconds from `start`: the start before the first
+    input, and the length before the output, which comes last."""
+    arguments = list(arguments)
+    first = arguments.index("-i")
+    arguments[first:first] = ["-ss", f"{start:.3f}"]
+    arguments[-1:-1] = ["-t", f"{length:.3f}"]
+    return arguments
+
+
+def run_sample(executable, arguments, target, row, start, length):
+    """Encode the sample, then a frame from the middle of it and the same frame of the source, as JPEG data URIs."""
+    import base64
+    completed = subprocess.run([executable, *arguments], capture_output=True, timeout=max(600, length * 40))
+    if completed.returncode != 0 or not Path(target).is_file():
+        raise RuntimeError(completed.stderr.decode(errors="replace").strip().splitlines()[-1:] and
+                           completed.stderr.decode(errors="replace").strip().splitlines()[-1] or tr("The sample could not be encoded."))
+    size = Path(target).stat().st_size
+    middle = length / 2
+    # Copied audio can start before the cut, which moves the sample's video later on its own timeline.
+    try:
+        video = next(stream for stream in probe_media(target)["streams"] if stream.get("codec_type") == "video")
+        offset = max(0.0, float(video.get("start_time") or 0))
+    except (OSError, RuntimeError, StopIteration, TypeError, ValueError, KeyError, subprocess.SubprocessError):
+        offset = 0.0
+    source, _ = grab_frame(row["path"], start + middle, row["video"], preview_width=960)
+    sample, _ = grab_frame(target, offset + middle, row["video"], preview_width=960)
+    uri = lambda data: "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    return size, uri(source), uri(sample)
+
+
 IDLE_STATS = {"file": "", "elapsed": -1.0, "remaining": -1.0, "fps": -1.0}
 
 
@@ -1198,6 +1378,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         self.passlog = ""
         self.pass_number = 0
         self.preview_worker = None
+        self.sample_worker = None
         self.destination_worker = None
         self.destination_transfer = None
         self.destination_plugin = None
@@ -1306,6 +1487,8 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                        canSendFiles=True, receivesFiles=plugin.receives, acceptsFiles=accepts_files(settings, plugin), pluginsIsolated=plugins_isolated(settings),
                        receivedFiles={"serial": 0, "from": "", "fromName": "", "paths": [], "details": {}},
                        canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
+                       # MediaFlo 1.19.2: startEncoding takes "existingOutputs", and encodeSample() tries the settings on part of a file.
+                       existingOutputs=True, sampleEncode=True, presetUpdate=True, sample=dict(IDLE_SAMPLE), backends=available_backends(),
                        remoteControl=True, remoteFolders=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
@@ -1462,6 +1645,23 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         presets = self.state["userPresets"]
         try:
             name = self._preset_name(name, presets)
+            encoding = Encoding.from_options(options)
+        except (TypeError, ValueError) as error:
+            self.set_state(presetNotice=str(error))
+            return False
+        return self._write_presets({**presets, name: asdict(encoding)})
+
+    @Slot(str, "QVariantMap", result=bool)
+    def updateUserPreset(self, name, options):
+        """Save `options` over the saved preset `name`, keeping its name."""
+        if self.state["busy"]:
+            self.set_state(presetNotice=tr("Wait until the current job finishes to edit presets."))
+            return False
+        presets = self.state["userPresets"]
+        if name not in presets:
+            self.set_state(presetNotice=tr("That preset no longer exists."))
+            return False
+        try:
             encoding = Encoding.from_options(options)
         except (TypeError, ValueError) as error:
             self.set_state(presetNotice=str(error))
@@ -2331,12 +2531,27 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
             language = output_language(track, encoding, settings.get("language", ""))
             summary["audio"].append({
                 "codec": codec,
-                "sourceCodec": track.get("profile") or track.get("codec_name") or "",
+                "sourceCodec": audio_codec_label(track),
                 "channels": count,
                 "bitrate": rate,
                 "language": language_label(language.lower()) if language else "",
                 "title": settings.get("title") or track.get("tags", {}).get("title", ""),
             })
+        # MediaFlo 1.19.2: whether the planned file is already in the output folder, and with an average bitrate, about
+        # how big the file comes out (video and audio bitrates over its length; copied audio at the source's rate).
+        output = self.state.get("output") or ""
+        summary["exists"] = bool(output) and (Path(output) / summary["filename"]).exists()
+        if encoding.rate_control == "bitrate" and row.get("duration"):
+            audio = 0
+            for track, codec, channels, bitrate in plan:
+                rate = audio_layout(track, codec, channels, bitrate)[2]
+                if codec == "copy" or not rate:
+                    try:
+                        rate = int(track.get("bit_rate") or 0) // 1000
+                    except ValueError:
+                        rate = 0
+                audio += rate
+            summary["estimate"] = round((encoding.video_bitrate + audio) * 1000 / 8 * float(row["duration"]))
         return summary
 
     @Slot(str, str, int, int, str, bool, str, bool, bool, str, str, int)
@@ -2368,19 +2583,94 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
             return
         self._start(encoding, video_overrides)
 
+    @Slot(str, "QVariantMap", "QVariantMap")
+    def encodeSample(self, path, options, video_overrides):
+        """Encode up to 30 seconds from the middle of the queued file `path` with `options`, as startEncoding would,
+        to a temporary file, and say in state["sample"] how big it came out, what the whole file would be at that
+        rate, and a frame of it beside the same frame of the source. The sample is deleted once measured."""
+        if self.state["busy"] or (self.sample_worker is not None):
+            return
+        row = next((row for row in self.state["inputs"] if row["path"] == path), None)
+        options = dict(options or {})
+        options.pop("existingOutputs", None)
+        key = json.dumps([path, options, (video_overrides or {}).get(path, {})], sort_keys=True, default=str)
+        try:
+            if row is None:
+                raise ValueError(tr("The file is no longer in the queue."))
+            if not row.get("duration"):
+                raise ValueError(tr("The video's length is unknown, so no sample can be taken."))
+            encoding = replace(Encoding.from_options(options), align=False, two_pass=False)
+            if encoding.crop == "auto" and "autoCrop" not in row:
+                encoding = replace(encoding, crop="none")
+            folder = Path(tempfile.mkdtemp(prefix="mediaflo-sample-"))
+            pending, _ = self._plan([row], encoding, {path: dict((video_overrides or {}).get(path, {}))} if video_overrides else {},
+                                    str(folder), set(), [])
+            job_row, target, executable, encoder, pixel, *_rest, video_options = pending[0]
+            start, length = sample_window(float(row["duration"]))
+            arguments = sample_args(encode_args(job_row, target, replace(video_options, align=False, two_pass=False), encoder, pixel),
+                                    start, length)
+        except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
+            self.set_state(sample={**IDLE_SAMPLE, "key": key, "path": path, "error": str(error)})
+            return
+        self.set_state(sample={**IDLE_SAMPLE, "key": key, "path": path, "running": True, "seconds": length})
+        self.sample_worker = Worker(lambda: run_sample(executable, arguments, target, job_row, start, length))
+
+        def done(result, folder=folder, key=key, length=length):
+            self.sample_worker = None
+            shutil.rmtree(folder, ignore_errors=True)
+            size, source_frame, sample_frame = result
+            per_minute = round(size * 60 / length) if length else 0
+            self.set_state(sample={**IDLE_SAMPLE, "key": key, "path": path, "seconds": length, "bytes": size,
+                                   "perMinute": per_minute, "estimate": round(size * float(row["duration"]) / length) if length else 0,
+                                   "sourceBytes": int(row.get("size") or 0), "sourceFrame": source_frame, "sampleFrame": sample_frame})
+
+        def failed(error, folder=folder, key=key):
+            self.sample_worker = None
+            shutil.rmtree(folder, ignore_errors=True)
+            self.set_state(sample={**IDLE_SAMPLE, "key": key, "path": path, "error": str(error)})
+
+        self.sample_worker.signals.finished.connect(done)
+        self.sample_worker.signals.failed.connect(failed)
+        self.sample_worker.start()
+
     @Slot("QVariantMap", "QVariantMap")
     def startEncoding(self, options, video_overrides):
         """Start the queue with every Encoding field named in `options`; unnamed fields keep their defaults."""
         if self.state["busy"] or not self.state["inputs"]:
             return
+        options = dict(options or {})
+        # What to do with an output that is already there: ask, skip the file, add a number, or replace it.
+        existing = options.pop("existingOutputs", "ask")
         try:
             encoding = Encoding.from_options(options)
         except (TypeError, ValueError) as error:
             self._stop(str(error) if isinstance(error, ValueError) else tr("Invalid encoding options."))
             return
-        self._start(encoding, video_overrides)
+        self._start(encoding, video_overrides, existing if existing in EXISTING_OUTPUTS else "ask")
 
-    def _start(self, encoding, video_overrides):
+    def _resolve_existing(self, pending, replacements, existing, seen):
+        """`pending` as `existing` says for outputs already there: all of them ("ask", once asked, and "replace"),
+        without those files ("skip"), or with a number added to their names ("number"). None when the user said No."""
+        if not replacements:
+            return pending, []
+        if existing == "ask" and not self._confirm_replacements(replacements):
+            return None, []
+        if existing in ("ask", "replace"):
+            return pending, []
+        taken = set(replacements)
+        if existing == "skip":
+            return [job for job in pending if str(job[1]) not in taken], sorted(taken)
+        numbered = []
+        for job in pending:
+            if str(job[1]) not in taken:
+                numbered.append(job)
+                continue
+            target = free_name(job[1], seen)
+            seen.add(os.path.normcase(str(target)))
+            numbered.append((job[0], target, *job[2:6], None, job[7]))
+        return numbered, []
+
+    def _start(self, encoding, video_overrides, existing="ask"):
         staging = None
         try:
             destination = getattr(self.owner, "selected_destination_plugin", lambda: None)()
@@ -2395,7 +2685,8 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                 output = self.state["output"]
                 if not output or not self._watched(Path(output)):
                     raise ValueError(tr("Enable Automation, set a save location, and choose a watched folder for output."))
-            pending, replacements = self._plan(self.state["inputs"], encoding, video_overrides or {}, output, set(),
+            seen = set()
+            pending, replacements = self._plan(self.state["inputs"], encoding, video_overrides or {}, output, seen,
                                                self.state["inputs"])
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
             if staging is not None:
@@ -2405,7 +2696,11 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                     error = ValueError(f"{error}\nCould not remove temporary folder {staging}: {cleanup_error}")
             self._stop(str(error))
             return
-        if replacements and not self._confirm_replacements(replacements):
+        resolved, skipped = self._resolve_existing(pending, replacements, existing, seen)
+        if resolved is None or (skipped and not resolved):
+            note = (plural(len(skipped), "Skipped {v0} file whose output is already there.",
+                           "Skipped {v0} files whose output is already there.").format(v0=len(skipped))
+                    if skipped else tr("Encoding not started. Existing files were kept."))
             if staging is not None:
                 try:
                     staging.rmdir()
@@ -2413,8 +2708,11 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                     self.set_state(status=tr("Encoding not started. Existing files were kept. Temporary folder: {v0} ({v1})").format(
                         v0=staging, v1=error), statusLevel="warning")
                     return
-            self.set_state(status=tr("Encoding not started. Existing files were kept."), statusLevel="warning")
+            self.set_state(status=note, statusLevel="warning")
             return
+        pending = resolved
+        self.batch_existing = existing
+        self.skipped_existing = skipped
         self.pending = pending
         self.batch_total = len(pending)
         self.batch_encoding, self.batch_output = encoding, output
@@ -2501,9 +2799,11 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         joined, skipped = [], []
         for row in rows:
             try:
+                keys = self._batch_keys()
                 pending, replacements = self._plan([row], self.batch_encoding, self.batch_video_overrides,
-                                                   self.batch_output, self._batch_keys(), self.state["inputs"])
-                if replacements and not self._confirm_replacements(replacements):
+                                                   self.batch_output, keys, self.state["inputs"])
+                pending, skipped_now = self._resolve_existing(pending, replacements, getattr(self, "batch_existing", "ask"), keys)
+                if pending is None or skipped_now:
                     raise ValueError(tr("Kept the existing output."))
             except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
                 skipped.append(f'{row["name"]}: {error}')
@@ -2796,6 +3096,13 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         except (OSError, ValueError) as error:
             self._stop(tr("Could not publish the encoded file: {v0}").format(v0=error))
             return
+        # For a plugin's history: how big the file came out, beside how big its source was (MediaFlo 1.19.2).
+        try:
+            made = self.target.stat().st_size
+        except OSError:
+            made = 0
+        self.set_state(lastOutput={"source": self.row["path"], "path": str(self.target), "bytes": made,
+                                   "sourceBytes": int(self.row.get("size") or 0)})
         if self.destination_transfer is not None:
             self._send_to_destination()
             return
