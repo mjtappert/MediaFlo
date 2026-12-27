@@ -60,6 +60,29 @@ Rectangle {
         const each = step(node.lane)
         return headroom + node.laneIndex * each + Math.max(0, each - tall(node)) / 2
     }
+    // The height nearest `wanted` at which a line from lane `first` to lane `last` passes no tile in any of them, or
+    // the gap flow.py chose in the first when there is none.
+    function clearY(first, last, k, wanted) {
+        const clear = compact ? 8 : 14
+        const blocked = nodes.filter(node => node.lane >= first && node.lane <= last)
+            .map(node => [nodeY(node) - clear, nodeY(node) + tall(node) + clear]).sort((a, b) => a[0] - b[0])
+        const free = []
+        let from = headroom
+        for (const [top, bottom] of blocked) {
+            if (top > from)
+                free.push([from, top])
+            from = Math.max(from, bottom)
+        }
+        if (height - 14 > from)
+            free.push([from, height - 14])
+        let best = null
+        for (const [top, bottom] of free) {
+            const y = Math.max(top, Math.min(bottom, wanted))
+            if (best === null || Math.abs(y - wanted) < Math.abs(best - wanted))
+                best = y
+        }
+        return best === null ? gapY(first, k, wanted) : best
+    }
     // Where an arrow crosses a lane in gap k, the space between tile k - 1 and tile k (or the lane's top or bottom):
     // as near the height it wants as that gap allows, keeping clear of the tiles on either side, so an arrow past a
     // lone tile hugs it rather than running out to the edge of the board.
@@ -96,7 +119,7 @@ Rectangle {
         if (edge.via === undefined || s < 0)
             return { x1: x1, y1: y1, x2: x2, y2: y2, run: null, s: s }
         return { x1: x1, y1: y1, x2: x2, y2: y2, s: 1, run: { from: laneX(edge.viaLane) - 12, to: laneX(edge.viaEnd) + nodeWidth + 12,
-                                                      y: gapY(edge.viaLane, edge.via, (y1 + y2) / 2 + (edge.viaShift || 0)) } }
+                                                      y: clearY(edge.viaLane, edge.viaEnd, edge.via, (y1 + y2) / 2 + (edge.viaShift || 0)) } }
     }
     // The arrows that carry a label, and where each label goes: on its arrow, or moved up or down a step at a time
     // when it would cover a tile or a label already placed.
@@ -110,6 +133,9 @@ Rectangle {
         const taken = []
         const meets = (a, b) => a.x < b.x + b.width + 4 && b.x < a.x + a.width + 4 && a.y < b.y + b.height + 2 && b.y < a.y + a.height + 2
         const steps = [0, -22, 22, -44, 44, -66, 66, -88, 88, -110, 110, -132, 132]
+        // The long straight stretches of arrows across lanes, which a label shouldn't sit on unless it is theirs.
+        const runs = edges.map(edge => ({ edge: edge, r: route(edge) })).filter(item => item.r && item.r.run)
+            .map(item => ({ edge: item.edge, x: item.r.run.from, y: item.r.run.y - 1, width: item.r.run.to - item.r.run.from, height: 2 }))
         return list.map(edge => {
             const r = route(edge)
             if (!r)
@@ -117,11 +143,32 @@ Rectangle {
             const width = labelWidth(edge)
             const x = r.bracket ? r.xo + 4 : r.vertical ? r.x1 + 8 : r.run ? r.run.from + 6 : (r.x1 + r.x2) / 2 - width / 2
             const y = (r.vertical || r.bracket || !r.run ? (r.y1 + r.y2) / 2 : r.run.y) - 10
+            // Spots on the arrow itself first: along a run, or along a curve; then up or down from its middle.
+            const along = []
+            if (r.run) {
+                for (const f of [0, 0.5, 1])
+                    along.push({ x: r.run.from + 6 + f * Math.max(0, r.run.to - r.run.from - width - 12), y: r.run.y - 10 })
+            } else if (!r.vertical && !r.bracket) {
+                const bend = r.s * Math.max(30, r.s * (r.x2 - r.x1) / 2), tip = r.x2 - 7 * r.s
+                for (const t of [0.5, 0.35, 0.65, 0.22, 0.78]) {
+                    const u = 1 - t
+                    along.push({ x: u*u*u*r.x1 + 3*u*u*t*(r.x1 + bend) + 3*u*t*t*(r.x2 - bend) + t*t*t*tip - width / 2,
+                                 y: u*u*u*r.y1 + 3*u*u*t*r.y1 + 3*u*t*t*r.y2 + t*t*t*r.y2 - 10 })
+                }
+            }
             // Clear of tiles and labels if it can be; a label wider than the gap between lanes may touch a tile, but
             // never another label.
-            const tries = steps.map(step => ({ x: x, y: Math.max(headroom - 6, Math.min(h - 26, y + step)), width: width, height: 20 }))
-            const spot = tries.find(tried => !taken.some(other => meets(tried, other)) && !tiles.some(tile => meets(tried, tile)))
-                || tries.find(tried => !taken.some(other => meets(tried, other))) || tries[0]
+            // On its own arrow, clear of tiles and other arrows; or near it, clear of them; or else over a tile's edge.
+            const onArrow = along.map(spot => ({ x: spot.x, y: Math.max(headroom - 6, Math.min(h - 26, spot.y)), width: width, height: 20 }))
+            const offArrow = steps.map(step => ({ x: x, y: Math.max(headroom - 6, Math.min(h - 26, y + step)), width: width, height: 20 }))
+            const free = tried => !taken.some(other => meets(tried, other))
+            const open = tried => free(tried) && !tiles.some(tile => meets(tried, tile))
+                && !runs.some(run => run.edge !== edge && meets(tried, run))
+            // A label that only grazes a tile's edge still reads as its arrow's, so it stays there.
+            const grazing = tried => free(tried) && !runs.some(run => run.edge !== edge && meets(tried, run))
+                && !tiles.some(tile => meets(tried, { x: tile.x + 10, y: tile.y, width: tile.width - 20, height: tile.height }))
+            const spot = onArrow.find(open) || onArrow.find(grazing) || offArrow.find(open) || onArrow.find(free) || offArrow.find(free)
+                || onArrow[0] || offArrow[0]
             taken.push(spot)
             return spot
         })
@@ -185,7 +232,9 @@ Rectangle {
                 g.fillStyle = tint
                 g.globalAlpha = (edge.off ? 0.3 : 0.95) * (board.inFocus(edge) ? 1 : 0.18)
                 const dashed = edge.manual || edge.kind === "metadata" || edge.off
-                g.lineWidth = (dashed ? 1.6 : 2.2) + (focused ? 1.2 : 0)
+                g.lineWidth = (dashed || edge.secondary ? 1.6 : 2.2) + (focused ? 1.2 : 0)
+                if (edge.secondary && !focused)
+                    g.globalAlpha *= 0.55
                 g.setLineDash(dashed ? [5, 4] : [])
                 g.beginPath()
                 g.moveTo(r.x1, r.y1)

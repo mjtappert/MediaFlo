@@ -267,6 +267,13 @@ def build(window):
         node["folders"] = plugin_folders(flow, watched)
         if plugin.receives and not accepts_files(settings, plugin):
             node["note"] = node["note"] or tr("Not taking files from other plugins")
+    # Artwork is saved beside the applied files, so it goes wherever they do, an upload included.
+    if any(node["id"] == "artwork" for node in graph.nodes):
+        uploader = f"plugin:{upload.identifier}" if upload is not None else ""
+        for edge in list(graph.edges):
+            if edge["from"] == "mediaflo" and (edge["to"] in ("movies", "tv", "beside") or edge["to"] == uploader):
+                # Quieter than the files' own arrows, and no label: the tile says it is saved beside the files.
+                graph.edge("artwork", edge["to"], "", off=edge["off"], secondary=True)
     route_gaps(graph)
     problems = sum(1 for node in graph.nodes if node["problem"]) + sum(1 for edge in graph.edges if edge["problem"])
     return {"lanes": [tr("Comes from"), tr("Plugins"), "MediaFlo", tr("Sends on"), tr("Ends up in")],
@@ -317,7 +324,7 @@ def add_route(graph, plugin, identifier, route, incoming, by_id, isolated, setti
         return
     titles = {"folder": label or short_path(path) or tr("Folder"), "drive": label or tr("Disc drive"), "server": label or tr("Server"),
               "beside": label or tr("Beside each video")}
-    icons = {"folder": "folder", "drive": "video", "server": "server", "beside": "file"}
+    icons = {"folder": "folder", "drive": "disc", "server": "server", "beside": "file"}
     lane = 0 if incoming else 4
     node = graph.node(f"{identifier}:{route['id']}", lane, titles.get(kind, label), icon=icons.get(kind, "folder"),
                       detail=short_path(path) if kind in ("folder", "server") else path, note=str(route["note"] or ""),
@@ -374,6 +381,8 @@ def order_lanes(graph):
     next, senders first, after those that don't; then the other lanes' tiles level with what they connect to."""
     lane_of = {node["id"]: node["lane"] for node in graph.nodes}
     plugins = [node["id"] for node in graph.nodes if node["lane"] == 1]
+    # Arrows that only go along with others, such as artwork beside the applied files, don't move tiles.
+    main = [edge for edge in graph.edges if not edge.get("secondary")]
     inside = [(edge["from"], edge["to"]) for edge in graph.edges
               if lane_of.get(edge["from"]) == 1 and lane_of.get(edge["to"]) == 1 and edge["from"] != edge["to"]]
     # How far down a chain of plugins each one is; a loop stops counting after as many steps as there are plugins.
@@ -399,7 +408,7 @@ def order_lanes(graph):
     def level(lane):
         """Sort a lane by where the tiles it connects to sit, keeping its own order where nothing is placed yet."""
         others = {}
-        for edge in graph.edges:
+        for edge in main:
             for mine, theirs in ((edge["from"], edge["to"]), (edge["to"], edge["from"])):
                 if lane_of.get(mine) == lane and theirs in position and lane_of.get(theirs) != lane:
                     others.setdefault(mine, []).append(position[theirs])
