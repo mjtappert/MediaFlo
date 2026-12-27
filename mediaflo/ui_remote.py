@@ -244,8 +244,11 @@ class RemoteControl:
             plugins.append(shared)
         from .quick import Theme
         return {"api": remote.API, "name": remote.computer_name(), "version": __version__, "platform": sys.platform,
-                # Light or dark, for a phone set to follow this computer's theme (MediaFlo 1.19.0).
+                # Light or dark, for a phone set to follow this computer's theme (MediaFlo 1.19.0), and the colors its
+                # others are mixed from, such as an Omarchy theme's (1.19.1).
                 "theme": "dark" if Theme.shared().dark else "light",
+                "palette": {key: Theme.shared().shown[shown].name() for key, shown in
+                            (("background", "window"), ("foreground", "text"), ("accent", "accent"))},
                 "busy": self.busy, "writing": self.jobs.active, "message": self.statusBar().currentMessage(),
                 "automation": {"level": level, "headline": headline, "details": details, "words": words, "enabled": enabled,
                                "paused": self.automation_paused, "canRun": enabled and idle and free,

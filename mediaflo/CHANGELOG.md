@@ -1,5 +1,11 @@
 # Change notes
 
+## 1.19.1
+
+- **Pairing a phone works before saving.** Turning sharing or local network access on or off in Settings → Remote access, showing the QR code, copying the link, and making a new code while the QR code shows put sharing to use at once, so a phone scanning the code can connect without pressing Save first.
+- **MediaFlo Remote on a phone can use this computer's colors**, such as an Omarchy theme's, not just light or dark: MediaFlo sends the colors its theme is mixed from (MediaFlo Remote 0.3.1).
+- Settings → Remote access names Flow ▾ as the way into MediaFlo Remote.
+
 ## 1.19.0
 
 **AutomationFlo**
