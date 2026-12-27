@@ -58,7 +58,11 @@ Manifest fields:
 ### Python adapters
 
 The QML window is all a plugin needs. To do more than its window can, a plugin
-names a Python file in its manifest for each kind of work it takes on:
+names a Python file in its manifest for each kind of work it takes on.
+Adapters run in MediaFlo's own Python, which has the standard library,
+`requests`, `paramiko`, and PySide6. From MediaFlo 1.19.5, its Windows, macOS,
+and Linux builds also bring `sqlite3`, for a plugin that keeps its data in a
+database; a plugin that needs it sets `"mediaflo": "1.19.5"`.
 
 | Field | Kind | What it does | Must define | MediaFlo | Section |
 | --- | --- | --- | --- | --- | --- |

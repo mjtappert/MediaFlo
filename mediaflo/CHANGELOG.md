@@ -5,6 +5,9 @@
 **The file queue**
 - **Subtitles and images go with the video they're named for, from the start.** **Put subtitles and images with the video they're named for** is on unless you turn it off, and has moved to Settings → File queue → When files are added.
 
+**For plugins**
+- **Plugins can keep their data in SQLite.** The Windows, macOS, and Linux builds now include Python's sqlite3 module, which plugins that keep a database need, and each build checks it's there before it's released.
+
 ## 1.19.4
 
 **Your media server**

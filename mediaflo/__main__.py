@@ -61,6 +61,14 @@ def smoke_test(report):
     except Exception as error:
         found["sftp"] = None
         found["sftp_error"] = str(error)
+    # Plugins can keep their data in SQLite, which MediaFlo itself doesn't use, so the build must bring it.
+    try:
+        import sqlite3
+        with sqlite3.connect(":memory:") as db:
+            found["sqlite"] = db.execute("SELECT sqlite_version()").fetchone()[0]
+    except Exception as error:
+        found["sqlite"] = None
+        found["sqlite_error"] = str(error)
     # Programs started while MediaFlo loads, which the build log shows; none opens a console window.
     found["programs_started"] = list(programs_started)
     # Subtitle spellchecking needs the word lists bundled with the spellchecker.
@@ -72,7 +80,7 @@ def smoke_test(report):
     window.close()
     with open(report, "w", encoding="utf-8") as output:
         json.dump(found, output, indent=1)
-    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and not found["qml_errors"] else 1
+    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and found["sqlite"] and not found["qml_errors"] else 1
 
 
 def launch_request(arguments):
