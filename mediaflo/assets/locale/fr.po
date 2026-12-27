@@ -8683,3 +8683,9 @@ msgstr "Production"
 
 msgid "Join two short lines, break lines longer than 43 characters, and remove empty lines."
 msgstr "Joindre deux lignes courtes, couper les lignes de plus de 43 caractères, et retirer les lignes vides."
+
+msgid "When files are added"
+msgstr "À l’ajout de fichiers"
+
+msgid "What the queue holds when MediaFlo opens, when files are added, and after they are applied."
+msgstr "Ce que contient la file à l’ouverture de MediaFlo, à l’ajout de fichiers, et après leur application."

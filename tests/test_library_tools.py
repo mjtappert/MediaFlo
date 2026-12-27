@@ -404,3 +404,15 @@ class SameShowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FoldCompanionsDefaultTests(unittest.TestCase):
+    def test_on_until_turned_off(self):
+        from PySide6.QtCore import QSettings
+        import tempfile, os
+        from mediaflo import appsettings
+        path = os.path.join(tempfile.mkdtemp(), "s.ini")
+        settings = QSettings(path, QSettings.Format.IniFormat)
+        self.assertTrue(appsettings.fold_companions(settings))
+        settings.setValue("queue/fold_companions", False)
+        self.assertFalse(appsettings.fold_companions(settings))

@@ -192,8 +192,8 @@ def ignore_word(settings, word):
 
 def fold_companions(settings):
     """Whether a subtitle or image listed on its own leaves the list and goes with the video it's matched to the same
-    name as. Off unless turned on."""
-    return settings.value("queue/fold_companions", False, type=bool)
+    name as. On unless turned off."""
+    return settings.value("queue/fold_companions", True, type=bool)
 
 
 def clean_on_apply(settings):
