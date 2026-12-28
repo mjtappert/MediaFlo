@@ -10,14 +10,16 @@ Reading the README from a release ZIP? The screenshots and guides are on the [Me
 
 ## Why MediaFlo?
 
-- **Review changes before writing.** See proposed names, folders, tags, artwork, and subtitles together. Filter to **Needs review** and use **Next issue** to jump to anything that needs attention; files that are **Already correct** say so, and filter rules such as `codec:hevc length:>90` narrow the queue.
-- **Match with confidence.** Every result is scored from 0 to 100 with its reasons, including whether a movie's length fits the file. Pick the right show for one episode and give it to the rest of the season in one click. Answers are kept, so matching works offline too.
-- **Undo more than a rename.** Review and reverse supported changes to names, folders, embedded tags, artwork, and subtitles. Try a small batch first and keep backups of important files.
-- **Name files for your library.** Use filename and folder templates, add labels such as `4K` or a Plex ID, and put new episodes alongside shows you already have. Match by aired, DVD, or absolute episode order. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex or Jellyfin is asked to refresh after each apply.
-- **Handle artwork, subtitles, and tracks in batches.** Embed tags and cover art, export artwork and `.nfo` files for media servers, or save only the artwork and `.nfo` files and leave the videos untouched, and link, rename, or clean up subtitles. Compare tracks across a season and correct their language labels.
-- **Automate when you're ready.** Optional watch folders process confident matches and leave uncertain files for you to review. Run automation from the desktop or with `mediaflo-cli` on a headless server.
-- **Extend it with plugins.** Install plugins from GitHub or a .zip file, keep them updated alongside MediaFlo, and follow their progress from the main window. [Learn about plugins](#plugins).
-- **Control it from another computer or your phone.** Run MediaFlo on a home server and drive it from the built-in **MediaFlo Remote** window on another computer, or from the [MediaFlo Remote app](https://github.com/mjtappert/MediaFlo-Remote) for iOS and Android, over [Tailscale](https://tailscale.com/) or on your local network. [Learn about MediaFlo Remote](#mediaflo-remote).
+Renaming a library by hand is slow, and a tool that changes hundreds of files at once is only as good as its worst guess. MediaFlo is built so you can see each guess and check it before anything is written. If you change your mind afterwards, you can take it back.
+
+- **See every change before it happens.** Each file shows its new name, folder, tags, artwork, and subtitles side by side. **Needs review** and **Next issue** take you to the files that need a decision. Files that are already right say **Already correct**. Filter rules such as `codec:hevc length:>90` narrow a big queue to what you're working on.
+- **Know why a match was chosen.** Every result has a score from 0 to 100 and the reasons for it, including whether a movie's length fits the file. Fix one episode's show and give it to the rest of the season in one click. Answers are kept, so matching works offline too.
+- **Undo the whole change, not just the rename.** Undo puts back names, folders, embedded tags, artwork, and subtitles. Try a small batch first, and keep backups of files you can't replace.
+- **Your library, your naming.** Filename and folder templates, labels such as `4K` or a Plex ID, and aired, DVD, or absolute episode order. New episodes land beside the shows you already have. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex or Jellyfin refreshes after each apply.
+- **You decide what touches the file.** Embed tags and cover art, save artwork and `.nfo` files beside the video for your media server, or do both. Or save only the artwork and `.nfo` files, so the video itself is never written to.
+- **Batch the tedious parts.** Link, rename, and clean up subtitles, and compare audio tracks across a season to fix their language labels.
+- **Automate without losing control.** Watch folders apply the matches MediaFlo is confident about and leave the rest for you. Run them from the desktop, or with `mediaflo-cli` on a headless server.
+- **Run it where your files are.** MediaFlo is free and open source for Windows, macOS (Apple Silicon), and Linux. Control a home server from another computer with [MediaFlo Remote](#mediaflo-remote), or from your phone with the iOS and Android app, over Tailscale or your local network. [Plugins](#plugins) add more, installed from GitHub or a `.zip` and updated alongside MediaFlo.
 
 ## Screenshots
 
