@@ -2930,8 +2930,9 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertEqual(dialog.plugin_order, ["gamma", "beta", "alpha"])
         rows = [row["plugin"] for row in dialog.plugins_card.rows if "plugin" in row]
         self.assertEqual(rows, ["gamma", "beta", "alpha"])
-        # Checking for updates stays above the plugins, however many there are.
-        self.assertIn(dialog.check_plugins_button, dialog.plugins_card.rows[0]["controls"])
+        # Use plugins, then checking for updates, stay above the plugins, however many there are.
+        self.assertIn(dialog.plugin_enabled, dialog.plugins_card.rows[0]["controls"])
+        self.assertIn(dialog.check_plugins_button, dialog.plugins_card.rows[1]["controls"])
         # A plugin early in development is marked with a badge beside its name.
         self.assertEqual([row["label_badge"] for row in dialog.plugins_card.rows if "plugin" in row], ["BETA", "", ""])
         gamma = next(row for row in dialog.plugins_card.rows if row.get("plugin") == "gamma")

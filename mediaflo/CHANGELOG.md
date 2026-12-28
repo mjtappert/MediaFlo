@@ -28,7 +28,7 @@
 - **Quick actions beside each page's title.** Plugins has **Install or update…**, Automation has **Preview a pass**, and Remote access has **Show QR code** and **Copy pairing code** at the top right, so they stay in reach however long the page is. They're still in their cards too.
 
 **Plugins**
-- **Installed plugins come first.** Settings → Plugins now opens on your plugins, with **Check plugins now** at the top.
+- **Installed plugins come first.** Settings → Plugins now opens on **Use plugins**, which turns every plugin on or off (it was **Enable local plugins**, further down), then your plugins, with **Check plugins now**.
 - **A list of plugins inside MediaFlo.** Settings → Plugins → **Available plugins** lists a short, curated set of plugins you don't have yet, each with its logo, name, category, and what it does. **Install** uses the same GitHub install as **From GitHub**, and one that needs a newer MediaFlo shows **Needs MediaFlo** and the version. Once any plugin is installed the list starts folded; click its title to open or fold it, and MediaFlo remembers. **Browse plugins** still opens the full list on GitHub.
 - **Works offline, and stays current.** The list ships with MediaFlo. When Plugins opens, MediaFlo also reads the newest list from GitHub in the background, and keeps the built-in one if it can't.
 - **The setup's plugin step reads the same list**, so the two always agree.

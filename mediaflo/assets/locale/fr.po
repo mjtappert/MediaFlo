@@ -9064,3 +9064,9 @@ msgstr "Afficher {v0}"
 
 msgid "Hide {v0}"
 msgstr "Masquer {v0}"
+
+msgid "Use plugins"
+msgstr "Utiliser les extensions"
+
+msgid "Off, no plugin loads, including those installed from GitHub or a .zip file. Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."
+msgstr "Désactivé, aucune extension ne se charge, y compris celles installées depuis GitHub ou un fichier .zip. En installer une l’active. N’utilisez que des extensions de confiance : elles s’exécutent dans MediaFlo."

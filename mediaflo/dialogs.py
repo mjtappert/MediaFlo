@@ -1741,11 +1741,11 @@ class SettingsDialog(QDialog):
         self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, when files are added, and after they are applied."), opening, adding, finished)
 
         plugins = SettingsCard(tr("Local plugins"))
-        self.plugin_enabled = Switch(tr("Enable local plugins"), settings.value("plugins/enabled", False, type=bool))
+        # Turns every plugin on or off, installed ones too, so it leads the page (see Installed plugins below).
+        self.plugin_enabled = Switch(tr("Use plugins"), settings.value("plugins/enabled", False, type=bool))
         self.plugin_folder = LineEdit(settings.value("plugins/folder", "", type=str), tr("Folder containing plugin.json"))
         browse_plugin = Button(tr("Browse"), icon="folder")
         browse_plugin.clicked.connect(self.browse_plugin_folder)
-        plugins.add_row("", self.plugin_enabled, note=tr("Only enable plugins you trust. Plugins run inside MediaFlo."))
         plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
                         note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
                                 "Plugins installed from GitHub or a .zip file load as well."))
@@ -1821,6 +1821,8 @@ class SettingsDialog(QDialog):
         self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub and in the updates folder."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
         self.plugin_check_status = Label(tr("Uses the saved repositories. Save first after changing them."), role="hint")
+        updates.add_row("", self.plugin_enabled, note=tr("Off, no plugin loads, including those installed from GitHub or a .zip file. "
+                                                         "Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."))
         updates.add_row(tr("Updates"), self.check_plugins_button, static=(self.plugin_check_status,))
         self.plugin_update_folder = LineEdit(settings.value(UPDATE_FOLDER_KEY, "", type=str), tr("Optional, such as Downloads"))
         browse_updates = Button(tr("Browse"), icon="folder")
