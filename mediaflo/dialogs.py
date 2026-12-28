@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDate, QEvent, QLocale, QSettings, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
@@ -1985,6 +1985,15 @@ class SettingsDialog(QDialog):
         auto.add_row(tr("Look every"), self.automation_interval)
         self.automation_settle = Number(chosen.settle, 0, 1440, tr(" min"))
         auto.add_row(tr("Wait"), self.automation_settle, note=tr("A file changed more recently than this is left for the next look, so copies and downloads can finish."))
+        self.automation_report_only = Switch(tr("Report only, don't apply"), chosen.report_only)
+        auto.add_row("", self.automation_report_only,
+                     note=tr("Looks run as usual but change nothing. Automation activity says what each file would have been, such as “Would apply”, and every file is looked at again next time."))
+        self.automation_preview = Button(tr("Preview a pass"), tr("Look through the watched folders once and list what automation would do, without applying anything."))
+        self.automation_preview.clicked.connect(self.preview_automation)
+        self.automation_preview_status = Label("", role="hint")
+        self.preview_worker = None
+        auto.add_row("", self.automation_preview, static=(self.automation_preview_status,),
+                     note=tr("Uses the choices on this page as they are now, even before you save them. Nothing is applied, moved, written, or set aside."))
         if tray.available():
             # Automation needs MediaFlo running, so turning it on keeps MediaFlo in the tray as well.
             self.automation_enabled.toggled.connect(lambda on: on and self.keep_in_tray.setChecked(True))
@@ -2001,6 +2010,11 @@ class SettingsDialog(QDialog):
         self.automation_min_score.setCurrentIndex(self.automation_min_score.findData(chosen.min_score))
         rules.add_row(tr("Apply matches"), self.automation_min_score,
                       note=tr("Each match is scored from 0 to 100 by how alike the titles are, whether the years agree, whether another result has the same title, and whether other sources agree. Matches below the score chosen are left for you to check."))
+        self.automation_floors = TextArea("\n".join(chosen.floors), "Dune = 90\nThe Office (2005) = 80", height=64)
+        self.automation_floors.setAccessibleName(tr("Minimum scores for titles, one on each line"))
+        rules.add_row(tr("Minimum for titles"), self.automation_floors,
+                      note=tr("Give a show or movie a minimum score of its own, written as Title = 90, one per line. It replaces Apply matches for that title, "
+                              "whether higher or lower. Add the year, as Dune (2021) = 90, to tell remakes apart."))
         collections = layout.collections
         self.automation_movie_collection = Choice()
         self.automation_tv_collection = Choice()
@@ -2554,6 +2568,12 @@ class SettingsDialog(QDialog):
                 box.setFocus()
                 QMessageBox.warning(self, tr("Invalid artwork name"), f"{kind_name(key)}: {problem}")
                 return
+        problem = automation.floor_problem([line.strip() for line in self.automation_floors.toPlainText().splitlines() if line.strip()])
+        if problem:
+            self.tabs.setCurrentWidget(self.automation_page)
+            self.automation_floors.setFocus()
+            QMessageBox.warning(self, tr("Invalid minimum score"), problem)
+            return
         for box in (self.automation_movie_labels, self.automation_tv_labels):
             problem = next(filter(None, map(label_error, parse_labels(box.toPlainText()))), "")
             if problem:
@@ -2797,7 +2817,40 @@ class SettingsDialog(QDialog):
             movie_collection=self.automation_movie_collection.currentData() or "", tv_collection=self.automation_tv_collection.currentData() or "",
             list_left=self.automation_list_left.isChecked(),
             movie_labels=tuple(parse_labels(self.automation_movie_labels.toPlainText())),
-            tv_labels=tuple(parse_labels(self.automation_tv_labels.toPlainText())))
+            tv_labels=tuple(parse_labels(self.automation_tv_labels.toPlainText())),
+            report_only=self.automation_report_only.isChecked(),
+            floors=tuple(line.strip() for line in self.automation_floors.toPlainText().splitlines() if line.strip()))
+
+    def preview_automation(self):
+        """Run one pass over the watched folders in the background without applying anything, and list the result."""
+        if self.preview_worker is not None:
+            return
+        problem = automation.floor_problem(self.automation_options().floors)
+        if problem:
+            self.tabs.setCurrentWidget(self.automation_page)
+            self.automation_floors.setFocus()
+            QMessageBox.warning(self, tr("Invalid minimum score"), problem)
+            return
+        chosen = self.automation_options()
+        # A settings object of its own, as QSettings is not shared between threads.
+        settings = QSettings(self.settings.fileName(), self.settings.format())
+        self.preview_worker = Worker(lambda: automation.run_pass(settings, chosen=chosen, dry_run=True))
+        self.automation_preview.setEnabled(False)
+        self.automation_preview_status.setText(tr("Looking through the watched folders…"))
+        self.preview_worker.signals.finished.connect(self.preview_done)
+        self.preview_worker.signals.failed.connect(self.preview_failed)
+        self.preview_worker.start()
+
+    def preview_done(self, result):
+        self.preview_worker = None
+        self.automation_preview.setEnabled(True)
+        self.automation_preview_status.setText("")
+        AutomationPreviewDialog(result, self).exec()
+
+    def preview_failed(self, message):
+        self.preview_worker = None
+        self.automation_preview.setEnabled(True)
+        self.automation_preview_status.setText(tr("The preview stopped: {v0}").format(v0=message))
 
     def browse_scan_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
@@ -3748,6 +3801,42 @@ class ResultsDialog(QuickDialog):
         words = {"title": tr(title), "summary": tr(summary), "level": worst, "file": tr("File"), "result": tr("Result"),
                  "details": tr("Details"), "close": tr("Close")}
         self.show_qml("Results", words, resultRows=self.model)
+
+
+class AutomationPreviewDialog(QuickDialog):
+    """What a pass over the watched folders would do, file by file, from a dry run (automation.run_pass with
+    dry_run); the report can be copied or saved as text."""
+
+    def __init__(self, result, parent=None):
+        super().__init__(tr("Automation preview"), parent, size=(980, 520))
+        close_only(self)
+        self.result = result
+        levels = {"apply": "ready", "leave": "orange", "skip": "muted"}
+        self.model = RowModel(("file", "match", "score", "result", "details", "level"), self)
+        self.model.set_rows([dict(file=entry.path.name, match=entry.match, score="" if entry.score is None else str(entry.score),
+                                  result=automation.outcome_words(entry.outcome), details=entry.why, level=levels[entry.outcome])
+                             for entry in result.preview])
+        counts = result.counts()
+        words = {"title": tr("Automation preview"), "summary": result.summary(),
+                 "level": "red" if result.problem else "orange" if counts["leave"] else "ready" if counts["apply"] else "muted",
+                 "file": tr("File"), "match": tr("Match"), "score": tr("Score"), "result": tr("Outcome"), "details": tr("Why"),
+                 "copy": tr("Copy"), "save": tr("Save…"), "close": tr("Close"),
+                 "copyTip": tr("Copy the report as text."), "saveTip": tr("Save the report as a text file.")}
+        self.show_qml("AutomationPreview", words, resultRows=self.model)
+
+    @Slot()
+    def copy_report(self):
+        QGuiApplication.clipboard().setText(self.result.report_text())
+
+    @Slot()
+    def save_report(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save the report"), "MediaFlo automation preview.txt", tr("Text files (*.txt)"))
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.result.report_text(), encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, tr("Save"), tr("The report could not be saved: {v0}").format(v0=error))
 
 
 class UndoDialog(QuickDialog):

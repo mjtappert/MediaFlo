@@ -108,9 +108,10 @@ def read_details(item, naming):
         pass
 
 
-def match_items(items, settings, args, out, starting=lambda item: None):
+def match_items(items, settings, args, out, starting=lambda item: None, skipped=lambda item, top: None):
     """Match each file, asking which result to use or taking the top one with --auto. Returns the matched files.
-    `starting(item)` is called as each file's turn comes."""
+    `starting(item)` is called as each file's turn comes, and `skipped(item, top)` with the top result of one left
+    unmatched for scoring below --min-score."""
     keys = appsettings.source_keys(settings)
     if args.source:
         if args.source not in keys:
@@ -141,6 +142,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
                 choice = candidates[0] if candidates[0].score >= args.min_score else None
                 if choice is None:
                     out(f"? {item.path.name}: skipped, the top result ({candidates[0].title}) scored {candidates[0].score}, below {args.min_score}.")
+                    skipped(item, candidates[0])
             elif candidates[0].confidence in ("exact", "close") or args.accept_weak:
                 choice = candidates[0]
             else:
