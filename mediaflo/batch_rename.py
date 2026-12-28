@@ -947,7 +947,7 @@ def plan_rows(items, setup, options, include_subtitles, peers, excluded=(), cont
     parts, pattern_problems = parse_pattern(setup.pattern)
     root = None
     if setup.folders_from == "save":
-        found = save_location_problem(save_location) if save_location else tr("Set a save location in Settings → Output to start folders from it.")
+        found = save_location_problem(save_location) if save_location else tr("Set a save location in Settings → Saving files to start folders from it.")
         if found:
             pattern_problems = [*pattern_problems, found]
         else:

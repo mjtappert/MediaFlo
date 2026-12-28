@@ -9422,8 +9422,8 @@ msgstr "Aucun libellé. Ajoutez-en dans Paramètres → Noms de fichier."
 msgid "The folder is on another drive. Batch rename moves files only within a drive; use Apply to move them elsewhere."
 msgstr "Le dossier est sur un autre disque. Le renommage par lot ne déplace les fichiers qu'au sein d'un même disque ; utilisez Appliquer pour les déplacer ailleurs."
 
-msgid "Set a save location in Settings → Output to start folders from it."
-msgstr "Définissez un dossier d'enregistrement dans Réglages → Sortie pour y faire commencer les dossiers."
+msgid "Set a save location in Settings → Saving files to start folders from it."
+msgstr "Définissez un emplacement d’enregistrement dans Paramètres → Enregistrement pour y faire commencer les dossiers."
 
 msgid "This rename can't make folders. Take the / out of the pattern, or use Batch rename in the MediaFlo window."
 msgstr "Ce renommage ne peut pas créer de dossiers. Retirez le / du modèle, ou utilisez le renommage par lot dans la fenêtre MediaFlo."
@@ -9517,3 +9517,6 @@ msgstr "Nouvelle extension, par exemple mkv"
 
 msgid "Change to applies to the videos being renamed only; subtitles and images keep theirs. Lowercase and Uppercase apply to them too. Only the name changes, not what is inside the file."
 msgstr "« Changer en » ne s'applique qu'aux vidéos renommées ; les sous-titres et les images gardent la leur. Minuscules et Majuscules s'appliquent aussi à eux. Seul le nom change, pas le contenu du fichier."
+
+msgid "Folders"
+msgstr "Dossiers"

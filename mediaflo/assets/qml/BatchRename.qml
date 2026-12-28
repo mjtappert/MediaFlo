@@ -236,59 +236,61 @@ DialogPage {
                             font.pixelSize: 12
                             wrapMode: Text.Wrap
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            text: words.foldersFrom
-                            color: theme.muted
-                            font.pixelSize: 12
-                            wrapMode: Text.Wrap
-                        }
+                    }
+                    Hint { text: words.subtitleNote }
+                }
+
+                // Where folders in the pattern start, and what happens to the extension: each a labelled row like
+                // Pattern and Counter, with its control right beside the label.
+                FormLabel { text: words.foldersFrom }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    InspectorSelect {
+                        objectName: "renameFoldersFrom"
+                        enabled: dialog.state.canSaveFolders || dialog.state.foldersFrom === "save"
+                        preferredWidth: 240
+                        options: [{label: words.foldersFile, value: "file"}, {label: words.foldersSave, value: "save"}]
+                        selected: dialog.state.foldersFrom
+                        onChosen: value => dialog.set_folders_from(value)
+                        HoverHandler { id: foldersHover }
+                        ToolTip.visible: foldersHover.hovered
+                        ToolTip.text: words.foldersTip
+                        ToolTip.delay: 500
+                    }
+                    Hint {
+                        objectName: "renameFoldersHint"
+                        visible: !dialog.state.canSaveFolders
+                        text: words.foldersNoSave
+                    }
+                }
+
+                FormLabel { text: words.extension }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
                         InspectorSelect {
-                            objectName: "renameFoldersFrom"
-                            enabled: dialog.state.canSaveFolders || dialog.state.foldersFrom === "save"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            options: [{label: words.foldersFile, value: "file"}, {label: words.foldersSave, value: "save"}]
-                            selected: dialog.state.foldersFrom
-                            onChosen: value => dialog.set_folders_from(value)
-                            HoverHandler { id: foldersHover }
-                            ToolTip.visible: foldersHover.hovered
-                            ToolTip.text: words.foldersTip
+                            objectName: "renameExtensionMode"
+                            preferredWidth: 240
+                            options: [{label: words.extensionKeep, value: "keep"}, {label: words.extensionChange, value: "change"},
+                                {label: words.extensionLower, value: "lower"}, {label: words.extensionUpper, value: "upper"}]
+                            selected: dialog.state.extensionMode
+                            onChosen: value => dialog.set_extension_mode(value)
+                            HoverHandler { id: extensionHover }
+                            ToolTip.visible: extensionHover.hovered
+                            ToolTip.text: words.extensionTip
                             ToolTip.delay: 500
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            text: words.extension
-                            color: theme.muted
-                            font.pixelSize: 12
-                            wrapMode: Text.Wrap
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            spacing: 8
-                            InspectorSelect {
-                                objectName: "renameExtensionMode"
-                                preferredWidth: 150
-                                options: [{label: words.extensionKeep, value: "keep"}, {label: words.extensionChange, value: "change"},
-                                    {label: words.extensionLower, value: "lower"}, {label: words.extensionUpper, value: "upper"}]
-                                selected: dialog.state.extensionMode
-                                onChosen: value => dialog.set_extension_mode(value)
-                                HoverHandler { id: extensionHover }
-                                ToolTip.visible: extensionHover.hovered
-                                ToolTip.text: words.extensionTip
-                                ToolTip.delay: 500
-                            }
-                            StepInput {
-                                objectName: "renameExtension"
-                                visible: dialog.state.extensionMode === "change"
-                                width: 120
-                                text: dialog.state.extension
-                                placeholder: words.extensionField
-                                onEdited: value => dialog.set_extension(value)
-                            }
+                        StepInput {
+                            objectName: "renameExtension"
+                            visible: dialog.state.extensionMode === "change"
+                            width: 120
+                            text: dialog.state.extension
+                            placeholder: words.extensionField
+                            onEdited: value => dialog.set_extension(value)
                         }
                     }
                     Text {
@@ -300,12 +302,6 @@ DialogPage {
                         font.pixelSize: 12
                         wrapMode: Text.Wrap
                     }
-                    Hint {
-                        objectName: "renameFoldersHint"
-                        visible: !dialog.state.canSaveFolders
-                        text: words.foldersNoSave
-                    }
-                    Hint { text: words.subtitleNote }
                 }
             }
         }

@@ -9419,8 +9419,8 @@ msgstr "Keine Labels. Füge sie unter Einstellungen → Dateinamen hinzu."
 msgid "The folder is on another drive. Batch rename moves files only within a drive; use Apply to move them elsewhere."
 msgstr "Der Ordner liegt auf einem anderen Laufwerk. Das Stapel-Umbenennen verschiebt Dateien nur innerhalb eines Laufwerks; verschieben Sie sie mit Anwenden woandershin."
 
-msgid "Set a save location in Settings → Output to start folders from it."
-msgstr "Legen Sie unter Einstellungen → Ausgabe einen Speicherort fest, damit die Ordner dort beginnen."
+msgid "Set a save location in Settings → Saving files to start folders from it."
+msgstr "Lege unter Einstellungen → Dateien speichern einen Speicherort fest, damit die Ordner dort beginnen."
 
 msgid "This rename can't make folders. Take the / out of the pattern, or use Batch rename in the MediaFlo window."
 msgstr "Dieses Umbenennen kann keine Ordner anlegen. Entfernen Sie das / aus dem Muster oder nutzen Sie das Stapel-Umbenennen im MediaFlo-Fenster."
@@ -9514,3 +9514,6 @@ msgstr "Neue Erweiterung, zum Beispiel mkv"
 
 msgid "Change to applies to the videos being renamed only; subtitles and images keep theirs. Lowercase and Uppercase apply to them too. Only the name changes, not what is inside the file."
 msgstr "„Ändern in“ gilt nur für die umbenannten Videos; Untertitel und Bilder behalten ihre eigene. Klein- und Großbuchstaben gelten auch für sie. Nur der Name ändert sich, nicht der Inhalt der Datei."
+
+msgid "Folders"
+msgstr "Ordner"
