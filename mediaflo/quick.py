@@ -293,6 +293,12 @@ class QuickPanel(QQuickWidget):
     def prepare(self):
         """Called before the QML is loaded, to give it more context properties or images."""
 
+    def release(self):
+        """Unload the QML while the objects it reads, such as its dialog, are still there. Deleted after them, its
+        bindings are read again with them gone, and warn that they are null."""
+        if not self.source().isEmpty():
+            self.setSource(QUrl())
+
     def event(self, event):
         # Light, Dark, and Omarchy theme changes reach QML as the palette changes.
         if event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
@@ -374,6 +380,11 @@ class QuickDialog(QDialog):
         layout.addWidget(self.view)
         self.setFocusProxy(self.view)
         return self.view
+
+    def deleteLater(self):
+        if self.view is not None:
+            self.view.release()
+        super().deleteLater()
 
     @Slot()
     def close_dialog(self):

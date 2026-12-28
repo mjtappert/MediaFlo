@@ -4,9 +4,9 @@
 
 Each link opens the full-size screenshot. Choose the theme that's easiest for you to read.
 
-## First launch
+## First launch and setup
 
-- **Welcome screen:** Read the disclaimer, pick the theme and button labels with a preview of the buttons, and add TMDB or TheTVDB keys. [Welcome screen in light mode](screenshots/welcome-light.png) · [Welcome screen in dark mode](screenshots/welcome-dark.png)
+- **Welcome and setup:** Four steps on the first run, and once for everyone after the update to 1.19.8. **Welcome:** the disclaimer, theme, and button labels. [Light](screenshots/setup-1-welcome-light.png) · [Dark](screenshots/setup-1-welcome-dark.png). **Metadata:** keys and what applying writes. [Light](screenshots/setup-2-metadata-light.png) · [Dark](screenshots/setup-2-metadata-dark.png). **MediaFlo Remote:** sharing, the firewall, and the phone app. [Light](screenshots/setup-3-remote-light.png) · [Dark](screenshots/setup-3-remote-dark.png). **Plugins and automation:** plugins to install, automation, and AutomationFlo. [Light](screenshots/setup-4-plugins-light.png) · [Dark](screenshots/setup-4-plugins-dark.png). **After an update:** the same setup without the disclaimer. [Light](screenshots/setup-after-update-light.png) · [Dark](screenshots/setup-after-update-dark.png)
 
 ## Matching and review
 

@@ -266,7 +266,7 @@ class HostTests(WindowCase):
             page = next(page for page in dialog.settings_bridge.state["pages"] if page["title"] == "Remote access")
             seen["cards"] = [card["title"] for card in page["cards"]]
             seen["code"] = dialog.remote_code
-            dialog.remote_enabled.setChecked(True)
+            dialog.remote_tailscale.setChecked(True)
             dialog.remote_port.setValue(48000)
             seen["plugins"] = dialog.remote_plugins.isChecked()
             dialog.remote_plugins.setChecked(False)
@@ -314,6 +314,60 @@ class HostTests(WindowCase):
         self.assertTrue(seen["plugins"])
         self.assertFalse(options.plugins)
         update.assert_called()
+
+    def test_settings_share_on_the_local_network_alone(self):
+        from PySide6.QtWidgets import QDialog
+        from mediaflo.dialogs import SettingsDialog
+        seen = {}
+
+        def share(dialog):
+            seen["switches"] = (dialog.remote_tailscale.isChecked(), dialog.remote_lan.isChecked())
+            dialog.remote_lan.setChecked(True)
+            seen["sharing"] = dialog.remote_sharing()
+            with patch.object(remote, "tailscale_addresses", return_value=["100.101.12.34"]), \
+                    patch.object(remote, "lan_addresses", return_value=["192.168.1.20"]):
+                seen["link"] = dialog.remote_link()
+            return QDialog.DialogCode.Accepted
+
+        patch.object(MainWindow, "update_remote_server").start()
+        self.addCleanup(patch.stopall)
+        with patch.object(SettingsDialog, "exec", share):
+            self.window.configure(page="remote")
+        self.assertEqual(seen["switches"], (False, False))
+        self.assertTrue(seen["sharing"])
+        # The link leaves out the Tailscale address, as computers on the tailnet are refused.
+        self.assertIn("host=&", seen["link"])
+        self.assertIn("lan=192.168.1.20", seen["link"])
+        shared = remote.options(self.settings)
+        self.assertEqual((shared.sharing, shared.lan, shared.tailscale), (True, True, False))
+
+    def test_closed_settings_unload_their_qml_first(self):
+        from PySide6.QtCore import QEvent, qInstallMessageHandler
+        from PySide6.QtWidgets import QDialog
+        from mediaflo.dialogs import SettingsDialog
+        messages = []
+        previous = qInstallMessageHandler(lambda _kind, _context, message: messages.append(message))
+        try:
+            with patch.object(SettingsDialog, "exec", lambda dialog: QDialog.DialogCode.Rejected):
+                self.window.configure()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            QCoreApplication.processEvents()
+        finally:
+            qInstallMessageHandler(previous)
+        self.assertEqual([message for message in messages if "null" in message], [])
+
+    def test_settings_open_the_setup_again_after_saving(self):
+        from mediaflo import ui as ui_module
+        from mediaflo.dialogs import SettingsDialog
+
+        def open_setup(dialog):
+            dialog.open_setup()
+            return dialog.result()
+
+        with patch.object(SettingsDialog, "exec", open_setup), patch.object(ui_module, "show_welcome") as welcome:
+            self.window.configure()
+            QCoreApplication.processEvents()
+        welcome.assert_called_once_with(self.window, self.window.settings)
 
     def test_sharing_starts_with_mediaflo_whether_or_not_tailscale_is_here(self):
         remote.save_options(self.settings, True, 47999, "K7QM-2HXP-9RTD-4WVA")
@@ -1376,6 +1430,25 @@ class LocalNetworkTests(unittest.TestCase):
     def test_the_firewall_rule_takes_in_the_local_subnet_when_asked(self):
         self.assertIn("remoteip=100.64.0.0/10,LocalSubnet", remote.firewall_command(47823, lan=True))
         self.assertTrue(remote.firewall_command(47823).endswith("remoteip=100.64.0.0/10"))
+        self.assertTrue(remote.firewall_command(47823, lan=True, tailscale=False).endswith("remoteip=LocalSubnet"))
+
+    def test_tailscale_and_the_local_network_are_each_their_own_way_in(self):
+        # Over the local network alone, computers on the tailnet are refused; this computer always gets in.
+        self.assertFalse(remote.allowed_peer("100.101.1.2", lan=True, tailscale=False))
+        self.assertTrue(remote.allowed_peer("192.168.1.5", lan=True, tailscale=False))
+        self.assertTrue(remote.allowed_peer("127.0.0.1", lan=True, tailscale=False))
+        self.assertTrue(remote.allowed_peer("100.101.1.2"))
+        self.assertFalse(remote.allowed_peer("192.168.1.5"))
+        # Sharing is on with either way; a setup from before 1.19.8 keeps Tailscale on.
+        from PySide6.QtCore import QSettings
+        settings = QSettings(str(Path(tempfile.mkdtemp()) / "s.ini"), QSettings.Format.IniFormat)
+        settings.setValue(remote.ENABLED, True)
+        self.assertEqual((remote.options(settings).tailscale, remote.options(settings).sharing), (True, True))
+        remote.save_options(settings, True, 47823, "K7QM-2HXP-9RTD-4WVA", lan=True, tailscale=False)
+        shared = remote.options(settings)
+        self.assertEqual((shared.sharing, shared.lan, shared.tailscale), (True, True, False))
+        remote.save_options(settings, True, 47823, "K7QM-2HXP-9RTD-4WVA", lan=False, tailscale=False)
+        self.assertFalse(remote.options(settings).sharing)
 
     def test_saved_computers_keep_their_trusted_certificate(self):
         remote.save_sessions(self.settings, [{"name": "nas", "address": "192.168.1.20", "port": 47823, "code": "X", "fingerprint": "a" * 64},

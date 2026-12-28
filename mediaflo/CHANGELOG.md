@@ -1,5 +1,19 @@
 # Change notes
 
+## 1.19.8
+
+**All users will see the new setup once after updating to this release.** Many settings and features have been added recently, so MediaFlo opens a short setup the first time it starts after the update, without the disclaimer you already accepted. Skip it from any step, or open it again any time from **Settings → General → Open setup…**.
+
+**Getting started**
+- **A setup in four steps.** The first-run welcome is now a short setup: the welcome, disclaimer, and appearance; metadata keys and what applying writes; MediaFlo Remote, with sharing, the firewall step for this computer, and the phone app; and plugins, automation, and AutomationFlo. **Set up** walks through it, **Back** returns, and **Skip setup** closes from any step, keeping what was chosen.
+- **Install a plugin from the setup.** The last step shows the plugins available on GitHub with their logos; picking one opens Settings → Plugins with it filled in, ready to install.
+
+**Remote access**
+- **Tailscale and the local network are separate switches.** Settings → Remote access has **Over Tailscale, from anywhere** and **On my local network**; either one shares this MediaFlo. Sharing on the local network no longer needs the Tailscale switch on, and with Tailscale off, computers on the tailnet are refused. Setups that already share keep working as before.
+
+**Fixes**
+- Closing Settings or a plugin's window no longer prints "Cannot read property … of null" warnings in the terminal.
+
 ## 1.19.7
 
 **For plugins**

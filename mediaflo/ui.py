@@ -23,7 +23,7 @@ from .cards import set_banner
 from .footer_view import AppFooter
 from .header_view import AppHeader
 from .queue_view import QueueView
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog, save_button_labels
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog, save_button_labels, show_welcome
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
@@ -1029,23 +1029,34 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             cell.setText(tr(text))
             cell.setToolTip(tr(text))
 
-    def configure(self, _checked=False, page="", pairing=False):
-        """Open Settings, at `page` if given; `pairing` shows Remote access's QR code straight away."""
+    def configure(self, _checked=False, page="", pairing=False, repository=""):
+        """Open Settings, at `page` if given; `pairing` shows Remote access's QR code straight away, and `repository`
+        fills in Settings → Plugins → From GitHub."""
         previous_theme = self.theme.mode
         dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
         self.settings_dialog = dialog
+        if repository:
+            dialog.plugin_repository.setText(repository)
         if pairing:
             dialog.toggle_remote_qr(show=True)
         try:
             self._configure_dialog(dialog, page, previous_theme)
             requested = dialog.open_plugin_after
+            setup = dialog.open_setup_after
         finally:
             self.settings_dialog = None
             dialog.deleteLater()
+        if setup:
+            QTimer.singleShot(0, self, self.show_setup)
         if requested is not None:
             entry = next((plugin for plugin in self.plugins if plugin.identifier == requested.identifier), None)
             if entry is not None:
                 self.open_plugin(entry)
+
+    def show_setup(self):
+        """The welcome and setup again, from Settings → General."""
+        show_welcome(self, self.settings)
+        self.refresh_key_banner()
 
     def load_configured_plugin(self):
         self.plugins = []
@@ -1527,10 +1538,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(150, dialog, lambda: dialog.show_settings(key))
         return True
 
-    def apply_remote_choices(self, enabled, port, code, plugins, lan):
+    def apply_remote_choices(self, enabled, port, code, plugins, lan, tailscale=True):
         """Share this MediaFlo as Settings → Remote access says, now rather than when Settings is saved, as when a
         phone is about to scan the QR code."""
-        remote.save_options(self.settings, enabled, port, code, plugins, lan)
+        remote.save_options(self.settings, enabled, port, code, plugins, lan, tailscale)
         self.settings.sync()
         self.update_remote_server()
         if hasattr(self, "shell"):
@@ -2026,8 +2037,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
-            remote.save_options(self.settings, dialog.remote_enabled.isChecked(), dialog.remote_port.value(), dialog.remote_code,
-                                dialog.remote_plugins.isChecked(), dialog.remote_lan.isChecked())
+            remote.save_options(self.settings, dialog.remote_sharing(), dialog.remote_port.value(), dialog.remote_code,
+                                dialog.remote_plugins.isChecked(), dialog.remote_lan.isChecked(), dialog.remote_tailscale.isChecked())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
             if dialog.keep_in_tray.isChecked() != dialog.keep_in_tray_was:
                 self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())

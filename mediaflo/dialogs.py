@@ -1203,12 +1203,26 @@ def save_button_labels(settings, mode):
 REMOTE_APP_URL = "https://github.com/mjtappert/MediaFlo-Remote/releases/latest"
 
 
-class WelcomeDialog(QuickDialog):
-    """First-run welcome: the disclaimer, the theme and button labels, and optional TMDB and TheTVDB keys in one
-    window. `keys` holds what is typed for each source; the theme and button labels take effect as they are picked."""
+def plugin_showcase():
+    """The plugins the setup shows, with their logos in assets/plugins: the public ones listed on GitHub."""
+    return [{"id": "stacks", "name": "Stacks", "repository": "mjtappert/Stacks", "color": "#14a39a",
+             "text": tr("Your whole library as posters, and what needs a look.")},
+            {"id": "subtext", "name": "Subtext", "repository": "mjtappert/Subtext", "color": "#ea6a1f",
+             "text": tr("Turns picture subtitles from discs into SRT text.")},
+            {"id": "animematch", "name": "AniMatch", "repository": "mjtappert/AniMatch", "color": "#e9407a",
+             "text": tr("The right episode for every anime, from AniDB.")},
+            {"id": "courier", "name": "Courier", "repository": "mjtappert/Courier", "color": "#7e47d8",
+             "text": tr("Uploads the files you apply to your servers over SFTP.")}]
 
-    def __init__(self, settings, parent=None):
-        super().__init__(tr("Welcome to MediaFlo"), parent, size=(600, 760), minimum=(580, 480))
+
+class WelcomeDialog(QuickDialog):
+    """The welcome and setup, in four steps: the disclaimer and appearance, metadata keys and what applying writes,
+    MediaFlo Remote, and plugins and automation. `mode` is "welcome" (the first run, or from Settings) or "setup" (once
+    after an upgrade, without the disclaimer). `keys` holds what is typed for each source; the theme and button labels
+    take effect as they are picked, the rest when the window closes."""
+
+    def __init__(self, settings, parent=None, mode="welcome"):
+        super().__init__(tr("Welcome to MediaFlo"), parent, size=(620, 760), minimum=(580, 480))
         close_only(self)
         self.settings = settings
         self.keys = {"tmdb": keystore.load_key(settings), "tvdb": keystore.load_key(settings, "tvdb")}
@@ -1222,20 +1236,47 @@ class WelcomeDialog(QuickDialog):
                       "labels": [{"label": label, "value": mode} for label, mode in button_label_choices()],
                       "preview": [{"text": tr("Add files"), "icon": "add"}, {"text": tr("Scan folder"), "icon": "folder"},
                                   {"text": tr("Undo"), "icon": "undo"}, {"text": tr("Settings"), "icon": "settings"}]}
+        # What applying writes, as Settings → Saving files offers it.
+        self.write_mode = appsettings.write_mode(settings)
+        modes = [{"label": tr("Embedded only: tags and artwork inside the video"), "value": "embed"},
+                 {"label": tr("Embedded, and artwork images beside the video"), "value": "embed_images"},
+                 {"label": tr("Embedded, artwork images, and an .nfo file beside the video"), "value": "embed_images_nfo"},
+                 {"label": tr("Only artwork images and an .nfo file beside it: the video isn't changed"), "value": "images_nfo"}]
+        if self.write_mode == "embed_nfo":
+            modes.insert(1, {"label": tr("Embedded, and an .nfo file beside the video"), "value": "embed_nfo"})
         words = {"title": tr("Welcome to MediaFlo"), "logo": (Path(__file__).with_name("assets") / "mediaflo.svg").as_uri(),
                  "logoName": tr("MediaFlo logo"), "before": tr("Before you start"), "disclaimer": disclaimer_text(),
+                 "stepOf": tr("Step %1 of %2"), "setUp": tr("Set up"), "next": tr("Next"), "back": tr("Back"),
+                 "skip": tr("Skip setup"), "skipTip": tr("Close and keep what was chosen so far. Settings → General can open this again."),
+                 "setupTitle": tr("A quick setup"),
+                 "setupOnce": tr("This shows up once, to help with what's new."),
+                 "setupOnceHint": tr("Many settings and features have been added to MediaFlo recently. These few steps go through the "
+                                     "main ones; skip them if you're set. You can open them again from Settings → General."),
+                 "setupCovers": tr("What setup covers"),
+                 "setupCoversHint": tr("A few steps, each optional. Everything here can be changed later in Settings."),
+                 "coversMetadata": tr("Metadata keys, and what applying saves: inside the video, beside it, or both."),
+                 "coversRemote": tr("MediaFlo Remote, to see and control MediaFlo from your other computers and your phone."),
+                 "coversMore": tr("Plugins, automation, and AutomationFlo."),
                  "appearance": tr("Appearance"),
                  "appearanceHint": tr("Choose how MediaFlo looks. You can change this later in Settings → General."),
                  "theme": tr("Theme"), "buttonLabels": tr("Button labels"),
                  "labelsHint": tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."),
+                 "metadataTitle": tr("Metadata"),
                  "keys": tr("Metadata keys"),
                  "keysHint": tr("Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Matching & metadata."),
+                 "writing": tr("What applying writes"),
+                 "writingHint": tr("Where the titles, details, and artwork MediaFlo finds are saved. You can change this later in Settings → Saving files."),
+                 "writingNote": tr("Tags and artwork inside the video travel with it to any player. Images and .nfo files beside it are "
+                                   "what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make "
+                                   "an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for "
+                                   "some files."),
                  "sources": tr("Metadata sources"),
                  "sourcesHint": tr("Titles, details, and artwork come from these services, depending on the sources you use."),
                  "sourcesNote": tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
                                    "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."),
                  "start": tr("Get started"),
                  "remote": tr("MediaFlo Remote"),
+                 "remoteShare": tr("Share this MediaFlo"),
                  "remoteHint": tr("See and control this MediaFlo from your other computers and your phone or tablet: follow and run "
                                   "automation, match and apply files in the queue, and use plugins. It works while MediaFlo is "
                                   "running here, in its window or the tray, and only with this computer's pairing code."),
@@ -1244,14 +1285,57 @@ class WelcomeDialog(QuickDialog):
                                            "Nothing is opened to the internet."),
                  "remoteLan": tr("On my local network"),
                  "remoteLanHint": tr("For devices on the same Wi-Fi or wired network, encrypted with this computer's own certificate."),
+                 "remotePhone": tr("The phone app"),
+                 "remotePhoneHint": tr("MediaFlo Remote for Android and iOS is free. Install it, then pair it by scanning this "
+                                       "computer's QR code. Other computers use MediaFlo's own Remote window (Ctrl+Shift+R)."),
                  "remoteApp": tr("Get the phone app"), "remoteAppTip": REMOTE_APP_URL,
                  "remotePair": tr("Pair a phone…"),
                  "remotePairTip": tr("After this window, open Settings → Remote access with the QR code to scan in MediaFlo Remote."),
-                 "remoteLater": tr("You can turn these on or off later in Settings → Remote access.")}
+                 "remoteLater": tr("You can turn these on or off later in Settings → Remote access."),
+                 "moreTitle": tr("Plugins and automation"),
+                 "moreHint": tr("Three more things MediaFlo can do. Each button closes this window and opens what it names."),
+                 "plugins": tr("Plugins"),
+                 "pluginsHint": tr("Plugins add their own windows and tools to MediaFlo, and MediaFlo checks for their updates. "
+                                   "Pick one to install it from GitHub."),
+                 "pluginsOpen": tr("Open Settings → Plugins"),
+                 "pluginsInstall": tr("Opens Settings → Plugins with %1 filled in, ready to install."),
+                 "automation": tr("Automation"),
+                 "automationHint": tr("Apply new files in folders you choose without opening each one: MediaFlo matches them, applies "
+                                      "those it's sure of, and leaves the rest in the queue for you to check. It runs while MediaFlo "
+                                      "is open or in the tray."),
+                 "automationOpen": tr("Open Settings → Automation"),
+                 "flowHint": tr("A map of how files move into, through, and out of MediaFlo: the folders it watches, the queue, "
+                                "plugins, and where files end up. Open it any time with Ctrl+Shift+F."),
+                 "flowOpen": tr("Open AutomationFlo")}
         shared = remote.options(settings)
-        self.remote = {"tailscale": shared.enabled, "lan": shared.enabled and shared.lan}
+        self.remote = {"tailscale": shared.enabled and shared.tailscale, "lan": shared.enabled and shared.lan}
+        self.remote_port = shared.port
+        # What lets other devices past this computer's firewall: Windows Firewall's prompt, or a ufw command on Linux.
+        firewall = {"kind": "", "command": ""}
+        if sys.platform == "win32":
+            firewall["kind"] = "windows"
+        elif sys.platform.startswith("linux"):
+            firewall = {"kind": "linux", "command": remote.linux_firewall_command(shared.port, remote.lan_networks())}
+        self.firewall = firewall
+        self.firewall_command = firewall["command"]
+        words.update({
+            "firewall": tr("Firewall"),
+            "firewallWindows": tr("Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's "
+                                  "permission and lets in only computers on your Tailscale network, and your local network "
+                                  "when that is on, on MediaFlo's port."),
+            "firewallAllow": tr("Allow through Windows Firewall"),
+            "firewallLinux": tr("If this computer runs a firewall, such as ufw, it drops connections from your phone without saying "
+                                "so. Run this in a terminal to let in your local network on MediaFlo's port."),
+            "firewallCopy": tr("Copy"), "firewallCopyTip": tr("Copy the firewall command"), "firewallCopied": tr("Copied")})
         self.pair_after = False
-        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote))
+        # A page of Settings, or "flow" for AutomationFlo, to open after this window, and a plugin's repository to
+        # fill in on Settings → Plugins.
+        self.open_page_after = ""
+        self.repository_after = ""
+        showcase = [{**entry, "logo": (Path(__file__).with_name("assets") / "plugins" / f"{entry['id']}.svg").as_uri()}
+                    for entry in plugin_showcase()]
+        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote),
+                      firewall=firewall, showcase=showcase, writeModes={"selected": self.write_mode, "options": modes}, mode=mode if mode in ("welcome", "setup") else "welcome")
 
     @Slot(str, str)
     def set_key(self, source, text):
@@ -1263,6 +1347,12 @@ class WelcomeDialog(QuickDialog):
         if way in self.remote:
             self.remote[way] = bool(on)
 
+    @Slot(str)
+    def set_write_mode(self, mode):
+        """Choose what applying writes, saved when the window closes."""
+        if mode in appsettings.WRITE_MODE_PARTS:
+            self.write_mode = mode
+
     @Slot()
     def pair_phone(self):
         """Close, then show the pairing QR code in Settings → Remote access, with sharing turned on."""
@@ -1270,6 +1360,30 @@ class WelcomeDialog(QuickDialog):
             self.remote["tailscale"] = True
         self.pair_after = True
         self.accept_dialog()
+
+    @Slot()
+    def allow_firewall(self):
+        """Ask Windows to let other computers reach MediaFlo's port, on the local network too when that is chosen."""
+        remote.allow_through_firewall(self.remote_port, self.remote["lan"], self.remote["tailscale"] or not self.remote["lan"])
+
+    @Slot()
+    def copy_firewall(self):
+        QGuiApplication.clipboard().setText(self.firewall_command)
+
+    @Slot(str)
+    def install_after(self, repository):
+        """Close, then open Settings → Plugins with `repository` filled in to install."""
+        if any(entry["repository"] == repository for entry in plugin_showcase()):
+            self.repository_after = repository
+            self.open_page_after = "plugins"
+            self.accept_dialog()
+
+    @Slot(str)
+    def open_after(self, page):
+        """Close, then open `page` of Settings ("plugins", "automation") or AutomationFlo ("flow")."""
+        if page in ("plugins", "automation", "flow"):
+            self.open_page_after = page
+            self.accept_dialog()
 
     @Slot(str)
     def set_theme(self, mode):
@@ -1281,34 +1395,61 @@ class WelcomeDialog(QuickDialog):
         save_button_labels(self.settings, mode)
 
     def accept(self):
-        """Save any keys that were entered. Empty fields leave a saved key alone."""
+        """Save any keys that were entered, and the other choices. Empty fields leave a saved key alone."""
         for source in ("tmdb", "tvdb"):
             if self.keys[source].strip():
                 keystore.save_key(self.settings, self.keys[source].strip(), source)
+        if self.write_mode != appsettings.write_mode(self.settings):
+            appsettings.set_write_mode(self.settings, self.write_mode)
         shared = remote.options(self.settings)
         on = any(self.remote.values())
         if on or shared.enabled:
-            # Over the local network alone, Tailscale's listening is off; with both, both.
+            # Each way lets in only its own devices: over the local network alone, computers on the tailnet are refused.
             remote.save_options(self.settings, on, shared.port, shared.code or remote.ensure_code(self.settings), shared.plugins,
-                                lan=self.remote["lan"])
+                                lan=self.remote["lan"], tailscale=self.remote["tailscale"])
         super().accept()
 
 
-def show_welcome_once(parent, settings):
-    """Show the welcome window on the first run only. Returns True if it was shown."""
-    if settings.value("legal/disclaimer_accepted", False, type=bool):
-        return False
-    dialog = WelcomeDialog(settings, parent)
+# Raised when the setup gains steps worth showing to everyone once more, after an upgrade.
+SETUP_VERSION = 1
+
+
+def welcome_mode(settings):
+    """"welcome" on the first run, "setup" once after an upgrade to a MediaFlo with a newer setup, otherwise ""."""
+    if not settings.value("legal/disclaimer_accepted", False, type=bool):
+        return "welcome"
+    if settings.value("setup/version", 0, type=int) < SETUP_VERSION:
+        return "setup"
+    return ""
+
+
+def show_welcome(parent, settings, mode="welcome"):
+    """Show the welcome and setup, then what was asked for at its end: pairing a phone, a page of Settings, or
+    AutomationFlo."""
+    dialog = WelcomeDialog(settings, parent, mode)
     dialog.exec()
-    pair = dialog.pair_after
+    pair, page, repository = dialog.pair_after, dialog.open_page_after, dialog.repository_after
     dialog.deleteLater()
     settings.setValue("legal/disclaimer_accepted", True)
     settings.setValue("setup/key_notice_shown", True)
+    settings.setValue("setup/version", SETUP_VERSION)
     # Sharing chosen here starts now, and Pair a phone… goes on to the QR code.
     if hasattr(parent, "update_remote_server"):
         parent.update_remote_server()
     if pair and hasattr(parent, "configure"):
         QTimer.singleShot(0, parent, lambda: parent.configure(page="remote", pairing=True))
+    elif page == "flow" and hasattr(parent, "show_flow_window"):
+        QTimer.singleShot(0, parent, parent.show_flow_window)
+    elif page and hasattr(parent, "configure"):
+        QTimer.singleShot(0, parent, lambda: parent.configure(page=page, repository=repository))
+
+
+def show_welcome_once(parent, settings):
+    """Show the welcome on the first run, or the setup once after an upgrade. Returns True if either was shown."""
+    mode = welcome_mode(settings)
+    if not mode:
+        return False
+    show_welcome(parent, settings, mode)
     return True
 
 
@@ -1572,7 +1713,14 @@ class SettingsDialog(QDialog):
         self.notifications = Switch(tr("Show notifications"), appsettings.notifications(settings))
         background.add_row("", self.notifications, note=tr("What each look applied, plugins finishing or failing, and other news while "
                                                            "the window is closed. Plugins' notifications follow this too."))
-        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
+        # The welcome and setup from the first run, opened again after Settings saves and closes.
+        setup = SettingsCard(tr("Setup"))
+        self.open_setup_after = False
+        open_setup = Button(tr("Open setup…"), tr("Save Settings, close them, and open the welcome and setup."), icon="wand")
+        open_setup.clicked.connect(self.open_setup)
+        setup.add_row("", open_setup, note=tr("The welcome and setup from MediaFlo's first run: metadata keys, what applying writes, "
+                                              "MediaFlo Remote, plugins, and automation."))
+        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background, setup)
 
         # File list
         opening = SettingsCard(tr("When MediaFlo opens"))
@@ -1892,20 +2040,25 @@ class SettingsDialog(QDialog):
         shared = remote.options(settings)
         self.remote_code = shared.code or remote.new_code()
         sharing = SettingsCard(tr("Share this MediaFlo"), tr(
-            "Let MediaFlo on your other computers see what this one is doing and control it: automation, the file list, "
-            "and plugins. Only computers on your Tailscale network can connect, and only with the pairing code."))
-        self.remote_enabled = Switch(tr("Let my other computers connect over Tailscale"), shared.enabled)
-        status = getattr(parent, "remote_status", lambda: "")() if shared.enabled else ""
-        sharing.add_row("", self.remote_enabled, note=status or tr(
-            "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected."))
-        self.remote_lan = Switch(tr("Also let devices on my local network connect"), shared.lan)
+            "Let MediaFlo on your other computers, and MediaFlo Remote on your phone or tablet, see what this one is doing "
+            "and control it: automation, the file list, and plugins. Turn on either way, or both. Only the devices each way allows "
+            "can connect, and only with the pairing code. Sharing works while MediaFlo is running here, in its window or the tray."))
+        # Either switch shares this MediaFlo; each lets in only the devices it names.
+        self.remote_tailscale = Switch(tr("Over Tailscale, from anywhere"), shared.enabled and shared.tailscale)
+        status = getattr(parent, "remote_status", lambda: "")() if shared.sharing else ""
+        sharing.add_row("", self.remote_tailscale, note=tr(
+            "Needs Tailscale on this computer and the other device, signed in to the same tailnet. Nothing is opened to the internet."))
+        self.remote_lan = Switch(tr("On my local network"), shared.enabled and shared.lan)
         sharing.add_row("", self.remote_lan, note=tr(
-            "For phones, tablets, and computers on the same Wi-Fi or wired network, with or without Tailscale. These "
+            "For phones, tablets, and computers on the same Wi-Fi or wired network. Tailscale isn't needed. These "
             "connections are encrypted with this computer's own certificate, and the QR code and link carry its "
             "fingerprint, so MediaFlo Remote trusts only this computer."))
+        if status:
+            sharing.add_text(Static(status, role="hint"), label=tr("Now"))
         self.remote_lan.toggled.connect(lambda _on: self.refresh_remote_qr())
+        self.remote_tailscale.toggled.connect(lambda _on: self.refresh_remote_qr())
         # Sharing starts or stops as soon as it is turned on or off, so a phone can pair before Settings is saved.
-        self.remote_enabled.toggled.connect(lambda _on: self.apply_remote_now())
+        self.remote_tailscale.toggled.connect(lambda _on: self.apply_remote_now())
         self.remote_lan.toggled.connect(lambda _on: self.apply_remote_now())
         if sys.platform.startswith("linux"):
             command = remote.linux_firewall_command(shared.port, remote.lan_networks())
@@ -1919,7 +2072,8 @@ class SettingsDialog(QDialog):
         sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address, or its local network address."))
         if sys.platform == "win32":
             firewall = Button(tr("Allow through Windows Firewall"), icon="server")
-            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value(), self.remote_lan.isChecked()))
+            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value(), self.remote_lan.isChecked(),
+                                                                         self.remote_tailscale.isChecked()))
             sharing.add_row("", firewall, note=tr("Windows blocks other computers until MediaFlo is allowed. This asks for an "
                                                   "administrator's permission and lets in only computers on your Tailscale network, "
                                                   "and your local network when that is on, on this port. Choose it again after "
@@ -2311,12 +2465,24 @@ class SettingsDialog(QDialog):
             self.metadata_source.addItem(plugin_source_label(found), found.identifier)
         self.metadata_source.setCurrentIndex(max(self.metadata_source.findData(chosen), 0))
 
+    def open_setup(self):
+        """Save Settings and close them, then have the main window open the welcome and setup."""
+        self.open_setup_after = True
+        self.accept()
+        if self.result() != QDialog.DialogCode.Accepted:
+            self.open_setup_after = False
+
     def open_plugin_settings(self, plugin):
         """Save Settings and close them, then have the main window open the plugin's own window."""
         self.open_plugin_after = plugin
         self.accept()
         if self.result() != QDialog.DialogCode.Accepted:
             self.open_plugin_after = None
+
+    def deleteLater(self):
+        # Settings.qml reads settings_bridge, which goes first otherwise.
+        self.settings_view.release()
+        super().deleteLater()
 
     def accept(self):
         if not self.enabled_built_in() and not self.plugin_sources:
@@ -2563,7 +2729,7 @@ class SettingsDialog(QDialog):
     def remote_link(self):
         """The pairing link for this computer as Settings shows it now, or "" with no address to put in it: its
         Tailscale address, and with local network access on, its local address and certificate fingerprint."""
-        addresses = remote.tailscale_addresses()
+        addresses = remote.tailscale_addresses() if self.remote_tailscale.isChecked() else []
         lan = remote.lan_addresses() if self.remote_lan.isChecked() else []
         if not addresses and not lan:
             return ""
@@ -2575,8 +2741,12 @@ class SettingsDialog(QDialog):
         """Put the sharing settings on this page to use now, as Save would, so what the QR code or link says works."""
         apply = getattr(self.owner, "apply_remote_choices", None)
         if callable(apply):
-            apply(self.remote_enabled.isChecked(), self.remote_port.value(), self.remote_code, self.remote_plugins.isChecked(),
-                  self.remote_lan.isChecked())
+            apply(self.remote_sharing(), self.remote_port.value(), self.remote_code, self.remote_plugins.isChecked(),
+                  self.remote_lan.isChecked(), self.remote_tailscale.isChecked())
+
+    def remote_sharing(self):
+        """Whether Remote access shares this MediaFlo: over Tailscale, the local network, or both."""
+        return self.remote_tailscale.isChecked() or self.remote_lan.isChecked()
 
     def copy_remote_link(self):
         self.apply_remote_now()
@@ -2599,7 +2769,10 @@ class SettingsDialog(QDialog):
         card.rows = [row for row in card.rows if not row.get("pairing")]
         if getattr(self, "remote_qr_shown", False):
             link = self.remote_link()
-            if not link:
+            if not self.remote_sharing():
+                card._add(kind="static", static=(Static(tr("Turn on sharing over Tailscale or on your local network above, "
+                                                          "then show the code again."), role="hint"),), pairing=True)
+            elif not link:
                 card._add(kind="static", static=(Static(tr("Tailscale isn't connected on this computer, so there is no address to "
                                                           "put in the code. Start Tailscale, or turn on local network access, then "
                                                           "show the code again."), role="hint"),),

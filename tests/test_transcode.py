@@ -119,6 +119,25 @@ class PluginTests(unittest.TestCase):
                 dialog.deleteLater()
                 app.processEvents()
 
+    def test_a_closed_plugin_window_unloads_its_qml_before_it_goes(self):
+        from PySide6.QtCore import QCoreApplication, QEvent, qInstallMessageHandler
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            entry = root / "Plugin.qml"
+            entry.write_text("import QtQuick\nItem { property string name: transcoder.state.pluginName || '' }", encoding="utf-8")
+            dialog = TranscoderDialog(Plugin("Example", entry, "example"), QSettings(str(root / "test.ini"), QSettings.Format.IniFormat))
+            messages = []
+            previous = qInstallMessageHandler(lambda _kind, _context, message: messages.append(message))
+            try:
+                dialog.close_for_shutdown()
+                dialog.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
+            finally:
+                qInstallMessageHandler(previous)
+            self.assertEqual([message for message in messages if "null" in message], [])
+
     def test_plugin_notifications_and_settings_are_exposed_to_the_host(self):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:

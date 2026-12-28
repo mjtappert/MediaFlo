@@ -343,7 +343,7 @@ unavailable or overridden by desktop settings.
 ### Button labels
 
 MediaFlo's **Settings → General → Appearance → Button labels** (also offered
-on the welcome screen) decides how buttons that have both an icon and a label
+in the welcome and setup) decides how buttons that have both an icon and a label
 look, in MediaFlo and in every plugin window at once (MediaFlo 1.15.5+):
 
 | Mode | `theme.buttonLabels` | Buttons show |

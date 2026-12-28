@@ -66,6 +66,8 @@ PORT = "remote/port"
 CODE = "remote/code"
 PLUGINS = "remote/plugins"
 LAN = "remote/lan"
+# Whether computers on the tailnet may connect; on unless turned off, as it was before MediaFlo 1.19.8 asked.
+TAILSCALE = "remote/tailscale"
 CERTIFICATE = "remote/certificate"
 CERTIFICATE_KEY = "remote/certificate_key"
 SESSIONS = "remote/sessions"
@@ -92,6 +94,12 @@ class Options:
     code: str = ""
     plugins: bool = True
     lan: bool = False
+    tailscale: bool = True
+
+    @property
+    def sharing(self):
+        """Whether this MediaFlo is shared at all: turned on, over Tailscale, the local network, or both."""
+        return self.enabled and (self.tailscale or self.lan)
 
 
 def new_code():
@@ -121,7 +129,7 @@ def options(settings):
     port = settings.value(PORT, DEFAULT_PORT, type=int)
     return Options(enabled=settings.value(ENABLED, False, type=bool), port=port if 1024 <= port <= 65535 else DEFAULT_PORT,
                    code=load_code(settings), plugins=settings.value(PLUGINS, True, type=bool),
-                   lan=settings.value(LAN, False, type=bool))
+                   lan=settings.value(LAN, False, type=bool), tailscale=settings.value(TAILSCALE, True, type=bool))
 
 
 def ensure_code(settings):
@@ -134,10 +142,12 @@ def ensure_code(settings):
     return code
 
 
-def save_options(settings, enabled, port, code, plugins=True, lan=None):
+def save_options(settings, enabled, port, code, plugins=True, lan=None, tailscale=None):
     settings.setValue(ENABLED, bool(enabled))
     if lan is not None:
         settings.setValue(LAN, bool(lan))
+    if tailscale is not None:
+        settings.setValue(TAILSCALE, bool(tailscale))
     settings.setValue(PLUGINS, bool(plugins))
     settings.setValue(PORT, int(port))
     from . import keystore
@@ -270,12 +280,13 @@ def local_address(text):
         and not tailnet_address(str(address))
 
 
-def allowed_peer(text, lan=False):
-    """Whether a computer at `text` may connect: one on the tailnet, this one, or with `lan`, one on the local network."""
+def allowed_peer(text, lan=False, tailscale=True):
+    """Whether a computer at `text` may connect: this one, with `tailscale` one on the tailnet, and with `lan` one on
+    the local network."""
     address = _address(text)
     if address is None:
         return False
-    return address.is_loopback or tailnet_address(str(address)) or (lan and local_address(str(address)))
+    return address.is_loopback or (tailscale and tailnet_address(str(address))) or (lan and local_address(str(address)))
 
 
 def needs_tls(text):
@@ -336,22 +347,22 @@ def linux_firewall_command(port, networks):
 FIREWALL_RULE = "MediaFlo Remote access"
 
 
-def firewall_command(port, lan=False):
-    """The command that lets computers on the tailnet, and with `lan` the local network's, reach `port` through
-    Windows Firewall, replacing the rule an earlier port made."""
+def firewall_command(port, lan=False, tailscale=True):
+    """The command that lets computers on the tailnet (with `tailscale`) and the local network's (with `lan`) reach
+    `port` through Windows Firewall, replacing the rule an earlier port made."""
     rule = f'name="{FIREWALL_RULE}"'
-    remote = "100.64.0.0/10,LocalSubnet" if lan else "100.64.0.0/10"
+    remote = ",".join([*(["100.64.0.0/10"] if tailscale or not lan else []), *(["LocalSubnet"] if lan else [])])
     return (f"/c netsh advfirewall firewall delete rule {rule} >nul & netsh advfirewall firewall add rule {rule} "
             f"dir=in action=allow protocol=TCP localport={int(port)} remoteip={remote}")
 
 
-def allow_through_firewall(port, lan=False):
+def allow_through_firewall(port, lan=False, tailscale=True):
     """Ask Windows, with its administrator prompt, to let other computers on the tailnet, and with `lan` on the local
     network, reach `port`. Whether the prompt opened; the rule is only made if the user agrees there."""
     if sys.platform != "win32":
         return False
     import ctypes
-    return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port, lan), None, 0) > 32
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port, lan, tailscale), None, 0) > 32
 
 
 def _session_key(session):
@@ -702,6 +713,7 @@ class Server(QObject):
         self.handler = handler
         self.code = ""
         self.lan = False
+        self.tailscale = True
         self.certificate = None
         self.key = None
         self.print = ""
@@ -756,7 +768,7 @@ class Server(QObject):
     def _connected(self):
         while self.server.hasPendingConnections():
             socket = self.server.nextPendingConnection()
-            if not allowed_peer(socket.peerAddress().toString(), self.lan):
+            if not allowed_peer(socket.peerAddress().toString(), self.lan, self.tailscale):
                 logger.info("Remote access refused a connection from %s, which is not on the tailnet", socket.peerAddress().toString())
                 socket.abort()
                 socket.deleteLater()

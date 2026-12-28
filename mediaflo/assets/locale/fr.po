@@ -8737,3 +8737,117 @@ msgstr "RC"
 
 msgid "{v0} is a release candidate: nearly done, and being checked before it's called stable."
 msgstr "{v0} est une version candidate : presque terminée, et vérifiée avant d’être dite stable."
+
+msgid "Your whole library as posters, and what needs a look."
+msgstr "Toute votre bibliothèque en affiches, et ce qui est à revoir."
+
+msgid "Turns picture subtitles from discs into SRT text."
+msgstr "Convertit les sous-titres image des disques en texte SRT."
+
+msgid "The right episode for every anime, from AniDB."
+msgstr "Le bon épisode pour chaque anime, grâce à AniDB."
+
+msgid "Uploads the files you apply to your servers over SFTP."
+msgstr "Envoie les fichiers appliqués vers vos serveurs par SFTP."
+
+msgid "Step %1 of %2"
+msgstr "Étape %1 sur %2"
+
+msgid "Set up"
+msgstr "Configurer"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Skip setup"
+msgstr "Passer la configuration"
+
+msgid "Close and keep what was chosen so far. Settings → General can open this again."
+msgstr "Fermer en gardant ce qui a été choisi jusqu’ici. Paramètres → Général permet de rouvrir cette fenêtre."
+
+msgid "A quick setup"
+msgstr "Une configuration rapide"
+
+msgid "This shows up once, to help with what's new."
+msgstr "Cette fenêtre ne s’affiche qu’une fois, pour vous aider avec les nouveautés."
+
+msgid "Many settings and features have been added to MediaFlo recently. These few steps go through the main ones; skip them if you're set. You can open them again from Settings → General."
+msgstr "De nombreux réglages et fonctions ont été ajoutés récemment à MediaFlo. Ces quelques étapes passent en revue les principaux ; passez-les si tout vous convient. Vous pouvez les rouvrir depuis Paramètres → Général."
+
+msgid "What setup covers"
+msgstr "Ce que couvre la configuration"
+
+msgid "A few steps, each optional. Everything here can be changed later in Settings."
+msgstr "Quelques étapes, toutes facultatives. Tout ceci peut être modifié plus tard dans les Paramètres."
+
+msgid "Metadata keys, and what applying saves: inside the video, beside it, or both."
+msgstr "Les clés de métadonnées, et ce que l’application enregistre : dans la vidéo, à côté, ou les deux."
+
+msgid "MediaFlo Remote, to see and control MediaFlo from your other computers and your phone."
+msgstr "MediaFlo Remote, pour voir et contrôler MediaFlo depuis vos autres ordinateurs et votre téléphone."
+
+msgid "Plugins, automation, and AutomationFlo."
+msgstr "Les extensions, l’automatisation et AutomationFlo."
+
+msgid "Where the titles, details, and artwork MediaFlo finds are saved. You can change this later in Settings → Saving files."
+msgstr "Où sont enregistrés les titres, détails et illustrations que MediaFlo trouve. Vous pouvez changer cela plus tard dans Paramètres → Enregistrement."
+
+msgid "The phone app"
+msgstr "L’app pour téléphone"
+
+msgid "MediaFlo Remote for Android and iOS is free. Install it, then pair it by scanning this computer's QR code. Other computers use MediaFlo's own Remote window (Ctrl+Shift+R)."
+msgstr "MediaFlo Remote pour Android et iOS est gratuit. Installez-le, puis associez-le en scannant le code QR de cet ordinateur. Les autres ordinateurs utilisent la fenêtre Remote de MediaFlo (Ctrl+Maj+R)."
+
+msgid "Plugins and automation"
+msgstr "Extensions et automatisation"
+
+msgid "Three more things MediaFlo can do. Each button closes this window and opens what it names."
+msgstr "Trois autres choses que MediaFlo sait faire. Chaque bouton ferme cette fenêtre et ouvre ce qu’il indique."
+
+msgid "Plugins add their own windows and tools to MediaFlo, and MediaFlo checks for their updates. Pick one to install it from GitHub."
+msgstr "Les extensions ajoutent leurs propres fenêtres et outils à MediaFlo, qui vérifie leurs mises à jour. Choisissez-en une pour l’installer depuis GitHub."
+
+msgid "Open Settings → Plugins"
+msgstr "Ouvrir Paramètres → Extensions"
+
+msgid "Opens Settings → Plugins with %1 filled in, ready to install."
+msgstr "Ouvre Paramètres → Extensions avec %1 déjà saisi, prêt à installer."
+
+msgid "Apply new files in folders you choose without opening each one: MediaFlo matches them, applies those it's sure of, and leaves the rest in the queue for you to check. It runs while MediaFlo is open or in the tray."
+msgstr "Appliquez les nouveaux fichiers des dossiers de votre choix sans les ouvrir un par un : MediaFlo les associe, applique ceux dont il est sûr et laisse les autres dans la liste pour que vous les vérifiiez. Elle fonctionne tant que MediaFlo est ouvert ou dans la zone de notification."
+
+msgid "Open Settings → Automation"
+msgstr "Ouvrir Paramètres → Automatisation"
+
+msgid "A map of how files move into, through, and out of MediaFlo: the folders it watches, the queue, plugins, and where files end up. Open it any time with Ctrl+Shift+F."
+msgstr "Une carte du parcours des fichiers dans MediaFlo : les dossiers surveillés, la liste, les extensions et la destination des fichiers. Ouvrez-la à tout moment avec Ctrl+Maj+F."
+
+msgid "Setup"
+msgstr "Configuration"
+
+msgid "Open setup…"
+msgstr "Ouvrir la configuration…"
+
+msgid "Save Settings, close them, and open the welcome and setup."
+msgstr "Enregistrer et fermer les Paramètres, puis ouvrir l’accueil et la configuration."
+
+msgid "Let MediaFlo on your other computers, and MediaFlo Remote on your phone or tablet, see what this one is doing and control it: automation, the file list, and plugins. Turn on either way, or both. Only the devices each way allows can connect, and only with the pairing code. Sharing works while MediaFlo is running here, in its window or the tray."
+msgstr "Permettez à MediaFlo sur vos autres ordinateurs, et à MediaFlo Remote sur votre téléphone ou tablette, de voir ce que fait celui-ci et de le contrôler : l’automatisation, la liste de fichiers et les extensions. Activez l’une des deux façons, ou les deux. Seuls les appareils autorisés par chacune peuvent se connecter, et seulement avec le code d’association. Le partage fonctionne tant que MediaFlo tourne ici, dans sa fenêtre ou la zone de notification."
+
+msgid "Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's permission and lets in only computers on your Tailscale network, and your local network when that is on, on MediaFlo's port."
+msgstr "Windows bloque les autres ordinateurs tant que MediaFlo n’est pas autorisé. Ceci demande l’autorisation d’un administrateur et ne laisse entrer, sur le port de MediaFlo, que les ordinateurs de votre réseau Tailscale, et de votre réseau local s’il est activé."
+
+msgid "If this computer runs a firewall, such as ufw, it drops connections from your phone without saying so. Run this in a terminal to let in your local network on MediaFlo's port."
+msgstr "Si cet ordinateur utilise un pare-feu, comme ufw, il rejette sans prévenir les connexions de votre téléphone. Lancez ceci dans un terminal pour laisser entrer votre réseau local sur le port de MediaFlo."
+
+msgid "Copied"
+msgstr "Copié"
+
+msgid "The welcome and setup from MediaFlo's first run: metadata keys, what applying writes, MediaFlo Remote, plugins, and automation."
+msgstr "L’accueil et la configuration du premier lancement de MediaFlo : clés de métadonnées, ce que l’application écrit, MediaFlo Remote, extensions et automatisation."
+
+msgid "For phones, tablets, and computers on the same Wi-Fi or wired network. Tailscale isn't needed. These connections are encrypted with this computer's own certificate, and the QR code and link carry its fingerprint, so MediaFlo Remote trusts only this computer."
+msgstr "Pour les téléphones, tablettes et ordinateurs sur le même réseau Wi-Fi ou filaire. Tailscale n’est pas nécessaire. Ces connexions sont chiffrées avec le certificat propre à cet ordinateur, et le code QR et le lien portent son empreinte, pour que MediaFlo Remote ne fasse confiance qu’à cet ordinateur."
+
+msgid "Turn on sharing over Tailscale or on your local network above, then show the code again."
+msgstr "Activez le partage par Tailscale ou sur votre réseau local ci-dessus, puis affichez de nouveau le code."
