@@ -1740,15 +1740,13 @@ class SettingsDialog(QDialog):
         adding.add_row("", self.fold_companions, note=tr("A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."))
         self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, when files are added, and after they are applied."), opening, adding, finished)
 
-        plugins = SettingsCard(tr("Local plugins"))
+        # How plugin buttons look and what plugins may do; the folder of local plugins is a way to install, below.
+        plugins = SettingsCard(tr("How plugins look and work"))
         # Turns every plugin on or off, installed ones too, so it leads the page (see Installed plugins below).
         self.plugin_enabled = Switch(tr("Use plugins"), settings.value("plugins/enabled", False, type=bool))
         self.plugin_folder = LineEdit(settings.value("plugins/folder", "", type=str), tr("Folder containing plugin.json"))
         browse_plugin = Button(tr("Browse"), icon="folder")
         browse_plugin.clicked.connect(self.browse_plugin_folder)
-        plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
-                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
-                                "Plugins installed from GitHub or a .zip file load as well."))
         self.plugin_indicator = Choice(((tr("Pulsing ring"), "ring"), (tr("Pulsing underline"), "bar"), (tr("Dot"), "dot")))
         self.plugin_indicator.setCurrentIndex(max(0, self.plugin_indicator.findData(
             settings.value("plugins/activity_indicator", "ring", type=str))))
@@ -1808,6 +1806,9 @@ class SettingsDialog(QDialog):
             icon="folder")
         self.install_plugin_file_button.clicked.connect(self.install_plugin_file)
         install.add_row(tr("From a .zip file"), self.install_plugin_file_button, static=(self.plugin_install_status,))
+        install.add_row(tr("From a folder"), self.plugin_folder, browse_plugin,
+                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders, such as one "
+                                "you're writing. Plugins installed from GitHub or a .zip file load as well."))
         updates = SettingsCard(tr("Installed plugins"))
         self.plugins_card = updates
         # (plugin, field) for each plugin currently shown in the installed list.

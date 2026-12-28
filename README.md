@@ -119,7 +119,7 @@ There are three ways to add a plugin:
 
 - **From GitHub:** Under **Install a plugin**, enter the plugin's public repository as `owner/name` or paste its github.com link, then click **Install**. MediaFlo downloads the latest release and unpacks it into its own plugins folder.
 - **From a .zip file:** Click **Install or update…** to install a plugin or update an installed one from a downloaded archive, including releases from private repositories.
-- **From a folder:** Turn on **Use plugins** and, under **Local plugins**, choose a folder that contains `plugin.json`, or a folder with several plugin subfolders. This suits plugins you are writing or keep in a Git checkout.
+- **From a folder:** Turn on **Use plugins** and, under **Install a plugin → From a folder**, choose a folder that contains `plugin.json`, or a folder with several plugin subfolders. This suits plugins you are writing or keep in a Git checkout.
 
 Installing turns plugins on. Installing a newer version the same way replaces the old one. MediaFlo checks every plugin before installing it, and refuses archives that hold more than one plugin, contain paths outside the plugin folder, or are larger than 100 MB.
 

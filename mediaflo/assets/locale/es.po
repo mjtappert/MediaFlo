@@ -9070,3 +9070,12 @@ msgstr "Usar complementos"
 
 msgid "Off, no plugin loads, including those installed from GitHub or a .zip file. Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."
 msgstr "Desactivado, no se carga ningún complemento, ni siquiera los instalados desde GitHub o un archivo .zip. Instalar uno lo activa. Usa solo complementos de confianza: se ejecutan dentro de MediaFlo."
+
+msgid "How plugins look and work"
+msgstr "Cómo se ven y funcionan los complementos"
+
+msgid "From a folder"
+msgstr "Desde una carpeta"
+
+msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
+msgstr "Elige un complemento directamente, o una carpeta con varias subcarpetas de complementos, como uno que estés escribiendo. Los complementos instalados desde GitHub o un archivo .zip también se cargan."

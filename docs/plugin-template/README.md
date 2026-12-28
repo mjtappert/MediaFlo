@@ -20,7 +20,7 @@ A small working MediaFlo plugin to copy. It has a window with MediaFlo's shared 
 
 ## Run it in MediaFlo
 
-1. Open **Settings → Plugins**, turn on **Use plugins**, and under **Local plugins** choose the folder (the plugin folder itself, or a
+1. Open **Settings → Plugins**, turn on **Use plugins**, and under **Install a plugin → From a folder** choose the folder (the plugin folder itself, or a
    folder holding several plugins) in **Plugin folder**.
 2. Save. The plugin's button appears at the top of the window, or under **Plugins ▾**.
 3. After editing, reopen the plugin window, or save Settings again, to load the changes.

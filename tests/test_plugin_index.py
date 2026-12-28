@@ -134,7 +134,7 @@ class PluginIndexTests(unittest.TestCase):
         owner = Owner(Path(settings.fileName()).parent)
         dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings), owner)
         page = dialog.plugins_page
-        self.assertEqual([card.title for card in page.cards], ["Plugins", "Installed plugins", "Available plugins", "Install a plugin", "Local plugins"])
+        self.assertEqual([card.title for card in page.cards], ["Plugins", "Installed plugins", "Available plugins", "Install a plugin", "How plugins look and work"])
         self.assertFalse(dialog.plugin_index_card.collapsed)
         # Install from a file is the page's quick action; Check plugins now is already first in the top card.
         self.assertEqual([action for action, _ in page.actions], [dialog.install_plugin_file_button])

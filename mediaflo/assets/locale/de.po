@@ -9067,3 +9067,12 @@ msgstr "Plugins verwenden"
 
 msgid "Off, no plugin loads, including those installed from GitHub or a .zip file. Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."
 msgstr "Aus lädt kein Plugin, auch keine, die von GitHub oder aus einer .zip-Datei installiert wurden. Eines zu installieren schaltet dies ein. Verwende nur Plugins, denen du vertraust: Sie laufen innerhalb von MediaFlo."
+
+msgid "How plugins look and work"
+msgstr "Aussehen und Verhalten von Plugins"
+
+msgid "From a folder"
+msgstr "Aus einem Ordner"
+
+msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
+msgstr "Wähle ein Plugin direkt oder einen Ordner mit mehreren Plugin-Unterordnern, etwa eines, das du gerade schreibst. Plugins, die von GitHub oder aus einer .zip-Datei installiert wurden, werden ebenfalls geladen."

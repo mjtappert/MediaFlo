@@ -9070,3 +9070,12 @@ msgstr "Utiliser les extensions"
 
 msgid "Off, no plugin loads, including those installed from GitHub or a .zip file. Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."
 msgstr "Désactivé, aucune extension ne se charge, y compris celles installées depuis GitHub ou un fichier .zip. En installer une l’active. N’utilisez que des extensions de confiance : elles s’exécutent dans MediaFlo."
+
+msgid "How plugins look and work"
+msgstr "Apparence et fonctionnement des extensions"
+
+msgid "From a folder"
+msgstr "Depuis un dossier"
+
+msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
+msgstr "Choisissez directement une extension, ou un dossier contenant plusieurs sous-dossiers d’extensions, comme celle que vous écrivez. Les extensions installées depuis GitHub ou un fichier .zip se chargent aussi."
