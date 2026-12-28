@@ -175,7 +175,7 @@ When restoring is turned off, closing with unapplied file edits or match choices
 
 ### Media servers
 
-To have Plex or Jellyfin show applied files straight away, choose it under **Settings → Saving files → Media server**, enter its address (Plex uses port 32400 and Jellyfin 8096) and a token: for Plex, the `X-Plex-Token` in the address when you view a library item's XML; for Jellyfin, an API key from **Dashboard → API Keys**. The token is kept in the keyring. **Test connection** says whether they work. After each apply, MediaFlo asks Plex to scan the folder of each file in the library that holds it, or tells Jellyfin which files changed; **Review changes** says the server will be asked, and a note after applying says how it went. When the server runs on another computer or in a container and sees the save location under another path, enter that path in **Server path**, such as `/data/media`.
+To have Plex, Jellyfin, or Emby show applied files straight away, choose it under **Settings → Saving files → Media server**, enter its address (Plex uses port 32400, and Jellyfin and Emby 8096) and a token: for Plex, the `X-Plex-Token` in the address when you view a library item's XML; for Jellyfin and Emby, an API key from **Dashboard → API Keys**. The token is kept in the keyring. **Test connection** says whether they work. After each apply, MediaFlo asks Plex to scan the folder of each file in the library that holds it, or tells Jellyfin or Emby which files changed; **Review changes** says the server will be asked, and a note after applying says how it went. When the server runs on another computer or in a container and sees the save location under another path, enter that path in **Server path**, such as `/data/media`.
 
 ### Checking the library
 
@@ -189,7 +189,7 @@ If a subtitle's language, CC/SDH, or forced flag is read wrongly, or its name ha
 
 Open **Settings → Subtitles** to set an optional default language for filenames without one whose text is too short or unclear to tell, or choose whether to rename regular subtitles and CC/SDH captions. With no default, a missing or ambiguous language prevents the associated video from being changed; the preview explains why. Set a default only if you know the unlabeled files' language. Turning off a subtitle category or subtitle renaming leaves those files behind unchanged when the video is renamed. These choices are saved locally. A conflicting subtitle destination prevents that video from being changed. Symbolic-link subtitles are not renamed. If removing an original subtitle fails after the video is saved, both copies are kept and the batch reports a warning.
 
-Movie filenames default to `Title (Year).mp4`; TV filenames default to `Series - S01E01 - Episode Title.mp4`. The proposed name can be edited. Plex and Jellyfin may prefer online or sidecar metadata depending on their library configuration; embedding artwork does not guarantee either player will display it.
+Movie filenames default to `Title (Year).mp4`; TV filenames default to `Series - S01E01 - Episode Title.mp4`. The proposed name can be edited. Plex, Jellyfin, and Emby may prefer online or sidecar metadata depending on their library configuration; embedding artwork does not guarantee either player will display it.
 
 ### Subtitles and thumbnails on their own
 

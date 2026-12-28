@@ -27,7 +27,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Already correct:** Files already named, filed, and tagged as matched say so, with a filter of their own. [Already correct in light mode](screenshots/already-correct-light.png) · [Already correct in dark mode](screenshots/already-correct-dark.png)
 - **Filter rules:** Narrow the queue with rules such as `kind:tv codec:h264`. [Filter rules in light mode](screenshots/filter-rules-light.png) · [Filter rules in dark mode](screenshots/filter-rules-dark.png)
 - **One show for the season:** Give the show chosen for one episode to the others. [Choose matches in light mode](screenshots/same-show-light.png) · [Choose matches in dark mode](screenshots/same-show-dark.png)
-- **Media server:** Have Plex or Jellyfin refresh after each apply. [Media server in light mode](screenshots/media-server-light.png) · [Media server in dark mode](screenshots/media-server-dark.png)
+- **Media server:** Have Plex, Jellyfin, or Emby refresh after each apply. [Media server in light mode](screenshots/media-server-light.png) · [Media server in dark mode](screenshots/media-server-dark.png)
 - **Check the library:** Find episodes there twice, gaps, and stray copies in the save location. [Check the library in light mode](screenshots/library-check-light.png) · [Check the library in dark mode](screenshots/library-check-dark.png)
 
 ## Subtitles and tracks
