@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
@@ -896,6 +896,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if look is not None:
             self.automation_log.finish(look, result)
         self.toast(result.summary())
+        self.broadcast_plugin_event("automationPass", plugin_events.pass_details(result, manual))
         hidden = self.tray is not None and not self.isVisible()
         if hidden and (result.applied or result.left or result.failed or result.problem or manual):
             self.tray.notify(result.summary())
@@ -907,6 +908,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.automation_worker = None
         if look is not None:
             self.automation_log.fail(look, message)
+        self.broadcast_plugin_event("automationPass", {"ok": False, "manual": False, "error": str(message), "applied": 0, "left": 0,
+                                                       "failed": 0, "waiting": 0, "setAside": 0, "listed": 0, "summary": str(message), "files": []})
         if self.tray is not None and not self.isVisible():
             self.tray.notify(tr("Automation stopped: {v0}").format(v0=message))
         self.toast(tr("Automation stopped: {v0}").format(v0=message), "bad", 10_000)
@@ -1702,6 +1705,21 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
         return dialog
 
+    def broadcast_plugin_event(self, name, details, exclude=None):
+        """Tell the plugin windows, open or hidden, what happened in MediaFlo: `name` (see plugin_events) with `details`
+        as plain values. `exclude` is the window that caused it, which is not told. It never raises, and a plugin that
+        fails to handle it does not stop the others."""
+        try:
+            details = plugin_events.plain(details)
+        except (TypeError, ValueError):
+            return
+        for dialog in list(getattr(self, "plugin_dialogs", {}).values()):
+            if dialog is not exclude:
+                try:
+                    dialog.deliver_event(name, details)
+                except Exception:
+                    pass
+
     def plugin_window_busy(self, dialog):
         """Whether reloading the plugin's window now would lose something: work running, files queued, or work its
         adapter is doing in the background."""
@@ -1781,6 +1799,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
             return False
         dialog.receive_files(sender, paths, details)
+        self.broadcast_plugin_event("pluginFinished", {"id": sender.identifier, "name": sender.name, "kind": "sentFiles",
+                                                       "ok": True, "result": f"sent {len(paths)} files to {target.identifier}",
+                                                       "to": target.identifier, "paths": list(paths)[:plugin_events.MAX_FILES]},
+                                    exclude=self.plugin_dialogs.get(sender.entry.parent))
         if not paths:
             # Only a note between plugins, such as that some work failed; the receiver says so itself.
             return True
@@ -2196,6 +2218,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.item_baselines[id(item)] = self.item_state(item)
         self.refresh()
         if added:
+            self.broadcast_plugin_event("filesAdded", {"count": len(added), "kinds": sorted({item.kind for item in added}),
+                                                       "paths": [str(item.path) for item in added[:plugin_events.MAX_FILES]]})
             self.select_items(added)
         elif self.current is None and self.items:
             self.table.selectRow(0)

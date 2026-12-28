@@ -15,12 +15,12 @@ import threading
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QUrl, Slot
+from PySide6.QtCore import QSettings, QTimer, QUrl, Slot
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication
 
-from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch, remote
+from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_events, plugin_upload, plugin_watch, remote
 from .i18n import tr
 from .plugins import plugins_isolated
 from .quick import QML_DIR
@@ -480,6 +480,42 @@ class PluginHostApi:
         send = getattr(self.owner, "send_plugin_files", None)
         return details is not None and callable(send) and send(self.plugin, identifier, paths, details)
 
+    def publish_event(self, name, details):
+        """Tell every plugin window except this one `name`, such as that this plugin finished work. Never raises."""
+        publish = getattr(self.owner, "broadcast_plugin_event", None)
+        if callable(publish):
+            try:
+                publish(name, details, exclude=self)
+            except Exception:
+                pass
+
+    def deliver_event(self, name, details):
+        """Emit hostEvent to this window's QML on the next turn of the event loop, if its manifest asks for `name`. A
+        handler that fails is the plugin's problem: MediaFlo carries on."""
+        if not plugin_events.wants(self.plugin, name):
+            return
+
+        def emit():
+            try:
+                self.hostEvent.emit(name, details)
+            except Exception:
+                pass
+
+        QTimer.singleShot(0, self, emit)
+
+    @Slot("QVariantMap", result="QVariantMap")
+    @Slot(result="QVariantMap")
+    def queryLibrary(self, options=None):
+        """MediaFlo's index of the shows and movies in the save location, without reading the library: {"ready",
+        "saveLocation", "total", "offset", "titles": [{"kind", "title", "year", "folder", "collection"}]}. `options`
+        may hold "offset", "limit" (at most 500), and "kind" ("movie" or "show"). When MediaFlo has no index yet it
+        starts reading in the background and "ready" is false: ask again later. Adapters use host.library_titles()."""
+        options = options or {}
+        try:
+            return plugin_upload.library_titles(options.get("offset", 0), options.get("limit", 500), options.get("kind", ""))
+        except Exception:
+            return {"ready": False, "saveLocation": "", "total": 0, "offset": 0, "titles": []}
+
     @Slot(str, result=bool)
     def hasPlugin(self, identifier):
         """Whether the other plugin `identifier` is installed and on, such as to offer handing work to it."""
@@ -740,6 +776,8 @@ class PluginHostApi:
 
     def _upload_action_done(self, name, ok, text):
         self.upload_worker = None
+        self.publish_event("pluginFinished", {"id": self.plugin.identifier, "name": self.plugin.name, "kind": "action",
+                                              "action": name, "ok": bool(ok), "result": str(text)[:300]})
         self.set_state(uploadAction={"name": name, "running": False, "ok": ok, "text": text, "progress": -1})
 
     @Slot("QVariantMap", result=bool)

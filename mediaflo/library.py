@@ -309,6 +309,52 @@ def record_applied(root, paths):
     _save(index)
 
 
+# Most titles one call to titles() gives, so a large library is read in pages.
+TITLES_PAGE = 500
+
+
+def peek(root):
+    """The index of `root` if MediaFlo has it in memory or saved, without reading the library; otherwise None, and the
+    library is read in the background so a later call has it."""
+    key = str(Path(root).absolute())
+    with _lock:
+        index = _cache.get(key)
+    if index is None:
+        data = _saved().get(key)
+        index = LibraryIndex.from_json(Path(root), data) if isinstance(data, dict) else None
+        if index is None or not worth_keeping(index):
+            refresh_in_background(root)
+            return None
+        with _lock:
+            index = _cache.setdefault(key, index)
+    if time.time() - index.built > REFRESH_AFTER:
+        refresh_in_background(root)
+    return index
+
+
+def titles(index, collections=(), offset=0, limit=TITLES_PAGE, kind=""):
+    """The shows and movies in `index`, from what MediaFlo already knows and without touching the disk, as
+    {"total", "offset", "titles": [{"kind": "movie" or "show", "title", "year", "folder", "collection"}]}, sorted by
+    title. `kind` ("movie" or "show") keeps one kind; `offset` and `limit` (at most TITLES_PAGE) page through them."""
+    from .core import collection_in
+
+    found = []
+    for name, table in (("show", index.shows), ("movie", index.movies)):
+        if kind in ("", name):
+            for entries in table.values():
+                for folder, year in entries:
+                    try:
+                        parts = folder.relative_to(index.root).parts
+                    except ValueError:
+                        parts = ()
+                    found.append({"kind": name, "title": YEAR_SUFFIX.sub("", folder.name).strip() or folder.name, "year": year,
+                                  "folder": str(folder), "collection": collection_in(parts[:-1], collections)})
+    found.sort(key=lambda entry: (entry["title"].casefold(), entry["year"], entry["kind"], entry["folder"]))
+    offset = max(0, int(offset))
+    limit = min(max(1, int(limit)), TITLES_PAGE)
+    return {"total": len(found), "offset": offset, "titles": found[offset:offset + limit]}
+
+
 def forget():
     """Drop the indexes held in memory, so the saved ones are read again."""
     with _lock:

@@ -291,6 +291,13 @@ class UploadHost:
         from . import plugin_i18n
         return plugin_i18n.translate(self._plugin, text, count)
 
+    def library_titles(self, offset=0, limit=500, kind=""):
+        """MediaFlo's own index of the shows and movies in the save location, so a plugin need not scan it. Returns
+        {"ready", "saveLocation", "total", "offset", "titles": [{"kind": "movie" or "show", "title", "year", "folder",
+        "collection"}]}, sorted by title and `limit` (at most 500) at a time from `offset`; `kind` keeps "movie" or
+        "show". It reads the library the first time MediaFlo has no index of it, so call it from a worker thread."""
+        return library_titles(offset, limit, kind, wait=True)
+
     def libraries(self):
         """Where the user's library is, for plugins that look over it: MediaFlo's save location and collections, and
         the libraries the media server chosen in Settings → Saving files reports, with their folders as this computer
@@ -462,3 +469,26 @@ def resume_uploads(plugins, settings, prompts=None):
                 resume(plugin_options(settings, plugin), UploadHost(plugin, prompts=prompts, background=True))
         except Exception as error:
             print(f"{plugin.name} could not resume its work: {error}", file=sys.stderr)
+
+
+def library_titles(offset=0, limit=500, kind="", wait=False):
+    """The shows and movies of the save location from MediaFlo's index (see library.titles), with "ready" and the
+    "saveLocation". Without `wait`, an index MediaFlo does not have yet is read in the background and the answer is
+    not ready: {"ready": False, "total": 0, "titles": []}. Not ready too when the save location is not there."""
+    from . import library
+    from .core import save_location_problem
+
+    settings = appsettings.open_settings()
+    root = settings.value("output/directory", "", type=str).strip()
+    answer = {"ready": False, "saveLocation": root, "total": 0, "offset": 0, "titles": []}
+    if not root or save_location_problem(Path(root)):
+        return answer
+    index = library.index_for(root) if wait else library.peek(root)
+    if index is None:
+        return answer
+    try:
+        kind = kind if kind in ("movie", "show") else ""
+        found = library.titles(index, appsettings.folder_layout(settings).collections, offset, limit, kind)
+    except (TypeError, ValueError):
+        found = library.titles(index, appsettings.folder_layout(settings).collections)
+    return {**answer, **found, "ready": True}

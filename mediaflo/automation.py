@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import appsettings, plugin_upload
+from . import appsettings, plugin_events, plugin_upload
 from .core import (apply_item, collect, collect_sidecars, guess, guess_cached, parse_labels, path_key, proposed_filename, read_existing,
                    save_location_problem, sidecar_kind, unlinked_sidecars)
 from .i18n import plural, tr
@@ -113,6 +113,7 @@ class PassResult:
     set_aside: int = 0  # files an earlier look left that have not changed since
     listed: int = 0  # files in the window's list, which are left to you
     problem: str = ""  # why the pass did not run at all
+    files: list = field(default_factory=list)  # what plugins are told of each applied file (plugin_events.file_details)
 
     def summary(self):
         if self.problem:
@@ -416,6 +417,7 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
             logs.append(item.undo_log)
             applied_items.append(item)
             result.applied.append((original, item.path, warnings))
+            result.files.append(plugin_events.safe_file_details(item, original, item.path))
             report(original, "applied", str(item.path))
             out(f"✓ {original.name} → {item.path}")
         except Exception as error:
