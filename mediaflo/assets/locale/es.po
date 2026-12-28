@@ -8851,3 +8851,204 @@ msgstr "Para teléfonos, tabletas y equipos de la misma red Wi-Fi o cableada. No
 
 msgid "Turn on sharing over Tailscale or on your local network above, then show the code again."
 msgstr "Activa arriba el uso compartido mediante Tailscale o en tu red local y vuelve a mostrar el código."
+
+msgid "still changing within the Wait time. {v0}"
+msgstr "sigue cambiando dentro del tiempo de espera. {v0}"
+
+msgid "already handled. {v0}"
+msgstr "ya se procesó. {v0}"
+
+msgid "Automation: nothing new. Nothing was changed."
+msgstr "Automatización: nada nuevo. No se cambió nada."
+
+msgid "Would apply"
+msgstr "Se aplicaría"
+
+msgid "Would leave for you to check"
+msgstr "Se dejaría para que lo revises"
+
+msgid "Would skip"
+msgstr "Se omitiría"
+
+msgid "Automation: {v0}. Nothing was changed."
+msgstr "Automatización: {v0}. No se cambió nada."
+
+msgid "Write each one as a title, =, and a score from 0 to 100, such as Dune = 90: {v0}"
+msgstr "Escribe cada uno como un título, =, y una puntuación de 0 a 100, como Dune = 90: {v0}"
+
+msgid "A title is missing before the =: {v0}"
+msgstr "Falta un título antes del =: {v0}"
+
+msgid "would apply {v0} file"
+msgstr "se aplicaría {v0} archivo"
+
+msgid "would apply {v0} files"
+msgstr "se aplicarían {v0} archivos"
+
+msgid "would leave {v0} for you to check"
+msgstr "se dejarían {v0} para que los revises"
+
+msgid "would skip {v0}"
+msgstr "se omitirían {v0}"
+
+msgid "its top match scored {v0}, below the {v1} set for {v2}"
+msgstr "su mejor coincidencia obtuvo {v0}, por debajo del {v1} fijado para {v2}"
+
+msgid "TV episodes are turned off in Settings → Automation."
+msgstr "Los episodios de series están desactivados en Ajustes → Automatización."
+
+msgid "Movies are turned off in Settings → Automation."
+msgstr "Las películas están desactivadas en Ajustes → Automatización."
+
+msgid "it could not be read: {v0}"
+msgstr "no se pudo leer: {v0}"
+
+msgid "its score is at or above the {v0} set for this title"
+msgstr "su puntuación es igual o superior al {v0} fijado para este título"
+
+msgid ", score {v0}"
+msgstr ", puntuación {v0}"
+
+msgid "no match found. {v0}"
+msgstr "no se encontró ninguna coincidencia. {v0}"
+
+msgid "ID from its .nfo file"
+msgstr "ID de su archivo .nfo"
+
+msgid "ID in its tags"
+msgstr "ID en sus etiquetas"
+
+msgid "ID in its file or folder name"
+msgstr "ID en el nombre de su archivo o carpeta"
+
+msgid "Year differs"
+msgstr "El año difiere"
+
+msgid "{v0} +{v1}"
+msgstr "{v0} +{v1}"
+
+msgid "Runtime differs"
+msgstr "La duración difiere"
+
+msgid "Title only partly alike"
+msgstr "El título solo se parece en parte"
+
+msgid "Same title as another result"
+msgstr "Mismo título que otro resultado"
+
+msgid "See the plugins available for MediaFlo on GitHub."
+msgstr "Consulta los complementos disponibles para MediaFlo en GitHub."
+
+msgid "Available plugins"
+msgstr "Complementos disponibles"
+
+msgid "A short list of plugins to get you started. Install one here, or add any other below. Only install plugins you trust."
+msgstr "Una breve lista de complementos para empezar. Instala uno aquí o añade cualquier otro abajo. Instala solo complementos de confianza."
+
+msgid "Report only, don't apply"
+msgstr "Solo informar, sin aplicar"
+
+msgid "Preview a pass"
+msgstr "Previsualizar una revisión"
+
+msgid "Look through the watched folders once and list what automation would do, without applying anything."
+msgstr "Revisa una vez las carpetas vigiladas y enumera lo que haría la automatización, sin aplicar nada."
+
+msgid "Minimum scores for titles, one on each line"
+msgstr "Puntuaciones mínimas por título, una en cada línea"
+
+msgid "Minimum for titles"
+msgstr "Mínimo por título"
+
+msgid "Looking through the watched folders…"
+msgstr "Revisando las carpetas vigiladas…"
+
+msgid "Automation preview"
+msgstr "Vista previa de la automatización"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Why"
+msgstr "Motivo"
+
+msgid "Save…"
+msgstr "Guardar…"
+
+msgid "Copy the report as text."
+msgstr "Copia el informe como texto."
+
+msgid "Save the report as a text file."
+msgstr "Guarda el informe como archivo de texto."
+
+msgid "Save the report"
+msgstr "Guardar el informe"
+
+msgid "Text files (*.txt)"
+msgstr "Archivos de texto (*.txt)"
+
+msgid "Plex uses port 32400, and Jellyfin and Emby 8096, unless they were changed."
+msgstr "Plex usa el puerto 32400, y Jellyfin y Emby el 8096, salvo que se hayan cambiado."
+
+msgid "For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin and Emby, an API key from Dashboard → API Keys. It is kept in the keyring."
+msgstr "En Plex, el X-Plex-Token de la dirección al ver el XML de un elemento de la biblioteca. En Jellyfin y Emby, una clave de API de Dashboard → API Keys. Se guarda en el llavero."
+
+msgid "Looks run as usual but change nothing. Automation activity says what each file would have been, such as “Would apply”, and every file is looked at again next time."
+msgstr "Las revisiones se ejecutan como siempre, pero no cambian nada. La actividad de la automatización indica qué habría pasado con cada archivo, como «Se aplicaría», y todos los archivos se vuelven a revisar la próxima vez."
+
+msgid "Uses the choices on this page as they are now, even before you save them. Nothing is applied, moved, written, or set aside."
+msgstr "Usa las opciones de esta página tal como están ahora, incluso antes de guardarlas. No se aplica, mueve, escribe ni aparta nada."
+
+msgid "Give a show or movie a minimum score of its own, written as Title = 90, one per line. It replaces Apply matches for that title, whether higher or lower. Add the year, as Dune (2021) = 90, to tell remakes apart."
+msgstr "Da a una serie o película su propia puntuación mínima, escrita como Título = 90, una por línea. Sustituye a Aplicar coincidencias para ese título, sea más alta o más baja. Añade el año, como Dune (2021) = 90, para distinguir los remakes."
+
+msgid "Invalid minimum score"
+msgstr "Puntuación mínima no válida"
+
+msgid "The preview stopped: {v0}"
+msgstr "La vista previa se detuvo: {v0}"
+
+msgid "Installed"
+msgstr "Instalado"
+
+msgid "The plugin list isn't available. Use Browse plugins below."
+msgstr "La lista de complementos no está disponible. Usa Explorar complementos abajo."
+
+msgid "Install {v0}"
+msgstr "Instalar {v0}"
+
+msgid "{v0} is installed. Update it from Installed plugins below."
+msgstr "{v0} está instalado. Actualízalo desde Complementos instalados abajo."
+
+msgid "Needs MediaFlo {v0}"
+msgstr "Necesita MediaFlo {v0}"
+
+msgid "{v0} needs MediaFlo {v1} or later. You have {v2}."
+msgstr "{v0} necesita MediaFlo {v1} o posterior. Tienes {v2}."
+
+msgid "The report could not be saved: {v0}"
+msgstr "No se pudo guardar el informe: {v0}"
+
+msgid "its year is {v0}, the name says {v1}"
+msgstr "su año es {v0}, el nombre dice {v1}"
+
+msgid "its title is {v0}"
+msgstr "su título es {v0}"
+
+msgid "{v0} {v1} is not used: {v2}"
+msgstr "{v0} {v1} no se usa: {v2}"
+
+msgid "{v0} answered: Emby {v1}."
+msgstr "{v0} respondió: Emby {v1}."
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Uploads"
+msgstr "Subidas"
+
+msgid "The plugin events field must list event names MediaFlo knows. See the plugin guide."
+msgstr "El campo de eventos del complemento debe enumerar nombres de eventos que MediaFlo conozca. Consulta la guía de complementos."
+
+msgid "Match score {v0} of 100"
+msgstr "Puntuación de coincidencia {v0} de 100"

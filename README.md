@@ -15,11 +15,11 @@ Renaming a library by hand is slow, and a tool that changes hundreds of files at
 - **See every change before it happens.** Each file shows its new name, folder, tags, artwork, and subtitles side by side. **Needs review** and **Next issue** take you to the files that need a decision. Files that are already right say **Already correct**. Filter rules such as `codec:hevc length:>90` narrow a big queue to what you're working on.
 - **Know why a match was chosen.** Every result has a score from 0 to 100 and the reasons for it, including whether a movie's length fits the file. Fix one episode's show and give it to the rest of the season in one click. Answers are kept, so matching works offline too.
 - **Undo the whole change, not just the rename.** Undo puts back names, folders, embedded tags, artwork, and subtitles. Try a small batch first, and keep backups of files you can't replace.
-- **Your library, your naming.** Filename and folder templates, labels such as `4K` or a Plex ID, and aired, DVD, or absolute episode order. New episodes land beside the shows you already have. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex or Jellyfin refreshes after each apply.
+- **Your library, your naming.** Filename and folder templates, labels such as `4K` or a Plex ID, and aired, DVD, or absolute episode order. New episodes land beside the shows you already have. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex, Jellyfin, or Emby refreshes after each apply.
 - **You decide what touches the file.** Embed tags and cover art, save artwork and `.nfo` files beside the video for your media server, or do both. Or save only the artwork and `.nfo` files, so the video itself is never written to.
 - **Batch the tedious parts.** Link, rename, and clean up subtitles, and compare audio tracks across a season to fix their language labels.
 - **Automate without losing control.** Watch folders apply the matches MediaFlo is confident about and leave the rest for you. Run them from the desktop, or with `mediaflo-cli` on a headless server.
-- **Run it where your files are.** MediaFlo is free and open source for Windows, macOS (Apple Silicon), and Linux. Control a home server from another computer with [MediaFlo Remote](#mediaflo-remote), or from your phone with the iOS and Android app, over Tailscale or your local network. [Plugins](#plugins) add more, installed from GitHub or a `.zip` and updated alongside MediaFlo.
+- **Run it where your files are.** MediaFlo is free and open source for Windows, macOS (Apple Silicon), and Linux, in English, French, Spanish, and German. Control a home server from another computer with [MediaFlo Remote](#mediaflo-remote), or from your phone with the iOS and Android app, over Tailscale or your local network. [Plugins](#plugins) add more, installed from GitHub or a `.zip` and updated alongside MediaFlo.
 
 ## Screenshots
 
@@ -41,9 +41,9 @@ A file that is already named, filed, and tagged as its match says **Already corr
 
 Already correct (light: [full size](docs/screenshots/already-correct-light.png) · dark: [full size](docs/screenshots/already-correct-dark.png)) · Filter rules (light: [full size](docs/screenshots/filter-rules-light.png) · dark: [full size](docs/screenshots/filter-rules-dark.png)) · One show for the season (light: [full size](docs/screenshots/same-show-light.png) · dark: [full size](docs/screenshots/same-show-dark.png))
 
-### Your library: Plex and Jellyfin, and checking what is there
+### Your library: Plex, Jellyfin, and Emby, and checking what is there
 
-Choose Plex or Jellyfin in **Settings → Saving files → Media server**, and MediaFlo has it scan the files it applies. Turn on **Refresh their metadata and artwork after the scan** to have the server reload their details and artwork once its scan is done, so new posters and .nfo files show at once, and **Analyze them too (Plex only)** to have Plex read their codecs, resolution, and audio again. **More ▾ → Check the library…** looks over the files already there for episodes there twice, missing episodes, and stray copies. To browse the whole library as posters, add the [Stacks](https://github.com/mjtappert/Stacks) plugin.
+Choose Plex, Jellyfin, or Emby in **Settings → Saving files → Media server**, and MediaFlo has it scan the files it applies. Turn on **Refresh their metadata and artwork after the scan** to have the server reload their details and artwork once its scan is done, so new posters and .nfo files show at once, and **Analyze them too (Plex only)** to have Plex read their codecs, resolution, and audio again. **More ▾ → Check the library…** looks over the files already there for episodes there twice, missing episodes, and stray copies. To browse the whole library as posters, add the [Stacks](https://github.com/mjtappert/Stacks) plugin.
 
 [![Settings → Saving files → Media server with Plex chosen, its address, a hidden token, Server path /data/media, and Test connection saying Plex answered with 3 libraries](docs/screenshots/media-server-light.png)](docs/screenshots/media-server-light.png)
 
@@ -107,11 +107,11 @@ Plugins add their own windows and tools to MediaFlo, such as an encoder that wor
 - **[Stacks](https://github.com/mjtappert/Stacks)**: Your whole library, on the shelf. Shows every movie and show in your Plex or Jellyfin libraries, or MediaFlo's save location, as posters from the artwork beside your files, with filters by library and collection. It lists what needs a look, such as episodes there twice, missing episodes, and copies in more than one quality, and sends those files to MediaFlo's queue. It only reads your library. Needs MediaFlo 1.19.4 or later.
 - **[Subtext](https://github.com/mjtappert/Subtext)**: Reads the picture subtitles from discs and saves them as SRT text subtitles, with Tesseract OCR. Needs MediaFlo 1.14.7 or later.
 
-Install any of them from **Settings → Plugins** by entering its repository, such as `mjtappert/AniMatch`.
+These are also listed in MediaFlo itself, under **Settings → Plugins → Available plugins**, from the [`plugins.json`](plugins.json) file in this repository. Install any of them there with one click, or by entering its repository, such as `mjtappert/AniMatch`, under **From GitHub**.
 
 ### Add and install plugins
 
-Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Browse plugins** there opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
+Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Available plugins** there lists them with an Install button, and **Browse plugins** opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
 
 [![MediaFlo header with the outlined Add plugins button next to Flow ▾, Undo, and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
@@ -169,7 +169,7 @@ Only one MediaFlo runs at a time, so opening a plugin's app while MediaFlo is al
 
 ### Write a plugin
 
-A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, and small Python adapters let them deliver encodes to a destination, upload applied files with transfers queued in the background, add a metadata source, or do their own work on files, such as making subtitles that follow MediaFlo's naming. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, and small Python adapters let them deliver encodes to a destination, upload applied files with transfers queued in the background, add a metadata source, or do their own work on files, such as making subtitles that follow MediaFlo's naming. Copy the [starter plugin](docs/plugin-template) to begin, and open a pull request adding yours to [`plugins.json`](plugins.json) to have it listed. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
 
 ## Install and run
 
@@ -298,4 +298,4 @@ MediaFlo is released under the [MIT License](LICENSE). Bundled FFprobe and FFmpe
 
 MediaFlo uses the TMDB API but is not endorsed, certified, or otherwise approved by TMDB. Metadata is provided by TheTVDB; consider [contributing](https://thetvdb.com) or [subscribing](https://thetvdb.com/subscribe). TV information from [TVmaze](https://www.tvmaze.com) is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See the [provider logo credits](mediaflo/assets/sources/README.md).
 
-MediaFlo is independent of Plex, Jellyfin, and Kodi. Plex is a trademark of Plex, Inc. Kodi is a registered trademark of the XBMC Foundation. Jellyfin is the name of the Jellyfin project.
+MediaFlo is independent of Plex, Jellyfin, Emby, and Kodi. Plex is a trademark of Plex, Inc. Kodi is a registered trademark of the XBMC Foundation. Jellyfin is the name of the Jellyfin project. Emby is a trademark of Emby LLC.

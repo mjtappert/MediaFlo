@@ -8,8 +8,35 @@
 - **A setup in four steps.** The first-run welcome is now a short setup: the welcome, disclaimer, and appearance; metadata keys and what applying writes; MediaFlo Remote, with sharing, the firewall step for this computer, and the phone app; and plugins, automation, and AutomationFlo. **Set up** walks through it, **Back** returns, and **Skip setup** closes from any step, keeping what was chosen.
 - **Install a plugin from the setup.** The last step shows the plugins available on GitHub with their logos; picking one opens Settings → Plugins with it filled in, ready to install.
 
+**Matching**
+- **Files that carry an ID are matched by it.** A movie's or show's ID in an .nfo file beside it (`<uniqueid>`, `<tmdbid>`, `<imdbid>`, `<tvdbid>`, or `tvshow.nfo` in a show's folder), in the video's tags, or in a file or folder name such as `{tmdb-603}`, `[tmdbid-603]`, `{imdb-tt0133093}`, or `[tvdbid-81189]` is looked up directly, with one request that is saved like other answers, instead of searching by name. The result is marked **Very sure** with the reason "ID from its .nfo file", "ID in its tags", or "ID in its file or folder name", so automation applies it. An IMDb ID alone is found through TMDB. For TV, the ID gives the show and the season and episode still come from the filename. An ID for a source that is turned off is ignored, and so is one whose title doesn't fit the name or whose year is more than a year off; MediaFlo then searches by name and the result's reasons say why. Files without IDs match as before.
+- **Weak matches say why.** A file in the list whose match has a weak point shows a small pill under its new name, such as **Year differs**, **Runtime differs**, **Title only partly alike**, or **Same title as another result**. Only the most important one shows, with a count when there are more; hover it for every reason and the score. Strong matches show nothing new.
+- **Compare results at a glance.** In Choose matches, each result shows the same pills beside its title, so you can compare results without opening their details.
+
+**Automation**
+- **Preview a pass.** **Settings → Automation → Preview a pass** looks through the watched folders once without applying anything and lists each file with the match found, its score, and whether it would be applied, left for you to check, or skipped, with the reason: below the minimum score, a title's own minimum, a kind turned off, still changing within the Wait time, already handled, or no match. Copy the report or save it as text. Nothing is moved, written, uploaded, or set aside, so the next look treats every file as new.
+- **Report only, don't apply.** A new switch makes the scheduled looks do the same. Automation activity shows "Would apply …" and the like for each file, and files are never touched until the switch is turned off.
+- **A minimum score for particular titles.** **Minimum for titles** in Settings → Automation gives a show or movie a minimum score of its own, written as `Dune = 90` or `Dune (2021) = 90`, one per line. It replaces **Apply matches** for that title, higher or lower, in looks and previews, and a preview says when it decided. Settings without these choices behave as before.
+
+**Media server**
+- **Emby as a media server.** Choose **Emby** under **Settings → Saving files → Media server**, with its address (port 8096, with or without `/emby`) and an API key from **Dashboard → API Keys**. After each apply MediaFlo tells Emby which files changed, can refresh their metadata and artwork once Emby has them, and **Test connection** and **Check the library** work as with Plex and Jellyfin. Plugins that read the library see `"emby"` as the server's kind.
+
 **Remote access**
 - **Tailscale and the local network are separate switches.** Settings → Remote access has **Over Tailscale, from anywhere** and **On my local network**; either one shares this MediaFlo. Sharing on the local network no longer needs the Tailscale switch on, and with Tailscale off, computers on the tailnet are refused. Setups that already share keep working as before.
+
+**Plugins**
+- **A list of plugins inside MediaFlo.** Settings → Plugins → **Available plugins** lists a short, curated set of plugins, each with its logo, name, category, and what it does. **Install** uses the same GitHub install as **From GitHub**. A plugin already installed shows **Installed**, and one that needs a newer MediaFlo shows **Needs MediaFlo** and the version. **Browse plugins** still opens the full list on GitHub.
+- **Works offline, and stays current.** The list ships with MediaFlo. When Plugins opens, MediaFlo also reads the newest list from GitHub in the background, and keeps the built-in one if it can't.
+- **The setup's plugin step reads the same list**, so the two always agree.
+
+**Languages**
+- **Español and Deutsch.** The interface now comes in Spanish and German as well as English and French. Choose **Español** or **Deutsch** under **Settings → General → Interface language**; the change applies the next time MediaFlo opens. Plugins that ship a Spanish or German catalog (`locale/es.po`, `locale/de.po`) show in that language too, and any plugin without one stays in English.
+
+**For plugins**
+- **Host events.** A plugin's window can react to what happens in MediaFlo without polling. Connect to `transcoder.hostEvent(name, details)` and check `transcoder.state.events`. `filesAdded` gives the paths added to the list, `filesApplied` each applied file's old and new path, kind, title and year or show, season and episode, and matched ID, `automationPass` a summary of an Automation pass with its files, and `pluginFinished` that another plugin's action, queue, or file send finished. Events reach windows that are open or hidden, a handler that fails doesn't affect MediaFlo, and a manifest's new `events` list asks for only some. See docs/plugins.md, Host events.
+- **The library's titles.** `transcoder.queryLibrary({offset, limit, kind})` in QML and `host.library_titles()` in an adapter give MediaFlo's own index of the shows and movies in the save location, with each one's title, year, folder, and collection, a page at a time, so a plugin needn't scan the folders. Check `transcoder.state.libraryTitles`. See docs/plugins.md, The library's titles.
+- **Get a plugin listed.** Add an entry to `plugins.json` in MediaFlo's repository with a pull request. See docs/plugins.md, The plugin index.
+- **A starter plugin.** docs/plugin-template/ is a small working plugin to copy: a window using the shared controls, a Python worker, a French catalog, and a README on running it as a local plugin and releasing it.
 
 **Fixes**
 - Closing Settings or a plugin's window no longer prints "Cannot read property … of null" warnings in the terminal.
