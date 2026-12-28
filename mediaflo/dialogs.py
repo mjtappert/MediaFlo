@@ -1821,8 +1821,6 @@ class SettingsDialog(QDialog):
         self.check_plugins_button = Button(tr("Check plugins now"), tr("Look for newer releases of your plugins on GitHub and in the updates folder."), icon="search")
         self.check_plugins_button.clicked.connect(self.check_plugins)
         self.plugin_check_status = Label(tr("Uses the saved repositories. Save first after changing them."), role="hint")
-        updates.add_row("", self.plugin_enabled, note=tr("Off, no plugin loads, including those installed from GitHub or a .zip file. "
-                                                         "Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."))
         updates.add_row(tr("Updates"), self.check_plugins_button, static=(self.plugin_check_status,))
         self.plugin_update_folder = LineEdit(settings.value(UPDATE_FOLDER_KEY, "", type=str), tr("Optional, such as Downloads"))
         browse_updates = Button(tr("Browse"), icon="folder")
@@ -1842,7 +1840,10 @@ class SettingsDialog(QDialog):
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
         # What people come back for, their plugins and updates, comes first; the list to install from, then the other
         # ways in, then how plugins look and behave.
-        self.plugins_page = SettingsPage(tr("Plugins"), "", updates, self.plugin_index_card, install, plugins,
+        using = SettingsCard(tr("Plugins"))
+        using.add_row("", self.plugin_enabled, note=tr("Off, no plugin loads, including those installed from GitHub or a .zip file. "
+                                                       "Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."))
+        self.plugins_page = SettingsPage(tr("Plugins"), "", using, updates, self.plugin_index_card, install, plugins,
                                          # Check plugins now is already first in Installed plugins, at the top.
                                          actions=(self.install_plugin_file_button,))
 

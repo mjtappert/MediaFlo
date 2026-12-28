@@ -134,14 +134,14 @@ class PluginIndexTests(unittest.TestCase):
         owner = Owner(Path(settings.fileName()).parent)
         dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings), owner)
         page = dialog.plugins_page
-        self.assertEqual([card.title for card in page.cards], ["Installed plugins", "Available plugins", "Install a plugin", "Local plugins"])
+        self.assertEqual([card.title for card in page.cards], ["Plugins", "Installed plugins", "Available plugins", "Install a plugin", "Local plugins"])
         self.assertFalse(dialog.plugin_index_card.collapsed)
         # Install from a file is the page's quick action; Check plugins now is already first in the top card.
         self.assertEqual([action for action, _ in page.actions], [dialog.install_plugin_file_button])
         state = dialog.settings_bridge.state["pages"][dialog.tabs.indexOf(page)]
         self.assertEqual([action["label"] for action in state["actions"]], ["Install or update…"])
         # Folding is remembered.
-        dialog.settings_bridge.setCollapsed(dialog.tabs.indexOf(page), 1, True)
+        dialog.settings_bridge.setCollapsed(dialog.tabs.indexOf(page), 2, True)
         self.assertTrue(dialog.plugin_index_card.collapsed)
         self.assertTrue(settings.value("settings/collapsed/available_plugins", False, type=bool))
         installed = Owner(Path(settings.fileName()).parent, [Plugin("Stacks", Path("x.qml"), "stacks")])
@@ -149,7 +149,7 @@ class PluginIndexTests(unittest.TestCase):
         dialog = dialogs.SettingsDialog(fresh, "system", appsettings.subtitle_options(fresh), installed)
         self.assertTrue(dialog.plugin_index_card.collapsed)
         state = dialog.settings_bridge.state["pages"][dialog.tabs.indexOf(dialog.plugins_page)]
-        self.assertTrue(state["cards"][1]["collapsible"] and state["cards"][1]["collapsed"])
+        self.assertTrue(state["cards"][2]["collapsible"] and state["cards"][2]["collapsed"])
 
     def test_page_actions_reveal_their_card(self):
         settings = self.make_settings()
