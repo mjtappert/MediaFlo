@@ -16,7 +16,7 @@ from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
-from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
+from .core import (CONFIDENCE_ORDER, match_flags, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import normalized_name
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
@@ -3208,7 +3208,7 @@ class MatchReviewDialog(QuickDialog):
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
         self.file_rows = RowModel(["name", "detail", "level", "pill", "tip"], self)
         self.file_rows.set_rows([{"name": item.path.name, "detail": "", "level": "muted", "pill": "", "tip": ""} for item, _ in self.rows])
-        self.results = RowModel(["title", "detail", "overview", "level", "pill", "poster", "leave"], self)
+        self.results = RowModel(["title", "detail", "overview", "level", "pill", "flags", "poster", "leave"], self)
         for row in range(len(self.rows)):
             self.update_file_row(row)
         self.set_state(kind=kind if kind in ORDER_KINDS else "aired", searching=False)
@@ -3268,7 +3268,7 @@ class MatchReviewDialog(QuickDialog):
             _, candidates = self.rows[row]
             title = tr("Results for {v0}").format(v0=self.rows[row][0].path.name)
             rows.append({"title": tr("Leave unchanged"), "detail": tr("Keep this file's current name and tags"), "overview": "",
-                         "level": "muted", "pill": "", "poster": "", "leave": True})
+                         "level": "muted", "pill": "", "flags": [], "poster": "", "leave": True})
             self.result_keys.append(None)
             for candidate in candidates:
                 poster = candidate.result.get("poster_path")
@@ -3277,6 +3277,7 @@ class MatchReviewDialog(QuickDialog):
                              "detail": f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}",
                              "overview": " ".join((candidate.result.get("overview") or "").split()),
                              "level": candidate_level(candidate), "pill": with_score(confidence_label(candidate.confidence), candidate),
+                             "flags": [{"label": label, "level": level} for _key, label, level in match_flags(candidate.reasons)][:2],
                              "poster": self.poster_urls.get(key, ""), "leave": False})
                 self.result_keys.append(key)
                 if key and key not in self.poster_urls:

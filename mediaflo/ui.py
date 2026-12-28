@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 from .i18n import plural, tr
 from .icons import ICONS
 from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
+from .core import (match_flags, match_flag_summary, score_text, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
@@ -44,7 +44,7 @@ from .shell import Shell, Splitter
 from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
 from .updates import (download, fetch_latest, fetch_plugin_updates, folder_plugin_updates, install_plugin, install_plugin_archive,
                       installer_name, is_newer, merge_plugin_updates)
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, MATCH_FLAG_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
 from .quick import Theme, dialog_parent
 from .theme import ThemeController
 from .workers import Worker
@@ -2362,6 +2362,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                     if collections:
                         detail = item_collection(item, collections) + " · " + detail
                     cell.setData(detail, DETAIL_ROLE)
+                    flags = match_flags(item.match_reasons) if item.matched and not item.status.startswith("Done") else []
+                    if flags:
+                        label, flag_level = match_flag_summary(flags)
+                        cell.setData((label, flag_level, self.match_flag_tip(item, flags)), MATCH_FLAG_ROLE)
                     if (posters_on or art_kinds) and item.matched and not item.status.startswith("Done"):
                         # The artwork for media servers applying it will save, so it shows before anything is written.
                         target, art_layout = self.planned_target(item)
@@ -2392,6 +2396,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.update_summary()
         # A file's collection can change after it is selected, as when matching finds its show in Kids/General.
         self.update_collection_button()
+
+    @staticmethod
+    def match_flag_tip(item, flags):
+        """What a row's weak-match pill says on hover: each weak point, then the score and every reason for it."""
+        return "\n".join([*(label for _key, label, _level in flags), "", tr("Match score {v0} of 100").format(v0=item.match_score),
+                          score_text(item.match_reasons)])
 
     def status_state(self, item, entries):
         """(group, level, text) for a file's Status pill, including where it is in the write queue."""

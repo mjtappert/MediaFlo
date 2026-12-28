@@ -160,17 +160,31 @@ FocusScope {
         Row {
             width: parent.width
             spacing: 6
-            visible: detail.text !== "" || artwork.label !== ""
+            visible: detail.text !== "" || artwork.label !== "" || weak.label !== ""
             Text {
                 id: detail
                 objectName: "proposedDetail"
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, artwork.visible ? parent.width - artwork.width - parent.spacing : parent.width)
+                width: Math.max(0, parent.width - (weak.visible ? weak.width + parent.spacing : 0) - (artwork.visible ? artwork.width + parent.spacing : 0))
                 text: names.entry.detail
                 textFormat: Text.PlainText
                 color: theme.muted
                 font.pixelSize: 12
                 elide: Text.ElideMiddle
+            }
+            // The weak point of the match, such as "Year differs"; the tooltip has every one and the score.
+            StatusPill {
+                id: weak
+                objectName: "matchFlag"
+                visible: label !== ""
+                width: Math.min(implicitWidth, Math.max(0, parent.width * 0.6))
+                height: 20
+                label: names.entry.matchFlag
+                level: names.entry.matchFlagLevel
+                Accessible.role: Accessible.StaticText
+                Accessible.name: label
+                Accessible.description: names.entry.matchFlagTip
+                CellTip { rowIndex: names.entry.index; words: names.entry.matchFlagTip }
             }
             StatusPill {
                 id: artwork
@@ -365,6 +379,9 @@ FocusScope {
                 required property string pluginBadge
                 required property string pluginBadgeColor
                 required property string artworkCount
+                required property string matchFlag
+                required property string matchFlagLevel
+                required property string matchFlagTip
                 required property string subtitles
                 required property string subtitlesLevel
                 required property string subtitlesTip

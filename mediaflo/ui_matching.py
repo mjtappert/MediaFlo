@@ -161,6 +161,7 @@ class Matching:
             item.match_source = candidate.source
             warning = self.set_match(item, outcome)
             item.match_confidence, item.match_score = candidate.confidence, candidate.score
+            item.match_reasons = candidate.reasons
             # A show without the episode order asked for was matched in its usual order, which needs checking.
             order_note = outcome[7] if len(outcome) > 7 else ""
             if order_note:
@@ -194,6 +195,7 @@ class Matching:
         item.matched = False
         item.match_signature = None
         item.match_confidence, item.match_score = "", 0
+        item.match_reasons = ()
         item.match_source = ""
         item.values = item.existing.copy()
         item.proposed = {}

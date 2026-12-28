@@ -131,6 +131,8 @@ DETAIL_ROLE = Qt.ItemDataRole.UserRole + 2
 BADGE_ROLE = Qt.ItemDataRole.UserRole + 3
 # The badge of the plugin that made the file, as (text, #rrggbb or "" for the accent colour, plugin name).
 PLUGIN_BADGE_ROLE = Qt.ItemDataRole.UserRole + 4
+# The weak point of a match shown as a pill under a name, as (text, level, tooltip).
+MATCH_FLAG_ROLE = Qt.ItemDataRole.UserRole + 7
 BOLT = ((9.5, 1), (3, 9.2), (7.6, 9.2), (6, 15), (13, 6.6), (8.4, 6.6), (10.6, 1))
 
 
