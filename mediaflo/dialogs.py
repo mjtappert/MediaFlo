@@ -1962,6 +1962,14 @@ class SettingsDialog(QDialog):
                                 "what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make "
                                 "an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for "
                                 "some files."))
+        self.strip_embedded = Switch(tr("Also remove tags and artwork already inside the video"), appsettings.strips_embedded(settings))
+        self.strip_embedded.clicked.connect(self.choose_strip_embedded)
+        self.write_mode.currentIndexChanged.connect(lambda _: self.follow_strip_embedded())
+        self.follow_strip_embedded()
+        writing.add_row("", self.strip_embedded,
+                        note=tr("Only with \"Only artwork images and an .nfo file beside it\". Each video applied has the title, tags, and cover "
+                                "art already inside it removed, whatever wrote them. Its picture, sound, subtitles, and chapters are not "
+                                "touched. Undo puts the tags back."))
         server = SettingsCard(tr("Media server"))
         chosen_server = mediaserver.load_settings(settings)
         self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin"), ("Emby", "emby")))
@@ -3193,6 +3201,18 @@ class SettingsDialog(QDialog):
     def choose_plugin_icons(self, checked):
         self.plugin_icons_choice = checked
 
+    def follow_strip_embedded(self):
+        """Removing what is inside the videos goes only with "images_nfo"; with another choice it is off and cannot be turned on."""
+        only = self.write_mode.currentData() == "images_nfo"
+        self.strip_embedded.setEnabled(only)
+        if not only:
+            self.strip_embedded.setChecked(False)
+
+    def choose_strip_embedded(self, checked):
+        """Turning it on asks twice, because it deletes tags from every video applied from now on. Turning it off asks nothing."""
+        if checked and not (confirm_strip_embedded(self) and confirm_strip_embedded_again(self)):
+            self.strip_embedded.setChecked(False)
+
     def follow_plugin_icons(self):
         """The plugin icon switch shows what the Button labels choice gives until it is set: icons with Adaptive, and
         always with Icons only."""
@@ -3256,6 +3276,38 @@ def candidate_level(candidate):
 def with_score(words, candidate):
     """Words about a result followed by its score, as Exact · 92, or alone for a result that was not scored."""
     return tr("{v0} · {v1}").format(v0=words, v1=candidate.score) if candidate.reasons else words
+
+
+def confirm_strip_embedded(parent=None):
+    """The first warning before the video's own tags are removed when applying. Cancel is the default."""
+    box = QMessageBox(QMessageBox.Icon.Warning, tr("Remove tags inside your videos?"),
+                      tr("From now on, every video you apply, including those applied by automation, has the title, tags, and cover art "
+                         "inside it deleted, whoever wrote them."), QMessageBox.StandardButton.NoButton, parent)
+    box.setInformativeText(tr("Players and media servers that read the tags inside a video will no longer see them. The video's picture, "
+                              "sound, subtitles, and chapters are not touched. Only Undo puts the tags back."))
+    go = box.addButton(tr("Continue"), QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is go
+
+
+def confirm_strip_embedded_again(parent=None):
+    """The second, stronger warning: the button stays off until the person says they understand. Cancel is the default."""
+    box = QMessageBox(QMessageBox.Icon.Warning, tr("Are you sure?"),
+                      tr("ARE YOU SURE? The tags inside your videos will be deleted."), QMessageBox.StandardButton.NoButton, parent)
+    box.setInformativeText(tr("Videos applied from now on lose the tags and cover art inside them, and only Undo brings them back."))
+    understand = QCheckBox(tr("I understand the tags inside my videos will be deleted"))
+    box.setCheckBox(understand)
+    go = box.addButton(tr("Remove tags"), QMessageBox.ButtonRole.DestructiveRole)
+    cancel = box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+    go.setEnabled(False)
+    understand.toggled.connect(go.setEnabled)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is go and understand.isChecked()
 
 
 class MatchReviewDialog(QuickDialog):
@@ -3827,8 +3879,8 @@ class ApplyPreviewDialog(QuickDialog):
             text = tr("Will not be applied: {v0}").format(v0=error)
             lines = [dict(text=text, tip=text, level="red", bold=False)]
         else:
-            lines = [dict(text=("⚠ " if kind in ("warning", "replace", "server_art_replace") else "") + text, tip=text,
-                          level="orange" if kind in ("warning", "server_art_replace") else "red" if kind == "replace" else "",
+            lines = [dict(text=("⚠ " if kind in ("warning", "replace", "server_art_replace", "strip", "strip_skipped") else "") + text, tip=text,
+                          level="orange" if kind in ("warning", "server_art_replace", "strip", "strip_skipped") else "red" if kind == "replace" else "",
                           bold=kind == "replace") for kind, text, _ in steps]
         self.steps.set_rows(lines)
         self.set_state(current=row, detailsTitle=self.details_title)

@@ -9079,3 +9079,54 @@ msgstr "Depuis un dossier"
 
 msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
 msgstr "Choisissez directement une extension, ou un dossier contenant plusieurs sous-dossiers d’extensions, comme celle que vous écrivez. Les extensions installées depuis GitHub ou un fichier .zip se chargent aussi."
+
+msgid "⚠ Removes embedded tags"
+msgstr "⚠ Supprime les étiquettes intégrées"
+
+msgid "Tags inside {v0} files can't be removed"
+msgstr "Les étiquettes des fichiers {v0} ne peuvent pas être supprimées"
+
+msgid "Removes the tags and artwork inside the video"
+msgstr "Supprime les étiquettes et les images à l’intérieur de la vidéo"
+
+msgid "MKVToolNix is not installed, so the tags and artwork of {v0} were not removed."
+msgstr "MKVToolNix n’est pas installé ; les étiquettes et les images de {v0} n’ont pas été supprimées."
+
+msgid "Tags and artwork will not be removed: install MKVToolNix to change MKV files"
+msgstr "Les étiquettes et les images ne seront pas supprimées : installez MKVToolNix pour modifier les fichiers MKV"
+
+msgid "Removing the tags inside the copy of {v0}"
+msgstr "Suppression des étiquettes dans la copie de {v0}"
+
+msgid "Remove tags inside your videos?"
+msgstr "Supprimer les étiquettes de vos vidéos ?"
+
+msgid "From now on, every video you apply, including those applied by automation, has the title, tags, and cover art inside it deleted, whoever wrote them."
+msgstr "Désormais, chaque vidéo que vous appliquez, y compris par l’automatisation, perd le titre, les étiquettes et la pochette qu’elle contient, quel qu’en soit l’auteur."
+
+msgid "Players and media servers that read the tags inside a video will no longer see them. The video's picture, sound, subtitles, and chapters are not touched. Only Undo puts the tags back."
+msgstr "Les lecteurs et les serveurs multimédias qui lisent les étiquettes d’une vidéo ne les verront plus. L’image, le son, les sous-titres et les chapitres de la vidéo ne sont pas modifiés. Seule la fonction Annuler remet les étiquettes en place."
+
+msgid "Are you sure?"
+msgstr "Êtes-vous sûr ?"
+
+msgid "ARE YOU SURE? The tags inside your videos will be deleted."
+msgstr "ÊTES-VOUS SÛR ? Les étiquettes de vos vidéos seront supprimées."
+
+msgid "Videos applied from now on lose the tags and cover art inside them, and only Undo brings them back."
+msgstr "Les vidéos appliquées à partir de maintenant perdent les étiquettes et la pochette qu’elles contiennent, et seule la fonction Annuler les rétablit."
+
+msgid "I understand the tags inside my videos will be deleted"
+msgstr "Je comprends que les étiquettes de mes vidéos seront supprimées"
+
+msgid "Remove tags"
+msgstr "Supprimer les étiquettes"
+
+msgid "Also remove tags and artwork already inside the video"
+msgstr "Supprimer aussi les étiquettes et les images déjà présentes dans la vidéo"
+
+msgid "Only with \"Only artwork images and an .nfo file beside it\". Each video applied has the title, tags, and cover art already inside it removed, whatever wrote them. Its picture, sound, subtitles, and chapters are not touched. Undo puts the tags back."
+msgstr "Uniquement avec « Seulement les images et un fichier .nfo à côté ». Chaque vidéo appliquée perd le titre, les étiquettes et la pochette qu’elle contient déjà, quel qu’en soit l’auteur. Son image, son son, ses sous-titres et ses chapitres ne sont pas modifiés. Annuler remet les étiquettes en place."
+
+msgid "MKVToolNix is not installed, so MKV tags cannot be removed."
+msgstr "MKVToolNix n’est pas installé ; les étiquettes MKV ne peuvent pas être supprimées."

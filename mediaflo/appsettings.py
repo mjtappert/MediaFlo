@@ -183,11 +183,20 @@ def set_write_mode(settings, mode):
     settings.setValue("output/write_mode", mode)
     settings.setValue("output/write_nfo", nfo)
     settings.setValue("artwork/save_sidecar", images)
+    if mode != "images_nfo":
+        # Removing what is inside the videos only goes with leaving them alone otherwise; it is never carried over.
+        settings.setValue("output/strip_embedded", False)
 
 
 def embeds(settings):
     """Whether applying writes tags and artwork into the video. Off only when images and an .nfo file stand in for them."""
     return WRITE_MODE_PARTS[write_mode(settings)][0]
+
+
+def strips_embedded(settings):
+    """Whether applying also removes the tags and artwork already inside each video: only when the switch is on and
+    applying doesn't write tags into the video, which is the one mode ("images_nfo") that leaves the video's own alone."""
+    return settings.value("output/strip_embedded", False, type=bool) and not embeds(settings)
 
 
 def writes_nfo(settings):

@@ -21,6 +21,9 @@
 **Media server**
 - **Emby as a media server.** Choose **Emby** under **Settings → Saving files → Media server**, with its address (port 8096, with or without `/emby`) and an API key from **Dashboard → API Keys**. After each apply MediaFlo tells Emby which files changed, can refresh their metadata and artwork once Emby has them, and **Test connection** and **Check the library** work as with Plex and Jellyfin. Plugins that read the library see `"emby"` as the server's kind.
 
+**Saving files**
+- **Remove the tags already inside your videos.** With **Settings → Saving files → What applying writes** set to **Only artwork images and an .nfo file beside it**, the new switch **Also remove tags and artwork already inside the video** (off by default) removes the title, tags, and cover art inside each video when it is applied, so only the .nfo file and images beside it describe it. Turning it on asks twice, because videos applied from then on, including by automation, lose what players and media servers read from inside them. An MKV loses its global tags, title, and image attachments, keeping fonts and other attachments; an MP4 or M4V loses its tag items, cover included; other kinds, such as .avi, are left as they are with a warning. The picture, sound, subtitles, and chapters aren't touched, **Review changes** says "Removes the tags and artwork inside the video" for each file, and **Undo** puts the tags and cover back. The setup doesn't offer it.
+
 **Remote access**
 - **Tailscale and the local network are separate switches.** Settings → Remote access has **Over Tailscale, from anywhere** and **On my local network**; either one shares this MediaFlo. Sharing on the local network no longer needs the Tailscale switch on, and with Tailscale off, computers on the tailnet are refused. Setups that already share keep working as before.
 

@@ -20,7 +20,7 @@ from .ui_helpers import match_banner, match_card, match_url
 
 # Artwork is sent small: enough to recognize a poster on a phone, a few tens of kilobytes.
 THUMBNAIL = 360
-LEVELS = {"replace": "red", "warning": "orange", "server_art_replace": "orange"}
+LEVELS = {"replace": "red", "warning": "orange", "server_art_replace": "orange", "strip": "orange", "strip_skipped": "orange"}
 
 
 def thumbnail(data, size=THUMBNAIL):
@@ -61,7 +61,8 @@ def planned(window, item):
     try:
         plan = plan_apply(item, window.sidecar.isChecked(), window.subtitles.isChecked(), window.subtitle_options(), peers,
                           destination, layout, {}, replace=True, fast_start=appsettings.keep_fast_start(window.settings),
-                          embed=appsettings.embeds(window.settings))
+                          embed=appsettings.embeds(window.settings),
+                          strip=appsettings.strips_embedded(window.settings))
         plan.trash = appsettings.trash_replaced(window.settings)
         steps = window.planned_steps(item, plan, layout, nfo, appsettings.poster_kinds(window.settings),
                                      appsettings.art_kinds(window.settings))

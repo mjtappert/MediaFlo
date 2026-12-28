@@ -9076,3 +9076,54 @@ msgstr "Aus einem Ordner"
 
 msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
 msgstr "Wähle ein Plugin direkt oder einen Ordner mit mehreren Plugin-Unterordnern, etwa eines, das du gerade schreibst. Plugins, die von GitHub oder aus einer .zip-Datei installiert wurden, werden ebenfalls geladen."
+
+msgid "⚠ Removes embedded tags"
+msgstr "⚠ Entfernt die eingebetteten Tags"
+
+msgid "Tags inside {v0} files can't be removed"
+msgstr "Tags in {v0}-Dateien können nicht entfernt werden"
+
+msgid "Removes the tags and artwork inside the video"
+msgstr "Entfernt die Tags und Bilder im Video"
+
+msgid "MKVToolNix is not installed, so the tags and artwork of {v0} were not removed."
+msgstr "MKVToolNix ist nicht installiert, daher wurden die Tags und Bilder von {v0} nicht entfernt."
+
+msgid "Tags and artwork will not be removed: install MKVToolNix to change MKV files"
+msgstr "Tags und Bilder werden nicht entfernt: Installiere MKVToolNix, um MKV-Dateien zu ändern"
+
+msgid "Removing the tags inside the copy of {v0}"
+msgstr "Tags in der Kopie von {v0} werden entfernt"
+
+msgid "Remove tags inside your videos?"
+msgstr "Tags in deinen Videos entfernen?"
+
+msgid "From now on, every video you apply, including those applied by automation, has the title, tags, and cover art inside it deleted, whoever wrote them."
+msgstr "Ab jetzt verlieren alle Videos, die du anwendest, auch die per Automatisierung, den Titel, die Tags und das Titelbild, die in ihnen stecken, egal wer sie geschrieben hat."
+
+msgid "Players and media servers that read the tags inside a video will no longer see them. The video's picture, sound, subtitles, and chapters are not touched. Only Undo puts the tags back."
+msgstr "Player und Medienserver, die die Tags in einem Video lesen, sehen sie dann nicht mehr. Bild, Ton, Untertitel und Kapitel des Videos bleiben unverändert. Nur Rückgängig bringt die Tags zurück."
+
+msgid "Are you sure?"
+msgstr "Bist du sicher?"
+
+msgid "ARE YOU SURE? The tags inside your videos will be deleted."
+msgstr "BIST DU SICHER? Die Tags in deinen Videos werden gelöscht."
+
+msgid "Videos applied from now on lose the tags and cover art inside them, and only Undo brings them back."
+msgstr "Videos, die ab jetzt angewendet werden, verlieren die Tags und das Titelbild in ihnen, und nur Rückgängig bringt sie zurück."
+
+msgid "I understand the tags inside my videos will be deleted"
+msgstr "Ich verstehe, dass die Tags in meinen Videos gelöscht werden"
+
+msgid "Remove tags"
+msgstr "Tags entfernen"
+
+msgid "Also remove tags and artwork already inside the video"
+msgstr "Auch Tags und Bilder entfernen, die schon im Video stecken"
+
+msgid "Only with \"Only artwork images and an .nfo file beside it\". Each video applied has the title, tags, and cover art already inside it removed, whatever wrote them. Its picture, sound, subtitles, and chapters are not touched. Undo puts the tags back."
+msgstr "Nur mit „Nur Bilddateien und eine .nfo-Datei daneben“. Bei jedem angewendeten Video werden der Titel, die Tags und das Titelbild entfernt, die schon darin stecken, egal wer sie geschrieben hat. Bild, Ton, Untertitel und Kapitel bleiben unverändert. Rückgängig bringt die Tags zurück."
+
+msgid "MKVToolNix is not installed, so MKV tags cannot be removed."
+msgstr "MKVToolNix ist nicht installiert, daher können keine MKV-Tags entfernt werden."

@@ -2015,6 +2015,8 @@ class ApplyPlan:
     # Whether tags and artwork are written into the video. Without, it is only moved or renamed, and made fast start
     # when `fast_start` asks for it; its details go in the .nfo file and images beside it instead.
     embed: bool = True
+    # Whether the tags and artwork already inside the video are removed. Only without `embed`.
+    strip: bool = False
 
 
 @dataclass
@@ -2026,6 +2028,7 @@ class StagedApply:
     subtitle_links: list = field(default_factory=list)
     subtitle_temps: list = field(default_factory=list)
     subtitle_stats: dict = field(default_factory=dict)
+    stripped: bool = False
 
 
 def replaceable(path, sources):
@@ -2043,7 +2046,7 @@ def replaceable(path, sources):
 
 
 def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, listings=None,
-               replace=False, fast_start=True, embed=True):
+               replace=False, fast_start=True, embed=True, strip=False):
     """What applying will do to a file. `listings` shares folder listings between files planned together, so only
     pass it when nothing is changed between them, as in the preview before applying. With `replace`, files already at
     the destination are listed in the plan's `replaces` instead of stopping it."""
@@ -2097,7 +2100,7 @@ def plan_apply(item, sidecar=False, subtitles=True, subtitle_options=None, peers
     if score and "viewer_score" not in item.locks and not (
             re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", score) and 0 <= float(score) <= 10):
         raise ValueError(tr("Viewer score must be a number from 0 to 10."))
-    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start, embed=embed)
+    return ApplyPlan(target, same, sidecar_path, subtitle_moves, replaces, fast_start, embed=embed, strip=strip and not embed)
 
 
 def fstab_mount_points(fstab=Path("/etc/fstab")):
@@ -2183,7 +2186,15 @@ def apply_steps(item, plan, nfo=False):
         fields = changed_fields(item) if plan.embed else []
         if fields:
             steps.append(("tags", tr("Update tags: {v0}").format(v0=", ".join(fields)), len(fields)))
-        if not plan.embed and (changed_fields(item) or artwork_changes(item)):
+        if plan.strip:
+            suffix = item.path.suffix.lower()
+            if suffix in MKV_SUFFIXES | MP4_SUFFIXES:
+                steps.append(("strip", tr("Removes the tags and artwork inside the video"), 0))
+                if suffix in MKV_SUFFIXES and not mkv_tags_writable():
+                    steps.append(("warning", tr("Tags and artwork will not be removed: install MKVToolNix to change MKV files"), 0))
+            else:
+                steps.append(("strip_skipped", tr("Tags inside {v0} files can't be removed").format(v0=suffix), 0))
+        elif not plan.embed and (changed_fields(item) or artwork_changes(item)):
             steps.append(("unembedded", tr("Leave the tags and artwork inside the video as they are; the .nfo file and images beside it have the new details"), 0))
         if plan.embed and item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
             steps.append(("warning", tr("Tags and artwork will not be written: install MKVToolNix to tag MKV files"), 0))
@@ -2247,6 +2258,7 @@ def change_summary(steps):
     for kind, words in (("replace", None), ("move", tr("Move")), ("rename", tr("Rename")), ("tags", None), ("artwork", tr("Artwork")),
                         ("sidecar", tr("Sidecar image")), ("subtitle", None), ("image", None), ("nfo", ".nfo"), ("server_art", None), ("server_art_replace", None),
                         ("faststart", tr("Rewritten as fast start")),
+                        ("strip", tr("⚠ Removes embedded tags")),
                         ("warning", tr("⚠ MKV tags not written")),
                         ("none", tr("No changes"))):
         if kind not in counts:
@@ -2301,14 +2313,53 @@ def tag_changer(item):
     return change
 
 
+def strip_changer(audio):
+    """Remove every tag item, including the cover and the title, from a mutagen MP4 object."""
+    if audio.tags is not None:
+        audio.tags.clear()
+
+
+def strippable(path):
+    """Whether the tags and artwork inside a file of this kind can be removed."""
+    return Path(path).suffix.lower() in MKV_SUFFIXES | MP4_SUFFIXES
+
+
+def has_embedded(path):
+    """Whether a video has tags or artwork inside it for stripping to remove. False for kinds that can't be stripped."""
+    suffix = Path(path).suffix.lower()
+    try:
+        if suffix in MKV_SUFFIXES:
+            from .mkv import has_embedded as mkv_has_embedded
+
+            return mkv_has_embedded(path)
+        if suffix in MP4_SUFFIXES:
+            from mutagen.mp4 import MP4
+
+            tags = MP4(path).tags
+            return bool(tags)
+    except Exception:
+        return False
+    return False
+
+
+def stripping(item, plan_strip):
+    """Whether applying will remove tags and artwork from this video: asked for, supported, and something to remove."""
+    return bool(plan_strip) and strippable(item.path) and not sidecar_kind(item.path) and has_embedded(item.path) \
+        and (item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable())
+
+
 def mkv_tags_writable():
     from .mkv import tool
 
     return tool("mkvpropedit") is not None
 
 
-def write_mkv_item(item, path):
-    from .mkv import write_mkv
+def write_mkv_item(item, path, strip=False):
+    from .mkv import strip_mkv, write_mkv
+
+    if strip:
+        strip_mkv(path)
+        return
 
     write_mkv(path, item.values, item.locks, artwork=item.artwork, artwork_type=item.artwork_type,
               remove_artwork=item.artwork_choice == "remove", lock_artwork=item.lock_artwork)
@@ -2330,15 +2381,22 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
     with step(tr("Making the folder {v0}").format(v0=plan.target.parent)):
         plan.target.parent.mkdir(parents=True, exist_ok=True)
     staged = StagedApply(None)
-    if not plan.embed:
+    removing = not plan.embed and stripping(item, plan.strip)
+    staged.stripped = removing
+    if plan.strip and not strippable(item.path):
+        staged.warnings.append(tr("Tags inside {v0} files can't be removed").format(v0=item.path.suffix.lower()))
+    elif plan.strip and item.path.suffix.lower() in MKV_SUFFIXES and not mkv_tags_writable():
+        staged.warnings.append(tr("MKVToolNix is not installed, so the tags and artwork of {v0} were not removed.").format(v0=item.path.name))
+    if not plan.embed and not removing:
         return stage_unembedded(item, plan, staged, backup_folder, progress)
     if item.path.suffix.lower() in MKV_SUFFIXES:
-        return stage_mkv(item, plan, staged, backup_folder, progress)
+        return stage_mkv(item, plan, staged, backup_folder, progress, removing)
+    change = strip_changer if removing else tag_changer(item)
     try:
         if backup_folder is not None and item.path.suffix.lower() in MP4_SUFFIXES:
             try:
                 with step(tr("Writing tags into {v0}").format(v0=item.path.name)):
-                    staged.backup = write_in_place(item.path, tag_changer(item), backup_folder, plan.fast_start)
+                    staged.backup = write_in_place(item.path, change, backup_folder, plan.fast_start)
             except DoesNotFit:
                 pass
         if staged.backup is None:
@@ -2348,7 +2406,7 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
                 # One pass that puts the updated moov first and copies the media data after it.
                 try:
                     with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
-                        write_fast_start(item.path, staged.temp, tag_changer(item), progress)
+                        write_fast_start(item.path, staged.temp, change, progress)
                     written = True
                 except DoesNotFit:
                     pass
@@ -2356,7 +2414,7 @@ def stage_apply(item, plan, backup_folder=None, progress=None):
                 with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
                     copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
                 with step(tr("Writing tags into the copy of {v0}").format(v0=item.path.name)):
-                    retry_refused(write_mp4_tags, staged.temp, tag_changer(item))
+                    retry_refused(write_mp4_tags, staged.temp, change)
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
@@ -2422,31 +2480,40 @@ def stage_extras(item, plan, staged):
         staged.subtitle_links.append(new)
 
 
-def stage_mkv(item, plan, staged, backup_folder, progress=None):
+def stage_mkv(item, plan, staged, backup_folder, progress=None, strip=False):
     """Stage an MKV. mkvpropedit edits in place, so the original is tagged directly and its earlier tags are written
     back if a later step fails. Without MKVToolNix the file is only renamed or moved."""
     from .mkv import MkvTagBackup
 
     writable = mkv_tags_writable()
-    if not writable:
+    if not writable and not strip:
         staged.warnings.append(tr("MKVToolNix is not installed, so the tags and artwork of {v0} were not written.").format(v0=item.path.name))
     try:
         if backup_folder is not None:
             if writable:
-                staged.backup = MkvTagBackup(item.path, item.existing, item.existing_artwork, item.existing_artwork_data)
-                write_mkv_item(item, item.path)
+                staged.backup = MkvTagBackup(item.path, item.existing, item.existing_artwork, item.existing_artwork_data,
+                                             embedded_global_tags(item.path) if strip else None)
+                write_mkv_item(item, item.path, strip)
         else:
             staged.temp = make_temp(item, plan)
             with step(tr("Copying {v0} to {v1}").format(v0=item.path.name, v1=plan.target.parent)):
                 copy_file(item.path, staged.temp, between_drives(item.path, plan.target.parent, progress))
             if writable:
-                with step(tr("Writing tags into the copy of {v0}").format(v0=item.path.name)):
-                    write_mkv_item(item, staged.temp)
+                with step((tr("Removing the tags inside the copy of {v0}") if strip else tr("Writing tags into the copy of {v0}")).format(v0=item.path.name)):
+                    write_mkv_item(item, staged.temp, strip)
         stage_extras(item, plan, staged)
     except Exception:
         discard_staged(staged)
         raise
     return staged
+
+
+def embedded_global_tags(path):
+    """The global tags an MKV has now, to put back if they are removed."""
+    from .mkv import global_tags
+    from .properties import probe_media
+
+    return global_tags(probe_media(path))
 
 
 def delete_replaced(path, plan):
@@ -2547,6 +2614,9 @@ def finish_apply(item, plan, staged, nfo=False):
         elif item.artwork:
             item.existing_artwork = True
             item.existing_artwork_data = item.artwork
+    if plan.strip and getattr(staged, "stripped", False):
+        item.existing_artwork = False
+        item.existing_artwork_data = None
     item.status = "Done"
     item.selected = False
     if staged.sidecar_temp:
@@ -2577,26 +2647,30 @@ def approved_plan(plan, replace):
 
 
 def apply_item(item, sidecar=False, subtitles=True, subtitle_options=None, peers=None, destination=None, layout=None, nfo=False,
-               backup_folder=None, replace=(), progress=None, fast_start=True, trash_replaced=False, embed=True):
+               backup_folder=None, replace=(), progress=None, fast_start=True, trash_replaced=False, embed=True, strip=False):
     """Write one file. `replace` holds the existing files at the destination the user agreed to replace, which go to
     the trash with `trash_replaced` and are otherwise deleted for good. `progress` is called with (bytes copied, size)
     while the video is copied to another drive."""
     if sidecar_kind(item.path):
         return apply_sidecar(item, subtitle_options, destination, layout, replace, progress, trash_replaced)
     # Undo puts back only the tags applying writes: none at all when they stay out of the video.
-    tags_written = embed and (item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable())
+    removing = not embed and stripping(item, strip)
+    tags_written = removing or (embed and (item.path.suffix.lower() not in MKV_SUFFIXES or mkv_tags_writable()))
     original = {"path": str(item.path), "tags": dict(item.existing) if tags_written else None, "had_artwork": item.existing_artwork,
                 "artwork": item.existing_artwork_data}
     if original["tags"] is not None:
         if item.path.suffix.lower() in MKV_SUFFIXES:
             original["tags"]["credits_snapshot"] = True
+            if removing:
+                # Every global tag the file has, so Undo puts back ones MediaFlo doesn't know too.
+                original["tags"]["raw_tags"] = embedded_global_tags(item.path)
         elif item.movie_info_tag is not None:
             original["tags"]["movie_info_tag"] = item.movie_info_tag
         # Undo puts back plugin fields by these names even if the plugin is later removed.
         if fields := custom_fields.registered():
             original["tags"]["custom_fields"] = custom_fields.snapshot(fields)
     plan = approved_plan(plan_apply(item, sidecar, subtitles, subtitle_options, peers, destination, layout, replace=bool(replace),
-                                    fast_start=fast_start, embed=embed), replace)
+                                    fast_start=fast_start, embed=embed, strip=strip), replace)
     plan.trash = trash_replaced
     created_before = {str(path): path.exists() for path in (plan.sidecar_path, plan.target.with_suffix(".nfo")) if path}
     replaced = []

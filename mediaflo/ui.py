@@ -2008,6 +2008,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 appsettings.set_write_mode(self.settings, mode)
                 if changed:
                     self.sidecar.setChecked(appsettings.WRITE_MODE_PARTS[mode][1])
+            self.settings.setValue("output/strip_embedded", dialog.strip_embedded.isChecked() and mode == "images_nfo")
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
             uploader = dialog.upload_plugin.currentData() or ""
