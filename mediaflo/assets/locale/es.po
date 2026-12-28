@@ -9052,3 +9052,15 @@ msgstr "El campo de eventos del complemento debe enumerar nombres de eventos que
 
 msgid "Match score {v0} of 100"
 msgstr "Puntuación de coincidencia {v0} de 100"
+
+msgid "Copy pairing code"
+msgstr "Copiar código de emparejamiento"
+
+msgid "Every plugin listed here is installed. Browse plugins below finds more."
+msgstr "Todos los complementos de esta lista están instalados. Explorar complementos, más abajo, encuentra más."
+
+msgid "Show {v0}"
+msgstr "Mostrar {v0}"
+
+msgid "Hide {v0}"
+msgstr "Ocultar {v0}"

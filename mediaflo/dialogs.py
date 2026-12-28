@@ -1781,9 +1781,15 @@ class SettingsDialog(QDialog):
         self.browse_plugins_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(AVAILABLE_PLUGINS_URL)))
         install.add_row(tr("Find plugins"), self.browse_plugins_button,
                         note=tr("Opens the list of available plugins on GitHub. Enter one's repository below to install it."))
+        # Folded once any plugin is installed, so Installed plugins and its updates stay near the top; opening or
+        # folding it is remembered.
+        folded_key = "settings/collapsed/available_plugins"
         self.plugin_index_card = SettingsCard(tr("Available plugins"),
                                               tr("A short list of plugins to get you started. Install one here, or add any other "
-                                                 "below. Only install plugins you trust."))
+                                                 "below. Only install plugins you trust."),
+                                              collapsible=True,
+                                              collapsed=settings.value(folded_key, bool(installed_plugins(parent)), type=bool),
+                                              on_collapse=lambda folded: settings.setValue(folded_key, folded))
         # The index MediaFlo ships; Settings → Plugins swaps in the newer one from GitHub once it has been read.
         self.plugin_index = plugin_index.load_bundled()
         self.plugin_index_buttons = []
@@ -1832,7 +1838,10 @@ class SettingsDialog(QDialog):
             updates.add_text(self.no_plugins_hint)
         self.describe_installed_plugins()
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
-        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins, self.plugin_index_card, install, updates)
+        # What people come back for, their plugins and updates, comes first; the list to install from, then the other
+        # ways in, then how plugins look and behave.
+        self.plugins_page = SettingsPage(tr("Plugins"), "", updates, self.plugin_index_card, install, plugins,
+                                         actions=(self.check_plugins_button, self.install_plugin_file_button))
 
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
@@ -2057,7 +2066,8 @@ class SettingsDialog(QDialog):
             "Files go to the save location, in the folders from Settings → Saving files. If those are empty, "
             "movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.").format(
             v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS))
-        self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where)
+        self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where,
+                                            actions=(self.automation_preview,))
 
         # Remote access
         shared = remote.options(settings)
@@ -2130,8 +2140,11 @@ class SettingsDialog(QDialog):
         open_remote = Button(tr("Open MediaFlo Remote…"), icon="remote")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
         connecting.add_row("", open_remote)
+        copy_code_now = Button(tr("Copy pairing code"), tr("Copy the pairing code"), icon="file")
+        copy_code_now.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))
         self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing,
-                                        self.remote_pairing, connecting)
+                                        self.remote_pairing, connecting,
+                                        actions=((self.remote_qr_button, self.remote_pairing), copy_code_now))
 
         # Filenames
         templates = SettingsCard(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
@@ -3003,23 +3016,23 @@ class SettingsDialog(QDialog):
 
     def build_plugin_index(self):
         """Draw the plugin index as rows: a logo, the name and category, what it does, and an Install button, or a note
-        that it is installed or needs a newer MediaFlo."""
+        that it needs a newer MediaFlo. Plugins already installed are left out; they are in Installed plugins."""
         card = self.plugin_index_card
         card.rows = []
         self.plugin_index_buttons = []
         installed = {plugin.identifier for plugin in installed_plugins(self.owner)}
         for entry in self.plugin_index:
+            if entry["id"] in installed:
+                continue
             summary, description = plugin_index.localized(entry)
             old = plugin_index.needs_newer(entry)
             button = Button(tr("Install"), description, icon="import")
-            button.setEnabled(entry["id"] not in installed and not old)
+            button.setEnabled(not old)
             button.setAccessibleName(tr("Install {v0}").format(v0=entry["name"]))
             button.clicked.connect(lambda entry=entry: self.install_plugin(entry["repository"]))
             self.plugin_index_buttons.append(button)
             badge, tip = ("", "")
-            if entry["id"] in installed:
-                badge, tip = tr("Installed"), tr("{v0} is installed. Update it from Installed plugins below.").format(v0=entry["name"])
-            elif old:
+            if old:
                 badge = tr("Needs MediaFlo {v0}").format(v0=entry["mediaflo"])
                 tip = tr("{v0} needs MediaFlo {v1} or later. You have {v2}.").format(v0=entry["name"], v1=entry["mediaflo"], v2=__version__)
             logo = plugin_index.logo_file(entry)
@@ -3027,7 +3040,8 @@ class SettingsDialog(QDialog):
                          label_picture=Picture("file", str(logo), 24, 24) if logo else None, label_icon="apps",
                          label_badge=badge, badge_tip=tip, label_detail=plugin_index.category_name(entry["category"]))
         if not card.rows:
-            card.add_text(Static(tr("The plugin list isn't available. Use Browse plugins below."), role="hint"))
+            card.add_text(Static(tr("Every plugin listed here is installed. Browse plugins below finds more.") if self.plugin_index
+                                 else tr("The plugin list isn't available. Use Browse plugins below."), role="hint"))
         bridge = getattr(self, "settings_bridge", None)
         if bridge is not None:
             bridge.sync()

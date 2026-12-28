@@ -9052,3 +9052,15 @@ msgstr "Le champ events du plugin doit lister des noms d’événements que Medi
 
 msgid "Match score {v0} of 100"
 msgstr "Score de correspondance : {v0} sur 100"
+
+msgid "Copy pairing code"
+msgstr "Copier le code d’association"
+
+msgid "Every plugin listed here is installed. Browse plugins below finds more."
+msgstr "Toutes les extensions de cette liste sont installées. Parcourir les extensions, plus bas, en trouve d’autres."
+
+msgid "Show {v0}"
+msgstr "Afficher {v0}"
+
+msgid "Hide {v0}"
+msgstr "Masquer {v0}"

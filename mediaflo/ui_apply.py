@@ -9,7 +9,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, library, mediaserver
+from . import appsettings, library, mediaserver, plugin_events
 from .batch_rename import rename_entry, rename_plan
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text

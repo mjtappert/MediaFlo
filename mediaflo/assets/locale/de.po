@@ -9049,3 +9049,15 @@ msgstr "Das Feld für Plugin-Ereignisse muss Ereignisnamen enthalten, die MediaF
 
 msgid "Match score {v0} of 100"
 msgstr "Trefferpunktzahl {v0} von 100"
+
+msgid "Copy pairing code"
+msgstr "Kopplungscode kopieren"
+
+msgid "Every plugin listed here is installed. Browse plugins below finds more."
+msgstr "Alle Plugins dieser Liste sind installiert. Weiter unten findest du über „Plugins durchsuchen“ mehr."
+
+msgid "Show {v0}"
+msgstr "{v0} einblenden"
+
+msgid "Hide {v0}"
+msgstr "{v0} ausblenden"

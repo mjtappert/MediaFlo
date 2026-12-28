@@ -92,16 +92,15 @@ class PluginIndexTests(unittest.TestCase):
     def rows(self, dialog):
         return {row["label"]: row for row in dialog.plugin_index_card.rows}
 
-    def test_settings_lists_the_index_with_installed_and_too_new_plugins_marked(self):
+    def test_settings_lists_the_index_without_installed_plugins_and_marks_too_new_ones(self):
         settings = self.make_settings()
         owner = Owner(Path(settings.fileName()).parent, [Plugin("Stacks", Path("x.qml"), "stacks")])
         with mock.patch.object(plugin_index, "__version__", "1.14.5"), \
                 mock.patch.object(dialogs, "__version__", "1.14.5"):
             dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings), owner)
             rows = self.rows(dialog)
-        self.assertEqual(list(rows), [entry["name"] for entry in plugin_index.load_bundled()])
-        self.assertEqual(rows["Stacks"]["label_badge"], "Installed")
-        self.assertFalse(rows["Stacks"]["controls"][0].isEnabled())
+        # An installed plugin is in Installed plugins instead.
+        self.assertEqual(list(rows), [entry["name"] for entry in plugin_index.load_bundled() if entry["id"] != "stacks"])
         self.assertTrue(rows["Courier"]["controls"][0].isEnabled())
         self.assertEqual(rows["Courier"]["label_badge"], "")
         self.assertEqual(rows["Courier"]["label_detail"], "Uploads")
@@ -128,6 +127,41 @@ class PluginIndexTests(unittest.TestCase):
         self.assertEqual(list(self.rows(dialog)), ["More"])
         fetched[0]([])
         self.assertEqual(list(self.rows(dialog)), ["More"])
+
+
+    def test_installed_plugins_come_first_and_the_list_folds_once_any_is_installed(self):
+        settings = self.make_settings()
+        owner = Owner(Path(settings.fileName()).parent)
+        dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings), owner)
+        page = dialog.plugins_page
+        self.assertEqual([card.title for card in page.cards], ["Installed plugins", "Available plugins", "Install a plugin", "Local plugins"])
+        self.assertFalse(dialog.plugin_index_card.collapsed)
+        # Check for updates and Install from a file are the page's quick actions, beside its title.
+        self.assertEqual([action for action, _ in page.actions], [dialog.check_plugins_button, dialog.install_plugin_file_button])
+        state = dialog.settings_bridge.state["pages"][dialog.tabs.indexOf(page)]
+        self.assertEqual([action["label"] for action in state["actions"]], ["Check plugins now", "Install or update…"])
+        # Folding is remembered.
+        dialog.settings_bridge.setCollapsed(dialog.tabs.indexOf(page), 1, True)
+        self.assertTrue(dialog.plugin_index_card.collapsed)
+        self.assertTrue(settings.value("settings/collapsed/available_plugins", False, type=bool))
+        installed = Owner(Path(settings.fileName()).parent, [Plugin("Stacks", Path("x.qml"), "stacks")])
+        fresh = self.make_settings()
+        dialog = dialogs.SettingsDialog(fresh, "system", appsettings.subtitle_options(fresh), installed)
+        self.assertTrue(dialog.plugin_index_card.collapsed)
+        state = dialog.settings_bridge.state["pages"][dialog.tabs.indexOf(dialog.plugins_page)]
+        self.assertTrue(state["cards"][1]["collapsible"] and state["cards"][1]["collapsed"])
+
+    def test_page_actions_reveal_their_card(self):
+        settings = self.make_settings()
+        owner = Owner(Path(settings.fileName()).parent)
+        dialog = dialogs.SettingsDialog(settings, "system", appsettings.subtitle_options(settings), owner)
+        page = dialog.remote_page
+        revealed = []
+        dialog.settings_bridge.revealRequested.connect(lambda *args: revealed.append(args))
+        with mock.patch.object(dialog, "apply_remote_now"):
+            dialog.remote_qr_button.click()
+        self.assertEqual(revealed, [(dialog.tabs.indexOf(page), page.cards.index(dialog.remote_pairing))])
+        self.assertEqual([action for action, _ in dialog.automation_page.actions], [dialog.automation_preview])
 
 
 class PluginTemplateTests(unittest.TestCase):
