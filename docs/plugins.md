@@ -55,6 +55,12 @@ Manifest fields:
 | `window` | No | The size the plugin's window first opens at, before the user picks one: `"small"`, `"standard"` (the default, the size the QML asks for), or `"large"`. MediaFlo 1.19.4 or later; older versions open at standard. |
 | `receives` | No | `true` when other plugins may send the plugin files, such as one plugin handing the files it finishes to another to work on next. The user must also let the plugin take them, in the plugin; see [Sending files to another plugin](#sending-files-to-another-plugin). MediaFlo 1.15.0 or later; older versions ignore it. |
 
+### A starting point
+
+[plugin-template](plugin-template/README.md) is a small working plugin to copy:
+a manifest, a window built from the shared controls, a Python worker, a French
+catalog, and steps for running it as a local plugin and releasing it.
+
 ### Python adapters
 
 The QML window is all a plugin needs. To do more than its window can, a plugin
@@ -1558,6 +1564,36 @@ Removing the plugin removes its entry. Only one MediaFlo runs at a time: a
 second start hands its request to the one already running, which shows its
 window or opens the plugin. Adding plugins as apps is not available on macOS
 yet.
+
+## The plugin index
+
+**Settings → Plugins → Available plugins** lists the plugins in `plugins.json`,
+at the root of MediaFlo's repository. A copy ships in `mediaflo/assets/`, so the
+list works offline; when Plugins opens, MediaFlo also reads the newest one from
+`https://raw.githubusercontent.com/mjtappert/MediaFlo/main/plugins.json` in the
+background, and keeps the built-in copy if that fails. The setup's plugin step
+shows the same list.
+
+To have your plugin listed, open a pull request that adds an entry to
+`plugins.json` and, for a logo, an SVG at `mediaflo/assets/plugins/<id>.svg`
+(the copy in `mediaflo/assets/plugins.json` must match the root one). The plugin
+must be on a public GitHub repository with a release users can install. Each
+entry is an object in `plugins`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | The plugin's `id` and `name` from `plugin.json`. |
+| `repository` | `owner/name`, which **Install** downloads the latest release of. |
+| `summary` | One line, up to 160 characters. |
+| `description` | A few sentences, shown in the Install button's tooltip. |
+| `category` | A word such as `Library`, `Subtitles`, `Metadata`, or `Uploads`. |
+| `mediaflo` | The oldest MediaFlo it works with, as in `plugin.json`. Older ones show **Needs MediaFlo** and no Install button. |
+| `color` | `#rrggbb`, as in `plugin.json`. |
+| `logo` | `mediaflo/assets/plugins/<id>.svg`. |
+| `screenshot` | Optional `https` address of a picture; kept for a later release. |
+| `i18n` | Optional `{"fr": {"summary": "…", "description": "…"}}`. |
+
+Entries with a missing or invalid field are skipped.
 
 ## Compatibility and safety
 

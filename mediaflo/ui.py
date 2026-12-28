@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
@@ -1931,7 +1931,25 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                          "fps": tr("{v0} fps").format(v0=f"{fps:.1f}" if fps < 100 else f"{fps:.0f}") if encoding and fps >= 0 else ""})
         return rows
 
+    def fetch_plugin_index(self, done):
+        """Read the newer plugin index from GitHub in the background, for Settings → Plugins; when it can't be read,
+        the copy bundled with MediaFlo stays. `done(entries)` is called with the entries when it can."""
+        worker = Worker(plugin_index.fetch_online)
+        self.plugin_index_worker = worker
+
+        def finished(entries):
+            try:
+                done(entries)
+            except RuntimeError:
+                # Settings was closed while the list was on its way.
+                pass
+
+        worker.signals.finished.connect(finished)
+        worker.signals.failed.connect(lambda _problem: None)
+        worker.start()
+
     def _configure_dialog(self, dialog, page, previous_theme):
+        dialog.index_fetcher = self.fetch_plugin_index
         dialog.show_page(page)
         dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
         labels = Theme.shared()

@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "0.1.0",
+  "mediaflo": "1.19.8",
+  "icon": "apps",
+  "logo": "logo.svg",
+  "color": "#3b82f6",
+  "stage": "alpha",
+  "entry": "MyPlugin.qml",
+  "worker": "worker.py"
+}
