@@ -206,6 +206,81 @@ class ServerLibraryTests(unittest.TestCase):
         self.assertEqual(found["server"]["error"], "")
 
 
+class EmbyTests(unittest.TestCase):
+    def session(self):
+        session = MagicMock()
+        session.headers = {}
+        session.post.return_value = SimpleNamespace(raise_for_status=lambda: None)
+        return session
+
+    def config(self, url="http://emby:8096", **more):
+        return {"kind": "emby", "url": url, "token": "key", "local": "", "remote": "", **more}
+
+    def test_emby_is_told_which_files_changed_with_its_own_header(self):
+        session = self.session()
+        self.assertEqual(mediaserver.refresh(self.config(), ["/m/a.mkv"], session), ("Asked Emby to refresh 1 of 1 files.", True))
+        self.assertEqual(session.post.call_args.args[0], "http://emby:8096/emby/Library/Media/Updated")
+        self.assertEqual(session.post.call_args.kwargs["json"], {"Updates": [{"Path": "/m/a.mkv", "UpdateType": "Modified"}]})
+        self.assertEqual(session.headers, {"X-Emby-Token": "key"})
+
+    def test_the_emby_base_path_is_used_once_whether_or_not_the_address_has_it(self):
+        for url in ("http://emby:8096", "http://emby:8096/", "http://emby:8096/emby", "http://emby:8096/emby/"):
+            session = self.session()
+            mediaserver.refresh(self.config(url), ["/m/a.mkv"], session)
+            self.assertEqual(session.post.call_args.args[0], "http://emby:8096/emby/Library/Media/Updated", url)
+
+    def test_emby_refreshes_the_items_and_their_shows(self):
+        session = self.session()
+        session.get.return_value = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"Items": [
+            {"Id": "e1", "SeriesId": "s1", "Path": "/m/TV/Show/S01E01.mkv"}, {"Id": "m9", "Path": "/m/Other.mkv"}]})
+        message = mediaserver.refresh(self.config(metadata=True), ["/m/TV/Show/S01E01.mkv"], session, wait=5, poll=0)
+        self.assertEqual(message, ("Asked Emby to scan and refresh 1 of 1 files.", True))
+        self.assertEqual(session.get.call_args.args[0], "http://emby:8096/emby/Items")
+        refreshed = [call for call in session.post.call_args_list if "/Refresh" in call.args[0]]
+        self.assertEqual([call.args[0] for call in refreshed],
+                         ["http://emby:8096/emby/Items/e1/Refresh", "http://emby:8096/emby/Items/s1/Refresh"])
+        self.assertEqual(refreshed[0].kwargs["params"]["MetadataRefreshMode"], "FullRefresh")
+        self.assertEqual(refreshed[0].kwargs["params"]["ReplaceAllMetadata"], "false")
+
+    def test_emby_files_not_in_its_library_yet_are_said_so(self):
+        session = self.session()
+        session.get.return_value = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"Items": []})
+        message, worked = mediaserver.refresh(self.config(metadata=True), ["/m/a.mkv"], session, wait=0, poll=0)
+        self.assertFalse(worked)
+        self.assertIn("Emby scanned 1 files", message)
+
+    def test_emby_libraries_and_check(self):
+        session = self.session()
+        session.get.return_value = SimpleNamespace(json=lambda: [{"Name": "TV", "CollectionType": "tvshows", "Locations": ["/data/TV"]},
+                                                                 {"Name": "Music", "CollectionType": "music", "Locations": []}],
+                                                   raise_for_status=lambda: None)
+        found, error = mediaserver.libraries(self.config(local="/srv", remote="/data"), session)
+        self.assertEqual((error, found["name"]), ("", "Emby"))
+        self.assertEqual([(library["name"], library["kind"]) for library in found["libraries"]], [("TV", "shows"), ("Music", "other")])
+        self.assertEqual(session.get.call_args.args[0], "http://emby:8096/emby/Library/VirtualFolders")
+        session.get.return_value = SimpleNamespace(json=lambda: {"ServerName": "Den", "Version": "4.8.0"}, raise_for_status=lambda: None)
+        self.assertEqual(mediaserver.check(self.config(), session), ("Den answered: Emby 4.8.0.", True))
+        self.assertEqual(session.get.call_args.args[0], "http://emby:8096/emby/System/Info")
+
+    def test_emby_errors_are_explained_without_the_token(self):
+        session = self.session()
+        refused = requests.HTTPError(response=SimpleNamespace(status_code=401))
+        session.get.return_value = SimpleNamespace(raise_for_status=MagicMock(side_effect=refused))
+        message, worked = mediaserver.check(self.config(), session)
+        self.assertFalse(worked)
+        self.assertEqual(message, "Emby refused the token. Check it in Settings → Saving files.")
+        session.get.side_effect = requests.ConnectionError()
+        self.assertEqual(mediaserver.check(self.config(), session), ("Emby didn't answer at that address.", False))
+        self.assertEqual(mediaserver.explain(requests.Timeout(), "emby"), "Emby didn't answer at that address.")
+
+    def test_jellyfin_still_uses_its_own_header_and_address(self):
+        session = self.session()
+        mediaserver.refresh({**self.config(), "kind": "jellyfin"}, ["/m/a.mkv"], session)
+        self.assertEqual(session.post.call_args.args[0], "http://emby:8096/Library/Media/Updated")
+        self.assertEqual(session.post.call_args.kwargs["json"]["Updates"][0]["UpdateType"], "Created")
+        self.assertNotIn("X-Emby-Token", session.headers)
+
+
 class SizeUnitsTests(unittest.TestCase):
     def test_plugins_show_sizes_in_mediaflos_units(self):
         QApplication.instance() or QApplication([])

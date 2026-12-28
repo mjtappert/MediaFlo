@@ -825,8 +825,8 @@ copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
 From MediaFlo 1.19.4 it also offers `libraries()`, for plugins that look over
 the user's library: `{"saveLocation", "collections", "server"}`, where
 `server` is `{"kind", "name", "libraries", "error"}` for the media server
-chosen in **Settings → Saving files** (`kind` is `"plex"`, `"jellyfin"`, or
-`""` for none), and each library is `{"name", "kind", "paths"}` with `kind`
+chosen in **Settings → Saving files** (`kind` is `"plex"`, `"jellyfin"`,
+`"emby"`, or `""` for none), and each library is `{"name", "kind", "paths"}` with `kind`
 `"movies"`, `"shows"`, or `"other"` and its folders as this computer names
 them, after **Server path**. It asks the server, so call it from `action()`,
 not `query()`.

@@ -1941,14 +1941,14 @@ class SettingsDialog(QDialog):
                                 "some files."))
         server = SettingsCard(tr("Media server"))
         chosen_server = mediaserver.load_settings(settings)
-        self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin")))
+        self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin"), ("Emby", "emby")))
         self.server_kind.setCurrentIndex(max(0, self.server_kind.findData(chosen_server["kind"])))
         server.add_row(tr("Refresh"), self.server_kind, note=tr("After applying, MediaFlo asks the server to look at the files it changed, "
                                                                  "so new names, tags, and artwork show without waiting for the server's own scan."))
         self.server_url = LineEdit(chosen_server["url"], "http://192.168.1.20:32400")
-        server.add_row(tr("Address"), self.server_url, note=tr("Plex uses port 32400 and Jellyfin 8096 unless they were changed."))
+        server.add_row(tr("Address"), self.server_url, note=tr("Plex uses port 32400, and Jellyfin and Emby 8096, unless they were changed."))
         self.server_token = LineEdit(chosen_server["token"], tr("Token or API key"), password=True)
-        server.add_row(tr("Token"), self.server_token, note=tr("For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin, "
+        server.add_row(tr("Token"), self.server_token, note=tr("For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin and Emby, "
                                                               "an API key from Dashboard → API Keys. It is kept in the keyring."))
         self.server_remote = LineEdit(chosen_server["remote"], tr("Only if the server sees the save location elsewhere"))
         server.add_row(tr("Server path"), self.server_remote, note=tr("What the server calls the save location, when it runs on another computer "
