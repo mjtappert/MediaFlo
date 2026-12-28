@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "plugin"
 
 DialogPage {
     id: page
@@ -680,6 +681,15 @@ DialogPage {
                 }
                 Item { Layout.fillWidth: true }
                 DialogButton {
+                    objectName: "renameRemove"
+                    text: ""
+                    iconName: "remove"
+                    Accessible.name: words.removeRow
+                    tip: words.removeRow + ". " + words.removeRowTip
+                    enabled: dialog.state.current >= 0
+                    onClicked: dialog.remove_row(-1)
+                }
+                DialogButton {
                     objectName: "renameMoveUp"
                     text: words.moveUp
                     enabled: dialog.state.current > 0
@@ -712,6 +722,7 @@ DialogPage {
 
                 Row {
                     id: header
+                    visible: !dialog.state.empty
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
                     Layout.rightMargin: 12 + filesBar.implicitWidth
@@ -734,7 +745,7 @@ DialogPage {
                     HeaderText { width: page.nameWidth(header.width); text: words.new }
                     HeaderText { width: page.columnWidth(header.width); text: words.subtitles }
                 }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.border }
+                Rectangle { visible: !dialog.state.empty; Layout.fillWidth: true; implicitHeight: 1; color: theme.border }
 
                 ListView {
                     id: files
@@ -751,6 +762,7 @@ DialogPage {
                     property int dropAt: -1
                     ScrollBar.vertical: MediaScrollBar { id: filesBar }
                     FastWheel { flickable: files }
+                    Keys.onDeletePressed: dialog.remove_row(-1)
                     Keys.onUpPressed: event => {
                         if (event.modifiers & Qt.AltModifier) dialog.move_selected(-1)
                         else dialog.select_row(Math.max(0, files.currentIndex - 1))
@@ -907,6 +919,63 @@ DialogPage {
                         color: theme.accent
                         y: files.dropAt < 0 ? 0 : files.dropAt < files.count ? files.itemAtIndex(files.dropAt).y - 1
                            : files.contentHeight - 1
+                    }
+                }
+            }
+
+            // Nothing listed yet: how to start, in the dashed outline the file list has. It lights up while files are dragged
+            // over the window's list, which takes them whether or not it has files.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 10 * theme.corner
+                color: theme.sunken
+                opacity: 0.94
+                visible: dialog.state.dropping && !dialog.state.empty
+            }
+            EmptyState {
+                id: empty
+                objectName: "renameEmpty"
+                anchors.fill: parent
+                anchors.margins: 14
+                visible: dialog.state.empty || dialog.state.dropping
+                iconName: "import"
+                title: words.emptyTitle
+                hint: words.emptyHint
+                dropTitle: words.dropTitle
+                dropTarget: true
+                dropping: dialog.state.dropping
+                dropColor: theme.rename
+                DialogButton {
+                    objectName: "renameAddFiles"
+                    roomy: false
+                    text: words.addFiles
+                    iconName: "add"
+                    tip: words.addFilesTip
+                    onClicked: dialog.add_files()
+                }
+                DialogButton {
+                    objectName: "renameAddFolder"
+                    roomy: false
+                    text: words.addFolder
+                    iconName: "folder"
+                    tip: words.addFolderTip
+                    onClicked: dialog.add_folder()
+                }
+            }
+            DropArea {
+                objectName: "renameDrop"
+                anchors.fill: parent
+                onEntered: drag => {
+                    dialog.set_dropping(drag.hasUrls)
+                    if (!drag.hasUrls) drag.accepted = false
+                }
+                onExited: dialog.set_dropping(false)
+                onDropped: drop => {
+                    dialog.set_dropping(false)
+                    if (drop.hasUrls) {
+                        dialog.drop_urls(drop.urls)
+                        drop.acceptProposedAction()
                     }
                 }
             }

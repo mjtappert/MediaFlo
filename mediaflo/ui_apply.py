@@ -2,14 +2,18 @@
 
 import os
 import shutil
+import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+import shiboken6
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, library, mediaserver, plugin_events
+from . import appsettings, tray, library, mediaserver, plugin_events
 from .batch_rename import order_plan, rename_entry, rename_plan, rename_together
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text
@@ -382,14 +386,50 @@ class Applying:
 
     def batch_rename(self):
         self.save_current()
+        # With nothing selected the window opens empty and takes files dropped on it or chosen in it.
         selected = self.target_items()
-        if not selected:
-            QMessageBox.information(None, tr("Nothing selected"), tr("Select the files you want to rename."))
-            return
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.rename_files(list(dialog.plan), library_root=dialog.library_root)
+
+    def launch_renameflo(self):
+        """Open RenameFlo, the batch rename window, as an app of its own: empty, taking dropped files, with MediaFlo kept in
+        the system tray. A window already open is brought forward."""
+        from . import plugin_apps
+
+        existing = getattr(self, "renameflo_dialog", None)
+        if existing is not None and shiboken6.isValid(existing) and existing.isVisible():
+            existing.showNormal()
+            existing.raise_()
+            existing.activateWindow()
+            return True
+        self.save_current()
+        self.keep_running_for(plugin_apps.renameflo())
+        dialog = BatchRenameDialog([], self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings, app=True)
+        self.renameflo_dialog = dialog
+        dialog.finished.connect(lambda result, dialog=dialog: self.renameflo_closed(dialog, result))
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        if sys.platform == "win32":
+            from . import windows_identity
+
+            tool = plugin_apps.renameflo()
+            try:
+                icon = plugin_apps.save_icon(tool, ".ico")
+                windows_identity.set_window(dialog.winId(), windows_identity.app_id(tool), tool.name,
+                                            subprocess.list2cmdline(plugin_apps.app_command(tool)), str(icon) if icon else "")
+            except OSError:
+                pass
+        return True
+
+    def renameflo_closed(self, dialog, result):
+        if result == QDialog.DialogCode.Accepted and dialog.plan:
+            self.rename_files(list(dialog.plan), library_root=dialog.library_root)
+        # Closing the last window quits MediaFlo unless it is kept running in the tray.
+        if not self.isVisible() and (self.tray is None or not tray.keeps_running(self.settings)):
+            QTimer.singleShot(0, self, self.quit_from_tray)
 
     def rename_in_list(self, row, text):
         """A name double-clicked in the file list was changed to `text`. A file not matched yet is renamed now, with
@@ -471,8 +511,11 @@ class Applying:
         rename_logs = []
         grouped = {}
         completed = 0
+        # Files added to the batch rename window by dropping them are not in the list; the list is left as it is for them.
+        queued = {id(item) for item in self.items}
         for entry, old_path, old_guess, warnings, error in done:
             item = entry.item
+            in_queue = id(item) in queued
             if error is not None:
                 rows.append((old_path.name, tr("Failed"), error))
                 rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in plan[len(done):])
@@ -481,7 +524,7 @@ class Applying:
             moves = ([(str(old_path), str(entry.target))] if old_path != entry.target else []) + [(str(old), str(new)) for old, new in entry.subtitles]
             # Labels chosen in the batch rename stay on the file, so applying it later keeps them; Undo puts the old ones back.
             before_labels = {}
-            if entry.labels is not None:
+            if entry.labels is not None and in_queue:
                 proposed = self.proposal(item)
                 item.labels = tuple(entry.labels)
                 before_labels = {str(old_path): list(entry.labels_before)}
@@ -493,14 +536,19 @@ class Applying:
                 grouped[entry.group]["renames"].extend(moves)
                 grouped[entry.group].setdefault("created_folders", []).extend(str(path) for path in entry.made)
                 grouped[entry.group].setdefault("labels", {}).update(before_labels)
+                if in_queue:
+                    grouped[entry.group].pop("outside_queue", None)
             else:
                 rename_logs.append({"original": str(old_path), "current": str(entry.target), "renames": moves, "created": [],
                                     "tags": None, "had_artwork": False, "artwork": None, **({"together": True} if entry.group else {}),
                                     **({"labels": before_labels} if before_labels else {}),
+                                    **({} if in_queue else {"outside_queue": True}),
                                     **({"created_folders": [str(path) for path in entry.made]} if entry.made else {})})
                 if entry.group:
                     grouped[entry.group] = rename_logs[-1]
             rows.append((old_path.name, tr("Renamed with warning") if warnings else tr("Renamed"), "\n".join(warnings) or entry.target.name))
+            if not in_queue:
+                continue
             baseline = list(self.item_baselines[id(item)])
             if baseline[4] == old_path.name:
                 baseline[4] = item.path.name
@@ -812,13 +860,15 @@ class Applying:
         if QMessageBox.question(None, tr("Undo changes"), question,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
-        originals = [entry["original"] for entry in batch["entries"]]
+        # A file renamed from the batch rename window without being in the list is put back without joining it.
+        originals = [entry["original"] for entry in batch["entries"] if not entry.get("outside_queue")]
         # Files read again after the undo get back the labels they had before a batch rename gave them others.
         for entry in batch["entries"]:
             for path, labels in (entry.get("labels") or {}).items():
                 self.restored_labels[str(Path(path).absolute())] = tuple(labels)
         description, problems = self.history.undo(batch["id"])
-        self.add_paths(originals)
+        if originals:
+            self.add_paths(originals)
         if problems:
             QMessageBox.warning(None, tr("Undo finished with problems"), "\n".join(problems))
         else:

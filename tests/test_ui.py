@@ -2468,6 +2468,52 @@ class BatchWorkflowTests(unittest.TestCase):
         window.handle_launch({})
         self.assertTrue(window.isVisible())
 
+    def test_renameflo_opens_alone_and_empty_with_its_icon_and_title(self):
+        self.window.settings.setValue(tray.SETTING, False)
+        self.window.hide()
+        self.assertFalse(self.window.launch_tool("missing"))
+        self.assertTrue(self.window.launch_tool("renameflo"))
+        dialog = self.window.renameflo_dialog
+        self.addCleanup(dialog.close)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(self.window.isVisible())
+        self.assertTrue(tray.keeps_running(self.window.settings))
+        self.assertEqual(dialog.windowTitle(), "RenameFlo")
+        self.assertFalse(dialog.windowIcon().isNull())
+        self.assertEqual(dialog.items, [])
+        # A second request brings the same window forward instead of opening another.
+        self.window.handle_launch({"tool": "renameflo"})
+        self.assertIs(self.window.renameflo_dialog, dialog)
+        self.assertFalse(self.window.isVisible())
+
+    def test_the_tools_switch_in_settings_adds_and_removes_renameflo(self):
+        from mediaflo import plugin_apps
+        applications = self.folder / "applications"
+        with patch("mediaflo.plugin_apps.applications_folder", return_value=applications), \
+                patch("mediaflo.plugin_apps.icon_folder", return_value=self.folder / "icons"), \
+                patch("mediaflo.plugin_apps.supported", return_value=True), \
+                patch("mediaflo.plugin_apps.sys.platform", "linux"), \
+                patch.object(SettingsDialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+            self.addCleanup(dialog.deleteLater)
+            self.assertTrue(dialog.renameflo_app.isEnabled())
+            self.assertFalse(dialog.renameflo_app.isChecked())
+            self.assertTrue(any(card["title"] == "Tools" for card in settings_page(dialog, "General")["cards"]))
+            dialog.renameflo_app.setChecked(True)
+            self.window._configure_dialog(dialog, None, self.window.theme.mode)
+            self.assertTrue(plugin_apps.added(plugin_apps.renameflo()))
+            self.assertTrue((applications / "mediaflo-tool-renameflo.desktop").is_file())
+            dialog2 = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+            self.addCleanup(dialog2.deleteLater)
+            self.assertTrue(dialog2.renameflo_app.isChecked())
+            dialog2.renameflo_app.setChecked(False)
+            self.window._configure_dialog(dialog2, None, self.window.theme.mode)
+            self.assertFalse(plugin_apps.added(plugin_apps.renameflo()))
+        with patch("mediaflo.plugin_apps.supported", return_value=False):
+            dialog3 = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+            self.addCleanup(dialog3.deleteLater)
+            self.assertFalse(dialog3.renameflo_app.isEnabled())
+
     def test_modeless_plugin_progress_shares_status_line_with_automation(self):
         entry = self.folder / "Example.qml"
         entry.write_text("import QtQuick\nItem {}", encoding="utf-8")
@@ -4028,10 +4074,77 @@ class BatchWorkflowTests(unittest.TestCase):
         self.window.table.clearSelection()
         self.window.table.setCurrentCell(-1, -1)
         self.assertFalse(self.window.apply_button.isEnabled())
-        with patch.object(BatchRenameDialog, "exec") as rename, patch.object(QMessageBox, "information") as information:
+        # With nothing selected, Batch rename opens empty to take files dropped on it.
+        opened = []
+        with patch.object(BatchRenameDialog, "exec", lambda dialog: opened.append(list(dialog.items)) or 0), \
+                patch.object(QMessageBox, "information") as information:
             self.window.batch_rename()
-        rename.assert_not_called()
-        self.assertIn("Select the files", information.call_args.args[2])
+        self.assertEqual(opened, [[]])
+        information.assert_not_called()
+        self.assertTrue(self.window.batch_rename_action.isEnabled())
+
+    def drop_into(self, dialog, paths):
+        dialog.drop_urls([QUrl.fromLocalFile(str(path)) for path in paths])
+        deadline = time.monotonic() + 30
+        while dialog.scanning and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(dialog.scanning, 0)
+
+    def rename_dropped(self, dialog):
+        with patch("mediaflo.dialogs.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            dialog.accept()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.window.rename_files(list(dialog.plan), library_root=dialog.library_root)
+        self.wait_for_worker()
+
+    def test_files_dropped_on_batch_rename_are_renamed_with_undo_and_the_list_is_left_alone(self):
+        shows = self.folder / "Shows"
+        shows.mkdir()
+        videos = [shows / f"clip{number}.mkv" for number in (1, 2)]
+        for video in videos:
+            video.touch()
+        subtitle = shows / "clip1.en.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi.\n")
+        queued = []
+        dialog = BatchRenameDialog([], list(self.window.items), self.window.subtitle_options(), True, self.window, self.window.settings)
+        self.addCleanup(dialog.deleteLater)
+        self.drop_into(dialog, [shows])
+        self.assertEqual([item.path.name for item in dialog.items], ["clip1.mkv", "clip2.mkv"])
+        dialog.set_pattern("Show <Inc Nr:01>")
+        self.assertEqual([entry.target.name for entry in dialog.plan], ["Show 01.mkv", "Show 02.mkv"])
+        self.assertEqual([(old.name, new.name) for old, new in dialog.plan[0].subtitles], [("clip1.en.srt", "Show 01.en.srt")])
+        self.rename_dropped(dialog)
+        self.assertEqual(sorted(path.name for path in shows.iterdir()), ["Show 01.en.srt", "Show 01.mkv", "Show 02.mkv"])
+        self.assertEqual(self.window.items, queued)
+        batch = self.window.history.batches()[-1]
+        self.assertTrue(all(entry["outside_queue"] for entry in batch["entries"]))
+        with patch.object(UndoDialog, "exec", lambda undo: (setattr(undo, "selected_id", batch["id"]), QDialog.DialogCode.Accepted)[1]), \
+             patch("mediaflo.ui_apply.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            self.window.undo_changes()
+            self.wait_for_worker()
+        self.assertEqual(sorted(path.name for path in shows.iterdir()), ["clip1.en.srt", "clip1.mkv", "clip2.mkv"])
+        self.assertEqual(self.window.items, queued)
+
+    def test_a_dropped_file_that_is_in_the_list_is_the_list_item_and_follows_its_rename(self):
+        path = self.folder / "Clip 1.mkv"
+        other = self.folder / "Other.mkv"
+        path.touch()
+        other.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [path])
+        item = self.window.items[0]
+        dialog = BatchRenameDialog([], list(self.window.items), self.window.subtitle_options(), True, self.window, self.window.settings)
+        self.addCleanup(dialog.deleteLater)
+        self.drop_into(dialog, [path, other])
+        self.assertIs(dialog.items[0], item)
+        dialog.set_pattern("Show <Inc Nr:01>")
+        self.rename_dropped(dialog)
+        self.assertEqual(item.path.name, "Show 01.mkv")
+        self.assertEqual([queued.path.name for queued in self.window.items], ["Show 01.mkv"])
+        self.assertTrue((self.folder / "Show 02.mkv").exists())
+        batch = self.window.history.batches()[-1]
+        self.assertEqual([bool(entry.get("outside_queue")) for entry in batch["entries"]], [False, True])
 
     def test_queue_bridge_reorders_rows_and_accepts_external_files(self):
         paths = [self.folder / name for name in ("First.mp4", "Second.mp4", "Third.mp4")]

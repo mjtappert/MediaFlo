@@ -68,12 +68,13 @@ class Tray(QObject):
         self.pause_action = self.menu.addAction(tr("Pause automation"))
         self.pause_action.setCheckable(True)
         self.pause_action.toggled.connect(window.pause_automation)
+        rename_action = self.menu.addAction("RenameFlo…", window.launch_renameflo)
         self.plugins_separator = self.menu.addSeparator()
         self.quit_separator = self.menu.addSeparator()
         quit_action = self.menu.addAction(tr("Quit MediaFlo"), window.quit_from_tray)
         # Each action with the shared icon drawn beside it.
         self.icon_names = {open_action: "expand", self.run_action: "wand", activity_action: "history",
-                           self.pause_action: "pause", quit_action: "power"}
+                           self.pause_action: "pause", rename_action: "rename", quit_action: "power"}
         self.plugin_actions = []
         self.plugins_changed(getattr(window, "plugins", []))
         # Icons are redrawn when the system or MediaFlo switches between light and dark, and as the menu opens.

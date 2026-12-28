@@ -406,7 +406,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                                            "The match and filenames are not changed."))
         self.batch_rename_action = more_menu.addAction(tr("Batch rename…"), self.batch_rename)
         self.batch_rename_action.setShortcut(QKeySequence("Ctrl+B"))
-        self.batch_rename_action.setEnabled(False)
         self.labels_menu = more_menu.addMenu(tr("Labels"))
         self.labels_menu.aboutToShow.connect(lambda: self.fill_labels_menu(self.labels_menu))
         self.episode_order_menu = more_menu.addMenu(tr("Episode order"))
@@ -1626,11 +1625,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         login) nothing at all."""
         if request.get("plugin") and self.launch_plugin(str(request["plugin"])):
             return
-        if request.get("tray") and not request.get("plugin"):
+        if request.get("tool") and self.launch_tool(str(request["tool"])):
+            return
+        if request.get("tray") and not request.get("plugin") and not request.get("tool"):
             return
         self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def launch_tool(self, name):
+        """Open one of MediaFlo's own tools as an app: RenameFlo, its window alone. False for a tool MediaFlo does not have."""
+        if name != "renameflo":
+            return False
+        return self.launch_renameflo()
 
     def launch_plugin(self, identifier):
         """Open a plugin as an app: its window alone, with MediaFlo kept in the system tray. False when it cannot be,
@@ -1670,6 +1677,19 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             else tr("Removed {v0} from your app launcher.").format(v0=plugin.name), 20_000)
         for dialog in self.plugin_dialogs.values():
             dialog.refresh_app()
+        return ""
+
+    def set_tool_app(self, tool, on):
+        """Add RenameFlo (or another tool) to the app launcher, or remove it. Returns "" when done, else why not."""
+        try:
+            plugin_apps.set_added(tool, on)
+        except OSError as error:
+            return tr("Could not change {v0} in the app launcher: {v1}").format(v0=tool.name, v1=error)
+        if on:
+            self.keep_running_for(tool)
+        self.statusBar().showMessage(
+            tr("{v0} is now in your app launcher. Open it from there to use it on its own.").format(v0=tool.name) if on
+            else tr("Removed {v0} from your app launcher.").format(v0=tool.name), 20_000)
         return ""
 
     def offer_plugin_app(self, plugin, parent=None):
@@ -2090,6 +2110,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                     autostart.set_enabled(dialog.automation_login.isChecked())
                 except OSError as error:
                     QMessageBox.warning(None, tr("Automation"), tr("Starting MediaFlo when you log in could not be changed: {v0}").format(v0=error))
+            if dialog.renameflo_app.isChecked() != dialog.renameflo_app_was and plugin_apps.supported():
+                problem = self.set_tool_app(plugin_apps.renameflo(), dialog.renameflo_app.isChecked())
+                if problem:
+                    QMessageBox.warning(None, tr("Tools"), problem)
             self.save_undo_retention(dialog.undo_retention())
             self.settings.setValue("metadata/language", dialog.metadata_language.currentData())
             self.settings.setValue("metadata/country", dialog.metadata_country.currentData())
@@ -2436,7 +2460,6 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.table.blockSignals(False)
         self.fit_review_pane()
         self.clear_queue_action.setEnabled(bool(self.items))
-        self.batch_rename_action.setEnabled(bool(self.items))
         self.compare_tracks_action.setEnabled(bool(self.items))
         self.batch_edit_action.setEnabled(bool(self.items))
         self.renumber_action.setEnabled(bool(self.items))

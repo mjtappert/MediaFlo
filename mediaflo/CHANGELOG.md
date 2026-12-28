@@ -1,5 +1,14 @@
 # Change notes
 
+## 1.20.0
+
+**RenameFlo**
+- **Batch rename as an app of its own.** **Settings → General → Tools → Add RenameFlo as an app** puts RenameFlo in your app launcher on Linux or your Start menu on Windows. Opening it shows only RenameFlo, empty and ready for files, with MediaFlo kept in the system tray (or handed the request, when it is already running). It has its own icon and taskbar button, and **RenameFlo…** in the tray menu opens it too.
+
+**Batch rename**
+- **Opens with no files, and takes files by drag and drop.** Batch rename no longer asks you to select files first. With nothing selected it opens with the same drop area as the file list (**Drop videos or folders here**, with **Add files…** and **Add folder…**). Drop files or folders anywhere over its list, also when it already has files, to add them. Folders are searched with their subfolders for videos, files already listed are skipped, and subtitles and images follow their video as before.
+- **Dropped files stay out of the file list.** They are renamed on disk and recorded for Undo, which puts them back without adding them to the list. A dropped file that is also in the list is renamed there too. **Remove from list** takes a row out of the window without touching the file.
+
 ## 1.19.9
 
 **Batch rename**
