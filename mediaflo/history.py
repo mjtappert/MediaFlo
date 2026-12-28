@@ -13,7 +13,7 @@ from . import custom_fields
 from .core import FIELDS, RATING_ATOM, VIEWER_SCORE_ATOM, rating_tag
 from .credits import MOVIE_INFO_ATOM, MOVIE_INFO_FIELDS
 from .i18n import tr
-from .fileops import move_file
+from .fileops import move_all, move_file
 from .inplace import write_tags_safely
 
 
@@ -66,6 +66,12 @@ class History:
                             "had_artwork": bool(log.get("had_artwork")), "artwork_file": artwork_file,
                             "tracks": {str(index): fields for index, fields in (log.get("tracks") or {}).items()},
                             "track_order": list(log.get("track_order") or [])})
+            if log.get("together"):
+                entries[-1]["together"] = True
+            if log.get("labels"):
+                entries[-1]["labels"] = log["labels"]
+            if log.get("created_folders"):
+                entries[-1]["created_folders"] = log["created_folders"]
             if log.get("uploaded"):
                 entries[-1]["uploaded"] = log["uploaded"]
         batches = self.batches()
@@ -143,6 +149,13 @@ class History:
         problems = []
         for entry in reversed(batch["entries"]):
             problems.extend(undo_entry(entry, self.root.parent / "recovery", self.keep_fast_start))
+        # Folders a batch rename made are removed once every file is back, if nothing else is in them.
+        made = [folder for entry in batch["entries"] for folder in entry.get("created_folders", [])]
+        for folder in sorted(set(made), key=lambda path: len(Path(path).parts), reverse=True):
+            try:
+                Path(folder).rmdir()
+            except OSError:
+                pass
         for entry in batch["entries"]:
             self._discard_files(entry)
         self._save(batches)
@@ -197,6 +210,8 @@ def undo_steps(entry):
         steps.append((tr("Put back the earlier languages, flags, and names of its audio and subtitle tracks"), False))
     if entry.get("track_order"):
         steps.append((tr("Put back the earlier order of its tracks"), False))
+    # Files renamed together, as in a swap, are put back together: a name one of them gets back is free once that one moves.
+    moving = {os.path.normcase(os.path.abspath(new)) for _, new in entry["renames"]} if entry.get("together") else set()
     for old, new in reversed(entry.get("renames", [])):
         old_path, new_path = Path(old), Path(new)
         if new_path.parent == old_path.parent:
@@ -205,10 +220,11 @@ def undo_steps(entry):
             text = tr("Move {v0} back to {v1}").format(v0=new_path.name, v1=old_path.parent)
         if not new_path.exists():
             steps.append((text + " — " + tr("it is no longer there, so this cannot be done"), True))
-        elif old_path.exists():
+        elif old_path.exists() and os.path.normcase(os.path.abspath(old_path)) not in moving:
             steps.append((text + " — " + tr("that name is taken now, so this cannot be done"), True))
         else:
             steps.append((text, False))
+    steps += [(tr("Remove the folder {v0} this change made, if it is empty").format(v0=Path(path).name), False) for path in entry.get("created_folders", [])]
     # Files this change replaced were deleted for good, so Undo says it cannot bring them back.
     steps += [(tr("The earlier {v0} that this change replaced was deleted permanently and cannot be put back").format(v0=Path(path).name), True)
               for path in entry.get("deleted", [])]
@@ -256,6 +272,12 @@ def undo_entry(entry, backup_folder=None, keep_fast_start=True):
             reorder_mkv_tracks(current, entry["track_order"])
         except Exception as error:
             problems.append(tr("Could not put back the track order of {v0}: {v1}").format(v0=current.name, v1=error))
+    if entry.get("together") and entry["renames"]:
+        try:
+            move_all([(new, old) for old, new in reversed(entry["renames"])])
+        except OSError as error:
+            problems.append(tr("Could not rename the files back: {v0}").format(v0=error))
+        return problems
     for old, new in reversed(entry["renames"]):
         new_path, old_path = Path(new), Path(old)
         if new_path.exists() and not old_path.exists():

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QDialog
 from .i18n import plural, tr
 from .menus import Menu
 from .quick import QuickDialog, RowModel
-from .window_sizes import WindowSizes
+from .window_sizes import WindowSizes, screen_standard_size
 from .subtitle_check import decode
 from .subtitle_cleanup import FIXES, FRAME_RATES, clean, find_pattern, fix_name, parse
 from .workers import Worker
@@ -269,8 +269,8 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
         large screen."""
         screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else QRect(0, 0, 1600, 1000)
-        self.standard_size = QSize(min(1400, int(available.width() * 0.75)), min(880, int(available.height() * 0.75)))
-        self.setMinimumSize(min(900, self.standard_size.width()), min(540, self.standard_size.height()))
+        self.standard_size, minimum = screen_standard_size(screen, 1400, 880, 0.75, 0.75, (900, 540))
+        self.setMinimumSize(minimum)
         for size in (self.standard_size, None):
             # Placed on its screen first, so Large is a share of that screen.
             size = size or self._preset_size("large")

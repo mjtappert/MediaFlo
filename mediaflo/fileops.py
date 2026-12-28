@@ -67,6 +67,42 @@ def exists_error(path):
     return FileExistsError(errno.EEXIST, "Destination already exists", str(path))
 
 
+def move_all(moves):
+    """Rename every (old, new) pair, all or none, though the new names are the old names of the others, as in a swap or a
+    chain (A to B and B to C). Each file is first renamed to a temporary name beside it, and then to its new name. If a
+    rename fails, the ones done are put back and the error is raised; if some cannot be put back, the error names them."""
+    moves = [(Path(old), Path(new)) for old, new in moves]
+    def key(path):
+        return os.path.normcase(os.path.abspath(path))
+
+    sources = {key(old) for old, _ in moves}
+    done = []
+    try:
+        for _, new in moves:
+            if taken(new) and key(new) not in sources:
+                raise exists_error(new)
+        token = f"{os.getpid()}-{time.monotonic_ns()}"
+        temporary = [old.with_name(f".mediaflo-{token}-{number}.tmp") for number, (old, _) in enumerate(moves)]
+        for (old, _), name in zip(moves, temporary):
+            os.rename(old, name)
+            done.append((old, name))
+        for (_, new), name in zip(moves, temporary):
+            if taken(new):
+                raise exists_error(new)
+            os.rename(name, new)
+            done.append((name, new))
+    except Exception as error:
+        stuck = []
+        for old, new in reversed(done):
+            try:
+                os.rename(new, old)
+            except OSError:
+                stuck.append(new)
+        if stuck:
+            raise OSError("{v0}. Could not put back: {v1}".format(v0=error, v1=", ".join(str(path) for path in stuck))) from error
+        raise
+
+
 def same_drive(first, second):
     """Whether a file can be renamed from one path to the other. On Windows, shared folders on one NAS volume report
     the same device, yet a rename between two drive letters or two shares is refused, so those count as different."""

@@ -1,6 +1,7 @@
 from tests import isolation  # noqa: F401  First: settings and app data go to a scratch folder, not the real ones.
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -50,7 +51,10 @@ class QmlBatchEditingTests(unittest.TestCase):
         field = self.find(dialog, "renamePattern")
         self.assertEqual(field.property("text"), "Episode  - Show")
         field.setProperty("cursorPosition", 8)
-        self.find(dialog, "renameInsertCounter").clicked.emit()
+        # The counter is in the Insert token menu, as is the original name.
+        self.assertTrue(self.find(dialog, "renameInsertToken").property("visible"))
+        counter = next(action.menu() for action in dialog.token_menu(8, 8).actions() if action.text() == "Counter")
+        counter.actions()[0].trigger()
         self.assertEqual(dialog.pattern, "Episode <Inc Nr:01> - Show")
         self.assertEqual(field.property("text"), "Episode <Inc Nr:01> - Show")
         self.assertEqual(field.property("cursorPosition"), len("Episode <Inc Nr:01>"))
@@ -73,6 +77,95 @@ class QmlBatchEditingTests(unittest.TestCase):
         self.assertEqual(dialog.model.rows[1]["target"], "Show1 02.mp4")
         dialog.set_pattern("")
         self.assertFalse(self.find(dialog, "renameAccept").property("enabled"))
+
+    def test_steps_are_added_edited_reordered_and_removed_from_the_dialog(self):
+        dialog = self.rename_dialog()
+        dialog.set_pattern("<Original>.x")
+        steps = self.find(dialog, "renameSteps")
+        self.assertFalse(steps.property("visible"))
+        self.assertEqual([action.text() for action in dialog.step_menu().actions()], ["Replace", "Remove", "Insert", "Change case", "Separators"])
+        dialog.add_step("replace")
+        dialog.add_step("case")
+        self.assertEqual(steps.property("count"), 2)
+        dialog.set_step_field(0, "find", "SHOW")
+        dialog.set_step_field(0, "replace", "Ep")
+        self.assertEqual(dialog.model.rows[0]["target"], "Ep1.x.mp4")
+        dialog.set_step_field(1, "mode", "upper")
+        self.assertEqual(dialog.model.rows[0]["target"], "EP1.x.mp4")
+        dialog.set_step_field(1, "mode", "nonsense")
+        self.assertEqual(dialog.model.rows[0]["target"], "EP1.x.mp4")
+        dialog.set_step_field(0, "enabled", False)
+        self.assertEqual(dialog.model.rows[0]["target"], "SHOW1.x.mp4")
+        dialog.move_step(1, 0)
+        self.assertEqual([step.kind for step in dialog.steps], ["case", "replace"])
+        dialog.set_step_field(1, "enabled", True)
+        dialog.set_step_field(1, "regex", True)
+        dialog.set_step_field(1, "find", "(")
+        self.assertIn("regular expression", dialog.step_model.rows[1]["problem"])
+        self.assertTrue(dialog.state["ready"])
+        dialog.remove_step(1)
+        dialog.remove_step(0)
+        self.assertEqual(steps.property("count"), 0)
+
+    def test_rows_can_be_left_out_and_problems_block_the_rename(self):
+        dialog = self.rename_dialog()
+        dialog.set_pattern("Episode <Inc Nr:01>")
+        accept = self.find(dialog, "renameAccept")
+        dialog.set_included(0, False)
+        self.assertEqual([row["target"] for row in dialog.model.rows[1:]], ["Episode 01.mp4", "Episode 02.mp4"])
+        self.assertTrue(dialog.model.rows[0]["muted"])
+        self.assertEqual(len(dialog.plan), 2)
+        dialog.set_pattern("Same")
+        self.assertFalse(accept.property("enabled"))
+        self.assertEqual(dialog.model.rows[1]["pill"], "Same name")
+        dialog.set_included(1, False)
+        self.assertTrue(accept.property("enabled"))
+        dialog.set_pattern("<Nope> <Title>")
+        self.assertIn("<Nope>", self.find(dialog, "renamePatternProblem").property("text"))
+        self.assertFalse(accept.property("enabled"))
+
+    def test_presets_are_saved_loaded_and_deleted_and_the_last_setup_comes_back(self):
+        from PySide6.QtCore import QSettings
+        settings = QSettings(str(self.folder / "s.ini"), QSettings.Format.IniFormat)
+        settings.setValue("batch_rename/show_from_names", False)
+        paths = [self.folder / f"Show{number}.mp4" for number in (1, 2)]
+        for path in paths:
+            path.touch()
+        items = [guess(path) for path in paths]
+        dialog = BatchRenameDialog(items, items, SubtitleOptions(), True, None, settings)
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_pattern("Mine <Inc Nr:001>")
+        dialog.add_step("case")
+        dialog.set_step_field(0, "mode", "upper")
+        with patch("mediaflo.dialogs.QInputDialog.getText", return_value=("Loud", True)):
+            dialog.save_preset_as()
+        self.assertEqual([action.text() for action in dialog.presets_menu().actions()], ["Save as…", "", "Loud", "", "Delete"])
+        dialog.set_pattern("Other")
+        dialog.remove_step(0)
+        dialog.load_preset("Loud")
+        self.assertEqual((dialog.pattern, dialog.steps[0].mode), ("Mine <Inc Nr:001>", "upper"))
+        self.assertEqual(dialog.model.rows[1]["target"], "Mine 002.mp4")
+        # Accepting keeps the setup for next time.
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            dialog.accept()
+        again = BatchRenameDialog(items, items, SubtitleOptions(), True, None, settings)
+        self.addCleanup(again.deleteLater)
+        self.assertEqual((again.pattern, [step.kind for step in again.steps]), ("Mine <Inc Nr:001>", ["case"]))
+        again.delete_preset("Loud")
+        self.assertEqual([action.text() for action in again.presets_menu().actions()], ["Save as…"])
+
+    def test_video_details_are_read_in_the_background_for_tokens(self):
+        dialog = self.rename_dialog()
+        details = {"quality": "4K", "codec": "H265", "hdr": "", "audio": "EAC3", "channels": "5.1", "minutes": 95}
+        with patch("mediaflo.dialogs.read_media_details", return_value=details):
+            dialog.set_pattern("<Resolution> <Video codec> <Audio> <Duration>")
+            self.assertEqual(dialog.model.rows[0]["pill"], "Reading…")
+            deadline = time.monotonic() + 5
+            while dialog.model.rows[0]["pill"] and time.monotonic() < deadline:
+                self.app.processEvents()
+        self.assertEqual(dialog.model.rows[0]["target"], "4K H265 EAC3 5.1 1h35m.mp4")
+        # All three files get the same name.
+        self.assertFalse(dialog.state["ready"])
 
     def test_batch_edit_takes_typed_values_and_returns_to_a_bad_season(self):
         dialog = BatchEditDialog(2, {name: name.title() for name in BatchEditDialog.FIELDS})

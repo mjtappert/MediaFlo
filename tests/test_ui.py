@@ -3401,15 +3401,50 @@ class BatchWorkflowTests(unittest.TestCase):
                          ["The Office US - S02E03.mkv", "The Office US - S02E04.mkv"])
         # Turned off, an unchanged suggestion goes, and the choice is kept for next time.
         dialog.set_show_from_names(False)
-        self.assertEqual(dialog.pattern, "")
+        self.assertEqual(dialog.pattern, "<Original>")
         self.assertFalse(settings.value("batch_rename/show_from_names", True, type=bool))
         reopened = BatchRenameDialog(self.window.items, self.window.items, SubtitleOptions(), True, self.window, settings)
         self.addCleanup(reopened.deleteLater)
-        self.assertEqual((reopened.show_from_names, reopened.pattern), (False, ""))
+        self.assertEqual((reopened.show_from_names, reopened.pattern), (False, "<Original>"))
         # A pattern typed by hand is never replaced.
         reopened.set_pattern("Mine <Inc Nr:01>")
         reopened.set_show_from_names(True)
         self.assertEqual(reopened.pattern, "Mine <Inc Nr:01>")
+
+    def test_batch_rename_stores_the_chosen_labels_on_the_items_and_undo_puts_the_old_ones_back(self):
+        videos = [self.folder / f"Clip {number}.mkv" for number in (1, 2)]
+        for video in videos:
+            video.touch()
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, videos)
+        items = list(self.window.items)
+        items[0].labels = ("pt1",)
+        settings = self.window.settings
+        settings.setValue("batch_rename/show_from_names", False)
+        dialog = BatchRenameDialog(items, items, SubtitleOptions(), True, self.window, settings)
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_pattern("Show <Inc Nr:01>")
+        dialog.set_label("pt2", True)
+        plan = list(dialog.plan)
+        self.assertEqual([entry.target.name for entry in plan], ["Show 01.pt2.mkv", "Show 02.pt2.mkv"])
+        self.window.rename_files(plan)
+        wait_for_scan(self.window)
+        self.assertEqual([item.path.name for item in items], ["Show 01.pt2.mkv", "Show 02.pt2.mkv"])
+        # The chosen labels are on the items, kept with the ones a file had.
+        self.assertEqual([item.labels for item in items], [("pt1", "pt2"), ("pt2",)])
+        batch = self.window.history.batches()[-1]
+        self.assertEqual({entry["original"]: entry["labels"] for entry in batch["entries"]},
+                         {str(videos[0]): {str(videos[0]): ["pt1"]}, str(videos[1]): {str(videos[1]): []}})
+
+        with patch.object(UndoDialog, "exec", lambda dialog: (setattr(dialog, "selected_id", batch["id"]), QDialog.DialogCode.Accepted)[1]), \
+             patch("mediaflo.ui_apply.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+             patch("mediaflo.ui.read_existing"):
+            self.window.items.clear()
+            self.window.undo_changes()
+            wait_for_scan(self.window)
+        self.assertTrue(videos[0].exists() and videos[1].exists())
+        restored = {item.path.name: item.labels for item in self.window.items}
+        self.assertEqual(restored, {"Clip 1.mkv": ("pt1",), "Clip 2.mkv": ()})
 
     def test_grab_frame_takes_the_same_moment_from_every_episode_in_the_list(self):
         videos = [self.folder / "Show - S01E01.mp4", self.folder / "Show - S01E02.mp4"]
@@ -4203,6 +4238,36 @@ class BatchWorkflowTests(unittest.TestCase):
             self.wait_for_worker()
         self.assertFalse(self.window.has_unwritten_changes())
         self.assertEqual(self.window.current.filename, "The Flintstones - S02E01.mp4")
+
+    def test_batch_rename_swaps_two_files_and_undo_puts_them_and_their_subtitles_back(self):
+        first, second = self.folder / "1.mp4", self.folder / "2.mp4"
+        first.write_text("one")
+        second.write_text("two")
+        (self.folder / "1.en.srt").write_text("sub one")
+        (self.folder / "2.en.srt").write_text("sub two")
+        with patch("mediaflo.ui.read_existing"):
+            add_and_wait(self.window, [first, second])
+        self.window.table.selectAll()
+
+        def accept_dialog(dialog):
+            dialog.set_show_from_names(False)
+            dialog.set_pattern("<Inc Nr:1>")
+            dialog.move_row(1, 0)
+            self.assertEqual([entry.group for entry in dialog.plan], [1, 1])
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BatchRenameDialog, "exec", accept_dialog), patch.object(QMessageBox, "information"):
+            self.window.batch_rename()
+            self.wait_for_worker()
+        self.assertEqual({name: (self.folder / name).read_text() for name in ("1.mp4", "2.mp4", "1.en.srt", "2.en.srt")},
+                         {"1.mp4": "two", "2.mp4": "one", "1.en.srt": "sub two", "2.en.srt": "sub one"})
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir() if path.suffix != ".ini"), ["1.en.srt", "1.mp4", "2.en.srt", "2.mp4"])
+        batch = self.window.history.batches()[-1]
+        self.assertEqual(len(batch["entries"]), 1)
+        _, problems = self.window.history.undo(batch["id"])
+        self.assertEqual(problems, [])
+        self.assertEqual({name: (self.folder / name).read_text() for name in ("1.mp4", "2.mp4", "1.en.srt", "2.en.srt")},
+                         {"1.mp4": "one", "2.mp4": "two", "1.en.srt": "sub one", "2.en.srt": "sub two"})
 
     def test_settings_save_and_cancel_apply_all_tabs(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)

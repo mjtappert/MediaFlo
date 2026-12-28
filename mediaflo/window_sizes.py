@@ -2,9 +2,25 @@
 screen, chosen from the window size button at the top right."""
 
 from PySide6.QtCore import QRect, QSize, QTimer, Slot
+from PySide6.QtGui import QGuiApplication
 
 from . import hyprland
 from .i18n import tr
+
+
+# Room a window's title bar and frame can take of its screen's available height, which a window never grows into.
+DECORATIONS = 40
+
+
+def screen_standard_size(screen, max_width, max_height, width_share, height_share, minimum):
+    """(standard size, minimum size) of a window on `screen` (the primary screen when None): up to max_width x max_height, but
+    no more than a share of the room the screen has (its available area, which leaves out the desktop's bars), and never taller
+    than that room less the window's decorations. The minimum, (width, height), is lowered to fit too."""
+    screen = screen or QGuiApplication.primaryScreen()
+    available = screen.availableGeometry() if screen is not None else QRect(0, 0, 1600, 1000)
+    width = min(max_width, int(available.width() * width_share), available.width())
+    height = min(max_height, int(available.height() * height_share), available.height() - DECORATIONS)
+    return QSize(width, height), QSize(min(minimum[0], width), min(minimum[1], height))
 
 
 class WindowSizes:

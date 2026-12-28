@@ -1,4 +1,5 @@
 import csv
+from dataclasses import replace
 import html
 import io
 import itertools
@@ -6,8 +7,10 @@ import re
 import sys
 from pathlib import Path
 
+import shiboken6
+
 from PySide6.QtCore import QDate, QEvent, QLocale, QSettings, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QTextDocument
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QShortcut, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
@@ -15,10 +18,13 @@ from PySide6.QtWidgets import (
 from .i18n import current_language, plural, tr
 from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, plugin_index, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
-from .batch_rename import pattern_names, rename_plan, show_from_names
+from .batch_rename import (EXTENSION_MODES, CaseStep, InsertStep, RemoveStep, RenameSetup, ReplaceStep, SeparatorStep, TokenContext, delete_preset, load_last, load_presets,
+                           plan_rows, problem_label, save_last, save_preset, show_from_names, step_from_dict, step_to_dict, steps_unused, token_menu, uses_video_details)
+from .menus import Menu
+from .window_sizes import WindowSizes, screen_standard_size
 from .core import (CONFIDENCE_ORDER, match_flags, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
-                   rank_artwork_options, safe_component, subtitle_language, template_error)
-from .core import normalized_name
+                   rank_artwork_options, safe_component, sidecar_stem, subtitle_language, template_error)
+from .core import filled_labels, media_values, normalized_name, uses_media
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
 from .artwork import ART, DEFAULT_NAMING, NAMING, kind_name, name_template_error, naming_title
 from .frames import ffmpeg_executable, grab_frame, timestamp
@@ -26,7 +32,7 @@ from .inplace import fast_start as is_fast_start
 from .history import UNDO_LIMITS, Retention, undo_steps
 from .providers import make_client
 from .mkv import tool as mkv_tool
-from .properties import bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, size_text, tool_version, track_labels
+from .properties import read_media_details, bitrate_text, compare_tracks, ffprobe_executable, media_property_sections, size_text, tool_version, track_labels
 from .source_logos import title_url
 from .subtitle_cards import tint
 from .quick import QuickDialog, QuickPanel, RowModel, dialog_parent, keep_open
@@ -1456,15 +1462,27 @@ def natural_filename_key(name):
     return tuple((1, int(part)) if part.isdecimal() else (0, part.casefold()) for part in re.split(r"(\d+)", name))
 
 
-class BatchRenameDialog(QuickDialog):
-    """Rename the selected files from one pattern with a counter, in an order the user can sort and drag. The
-    pattern, counter, and options are plain attributes changed through the set_* slots; `plan` is what accepting renames."""
+DEFAULT_PATTERN = "<Original>"
+
+
+class BatchRenameDialog(WindowSizes, QuickDialog):
+    """Rename the selected files from one pattern with a counter, then a list of steps that change the name, in an order the
+    user can sort and drag. The pattern, counter, steps, and options are plain attributes changed through the set_* slots;
+    `plan` is what accepting renames."""
 
     SORTS = (("Original name: A–Z", "original_asc"), ("Original name: Z–A", "original_desc"), ("{v0}: A–Z", "new_asc"),
              ("{v0}: Z–A", "new_desc"), ("Original queue order", "queue"))
+    # The step a menu adds, by kind.
+    NEW_STEPS = {"replace": ReplaceStep, "remove": RemoveStep, "insert": InsertStep, "case": CaseStep, "separators": SeparatorStep}
+
+    inserted = Signal(int)
+    SIZE_KEY = "batch_rename/window_size"
 
     def __init__(self, items, peers, options, include_subtitles, parent=None, settings=None):
-        super().__init__(tr("Batch rename files"), parent, size=(900, 700), minimum=(760, 600))
+        super().__init__(tr("Batch rename files"), parent, size=(980, 840), minimum=(820, 700))
+        # Relative to the screen, as the subtitle cleanup window is, so the title bar stays below the desktop's bar on a short screen.
+        self.standard_size, minimum = screen_standard_size(parent.screen() if parent is not None else None, 980, 780, 0.82, 0.8, (760, 520))
+        self.setMinimumSize(minimum)
         self.settings = settings
         self.items = list(items)
         self.queue_order = list(items)
@@ -1472,39 +1490,196 @@ class BatchRenameDialog(QuickDialog):
         self.options = options
         self.include_subtitles = include_subtitles
         self.plan = []
-        self.pattern = ""
+        self.preview = None
+        self.pattern = DEFAULT_PATTERN
         self.start, self.digits, self.step = 1, 2, 1
+        # Where the folders a pattern with / names start: each file's folder, or the save location in Settings.
+        self.folders_from = "file"
+        self.extension_mode, self.extension = "keep", ""
+        self.save_location = settings.value("output/directory", "", type=str).strip() if settings is not None else ""
         self.share_numbers = True
+        self.per_folder = False
+        self.steps = []
+        self.sort = "original_asc"
+        self.excluded = set()
         self.current_row = -1
         self.message = ""
         self.suggested = ""
-        # The pattern can start from the show's name, read from the files' names; the choice is remembered.
+        self.upper = bool(settings.value("filenames/upper_case_details", False, type=bool)) if settings is not None else False
+        self.context = TokenContext(self.upper)
+        self.reading = set()
+        # The labels to give every included file, from the labels in Settings, and the ones every file has to start with, so
+        # a label taken off the menu is taken off the files' own labels too.
+        self.labels = self.common_labels = tuple(label for label in self.label_presets() if all(label in item.labels for item in self.items))
+        self.keep_labels = False
+        self.library_root = ""
+        self.menus = []
+        # The pattern can start from the show's name, read from the files' names; the choice is remembered. When that
+        # gives nothing, the setup used last time comes back.
         self.show_from_names = settings.value("batch_rename/show_from_names", True, type=bool) if settings is not None else True
         if self.show_from_names:
             self.suggested = self.suggested_pattern()
             self.pattern = self.suggested
-        self.model = RowModel(("number", "original", "target", "subtitles"), self)
+        last = load_last(settings) if settings is not None and not self.suggested else None
+        if last is not None:
+            self.use_setup(last, with_labels=bool(last.labels or last.keep_labels))
+        self.model = RowModel(("number", "original", "cleaned", "folders", "target", "noName", "subtitles", "included", "muted", "pill", "pillTip", "pillLevel"), self)
+        self.step_model = RowModel(("kind", "active", "find", "replace", "regex", "matchCase", "mode", "text", "count", "where", "position",
+                                    "caseMode", "toSpaces", "collapse", "trim", "problem"), self)
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
         new_label = tr("New name")
         sorts = [{"label": tr(label).format(v0=new_label), "value": value} for label, value in self.SORTS]
         words = {"title": tr("Rename selected files"), "pattern": tr("Pattern"), "counter": tr("Counter"), "options": tr("Options"),
-                 "summary": tr("Files are numbered in the order shown. Leave out the extension; each file keeps its own. Tags are not changed."),
                  "example": tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series),
                  "showFromNames": tr("Start with the show's name from the filenames"),
                  "showFromNamesTip": tr("Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>."),
                  "start": tr("Start"), "digits": tr("Digits"), "step": tr("Step"),
-                 "insertCounter": tr("Insert counter"), "insertOriginal": tr("Insert original name"),
+                 "insertToken": tr("Insert token ▾"), "labelsMenu": tr("Labels ▾"), "chosenLabels": tr("Labels:"), "noLabels": tr("None chosen"),
+                 "labelsTip": tr("Add labels, such as {quality} or [HDR], to every file renamed. They go where <Labels> is in the pattern, or after the name."),
+                 "keepLabels": tr("Keep labels already in the name"),
+                 "keepLabelsTip": tr("Keep the resolution, bracketed tags such as [HDR10], and pt1 or part 2 the old name has, after the new name, unless a chosen label says the same."),
+                 "windowSize": tr("Window size"), "restartInFolders": tr("Restart in each folder"),
+                 "restartTip": tr("Each folder's files are numbered from the start, as in a show folder with a folder for each season."),
                  "counterHint": tr("The counter holds its start and padding; Step sets how much it goes up per file."),
                  "shareNumbers": tr("Give a title's subtitles in each language, and its thumbnail, one number"),
                  "shareNumbersTip": tr("So Title201_eng.srt and Title201_fra.srt get the same number."),
                  "subtitleNote": tr("Matching subtitles: renamed with each video, using your subtitle settings.") if include_subtitles
                  else tr("Matching subtitles: left unchanged; turn subtitle renaming on in the main window."),
+                 "steps": tr("Steps"), "addStep": tr("+ Add step ▾"), "presets": tr("Presets ▾"),
+                 "noSteps": tr("No steps. A step changes each file's original name, before the pattern, in the order listed."),
+                 "stepsHint": tr("Steps change the original name. Add <Original> to the pattern to use them."),
+                 "summary": tr("Files are numbered in the order shown. Leave the extension out of the pattern: the Extension option keeps each file's own, changes it, or sets its case. Tags are not changed."),
+                 "extension": tr("Extension"), "extensionKeep": tr("Keep"), "extensionChange": tr("Change to…"), "extensionLower": tr("Lowercase"),
+                 "extensionUpper": tr("Uppercase"), "extensionField": tr("New extension, such as mkv"),
+                 "extensionTip": tr("Change to applies to the videos being renamed only; subtitles and images keep theirs. Lowercase and Uppercase apply to them too. Only the name changes, not what is inside the file."),
+                 "foldersFrom": tr("Folders"), "foldersFile": tr("Each file's folder"), "foldersSave": tr("The save location"),
+                 "foldersTip": tr("A / in the pattern makes a folder, as in <Show>/Season <Season:00>/<Original>. Missing folders are made."),
+                 "foldersNoSave": tr("Set a save location in Settings → Saving files to start folders from it."),
+                 "cleanedTip": tr("The original name after the steps, which <Original> puts in the pattern"),
+                 "stepDragTip": tr("Drag to change the order the steps are applied in."), "removeStep": tr("Remove this step"),
+                 "stepOn": tr("Turn this step on or off"),
+                 "replace": tr("Replace"), "remove": tr("Remove"), "insert": tr("Insert"), "changeCase": tr("Change case"), "separators": tr("Separators"),
+                 "find": tr("Find"), "replaceWith": tr("Replace with"), "regex": tr("Regular expression"), "matchCase": tr("Match case"),
+                 "characters": tr("Characters"), "charactersToRemove": tr("Characters to remove"), "firstCharacters": tr("First characters"),
+                 "lastCharacters": tr("Last characters"), "brackets": tr("Text in brackets"), "releaseTags": tr("Release tags"),
+                 "howMany": tr("How many"), "text": tr("Text"), "atStart": tr("At the start"), "atEnd": tr("At the end"),
+                 "atPosition": tr("At position"), "position": tr("Position"),
+                 "titleCase": tr("Title Case"), "lowerCase": tr("lower case"), "upperCase": tr("UPPER CASE"), "sentenceCase": tr("Sentence case"),
+                 "toSpaces": tr("Dots and underscores to spaces"), "collapse": tr("Collapse repeated spaces"), "trim": tr("Trim spaces and dashes at the ends"),
                  "sort": tr("Sort:"), "sortFiles": tr("Sort files"), "moveUp": tr("Move up"), "moveDown": tr("Move down"),
                  "dragTip": tr("Drag rows or use Move up/down to reorder. Counters follow the new order."),
+                 "include": tr("Rename this file"), "includeAll": tr("Rename every file"),
                  "original": tr("Original"), "new": new_label, "subtitles": tr("Subtitles"),
                  "rename": tr("Rename files"), "cancel": tr("Cancel")}
+        self.set_state(fullScreen=False, maximized=False, windowSize="standard", windowSizes=self.window_size_choices())
         self.update_preview()
-        self.show_qml("BatchRename", words, renameRows=self.model, sortOptions=sorts)
+        self.show_qml("BatchRename", words, renameRows=self.model, renameSteps=self.step_model, sortOptions=sorts)
+        QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=self.toggle_full_screen)
+        self.read_details()
+        # The size chosen last time. The window opens Standard otherwise; Maximize and Full screen apply once it is shown.
+        self.opening_size = settings.value(self.SIZE_KEY, "standard", type=str) if settings is not None else "standard"
+        self.resize(self._preset_size(self.opening_size if self.opening_size in ("small", "large") else "standard"))
+        self._sync_window_state()
+
+    # -- the window --------------------------------------------------------------------------------------------------
+
+    @Slot()
+    def toggle_full_screen(self, *_args):
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        size, self.opening_size = self.opening_size, "standard"
+        if size in ("maximized", "fullScreen"):
+            QTimer.singleShot(0, self, lambda: self.setWindowSize(size))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.WindowStateChange and hasattr(self, "model"):
+            self._queue_window_state()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "model"):
+            self._queue_window_state()
+
+    def remember_size(self):
+        """Keep the window's size for the next time: small, standard, large, maximized, or fullScreen. A size dragged by hand
+        is not one of them, and the window opens Standard next time."""
+        if self.settings is not None:
+            name = self._window_size_name()
+            self.settings.setValue(self.SIZE_KEY, name if name in self.WINDOW_SIZES else "standard")
+
+    def done(self, result):
+        self.remember_size()
+        super().done(result)
+
+    # -- the setup ---------------------------------------------------------------------------------------------------
+
+    def current_setup(self):
+        return RenameSetup(self.pattern, self.start, self.digits, self.step, self.share_numbers, self.per_folder, list(self.steps), self.sort,
+                           tuple(self.labels), self.keep_labels, self.folders_from, self.extension_mode, self.extension)
+
+    def use_setup(self, setup, with_labels=True):
+        self.pattern, self.start, self.digits, self.step = setup.pattern, setup.start, setup.digits, setup.counter_step
+        self.share_numbers, self.per_folder, self.steps, self.sort = setup.share, setup.per_folder, list(setup.steps), setup.sort
+        self.folders_from = setup.folders_from
+        self.extension_mode, self.extension = setup.extension_mode, setup.extension
+        if with_labels:
+            self.labels, self.keep_labels = tuple(setup.labels), setup.keep_labels
+
+    # -- labels ------------------------------------------------------------------------------------------------------
+
+    def label_presets(self):
+        """The labels in Settings → Filenames, as MediaFlo's labels menu lists them."""
+        default = "\n".join(DEFAULT_LABELS)
+        return parse_labels(self.settings.value("filenames/labels", default, type=str) if self.settings is not None else default)
+
+    def listed_labels(self):
+        """The labels the menu lists: those in Settings, then any a file has or is chosen that Settings no longer has."""
+        labels = self.label_presets()
+        for label in [*self.labels, *(label for item in self.items for label in item.labels)]:
+            if label not in labels:
+                labels.append(label)
+        return labels
+
+    @Slot(bool)
+    def set_keep_labels(self, on):
+        self.keep_labels = on
+        self.update_preview()
+
+    def set_label(self, label, on):
+        presets = self.listed_labels()
+        labels = [existing for existing in self.labels if existing != label] + ([label] if on else [])
+        self.labels = tuple(sorted(labels, key=presets.index))
+        self.update_preview()
+
+    def labels_menu(self):
+        menu = Menu(self)
+        samples = {**media_values(MEDIA_SAMPLES, self.upper), **ID_SAMPLES}
+        labels = self.listed_labels()
+        for label in labels:
+            # A label read from the video shows what it looks like, in the shortcut column.
+            example = "\t" + tr("e.g. {v0}").format(v0="".join(filled_labels([label], samples)).strip()) if uses_media(label) else ""
+            action = menu.addAction(label.strip().replace("&", "&&") + example)
+            action.setCheckable(True)
+            action.setChecked(label in self.labels)
+            action.triggered.connect(lambda checked, label=label: self.set_label(label, checked))
+        if not labels:
+            menu.addAction(tr("No labels. Add them in Settings → Filenames.")).setEnabled(False)
+        return menu
+
+    def entry_with_labels(self, entry):
+        """`entry` with the labels its item has once renamed: those chosen, and the ones it has that were not on the menu
+        to start with and are not taken off. None when they stay as they are."""
+        chosen, taken_off = self.labels, set(self.common_labels) - set(self.labels)
+        order = self.listed_labels()
+        labels = [label for label in entry.item.labels if label not in taken_off and label not in chosen] + list(chosen)
+        labels = tuple(sorted(dict.fromkeys(labels), key=lambda label: order.index(label) if label in order else len(order)))
+        return replace(entry, labels=None if labels == tuple(entry.item.labels) else labels, labels_before=tuple(entry.item.labels))
 
     def suggested_pattern(self):
         """A pattern from the show's name the files' names give, with the counter starting at their first episode, or ""."""
@@ -1516,8 +1691,14 @@ class BatchRenameDialog(QuickDialog):
         return f"{safe_component(name)} - S{season:02d}E<Inc Nr:{first:0{self.digits}d}>"
 
     def publish(self, **values):
+        problems = self.preview.pattern_problems if self.preview is not None else []
         self.set_state(pattern=self.pattern, start=self.start, digits=self.digits, step=self.step, shareNumbers=self.share_numbers,
-                       showFromNames=self.show_from_names, current=self.current_row, message=self.message, ready=bool(self.plan), **values)
+                       perFolder=self.per_folder, showFromNames=self.show_from_names, current=self.current_row, message=self.message,
+                       ready=bool(self.plan), allIncluded=not self.excluded, patternProblem=problems[0] if problems else "", sort=self.sort,
+                       steps=len(self.steps), keepLabels=self.keep_labels, foldersFrom=self.folders_from, extensionMode=self.extension_mode, extension=self.extension,
+                       extensionProblem=self.preview.extension_problem if self.preview is not None else "", canSaveFolders=bool(self.save_location),
+                       stepsUnused=steps_unused(self.current_setup()),
+                       chosenLabels=", ".join(label.strip() for label in self.labels), **values)
 
     @Slot(str)
     def set_pattern(self, text):
@@ -1545,18 +1726,45 @@ class BatchRenameDialog(QuickDialog):
         self.share_numbers = on
         self.update_preview()
 
+    @Slot(str)
+    def set_folders_from(self, where):
+        if where in ("file", "save"):
+            self.folders_from = where
+            self.update_preview()
+
+    @Slot(str)
+    def set_extension_mode(self, mode):
+        if mode in EXTENSION_MODES:
+            self.extension_mode = mode
+            self.update_preview()
+
+    @Slot(str)
+    def set_extension(self, text):
+        self.extension = text
+        self.update_preview()
+
+    @Slot(bool)
+    def set_per_folder(self, on):
+        self.per_folder = on
+        self.update_preview()
+
+    @Slot(str)
+    def set_sort(self, choice):
+        self.sort = choice
+        self.publish()
+
     @Slot(bool)
     def set_show_from_names(self, on):
         """Fill in the suggested pattern, or take it away again if it has not been changed."""
         self.show_from_names = on
         if self.settings is not None:
             self.settings.setValue("batch_rename/show_from_names", on)
-        if on and not self.pattern.strip():
+        if on and self.pattern.strip() in ("", DEFAULT_PATTERN):
             self.suggested = self.suggested_pattern()
-            self.set_pattern(self.suggested)
+            self.set_pattern(self.suggested or DEFAULT_PATTERN)
         elif not on and self.suggested and self.pattern == self.suggested:
             self.suggested = ""
-            self.set_pattern("")
+            self.set_pattern(DEFAULT_PATTERN)
         self.publish()
 
     def insert(self, text, start, end):
@@ -1566,6 +1774,7 @@ class BatchRenameDialog(QuickDialog):
         start, end = sorted((min(start, len(self.pattern)), min(max(end, 0), len(self.pattern))))
         self.pattern = self.pattern[:start] + text + self.pattern[end:]
         self.update_preview(cursor=start + len(text))
+        self.inserted.emit(start + len(text))
 
     @Slot()
     @Slot(int, int)
@@ -1576,10 +1785,147 @@ class BatchRenameDialog(QuickDialog):
     def insert_original(self, start=-1, end=-1):
         self.insert("<Original>", start, end)
 
+    # -- steps -------------------------------------------------------------------------------------------------------
+
+    @Slot(str)
+    def add_step(self, kind):
+        if kind in self.NEW_STEPS:
+            self.steps.append(self.NEW_STEPS[kind]())
+            self.update_preview()
+
+    @Slot(int)
+    def remove_step(self, index):
+        if 0 <= index < len(self.steps):
+            del self.steps[index]
+            self.update_preview()
+
+    @Slot(int, int)
+    def move_step(self, source, target):
+        """Move the step at `source` to before the step at `target` (the number of steps for the end)."""
+        if not 0 <= source < len(self.steps) or not 0 <= target <= len(self.steps):
+            return
+        step = self.steps.pop(source)
+        self.steps.insert(target - 1 if target > source else target, step)
+        self.update_preview()
+
+    @Slot(int, str, "QVariant")
+    def set_step_field(self, index, name, value):
+        """Change one field of a step; a value its step cannot take, such as a mode it does not have, is ignored."""
+        if not 0 <= index < len(self.steps):
+            return
+        data = step_to_dict(self.steps[index])
+        if name not in data or name == "kind":
+            return
+        data[name] = int(value) if isinstance(value, float) and value.is_integer() else value
+        step = step_from_dict(data)
+        if step is None or getattr(step, name) != data[name]:
+            return
+        self.steps[index] = step
+        self.update_preview()
+
+    # -- menus -------------------------------------------------------------------------------------------------------
+
+    def step_menu(self):
+        menu = Menu(self)
+        for kind, label in (("replace", tr("Replace")), ("remove", tr("Remove")), ("insert", tr("Insert")), ("case", tr("Change case")),
+                            ("separators", tr("Separators"))):
+            menu.addAction(label, lambda kind=kind: self.add_step(kind))
+        return menu
+
+    def token_menu(self, start=-1, end=-1):
+        menu = Menu(self)
+        for group, tokens in token_menu():
+            submenu = menu.addMenu(group)
+            for label, text in tokens:
+                submenu.addAction(label, lambda text=text: self.insert(text, start, end))
+        counter = menu.addMenu(tr("Counter"))
+        counter.addAction(tr("Insert counter"), lambda: self.insert_counter(start, end))
+        original = menu.addMenu(tr("Original"))
+        original.addAction(tr("Insert original name"), lambda: self.insert_original(start, end))
+        return menu
+
+    def presets_menu(self):
+        menu = Menu(self)
+        menu.addAction(tr("Save as…"), self.save_preset_as)
+        names = list(load_presets(self.settings)) if self.settings is not None else []
+        if names:
+            menu.addSeparator()
+            for name in names:
+                menu.addAction(name, lambda name=name: self.load_preset(name))
+            menu.addSeparator()
+            delete = menu.addMenu(tr("Delete"))
+            for name in names:
+                delete.addAction(name, lambda name=name: self.delete_preset(name))
+        return menu
+
+    def pop_up(self, menu):
+        # The menu lives while it is open and is dropped with the dialog.
+        self.menus.append(menu)
+        menu.popup()
+
+    @Slot()
+    def open_step_menu(self):
+        self.pop_up(self.step_menu())
+
+    @Slot(int, int)
+    def open_token_menu(self, start=-1, end=-1):
+        self.pop_up(self.token_menu(start, end))
+
+    @Slot()
+    def open_labels_menu(self):
+        self.pop_up(self.labels_menu())
+
+    @Slot()
+    def open_presets_menu(self):
+        self.pop_up(self.presets_menu())
+
+    def save_preset_as(self):
+        if self.settings is None:
+            return
+        name, ok = QInputDialog.getText(self, tr("Save preset"), tr("Name for this setup:"))
+        name = " ".join(name.split())
+        if not ok or not name:
+            return
+        if name in load_presets(self.settings) and QMessageBox.question(
+                self, tr("Save preset"), tr("Replace the preset {v0}?").format(v0=name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        save_preset(self.settings, name, self.current_setup())
+        self.message = tr("Saved the preset {v0}.").format(v0=name)
+        self.publish()
+
+    def load_preset(self, name):
+        presets = load_presets(self.settings) if self.settings is not None else {}
+        if name not in presets:
+            return
+        self.use_setup(presets[name])
+        self.suggested = ""
+        self.update_preview(cursor=len(self.pattern))
+        self.sort_files(self.sort)
+
+    def delete_preset(self, name):
+        if self.settings is not None:
+            delete_preset(self.settings, name)
+            self.message = tr("Deleted the preset {v0}.").format(v0=name)
+            self.publish()
+
+    # -- rows --------------------------------------------------------------------------------------------------------
+
     @Slot(int)
     def select_row(self, row):
         self.current_row = row if 0 <= row < len(self.items) else -1
         self.publish()
+
+    @Slot(int, bool)
+    def set_included(self, row, on):
+        if 0 <= row < len(self.items):
+            (self.excluded.discard if on else self.excluded.add)(id(self.items[row]))
+            self.update_preview()
+
+    @Slot(bool)
+    def set_all_included(self, on):
+        self.excluded = set() if on else {id(item) for item in self.items}
+        self.update_preview()
 
     @Slot(int)
     def move_selected(self, direction):
@@ -1607,41 +1953,111 @@ class BatchRenameDialog(QuickDialog):
         elif choice.startswith("original"):
             self.items.sort(key=lambda item: natural_filename_key(item.path.name), reverse=choice.endswith("desc"))
         else:
-            try:
-                names = pattern_names(self.items, self.pattern, self.step, self.options, self.share_numbers)
-            except ValueError:
+            if self.preview is None or self.preview.pattern_problems:
                 self.message = tr("Enter a valid pattern before sorting by new name.")
                 self.publish()
                 return
-            names_by_item = {id(item): name for item, name in zip(self.items, names)}
+            names_by_item = {id(row.item): row.name or row.item.path.name for row in self.preview.rows}
             self.items.sort(key=lambda item: natural_filename_key(names_by_item[id(item)]), reverse=choice.endswith("desc"))
         self.update_preview()
 
-    def update_preview(self, **values):
-        self.plan = []
-        names = ["" for item in self.items]
-        subtitle_names = ["" for item in self.items]
-        try:
-            names = pattern_names(self.items, self.pattern, self.step, self.options, self.share_numbers)
-            self.plan = rename_plan(self.items, self.pattern, self.step, self.include_subtitles, self.options, self.peers, self.share_numbers)
-        except (ValueError, OSError) as error:
-            self.message = str(error)
+    # -- the preview -------------------------------------------------------------------------------------------------
+
+    def read_details(self):
+        """Read the details of the videos that a token of the pattern needs and have not been read yet, off the main thread;
+        the preview shows … for them until each is read."""
+        if not uses_video_details(self.pattern, self.labels):
+            return
+        for item in self.items:
+            if item.media is None and id(item) not in self.reading and id(item) not in self.excluded:
+                self.reading.add(id(item))
+                worker = Worker(lambda path=item.path: read_media_details(path))
+                worker.signals.finished.connect(lambda details, item=item: self.details_read(item, details))
+                worker.signals.failed.connect(lambda _error, item=item: self.details_read(item, None))
+                worker.start()
+
+    def details_read(self, item, details):
+        # A read can finish after the dialog has gone.
+        if not shiboken6.isValid(self):
+            return
+        self.reading.discard(id(item))
+        if item.media is None:
+            item.media = details or {}
+        self.update_preview()
+
+    def step_row(self, index, step):
+        row = dict.fromkeys(self.step_model.keys, "")
+        row.update(kind=step.kind, active=step.enabled, problem=self.preview.step_problems.get(index, "") if self.preview else "",
+                   regex=False, matchCase=False, count=1, position=1, toSpaces=False, collapse=False, trim=False)
+        if isinstance(step, ReplaceStep):
+            row.update(find=step.find, replace=step.replace, regex=step.regex, matchCase=step.match_case)
+        elif isinstance(step, RemoveStep):
+            row.update(mode=step.mode, text=step.text, count=step.count)
+        elif isinstance(step, InsertStep):
+            row.update(where=step.where, text=step.text, position=step.position)
+        elif isinstance(step, CaseStep):
+            row.update(caseMode=step.mode)
         else:
-            subtitle_names = [", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in entry.subtitles) or tr("None") for entry in self.plan]
-            self.message = plural(len(self.plan), "Previewing {v0} selected file. Nothing is renamed yet.", "Previewing {v0} selected files. Nothing is renamed yet.").format(v0=len(self.plan))
+            row.update(toSpaces=step.to_spaces, collapse=step.collapse, trim=step.trim)
+        return row
+
+    def update_preview(self, **values):
+        self.read_details()
+        self.preview = plan_rows(self.items, self.current_setup(), self.options, self.include_subtitles, self.peers, self.excluded, self.context,
+                                 self.save_location)
+        self.plan = [self.entry_with_labels(entry) for entry in self.preview.entries] if self.preview.ready else []
         if self.current_row >= len(self.items):
             self.current_row = -1
-        self.model.set_rows([dict(number=str(row + 1), original=item.path.name, target=names[row], subtitles=subtitle_names[row])
-                             for row, item in enumerate(self.items)])
+        rows = []
+        for number, row in enumerate(self.preview.rows):
+            problem = next((found for found in row.problems if found.blocking), row.problems[0] if row.problems else None)
+            missing = next((found.text for found in row.problems if found.kind == "missing"), "")
+            # The original after the steps, shown under the original name when the steps changed it.
+            cleaned = row.cleaned if row.included and row.cleaned != sidecar_stem(row.item.path) and not steps_unused(self.current_setup()) else ""
+            rows.append(dict(number=str(number + 1), original=row.item.path.name, cleaned=cleaned, folders="/".join(row.folders) + "/" if row.folders else "",
+                             target=missing or row.name, noName=bool(missing), included=row.included,
+                             subtitles=", ".join(tr("{v0} → {v1}").format(v0=old.name, v1=new.name) for old, new in row.subtitles) or (tr("None") if row.changed or row.name else ""),
+                             muted=not row.included or (not row.changed and not row.problems),
+                             pill=problem_label(problem.kind) if problem else "", pillTip="\n".join(found.text for found in row.problems),
+                             pillLevel=("bad" if problem.blocking else "warning") if problem else ""))
+        blocked = sum(1 for row in self.preview.rows if row.included and row.blocking)
+        left = sum(1 for row in self.preview.rows if not row.included or not row.changed and not row.blocking)
+        if self.preview.pattern_problems:
+            self.message = self.preview.pattern_problems[0]
+        elif self.preview.extension_problem:
+            self.message = self.preview.extension_problem
+        elif blocked:
+            self.message = plural(blocked, "{v0} file has a problem, shown in its row. Fix it, or leave the file out, to rename.",
+                                  "{v0} files have a problem, shown in their rows. Fix them, or leave those files out, to rename.").format(v0=blocked)
+        elif not self.plan:
+            self.message = tr("Nothing to rename: no file would get a different name.") if any(row.included for row in self.preview.rows) \
+                else tr("Include at least one file to rename.")
+        else:
+            self.message = plural(len(self.plan), "Previewing {v0} selected file. Nothing is renamed yet.", "Previewing {v0} selected files. Nothing is renamed yet.").format(v0=len(self.plan))
+            made = {folder for entry in self.plan for folder in entry.folders}
+            if made:
+                self.message += " " + plural(len(made), "{v0} new folder will be made.", "{v0} new folders will be made.").format(v0=len(made))
+            if left:
+                self.message += " " + plural(left, "{v0} file is left as it is.", "{v0} files are left as they are.").format(v0=left)
+        self.model.set_rows(rows)
+        self.step_model.sync_rows([self.step_row(index, step) for index, step in enumerate(self.steps)])
         self.publish(**values)
 
     def accept(self):
         self.update_preview()
         if not self.plan:
             return
-        if QMessageBox.question(self, tr("Rename files"), plural(len(self.plan), "Rename {v0} selected file and the subtitles shown? Tags are not changed.", "Rename {v0} selected files and the subtitles shown? Tags are not changed.").format(v0=len(self.plan)),
+        question = plural(len(self.plan), "Rename {v0} selected file and the subtitles shown? Tags are not changed.", "Rename {v0} selected files and the subtitles shown? Tags are not changed.").format(v0=len(self.plan))
+        if any(entry.item.path.parent != entry.target.parent for entry in self.plan):
+            question = plural(len(self.plan), "Rename and move {v0} selected file and the subtitles shown into the folders in the preview? Tags are not changed.",
+                              "Rename and move {v0} selected files and the subtitles shown into the folders in the preview? Tags are not changed.").format(v0=len(self.plan))
+        if QMessageBox.question(self, tr("Rename files"), question,
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            if self.settings is not None:
+                save_last(self.settings, self.current_setup())
+            # The library index learns of files moved into the save location (see Applying.renamed).
+            self.library_root = str(self.preview.root) if self.preview.root is not None else ""
             super().accept()
 
 

@@ -9130,3 +9130,393 @@ msgstr "Solo con «Solo imágenes de carátula y un archivo .nfo junto a él». 
 
 msgid "MKVToolNix is not installed, so MKV tags cannot be removed."
 msgstr "MKVToolNix no está instalado, así que no se pueden quitar etiquetas MKV."
+
+msgid "this token takes no format"
+msgstr "este marcador no admite formato"
+
+msgid "Dates"
+msgstr "Fechas"
+
+msgid "Unknown or incomplete token. Use Insert token to see the tokens."
+msgstr "Marcador desconocido o incompleto. Usa Insertar marcador para ver los marcadores."
+
+msgid "the counter needs its start, such as <Inc Nr:01>"
+msgstr "el contador necesita su inicio, como <Inc Nr:01>"
+
+msgid "use 0, 00, or 000 for the digits"
+msgstr "usa 0, 00 o 000 para los dígitos"
+
+msgid "give a date format, such as yyyy-MM-dd"
+msgstr "indica un formato de fecha, como yyyy-MM-dd"
+
+msgid "No match for {v0}"
+msgstr "Sin coincidencia para {v0}"
+
+msgid "No video details for {v0}"
+msgstr "Sin datos del vídeo para {v0}"
+
+msgid "Empty name"
+msgstr "Nombre vacío"
+
+msgid "Bad characters"
+msgstr "Caracteres no válidos"
+
+msgid "Space or dot"
+msgstr "Espacio o punto"
+
+msgid "Reserved name"
+msgstr "Nombre reservado"
+
+msgid "Too long"
+msgstr "Demasiado largo"
+
+msgid "Long path"
+msgstr "Ruta larga"
+
+msgid "Same name"
+msgstr "Mismo nombre"
+
+msgid "Name taken"
+msgstr "Nombre en uso"
+
+msgid "No value"
+msgstr "Sin valor"
+
+msgid "Reading…"
+msgstr "Leyendo…"
+
+msgid "Not a file"
+msgstr "No es un archivo"
+
+msgid "The new name is empty."
+msgstr "El nuevo nombre está vacío."
+
+msgid "A filename can't start or end with a space or dot."
+msgstr "Un nombre de archivo no puede empezar ni terminar con un espacio o un punto."
+
+msgid "Reading the video's details…"
+msgstr "Leyendo los datos del vídeo…"
+
+msgid "Not a valid regular expression: {v0}"
+msgstr "Expresión regular no válida: {v0}"
+
+msgid "Show"
+msgstr "Serie"
+
+msgid "Episode title"
+msgstr "Título del episodio"
+
+msgid "Season and episode"
+msgstr "Temporada y episodio"
+
+msgid "HDR"
+msgstr "HDR"
+
+msgid "Duration"
+msgstr "Duración"
+
+msgid "Parent folder"
+msgstr "Carpeta superior"
+
+msgid "Created"
+msgstr "Creación"
+
+msgid "Modified"
+msgstr "Modificación"
+
+msgid "No value for {v0}"
+msgstr "Sin valor para {v0}"
+
+msgid "Unknown token: {v0}"
+msgstr "Marcador desconocido: {v0}"
+
+msgid "{v0} can't be used: {v1}"
+msgstr "No se puede usar {v0}: {v1}"
+
+msgid "control characters"
+msgstr "caracteres de control"
+
+msgid "A filename can't have these characters: {v0}"
+msgstr "Un nombre de archivo no puede tener estos caracteres: {v0}"
+
+msgid "{v0} is a name Windows reserves for a device."
+msgstr "{v0} es un nombre que Windows reserva para un dispositivo."
+
+msgid "The new name is longer than {v0} characters."
+msgstr "El nuevo nombre tiene más de {v0} caracteres."
+
+msgid "The whole path is longer than {v0} characters, which Windows can't open."
+msgstr "La ruta completa tiene más de {v0} caracteres, y Windows no puede abrirla."
+
+msgid "{v0} would get the same new name."
+msgstr "{v0} recibiría el mismo nombre nuevo."
+
+msgid "A file named {v0} already exists."
+msgstr "Ya existe un archivo llamado {v0}."
+
+msgid "Insert token ▾"
+msgstr "Insertar marcador ▾"
+
+msgid "Restart in each folder"
+msgstr "Reiniciar en cada carpeta"
+
+msgid "Each folder's files are numbered from the start, as in a show folder with a folder for each season."
+msgstr "Los archivos de cada carpeta se numeran desde el principio, como en una carpeta de serie con una carpeta por temporada."
+
+msgid "Steps"
+msgstr "Pasos"
+
+msgid "+ Add step ▾"
+msgstr "+ Añadir paso ▾"
+
+msgid "Presets ▾"
+msgstr "Preajustes ▾"
+
+msgid "No steps. A step changes the name the pattern gives, after it, in the order listed."
+msgstr "Sin pasos. Un paso cambia el nombre que da el patrón, después de él, en el orden de la lista."
+
+msgid "Drag to change the order the steps are applied in."
+msgstr "Arrastra para cambiar el orden en que se aplican los pasos."
+
+msgid "Remove this step"
+msgstr "Quitar este paso"
+
+msgid "Turn this step on or off"
+msgstr "Activar o desactivar este paso"
+
+msgid "Insert"
+msgstr "Insertar"
+
+msgid "Change case"
+msgstr "Cambiar mayúsculas"
+
+msgid "Separators"
+msgstr "Separadores"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Regular expression"
+msgstr "Expresión regular"
+
+msgid "Characters"
+msgstr "Caracteres"
+
+msgid "Characters to remove"
+msgstr "Caracteres que quitar"
+
+msgid "First characters"
+msgstr "Primeros caracteres"
+
+msgid "Last characters"
+msgstr "Últimos caracteres"
+
+msgid "Text in brackets"
+msgstr "Texto entre corchetes"
+
+msgid "How many"
+msgstr "Cuántos"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "At the start"
+msgstr "Al principio"
+
+msgid "At the end"
+msgstr "Al final"
+
+msgid "At position"
+msgstr "En la posición"
+
+msgid "Position"
+msgstr "Posición"
+
+msgid "Title Case"
+msgstr "Mayúscula En Cada Palabra"
+
+msgid "lower case"
+msgstr "minúsculas"
+
+msgid "UPPER CASE"
+msgstr "MAYÚSCULAS"
+
+msgid "Sentence case"
+msgstr "Mayúscula inicial"
+
+msgid "Dots and underscores to spaces"
+msgstr "Puntos y guiones bajos a espacios"
+
+msgid "Collapse repeated spaces"
+msgstr "Reducir espacios repetidos"
+
+msgid "Trim spaces and dashes at the ends"
+msgstr "Quitar espacios y guiones de los extremos"
+
+msgid "Rename this file"
+msgstr "Renombrar este archivo"
+
+msgid "Rename every file"
+msgstr "Renombrar todos los archivos"
+
+msgid "Save as…"
+msgstr "Guardar como…"
+
+msgid "Save preset"
+msgstr "Guardar preajuste"
+
+msgid "Name for this setup:"
+msgstr "Nombre de esta configuración:"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Saved the preset {v0}."
+msgstr "Preajuste {v0} guardado."
+
+msgid "Deleted the preset {v0}."
+msgstr "Preajuste {v0} eliminado."
+
+msgid "{v0} file has a problem, shown in its row. Fix it, or leave the file out, to rename."
+msgstr "{v0} archivo tiene un problema, indicado en su fila. Corrígelo, o deja el archivo fuera, para renombrar."
+
+msgid "{v0} files have a problem, shown in their rows. Fix them, or leave those files out, to rename."
+msgstr "{v0} archivos tienen un problema, indicado en sus filas. Corrígelos, o deja esos archivos fuera, para renombrar."
+
+msgid "Nothing to rename: no file would get a different name."
+msgstr "Nada que renombrar: ningún archivo cambiaría de nombre."
+
+msgid "Include at least one file to rename."
+msgstr "Incluye al menos un archivo para renombrar."
+
+msgid "Replace the preset {v0}?"
+msgstr "¿Reemplazar el preajuste {v0}?"
+
+msgid "{v0} file is left as it is."
+msgstr "{v0} archivo se deja como está."
+
+msgid "{v0} files are left as they are."
+msgstr "{v0} archivos se dejan como están."
+
+msgid "Could not rename the files back: {v0}"
+msgstr "No se pudo devolver su nombre a los archivos: {v0}"
+
+msgid "Labels ▾"
+msgstr "Rótulos ▾"
+
+msgid "Labels:"
+msgstr "Rótulos:"
+
+msgid "Add labels, such as {quality} or [HDR], to every file renamed. They go where <Labels> is in the pattern, or after the name."
+msgstr "Añade rótulos, como {quality} o [HDR], a cada archivo renombrado. Van donde está <Labels> en el patrón, o después del nombre."
+
+msgid "Keep labels already in the name"
+msgstr "Conservar los rótulos que ya están en el nombre"
+
+msgid "Keep the resolution, bracketed tags such as [HDR10], and pt1 or part 2 the old name has, after the new name, unless a chosen label says the same."
+msgstr "Conserva la resolución, las etiquetas entre corchetes como [HDR10] y pt1 o part 2 del nombre anterior, después del nombre nuevo, salvo que un rótulo elegido diga lo mismo."
+
+msgid "No labels. Add them in Settings → Filenames."
+msgstr "No hay rótulos. Añádelos en Ajustes → Nombres de archivo."
+
+msgid "The folder is on another drive. Batch rename moves files only within a drive; use Apply to move them elsewhere."
+msgstr "La carpeta está en otra unidad. El renombrado por lotes solo mueve archivos dentro de una unidad; use Aplicar para moverlos a otro lugar."
+
+msgid "Set a save location in Settings → Saving files to start folders from it."
+msgstr "Define una ubicación de guardado en Ajustes → Guardado de archivos para que las carpetas empiecen allí."
+
+msgid "This rename can't make folders. Take the / out of the pattern, or use Batch rename in the MediaFlo window."
+msgstr "Este renombrado no puede crear carpetas. Quite la / del patrón o use el renombrado por lotes en la ventana de MediaFlo."
+
+msgid "Other drive"
+msgstr "Otra unidad"
+
+msgid "A file named {v0} is where the folder would go."
+msgstr "Un archivo llamado {v0} está donde iría la carpeta."
+
+msgid "A folder can't be named {v0}."
+msgstr "Una carpeta no puede llamarse {v0}."
+
+msgid "The pattern can't start with /, as a path from the root."
+msgstr "El patrón no puede empezar por /, como ruta desde la raíz."
+
+msgid "A folder name in the pattern is empty. Check for a doubled or last /."
+msgstr "Un nombre de carpeta del patrón está vacío. Revise si hay una / doble o final."
+
+msgid "Folder {v0}: {v1}"
+msgstr "Carpeta {v0}: {v1}"
+
+msgid "No steps. A step changes each file's original name, before the pattern, in the order listed."
+msgstr "Sin pasos. Un paso cambia el nombre original de cada archivo, antes del patrón, en el orden de la lista."
+
+msgid "Steps change the original name. Add <Original> to the pattern to use them."
+msgstr "Los pasos cambian el nombre original. Añada <Original> al patrón para usarlos."
+
+msgid "Folders start from"
+msgstr "Las carpetas empiezan en"
+
+msgid "Each file's folder"
+msgstr "La carpeta de cada archivo"
+
+msgid "The save location"
+msgstr "La ubicación de guardado"
+
+msgid "A / in the pattern makes a folder, as in <Show>/Season <Season:00>/<Original>. Missing folders are made."
+msgstr "Una / en el patrón crea una carpeta, como en <Show>/Season <Season:00>/<Original>. Las carpetas que faltan se crean."
+
+msgid "The original name after the steps, which <Original> puts in the pattern"
+msgstr "El nombre original después de los pasos, que <Original> coloca en el patrón"
+
+msgid "Rename and move {v0} selected file and the subtitles shown into the folders in the preview? Tags are not changed."
+msgstr "¿Renombrar y mover {v0} archivo seleccionado y los subtítulos mostrados a las carpetas de la vista previa? Las etiquetas no cambian."
+
+msgid "Rename and move {v0} selected files and the subtitles shown into the folders in the preview? Tags are not changed."
+msgstr "¿Renombrar y mover {v0} archivos seleccionados y los subtítulos mostrados a las carpetas de la vista previa? Las etiquetas no cambian."
+
+msgid "{v0} new folder will be made."
+msgstr "Se creará {v0} carpeta nueva."
+
+msgid "{v0} new folders will be made."
+msgstr "Se crearán {v0} carpetas nuevas."
+
+msgid "Remove the folder {v0} this change made, if it is empty"
+msgstr "Quitar la carpeta {v0} que creó este cambio, si está vacía"
+
+msgid "Type the extension to change to, such as mkv."
+msgstr "Escribe la extensión a la que cambiar, por ejemplo mkv."
+
+msgid "An extension can be at most 16 characters."
+msgstr "Una extensión puede tener 16 caracteres como máximo."
+
+msgid "An extension can't have spaces, dots inside it, slashes, or any of these characters: {v0}"
+msgstr "Una extensión no puede tener espacios, puntos, barras ni ninguno de estos caracteres: {v0}"
+
+msgid "Only the name changes, not the file: this looks like {v0} data, which a .{v1} file is not."
+msgstr "Solo cambia el nombre, no el archivo: parece contener datos {v0}, y un archivo .{v1} no lo es."
+
+msgid "Other format"
+msgstr "Otro formato"
+
+msgid "Files are numbered in the order shown. Leave the extension out of the pattern: the Extension option keeps each file's own, changes it, or sets its case. Tags are not changed."
+msgstr "Los archivos se numeran en el orden mostrado. Deja la extensión fuera del patrón: la opción Extensión conserva la de cada archivo, la cambia o ajusta su capitalización. Las etiquetas no se modifican."
+
+msgid "Extension"
+msgstr "Extensión"
+
+msgid "Change to…"
+msgstr "Cambiar a…"
+
+msgid "Lowercase"
+msgstr "Minúsculas"
+
+msgid "Uppercase"
+msgstr "Mayúsculas"
+
+msgid "New extension, such as mkv"
+msgstr "Nueva extensión, por ejemplo mkv"
+
+msgid "Change to applies to the videos being renamed only; subtitles and images keep theirs. Lowercase and Uppercase apply to them too. Only the name changes, not what is inside the file."
+msgstr "«Cambiar a» solo se aplica a los vídeos que se renombran; los subtítulos y las imágenes conservan la suya. Minúsculas y Mayúsculas también se aplican a ellos. Solo cambia el nombre, no el contenido del archivo."
+
+msgid "Folders"
+msgstr "Carpetas"
