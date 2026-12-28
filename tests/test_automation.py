@@ -284,6 +284,151 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue((self.library / "Movies" / "Kids" / "Dune (2021)" / "Dune (2021).mp4").is_file())
 
 
+    def choose(self, **options):
+        automation.save_options(self.settings, automation.Options(enabled=True, folders=(str(self.inbox),), **options))
+
+    def test_a_dry_run_applies_nothing_and_leaves_the_memory_as_it_was(self):
+        dune, mystery, fresh = self.inbox / "Dune.2021.1080p.mp4", self.inbox / "Mystery.Film.2003.mp4", self.inbox / "Fresh.Film.2024.mp4"
+        for video in (dune, mystery, fresh):
+            make_video(video)
+        age(dune)
+        age(mystery)
+        memory_file = self.root / "automation.json"
+        reports = []
+        result = self.run_pass(dry_run=True, report=lambda path, state, why="": reports.append((path.name, state)))
+        self.assertTrue(result.dry_run)
+        self.assertEqual((result.applied, result.left, result.failed), ([], [], []))
+        self.assertTrue(dune.exists() and mystery.exists() and fresh.exists())
+        self.assertEqual(list(self.library.iterdir()), [])
+        self.assertEqual(cli.history(self.settings).batches(), [])
+        self.assertFalse(memory_file.exists())
+        self.assertIn((dune.name, "would_apply"), reports)
+        self.assertIn((mystery.name, "would_leave"), reports)
+        self.assertIn((fresh.name, "would_skip"), reports)
+        # A real pass afterwards still handles the same files.
+        real = self.run_pass()
+        self.assertEqual([old for old, _, _ in real.applied], [dune])
+        self.assertEqual([path for path, _ in real.left], [mystery])
+
+    def test_a_dry_run_says_what_would_happen_and_why(self):
+        listed, mystery, fresh, dune = (self.inbox / name for name in ("Dune.2020.mp4", "Mystery.Film.2003.mp4", "Fresh.Film.2024.mp4", "Dune.2021.mp4"))
+        for video in (listed, mystery, fresh, dune):
+            make_video(video)
+        for video in (listed, mystery, dune):
+            age(video)
+        self.run_pass()  # Sets the mystery film aside, and the one that is not sure either.
+        again = self.run_pass(dry_run=True, skip=[listed])
+        outcomes = {entry.path.name: entry for entry in again.preview}
+        self.assertEqual(outcomes[fresh.name].outcome, "skip")
+        self.assertIn("still changing within the Wait time", outcomes[fresh.name].why)
+        self.assertEqual(outcomes[mystery.name].outcome, "skip")
+        self.assertIn("already handled", outcomes[mystery.name].why)
+        self.assertEqual(outcomes[listed.name].outcome, "skip")
+        self.assertEqual(again.counts(), {"apply": 0, "leave": 0, "skip": 3})
+        self.assertEqual(again.summary(), "Automation: would apply 0 files, would leave 0 for you to check, would skip 3. Nothing was changed.")
+
+    def test_a_dry_run_gives_the_match_score_and_reason_for_a_file_left_for_you(self):
+        low = self.inbox / "Dune.2019.mp4"
+        make_video(low)
+        age(low)
+        entry = self.run_pass(dry_run=True).preview[0]
+        self.assertEqual((entry.outcome, entry.match, entry.score), ("leave", "Dune (2021)", 55))
+        self.assertIn("scored 55, below 75", entry.why)
+        self.assertIn("Would leave for you to check | " + str(low) + " | Dune (2021), score 55", self.run_pass(dry_run=True).report_text())
+
+    def test_a_dry_run_says_when_a_kind_is_turned_off_or_nothing_matched(self):
+        video = self.inbox / "Dune.2021.mp4"
+        make_video(video)
+        age(video)
+        self.choose(movies=False)
+        entry = self.run_pass(dry_run=True).preview[0]
+        self.assertEqual(entry.outcome, "skip")
+        self.assertIn("Movies are turned off", entry.why)
+        self.assertTrue(video.exists())
+        self.assertIn("Would skip", self.run_pass(dry_run=True).report_text())
+        self.choose(movies=True)
+        with patch("mediaflo.core.TMDB.search", return_value=[]):
+            entry = self.run_pass(dry_run=True).preview[0]
+        self.assertEqual((entry.outcome, entry.match), ("skip", ""))
+        self.assertIn("no match found", entry.why)
+
+    def test_a_dry_run_reports_a_missing_save_location_as_a_pass_does(self):
+        self.settings.setValue("output/directory", "")
+        result = self.run_pass(dry_run=True)
+        self.assertEqual(result.preview, [])
+        self.assertIn("save location", result.summary())
+
+    def test_a_report_only_pass_changes_nothing_and_says_what_it_would_do(self):
+        dune = self.inbox / "Dune.2021.mp4"
+        make_video(dune)
+        age(dune)
+        self.choose(report_only=True)
+        self.assertTrue(automation.options(self.settings).report_only)
+        reports = []
+        result = self.run_pass(report=lambda path, state, why="": reports.append((state, why)))
+        self.assertEqual(result.applied, [])
+        self.assertTrue(dune.exists())
+        self.assertIn(("would_apply", "Dune (2021)"), reports)
+        self.assertEqual(result.counts()["apply"], 1)
+        self.assertFalse((self.root / "automation.json").exists())
+        self.choose(report_only=False)
+        self.assertEqual(len(self.run_pass().applied), 1)
+
+    def test_a_title_with_its_own_floor_uses_it_instead_of_the_minimum(self):
+        low = self.inbox / "Dune.2019.mp4"
+        make_video(low)
+        age(low)
+        # 55 is below the usual 75, but this title may be applied from 50.
+        self.choose(floors=("dune = 50",))
+        entry = self.run_pass(dry_run=True).preview[0]
+        self.assertEqual((entry.outcome, entry.score), ("apply", 55))
+        self.assertIn("set for this title", entry.why)
+        # A floor higher than the minimum holds back a match that would otherwise go through.
+        self.choose(min_score=50, floors=("Dune (2021) = 60",))
+        entry = self.run_pass(dry_run=True).preview[0]
+        self.assertEqual(entry.outcome, "leave")
+        self.assertIn("below the 60 set for Dune", entry.why)
+        # A floor for another year, or another title, does not count.
+        self.choose(min_score=50, floors=("Dune (1984) = 60", "Arrival = 99"))
+        self.assertEqual(self.run_pass(dry_run=True).preview[0].outcome, "apply")
+
+    def test_floors_decide_real_passes_too(self):
+        low = self.inbox / "Dune.2019.mp4"
+        make_video(low)
+        age(low)
+        self.choose(min_score=50, floors=("Dune = 60",))
+        result = self.run_pass()
+        self.assertEqual(result.applied, [])
+        self.assertIn("below the 60 set for Dune", result.left[0][1])
+        self.assertTrue(low.exists())
+        age(low, 1800)
+        self.choose(min_score=75, floors=("Dune = 50",))
+        self.assertEqual(len(self.run_pass().applied), 1)
+
+    def test_floors_are_read_checked_and_kept(self):
+        self.assertEqual(automation.parse_floor("Dune (2021) = 90"), ("Dune", "2021", 90))
+        self.assertEqual(automation.parse_floor("The Office = 80%"), ("The Office", "", 80))
+        for line in ("Dune", "Dune = high", "Dune = 101", "= 90"):
+            with self.assertRaises(ValueError, msg=line):
+                automation.parse_floor(line)
+        self.assertEqual(automation.floor_problem(["Dune = 90"]), "")
+        self.assertIn("Dune = x", automation.floor_problem(["Dune = 90", "Dune = x"]))
+        floors = ("Dune = 70", "Dune (2021) = 90")
+        self.assertEqual(automation.floor_for(floors, "DUNE", "2021"), 90)
+        self.assertEqual(automation.floor_for(floors, "dune", "1984"), 70)
+        self.assertIsNone(automation.floor_for(floors, "Arrival", "2016"))
+        self.choose(report_only=True, floors=("Dune = 90",))
+        chosen = automation.options(self.settings)
+        self.assertEqual((chosen.report_only, chosen.floors), (True, ("Dune = 90",)))
+        self.assertEqual(automation.options(QSettings(str(self.root / "other.ini"), QSettings.Format.IniFormat)).floors, ())
+
+    def test_nothing_changes_for_those_who_set_neither(self):
+        dune = self.inbox / "Dune.2021.1080p.mp4"
+        make_video(dune)
+        age(dune)
+        self.assertEqual(len(self.run_pass().applied), 1)
+
+
 class AutomationSettingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -328,6 +473,57 @@ class AutomationSettingTests(unittest.TestCase):
             self.assertEqual(dialog.automation_options(), chosen)
             dialog.automation_enabled.setChecked(False)
             self.assertFalse(dialog.automation_options().enabled)
+
+    def test_the_settings_tab_returns_report_only_and_the_title_floors(self):
+        from mediaflo import appsettings
+        from mediaflo.dialogs import SettingsDialog
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = QSettings(str(Path(folder) / "settings.ini"), QSettings.Format.IniFormat)
+            automation.save_options(settings, automation.Options(report_only=True, floors=("Dune = 90",)))
+            dialog = SettingsDialog(settings, "system", appsettings.subtitle_options(settings))
+            self.assertTrue(dialog.automation_report_only.isChecked())
+            self.assertEqual(dialog.automation_floors.toPlainText(), "Dune = 90")
+            dialog.automation_floors.setPlainText("Dune = 90\n\n Arrival (2016) = 70 ")
+            self.assertEqual(dialog.automation_options().floors, ("Dune = 90", "Arrival (2016) = 70"))
+            dialog.automation_floors.setPlainText("Dune = lots")
+            with patch("mediaflo.dialogs.QMessageBox.warning") as warning:
+                dialog.accept()
+            self.assertIn("Dune = lots", warning.call_args.args[2])
+            self.assertNotEqual(dialog.result(), dialog.DialogCode.Accepted)
+
+    def test_the_preview_window_lists_each_file_and_copies_the_report(self):
+        from PySide6.QtGui import QGuiApplication
+
+        from mediaflo.dialogs import AutomationPreviewDialog
+
+        result = automation.PassResult(dry_run=True, preview=[
+            automation.PreviewEntry(Path("/in/Dune.2021.mp4"), "apply", "Dune (2021)", 100),
+            automation.PreviewEntry(Path("/in/Odd.mp4"), "leave", "Odd (1999)", 40, "its top match scored 40, below the 75 set in Settings"),
+            automation.PreviewEntry(Path("/in/New.mp4"), "skip", "", None, "still changing within the Wait time. Looked at after 14:00")])
+        dialog = AutomationPreviewDialog(result)
+        self.assertEqual([row["result"] for row in dialog.model.rows], ["Would apply", "Would leave for you to check", "Would skip"])
+        self.assertEqual(dialog.model.rows[1]["score"], "40")
+        dialog.copy_report()
+        text = QGuiApplication.clipboard().text()
+        self.assertTrue(text.startswith("Automation: would apply 1 file, would leave 1 for you to check, would skip 1. Nothing was changed."))
+        self.assertIn("Would skip | /in/New.mp4 | still changing", text)
+        dialog.deleteLater()
+
+    def test_a_look_that_only_reports_is_listed_with_would_words(self):
+        from mediaflo.automation_activity import STATES, ActivityLog
+
+        log = ActivityLog()
+        look = log.start()
+        log.report(look, {"path": "/in/Dune.mp4", "state": "would_apply", "why": "Dune (2021)"})
+        log.finish(look, automation.PassResult(dry_run=True, preview=[automation.PreviewEntry(Path("/in/Dune.mp4"), "apply", "Dune (2021)", 100)]))
+        self.assertEqual((look.level, STATES["would_apply"][1]), ("ready", "Would apply"))
+        self.assertIn("would apply 1 file", look.summary)
+        # The same report next time replaces it instead of piling up.
+        again = log.start()
+        log.report(again, {"path": "/in/Dune.mp4", "state": "would_apply", "why": "Dune (2021)"})
+        log.finish(again, automation.PassResult(dry_run=True, preview=[automation.PreviewEntry(Path("/in/Dune.mp4"), "apply", "Dune (2021)", 100)]))
+        self.assertEqual(len(log.looks), 1)
 
     def test_the_library_can_be_read_again_from_settings(self):
         from mediaflo import appsettings
@@ -798,3 +994,4 @@ class StartAtLoginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
