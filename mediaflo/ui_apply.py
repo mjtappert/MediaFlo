@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
 from . import appsettings, library, mediaserver, plugin_events
-from .batch_rename import rename_entry, rename_plan
+from .batch_rename import order_plan, rename_entry, rename_plan, rename_together
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text
 from .core import apply_item, apply_steps, artwork_sidecar_path, guess, item_collection, name_ending, path_key, plan_apply, safe_component, save_location_problem, sidecar_kind
@@ -389,7 +389,7 @@ class Applying:
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.rename_files(list(dialog.plan))
+        self.rename_files(list(dialog.plan), library_root=dialog.library_root)
 
     def rename_in_list(self, row, text):
         """A name double-clicked in the file list was changed to `text`. A file not matched yet is renamed now, with
@@ -431,32 +431,45 @@ class Applying:
             return
         self.rename_files(plan)
 
-    def rename_files(self, plan, quiet=False):
+    def rename_files(self, plan, quiet=False, library_root=""):
         """Rename the files in `plan` (batch_rename.RenameEntry) in the write queue, recorded for Undo. A `quiet`
         rename, asked for from another computer, keeps its results for that computer instead of showing them here."""
+        plan = order_plan(plan)
+
         def rename_all(control):
             done = []
-            for index, entry in enumerate(plan):
+            index = 0
+            while index < len(plan):
                 if control.cancelled:
                     break
+                entry = plan[index]
+                # Files whose new names are each other's old ones are renamed all at once, or not at all.
+                members = [entry]
+                while entry.group and index + len(members) < len(plan) and plan[index + len(members)].group == entry.group:
+                    members.append(plan[index + len(members)])
                 control.report(index, len(plan))
                 control.describe(file=entry.item.path.name, index=index, count=len(plan))
-                old_path = entry.item.path
-                old_guess = guess(old_path)
+                before = [(member, member.item.path, guess(member.item.path)) for member in members]
                 try:
-                    done.append((entry, old_path, old_guess, rename_entry(entry), None))
+                    if entry.group:
+                        rename_together(members)
+                        done.extend((member, old_path, old_guess, [], None) for member, old_path, old_guess in before)
+                    else:
+                        done.append((entry, before[0][1], before[0][2], rename_entry(entry), None))
                 except OSError as error:
-                    done.append((entry, old_path, old_guess, [], str(error)))
+                    done.append((entry, before[0][1], before[0][2], [], str(error)))
                     break
+                index += len(members)
             control.report(len(plan), len(plan))
             return done
 
         self.run_job(plural(len(plan), "Rename {v0} file", "Rename {v0} files").format(v0=len(plan)), [entry.item for entry in plan],
-                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled, quiet))
+                     rename_all, lambda done, cancelled: self.renamed(plan, done, cancelled, quiet, library_root))
 
-    def renamed(self, plan, done, cancelled, quiet=False):
+    def renamed(self, plan, done, cancelled, quiet=False, library_root=""):
         rows = []
         rename_logs = []
+        grouped = {}
         completed = 0
         for entry, old_path, old_guess, warnings, error in done:
             item = entry.item
@@ -465,9 +478,28 @@ class Applying:
                 rows.extend((later.item.path.name, tr("Not renamed"), tr("Stopped after an earlier failure")) for later in plan[len(done):])
                 break
             completed += 1
-            moves = [(str(old_path), str(entry.target))] + [(str(old), str(new)) for old, new in entry.subtitles]
-            rename_logs.append({"original": str(old_path), "current": str(entry.target), "renames": moves, "created": [],
-                                "tags": None, "had_artwork": False, "artwork": None})
+            moves = ([(str(old_path), str(entry.target))] if old_path != entry.target else []) + [(str(old), str(new)) for old, new in entry.subtitles]
+            # Labels chosen in the batch rename stay on the file, so applying it later keeps them; Undo puts the old ones back.
+            before_labels = {}
+            if entry.labels is not None:
+                proposed = self.proposal(item)
+                item.labels = tuple(entry.labels)
+                before_labels = {str(old_path): list(entry.labels_before)}
+                # A matched file's proposed name follows its labels, as when they are chosen in the labels menu, unless it was typed.
+                if item.matched and proposed is not None and item.filename == proposed and self.proposal(item) is not None:
+                    item.filename = self.proposal(item)
+            if entry.group and entry.group in grouped:
+                # Files renamed together are undone together, as one record.
+                grouped[entry.group]["renames"].extend(moves)
+                grouped[entry.group].setdefault("created_folders", []).extend(str(path) for path in entry.made)
+                grouped[entry.group].setdefault("labels", {}).update(before_labels)
+            else:
+                rename_logs.append({"original": str(old_path), "current": str(entry.target), "renames": moves, "created": [],
+                                    "tags": None, "had_artwork": False, "artwork": None, **({"together": True} if entry.group else {}),
+                                    **({"labels": before_labels} if before_labels else {}),
+                                    **({"created_folders": [str(path) for path in entry.made]} if entry.made else {})})
+                if entry.group:
+                    grouped[entry.group] = rename_logs[-1]
             rows.append((old_path.name, tr("Renamed with warning") if warnings else tr("Renamed"), "\n".join(warnings) or entry.target.name))
             baseline = list(self.item_baselines[id(item)])
             if baseline[4] == old_path.name:
@@ -479,6 +511,10 @@ class Applying:
         if cancelled and len(done) < len(plan) and not any(error for *_, error in done):
             rows.extend((later.item.path.name, tr("Not renamed"), tr("Cancelled before this file was renamed.")) for later in plan[len(done):])
         self.finish_job([entry.item for entry in plan])
+        if library_root and completed:
+            # Files moved into the save location join the library index without reading it again, as applying does.
+            library.record_applied(library_root, [entry.target for entry, _, _, _, error in done if error is None
+                                                  and Path(library_root) in entry.target.parents])
         if rename_logs:
             self.history.record(plural(len(rename_logs), "Renamed {v0} file", "Renamed {v0} files").format(v0=len(rename_logs)), rename_logs)
         summary = tr("Renamed {v0} of {v1} files.").format(v0=completed, v1=len(plan))
@@ -777,6 +813,10 @@ class Applying:
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         originals = [entry["original"] for entry in batch["entries"]]
+        # Files read again after the undo get back the labels they had before a batch rename gave them others.
+        for entry in batch["entries"]:
+            for path, labels in (entry.get("labels") or {}).items():
+                self.restored_labels[str(Path(path).absolute())] = tuple(labels)
         description, problems = self.history.undo(batch["id"])
         self.add_paths(originals)
         if problems:

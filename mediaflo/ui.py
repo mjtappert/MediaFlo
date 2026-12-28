@@ -145,6 +145,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.items = []
         self.queue_order = []
         self.item_baselines = {}
+        # Labels to give files read again after an Undo, by path.
+        self.restored_labels = {}
         self.subtitle_cache = {}
         self.current = None
         self.busy = False
@@ -2231,6 +2233,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
     def paths_added(self, paths, found, loaded, errors, startup=False):
         known = {str(item.path.absolute()) for item in self.items}
         added = [item for item in loaded if str(item.path.absolute()) not in known]
+        for item in added:
+            labels = self.restored_labels.pop(str(item.path.absolute()), None)
+            if labels is not None:
+                item.labels = labels
         self.items.extend(added)
         self.queue_order.extend(added)
         for item in added:
