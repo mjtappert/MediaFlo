@@ -181,7 +181,41 @@ class PluginHostApi:
     def setRemote(self, description):
         """What the plugin lets the user see and do from MediaFlo on their other computers, through Remote access:
         {summary, items, settings, actions}, as docs/plugins.md describes. Call it again whenever any of it changes."""
-        self.remote_panel = remote.clean_panel(description)
+        self.remote_panel = remote.clean_panel(description, self.remote_image_token)
+
+    MAX_REMOTE_IMAGES = 4000
+
+    def remote_image_folder(self):
+        """The folder of this plugin's own files, where its remote images must be (as host.data_folder gives its
+        Python), not created here."""
+        return appsettings.state_root() / "plugin-data" / self.plugin.identifier
+
+    def remote_image_token(self, path):
+        """The token other computers use for the image at `path`, remembered for this plugin only, or "" when the
+        file is not a JPEG or PNG inside the plugin's data folder."""
+        found = remote.image_file(path, self.remote_image_folder())
+        if found is None:
+            return ""
+        token = remote.image_token(found)
+        if token:
+            images = self.remote_images
+            images.pop(token, None)
+            images[token] = str(found)
+            while len(images) > self.MAX_REMOTE_IMAGES:
+                del images[next(iter(images))]
+        return token
+
+    def remote_image(self, token):
+        """The bytes of the image `token` stands for, or None when it is unknown or the file is gone, changed into
+        something else, or no longer inside the plugin's data folder."""
+        path = self.remote_images.get(token) if isinstance(token, str) else None
+        found = remote.image_file(path, self.remote_image_folder()) if path else None
+        if found is None or remote.image_token(found) != token:
+            return None
+        try:
+            return found.read_bytes()
+        except OSError:
+            return None
 
     @Slot(int, bool, str)
     def remoteDone(self, serial, ok, message):
@@ -206,6 +240,13 @@ class PluginHostApi:
                 return False, tr("Choose a folder by its full path.")
             payload = {"serial": serial, "kind": "browse", "key": setting["key"], "value": path, "paths": [], "items": []}
             done = ""
+        elif "details" in request:
+            opened = request["details"]
+            item = next((item for item in panel["items"] if item["id"] == opened), None) if isinstance(opened, str) else None
+            if item is None or not item["opens"]:
+                return False, tr("{v0} has nothing more to show about that.").format(v0=name)
+            payload = {"serial": serial, "kind": "details", "key": "", "value": item["id"], "paths": [], "items": [item["id"]]}
+            done = ""
         elif "setting" in request:
             setting = next((setting for setting in panel["settings"] if setting["key"] == request["setting"]), None)
             if setting is None or not setting["enabled"]:
@@ -216,7 +257,11 @@ class PluginHostApi:
             payload = {"serial": serial, "kind": "setting", "key": setting["key"], "value": value, "paths": [], "items": []}
             done = tr("Changed {v0}.").format(v0=setting["label"])
         else:
+            details = panel.get("details")
             action = next((action for action in panel["actions"] if action["key"] == request.get("action")), None)
+            shown = next((action for action in details["actions"] if action["key"] == request.get("action")), None) if details else None
+            if action is None and shown is not None:
+                action = {**shown, "pick": "", "extensions": [], "items": False}
             if action is None or not action["enabled"]:
                 return False, tr("{v0} cannot do that now.").format(v0=name)
             paths = []
@@ -229,6 +274,13 @@ class PluginHostApi:
                     return False, tr("Choose what {v0} should use on this computer.").format(v0=action["label"]) if not paths \
                         else tr("{v0} is not on this computer.").format(v0=missing[0])
             items = []
+            if shown is not None:
+                known = {details["id"]} | {row["id"] for section in details["sections"] for row in section["rows"]}
+                given = request.get("items")
+                items = [item for item in given if item in known] if isinstance(given, list) else []
+                if action["items"]:
+                    known = {item["id"] for item in panel["items"]}
+                    items += [item for item in given if item in known and item not in items] if isinstance(given, list) else []
             if action["items"]:
                 known = {item["id"] for item in panel["items"]}
                 given = request.get("items")

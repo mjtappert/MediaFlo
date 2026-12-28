@@ -2674,7 +2674,8 @@ class SettingsDialog(QDialog):
             order_controls = [up, down]
         badge, tip = {"alpha": (tr("ALPHA"), tr("{v0} is an early alpha: expect missing pieces and rough edges.")),
                       "beta": (tr("BETA"), tr("{v0} is in beta, early in its development: keep copies of anything "
-                                              "important until you trust it."))}.get(plugin.stage, ("", ""))
+                                              "important until you trust it.")),
+                      "rc": (tr("RC"), tr("{v0} is a release candidate: nearly done, and being checked before it's called stable."))}.get(plugin.stage, ("", ""))
         if plugin.app and plugin_apps.supported() and callable(getattr(self.owner, "set_plugin_app", None)):
             app = Button("", "", icon="apps")
             self._label_app_button(app, plugin)

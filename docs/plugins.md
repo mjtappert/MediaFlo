@@ -47,7 +47,7 @@ Manifest fields:
 | `worker` | No | Python adapter file whose `action()`, `query()`, and `resume()` do the plugin's own work, such as reading or converting files, without making it an upload target. A plugin names `upload` or `worker`, not both. MediaFlo 1.14.7 or later. See [Worker adapters](#worker-adapters). |
 | `metadata` | No | Python adapter file that supplies titles, details, and artwork as a metadata source beside TMDB, TheTVDB, and TVmaze. MediaFlo 1.14.0 or later. See [Metadata sources](#metadata-sources). |
 | `menu` | No | Up to four extra entries for the plugin's header button, each `{"id", "text", "icon", "when"}`. `id` is lowercase letters, digits, and dashes; `text` is up to 40 characters; `icon` is an optional shared icon name; `when` is `""` (always) or `"uploadReady"` (while the plugin is the chosen upload target and its `target()` is ready). When an entry shows, the button gets a ▾ and opens a menu with **Open** and the entries. Choosing one opens the plugin's window and sets `transcoder.state.menuRequest` to `{id, serial}`; `serial` grows with each choice. MediaFlo 1.13.4 or later; older versions ignore it. |
-| `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development. **Settings → Plugins** shows a small ALPHA or BETA badge beside its name, with a tip saying it is early. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; older versions ignore it. |
+| `stage` | No | `"alpha"` or `"beta"` while the plugin is early in development, or `"rc"` for a release candidate, nearly done. **Settings → Plugins** shows a small ALPHA, BETA, or RC badge beside its name, with a tip saying what it means. Leave it out once the plugin is stable. MediaFlo 1.13.4 or later; `"rc"` needs 1.19.7, and older MediaFlo refuses a plugin that gives it, so set `"mediaflo": "1.19.7"` with it, or wait until your users have updated. |
 | `badge` | No | Short text, at most 12 characters, such as the plugin's name. The main window's file list shows it in the plugin's `color` beside each file the plugin made, with "Made by" and the plugin's name in its tooltip. The badge stays with the file when Apply renames or moves it. MediaFlo 1.14.1 or later; older versions ignore it. |
 | `tray` | No | `true` when the plugin works in the background. MediaFlo turns on **Keep MediaFlo running in the system tray** when the plugin is installed or updated to a new `version`; the user can turn it off again until the next update. MediaFlo 1.13.4 or later. |
 | `mediaflo` | No | The oldest MediaFlo version the plugin works with, such as `"1.14.5"`. A MediaFlo older than that refuses to install or update the plugin and says which version it needs, so the plugin can use newer features without checking for them. MediaFlo 1.14.5 or later; older versions ignore it, so a plugin that must still run on them keeps its own checks. |
@@ -1423,6 +1423,72 @@ this computer, and the window may be hidden. MediaFlo's own questions, such as
 the one `transcoder.clearQueue()` asks, are taken as answered while a remote
 request is handled; give the action a `confirm` so the user is asked there
 instead.
+
+### Posters and details pages
+
+MediaFlo 1.19.7 and later let a panel show its items as a grid of posters and
+open a page for one item. Check `transcoder.state.remoteRich` first; older
+MediaFlo ignores everything below. Older MediaFlo Remote windows and phone apps
+show a poster panel as the usual list.
+
+Panel keys:
+
+| Key | What it holds |
+| --- | --- |
+| `layout` | `"list"` (the default) or `"posters"`: items as 2:3 poster tiles instead of rows. Settings and actions are unchanged. |
+| `details` | The page of the item the user opened, or `null` or absent when none is. |
+
+Item keys, besides those above:
+
+| Key | What it holds |
+| --- | --- |
+| `image` | Absolute path to a JPEG or PNG of at most 20 MB inside the plugin's own data folder (`host.data_folder` for its Python). Any other path is dropped. Other computers get an opaque token for it, never the path, and ask MediaFlo for the picture. |
+| `badge` | Short text on the tile's corner, at most 24 characters, such as `4K HDR`. |
+| `percent` | A whole number from 0 to 100, drawn as a ring: red below 40, orange to 74, yellow to 99, green at 100. |
+| `opens` | `true` when the item has a details page. Tapping the tile asks for it. |
+
+`details` is `{id, title, subtitle, image, backdrop, text, badges, sections,
+actions}`: `id` is the item it belongs to; `title` and `subtitle` up to 300
+characters; `image` is the poster and `backdrop` a wide picture shown faded
+behind the top, both paths as for items; `text` is plain text up to 4000
+characters; `badges` up to 8 of `{label, level}`; `sections` up to 12 of
+`{heading, facts, rows}`, where `facts` (up to 16) are `{label, value, badge,
+level}` tiles and `rows` (up to 200) are `{id, title, detail, status, level}`;
+`actions` up to 8, in the form of panel actions without `pick`, `extensions`,
+and `items`.
+
+When the user opens an item, `remoteRequest` has `kind: "details"`, `value` and
+`items[0]` the item's `id`. Build its `details`, call `setRemote` with it, and
+answer with `remoteDone` while handling the request. If the user presses one of
+the details' actions, the request is the usual `kind: "action"` with `key` the
+action's key and `items` the details' `id` (and the `id`s of rows in its
+sections, when the other computer sent them). The other computer asks for the
+page again afterwards, so build it again from the current state.
+
+```qml
+readonly property var remoteDescription: ({
+    layout: transcoder.state.remoteRich ? "posters" : "list",
+    items: movies.map(m => ({ id: m.id, title: m.title, detail: m.year, image: m.posterPath,
+                              badge: m.quality, percent: m.percentComplete, opens: true })),
+    actions: [],
+    details: openId === "" ? null : {
+        id: openId, title: current.title, subtitle: current.summary,
+        image: current.posterPath, backdrop: current.backdropPath, text: current.plot,
+        badges: [{ label: current.quality, level: "info" }],
+        sections: [{ heading: qsTr("Seasons"),
+                     rows: current.seasons.map(s => ({ id: s.id, title: s.name, detail: s.episodes,
+                                                       status: s.missing, level: "warning" })) }],
+        actions: [{ key: "search", label: qsTr("Search for missing"), confirm: qsTr("Search now?") }]
+    }
+})
+// In handleRemote(request):
+if (request.kind === "details")
+    openId = request.value
+```
+
+Only items with `opens: true` can be asked for. The files named by `image` and
+`backdrop` must still be there when the other computer asks; if a file
+changes, its token changes, and the new one arrives with the next description.
 
 ## Translations
 

@@ -1165,11 +1165,19 @@ Item {
                                     elide: Text.ElideRight
                                 }
                             }
+                            RemotePosters {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 260
+                                visible: root.ui.panel.remote && root.ui.panel.posters
+                                ui: root.ui
+                                model: panelRows
+                            }
                             ListPanel {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.minimumHeight: panelItems.count > 0 ? 220 : 150
-                                visible: root.ui.panel.remote
+                                visible: root.ui.panel.remote && !root.ui.panel.posters
                                 ListView {
                                     id: panelItems
                                     objectName: "remotePanelItems"
@@ -1265,5 +1273,7 @@ Item {
     RemoteRename { ui: root.ui }
 
     RemotePicker { ui: root.ui }
+
+    RemoteDetails { ui: root.ui }
 
 }

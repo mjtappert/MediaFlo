@@ -3,12 +3,13 @@
 It keeps the computers you connect to, asks the chosen one what it is doing every few seconds while the window is
 open, and sends what you choose to do there. RemoteSession.qml draws it."""
 
+import base64
 import json
 import time
 from pathlib import Path
 
 from PySide6.QtCore import Property, QRect, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QImage
 from PySide6.QtWidgets import QDialog, QMessageBox, QVBoxLayout
 
 from . import remote, remote_files
@@ -27,6 +28,10 @@ LOGO = Path(__file__).with_name("assets") / "mediaflo-remote.svg"
 
 class RemoteWindow(WindowSizes, QDialog):
     changed = Signal()
+    imagesChanged = Signal()
+    # Pictures asked for at once, and how many of the small ones are kept (the rest are asked for again when shown).
+    IMAGES_AT_ONCE = 4
+    IMAGES_KEPT = 300
     # Buttons and menus shown for a plugin's actions besides its main ones; the rest go in a More menu.
     ACTION_BUTTONS = 3
 
@@ -76,6 +81,11 @@ class RemoteWindow(WindowSizes, QDialog):
         self.frame = None
         self.review = None
         self.renaming = None
+        # The page of the plugin item open, {"plugin", "id", "data", "problem"}; pictures plugins described, by what
+        # they were asked for ("<plugin>|<token>|<size>") to the address QML shows them at, "" for none that came.
+        self.details = None
+        self.picture_urls = {}
+        self.picture_queue, self.picture_active, self.picture_count = [], 0, 0
         self._state = {}
         self.words = {key: tr(text) for key, text in {
             "title": "MediaFlo Remote", "windowSize": "Window size",
@@ -144,6 +154,7 @@ class RemoteWindow(WindowSizes, QDialog):
             "frameTitle": "Grab a frame", "frameSummary": "Choose a moment in the video. The frame is taken there at full resolution.",
             "frameLoading": "Loading preview…", "frameBack": "−5 s", "frameForward": "+5 s", "useFrame": "Use this frame",
             "takingFrame": "Taking the full-quality frame…", "position": "Moment in the video", "noPoster": "No poster",
+            "detailsBack": "Back", "noDetails": "There is nothing more to show about this.",
             "serverArtSection": "Media server artwork",
             "serverArtHint": "Saved beside the files when they are applied, for media servers such as Plex. These are the choices in Settings → Artwork there, for every file.",
         }.items()}
@@ -151,7 +162,8 @@ class RemoteWindow(WindowSizes, QDialog):
         self.look_rows = RowModel(("heading", "key", "label", "expanded", "level", "status", "details", "path", "canTryNow"), self)
         self.item_rows = RowModel(("itemId", "name", "newName", "level", "state", "status", "score", "locked", "chosen"), self)
         self.plugin_rows = RowModel(("key", "title", "detail", "busy", "value", "paused", "canPause", "canResume", "canStop"), self)
-        self.panel_rows = RowModel(("itemId", "title", "detail", "status", "level", "progress", "chosen"), self)
+        self.panel_rows = RowModel(("itemId", "title", "detail", "status", "level", "progress", "chosen", "image", "badge",
+                                    "percent", "opens"), self)
         self.picker_rows = RowModel(("path", "name", "folder", "size", "chosen"), self)
         self.timer = QTimer(self)
         self.timer.setInterval(POLL)
@@ -207,6 +219,8 @@ class RemoteWindow(WindowSizes, QDialog):
         self.expanded.clear()
         self.panel_id, self.picker = "", None
         self.file, self.review, self.renaming = None, None, None
+        self.details = None
+        self.forget_pictures()
         self.panel_chosen.clear()
         session = self.session()
         if session is not None and not self.editing:
@@ -279,6 +293,8 @@ class RemoteWindow(WindowSizes, QDialog):
         self.note, self.note_level = message, "ready" if ok else "orange"
         self.fetch()
         self.follow_open()
+        # What an action there changed shows on the page of the item open.
+        self.ask_details()
         self.refresh()
 
     def refresh(self):
@@ -342,6 +358,7 @@ class RemoteWindow(WindowSizes, QDialog):
                             "summary": entry.get("summary", "") or next((activity[key]["detail"] for key in entry.get("activity", []) if key in activity), "")}
                            for entry in panels]
         state["panel"] = self.panel_state(panel)
+        state["details"] = self.details_state(panel)
         state["picker"] = self.picker_state()
         state["file"] = self.file_state()
         state["review"] = self.review_state()
@@ -353,7 +370,9 @@ class RemoteWindow(WindowSizes, QDialog):
         if plugin_rows != self.plugin_rows.rows:
             self.plugin_rows.sync_rows(plugin_rows)
         panel_rows = [{"itemId": item["id"], "title": item["title"], "detail": item["detail"], "status": item["status"],
-                       "level": item["level"], "progress": float(item["progress"]), "chosen": item["id"] in self.panel_chosen}
+                       "level": item["level"], "progress": float(item["progress"]), "chosen": item["id"] in self.panel_chosen,
+                       "image": item.get("image", ""), "badge": item.get("badge", ""), "percent": int(item.get("percent", -1)),
+                       "opens": bool(item.get("opens"))}
                       for item in (panel or {}).get("items", [])]
         if panel_rows != self.panel_rows.rows:
             self.panel_rows.sync_rows(panel_rows)
@@ -711,7 +730,7 @@ class RemoteWindow(WindowSizes, QDialog):
         if panel is None:
             return {"id": "", "name": "", "icon": "", "color": "", "open": False, "remote": False, "summary": "", "settings": [], "actions": [],
                     "actionBar": [], "actionNotes": [], "itemCount": 0, "chosenCount": 0, "allChosen": False, "itemActions": False, "countText": "",
-                    "busyNote": ""}
+                    "busyNote": "", "posters": False, "canOpen": False}
         items = panel.get("items", [])
         actions = [{**action, "needsItems": action["items"] and not self.panel_chosen} for action in panel.get("actions", [])]
         bar = self.action_bar(actions)
@@ -726,6 +745,8 @@ class RemoteWindow(WindowSizes, QDialog):
                               if self.panel_chosen else plural(len(items), "{v0} file", "{v0} files").format(v0=len(items))),
                 "allChosen": bool(items) and all(item["id"] in self.panel_chosen for item in items),
                 "itemActions": any(action["items"] for action in panel.get("actions", [])),
+                # Poster tiles instead of rows, from MediaFlo 1.19.7 there; the rows stay for anything else.
+                "posters": panel.get("layout") == "posters", "canOpen": bool((self.remote or {}).get("pluginImages")),
                 # Working now, with some actions waiting until it is done: said once, above them.
                 "busyNote": tr("{v0} is busy. Some of its actions wait until it is done.").format(v0=panel["name"])
                 if self.panel_busy(panel) and any(not action.get("enabled", True) for action in actions) else ""}
@@ -759,7 +780,143 @@ class RemoteWindow(WindowSizes, QDialog):
             self.panel_id = identifier
             self.panel_chosen.clear()
             self.picker = None
+            self.details = None
             self.refresh()
+
+    # Posters: pictures a plugin described, asked for as its tiles are shown, and the page of an item.
+
+    def forget_pictures(self):
+        self.picture_urls.clear()
+        self.picture_queue.clear()
+        self.picture_count = 0
+        if self.view is not None:
+            self.view.images.images.clear()
+        self.imagesChanged.emit()
+
+    @Property("QVariantMap", notify=imagesChanged)
+    def pictures(self):
+        """Where QML shows each picture asked for: by token, and "L<token>" for the large one."""
+        shown = (self.panel() or {}).get("id")
+        return {self.picture_key_name(key): url for key, url in self.picture_urls.items() if url and key.split("|")[0] == shown}
+
+    @staticmethod
+    def picture_key_name(key):
+        _plugin, token, size = key.split("|")
+        return ("L" if size == "large" else "") + token
+
+    @Slot(str, bool)
+    def wantPicture(self, token, large):
+        """Ask for the picture under `token` unless it is here or on its way, as the plugin panel shown has it."""
+        shown = (self.panel() or {}).get("id")
+        if not token or self.client is None or not shown or "|" in token or "|" in shown:
+            return
+        key = f"{shown}|{token}|{'large' if large else 'small'}"
+        if key in self.picture_urls:
+            return
+        self.picture_urls[key] = ""
+        self.picture_queue.append(key)
+        self.next_pictures()
+
+    def next_pictures(self):
+        while self.picture_queue and self.picture_active < self.IMAGES_AT_ONCE and self.client is not None:
+            # The ones asked for last are the tiles shown now.
+            key = self.picture_queue.pop()
+            plugin, token, size = key.split("|")
+            self.picture_active += 1
+            self.client.ask_then("plugin_image", lambda ok, _message, answer, key=key, client=self.client: self.picture_came(client, key, ok, answer),
+                                 plugin=plugin, image=token, size=size)
+
+    def picture_came(self, client, key, ok, answer):
+        if client is not self.client:
+            return
+        self.picture_active = max(0, self.picture_active - 1)
+        data = str(answer.get("image", "")) if ok else ""
+        image = QImage()
+        if data.startswith("data:image/") and "," in data:
+            try:
+                image = QImage.fromData(base64.b64decode(data.split(",", 1)[1]))
+            except ValueError:
+                pass
+        if not image.isNull() and self.view is not None:
+            self.picture_count += 1
+            self.picture_urls[key] = self.view.images.put(f"picture{self.picture_count}", image)
+            self.keep_pictures()
+        self.imagesChanged.emit()
+        self.next_pictures()
+
+    def keep_pictures(self):
+        """Forget the oldest small pictures once there are many, so a long list does not fill memory."""
+        small = [key for key, url in self.picture_urls.items() if url and key.endswith("|small")]
+        for key in small[:max(0, len(small) - self.IMAGES_KEPT)]:
+            url = self.picture_urls.pop(key)
+            self.view.images.images.pop(url.split("/", 4)[-1], None)
+
+    @Slot(str)
+    def tileClicked(self, identifier):
+        """A poster tile: the item's page when it has one, else choosing it for the actions that take items."""
+        panel = self.panel()
+        item = next((item for item in (panel or {}).get("items", []) if item["id"] == identifier), None)
+        if item is None:
+            return
+        if item.get("opens") and (self.remote or {}).get("pluginImages"):
+            self.openDetails(identifier)
+        elif any(action["items"] for action in panel.get("actions", [])):
+            self.togglePanelItem(identifier)
+
+    @Slot(str)
+    def openDetails(self, identifier):
+        panel = self.panel()
+        if panel is None or self.client is None:
+            return
+        self.details = {"plugin": panel["id"], "id": identifier, "data": None, "problem": ""}
+        self.refresh()
+        self.ask_details()
+
+    def ask_details(self):
+        details = self.details
+        if details is None or self.client is None:
+            return
+        self.client.ask_then("plugin_details", lambda ok, message, answer, details=details: self.details_came(details, ok, message, answer),
+                             plugin=details["plugin"], item=details["id"])
+
+    def details_came(self, details, ok, message, answer):
+        if details is not self.details:
+            return
+        page = answer.get("details")
+        if isinstance(page, dict) and page.get("id") == details["id"]:
+            details.update(data=page, problem="")
+        elif details["data"] is None:
+            details["problem"] = message or self.words["noDetails"]
+        self.refresh()
+
+    @Slot()
+    def closeDetails(self):
+        self.details = None
+        self.refresh()
+
+    def details_state(self, panel):
+        details = self.details
+        if details is None or panel is None or details["plugin"] != panel["id"]:
+            return {"open": False, "loading": False, "problem": "", "title": "", "subtitle": "", "text": "", "image": "",
+                    "backdrop": "", "badges": [], "sections": [], "actions": [], "id": ""}
+        page = details["data"] or {}
+        actions = [{**action, "enabled": action["enabled"]} for action in page.get("actions", [])]
+        return {"open": True, "loading": details["data"] is None and not details["problem"], "problem": details["problem"],
+                "id": details["id"], "title": page.get("title", ""), "subtitle": page.get("subtitle", ""), "text": page.get("text", ""),
+                "image": page.get("image", ""), "backdrop": page.get("backdrop", ""), "badges": page.get("badges", []),
+                "sections": page.get("sections", []), "actions": actions}
+
+    @Slot(str)
+    def runDetailsAction(self, key):
+        panel, details = self.panel(), self.details
+        action = next((action for action in ((details or {}).get("data") or {}).get("actions", []) if action["key"] == key), None)
+        if panel is None or action is None or not action["enabled"]:
+            return
+        if action["confirm"] and QMessageBox.question(
+                self, action["label"], action["confirm"], QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.send_plugin("plugin_action", {"key": key, "paths": [], "items": [details["id"]]})
 
     @Slot()
     def startPlugin(self):

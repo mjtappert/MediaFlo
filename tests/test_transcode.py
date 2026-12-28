@@ -934,6 +934,8 @@ Item {
             self.assertEqual(load_plugin(plugin).menu, (("browse", "Browse", "folder", "uploadReady"),))
             config.write_text(json.dumps({**manifest, "stage": "beta"}), encoding="utf-8")
             self.assertEqual(load_plugin(plugin).stage, "beta")
+            config.write_text(json.dumps({**manifest, "stage": "rc"}), encoding="utf-8")
+            self.assertEqual(load_plugin(plugin).stage, "rc")
             logo.write_text('<svg viewBox="0 0 16 16" stroke="#000"/>', encoding="utf-8")
             for change in (dict(entry="../Outside.qml"), dict(api=2), dict(icon="unknown-icon"), dict(icon=[]),
                            dict(updates="https://github.com/someone/example-plugin"), dict(updates=1),

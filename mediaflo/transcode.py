@@ -1410,6 +1410,8 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         # What the plugin lets MediaFlo on the user's other computers see and do, and its answer to the last request.
         self.remote_panel = None
         self.remote_reply = None
+        # Which image file each token in the panel stands for (see plugin_host.remote_image_token).
+        self.remote_images = {}
         self.remote_handling = False
         self.pending = []
         self.partial = None
@@ -1489,7 +1491,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                        canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
                        # MediaFlo 1.19.2: startEncoding takes "existingOutputs", and encodeSample() tries the settings on part of a file.
                        existingOutputs=True, sampleEncode=True, presetUpdate=True, sample=dict(IDLE_SAMPLE), backends=available_backends(),
-                       remoteControl=True, remoteFolders=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
+                       remoteControl=True, remoteFolders=True, remoteRich=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
         if self.taskbar is not None:

@@ -30,7 +30,7 @@ class Plugin:
     # Extra entries for the plugin's header button menu, as (id, text, icon, when) tuples. "when" is "" for always or
     # "uploadReady" for while the plugin is the chosen, ready upload target.
     menu: tuple = ()
-    # "alpha" or "beta" while the plugin is early in development, shown as a badge beside its name; "" when stable.
+    # "alpha", "beta", or "rc" before the plugin is stable, shown as a badge beside its name; "" when stable.
     stage: str = ""
     # A Python adapter that supplies titles, details, and artwork as a metadata source beside the built-in ones.
     metadata: Path | None = None
@@ -166,7 +166,7 @@ def load_plugin(folder):
         raise ValueError(tr("The plugin color must be written as #rrggbb."))
     stage = manifest.get("stage", "")
     if stage not in STAGES:
-        raise ValueError(tr("The plugin stage must be alpha or beta, or left out once the plugin is stable."))
+        raise ValueError(tr("The plugin stage must be alpha, beta, or rc, or left out once the plugin is stable."))
     badge = manifest.get("badge", "")
     if not isinstance(badge, str) or len(badge.strip()) > 12:
         raise ValueError(tr("The plugin badge must be text of at most 12 characters."))
@@ -190,7 +190,8 @@ def load_plugin(folder):
 
 
 MENU_CONDITIONS = ("", "uploadReady")
-STAGES = ("", "alpha", "beta")
+# Release candidate ("rc", MediaFlo 1.19.7): nearly done, being checked before it's called stable.
+STAGES = ("", "alpha", "beta", "rc")
 
 
 def menu_entries(entries):

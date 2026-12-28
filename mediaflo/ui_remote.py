@@ -254,6 +254,7 @@ class RemoteControl:
                                "paused": self.automation_paused, "canRun": enabled and idle and free,
                                "canPause": enabled and (self.automation_owned or not self.automate)},
                 "looks": looks, "items": items, "itemTotal": len(self.items), "itemMatches": matching, "plugins": plugins, "panels": self.remote_panels(),
+                "pluginImages": True,
                 "renamed": self.remote_work.renamed,
                 "places": remote.places(automation.options(self.settings).folders)}
 
@@ -271,7 +272,7 @@ class RemoteControl:
             panels.append({"id": plugin.identifier, "name": plugin.name, "icon": plugin.icon, "symbol": symbol,
                            "color": plugin.color, "open": dialog is not None,
                            "remote": panel is not None, "activity": [str(folder), plugin.identifier],
-                           **(panel or {"summary": "", "items": [], "settings": [], "actions": []})})
+                           **(panel or {"summary": "", "layout": "list", "items": [], "settings": [], "actions": [], "details": None})})
         return panels
 
     def remote_plugin_dialog(self, key):
@@ -290,7 +291,8 @@ class RemoteControl:
                    "remove": self.remote_remove, "pause_plugin": self.remote_plugin, "resume_plugin": self.remote_plugin,
                    "stop_plugin": self.remote_plugin, "start_plugin": self.remote_start_plugin,
                    "plugin_action": self.remote_plugin_request, "plugin_setting": self.remote_plugin_request,
-                   "plugin_browse": self.remote_plugin_request,
+                   "plugin_browse": self.remote_plugin_request, "plugin_image": self.remote_plugin_image,
+                   "plugin_details": self.remote_plugin_details,
                    "browse": self.remote_browse, "file_details": self.remote_file_details,
                    "file_search": self.remote_file_search, "file_choose": self.remote_file_choose,
                    "file_rename": self.remote_file_rename, "file_subtitle": self.remote_file_subtitle,
@@ -506,6 +508,38 @@ class RemoteControl:
             asked = {"action": str(request.get("key", "")), "paths": request.get("paths"), "items": request.get("items")}
         ok, message = dialog.remote_request(asked)
         return done(message) if ok else refused(message)
+
+    def remote_plugin_image(self, request):
+        """A picture a plugin's panel described, as a data URI, by the token the panel gave it. A refusal also carries
+        its message as "error"."""
+        answer = self.remote_plugin_picture(request)
+        return answer if answer["ok"] else {**answer, "error": answer["message"]}
+
+    def remote_plugin_picture(self, request):
+        if off := self.remote_plugins_off():
+            return off
+        plugin = self.remote_plugin_entry(request)
+        dialog = self.plugin_dialogs.get(plugin.entry.parent) if plugin is not None else None
+        if dialog is None:
+            return refused(tr("That plugin is not open here."))
+        data = dialog.remote_image(request.get("image"))
+        image = remote_files.thumbnail(data, 1280 if request.get("size") == "large" else remote_files.THUMBNAIL) if data else ""
+        if not image:
+            return refused(tr("That picture is not there any more."))
+        return {"ok": True, "message": "", "image": image}
+
+    def remote_plugin_details(self, request):
+        """Ask a plugin for the page of one of its items: {"ok", "message", "details"}."""
+        if off := self.remote_plugins_off():
+            return off
+        plugin = self.remote_plugin_entry(request)
+        dialog = self.plugin_dialogs.get(plugin.entry.parent) if plugin is not None else None
+        if dialog is None:
+            return refused(tr("That plugin is not open here."))
+        item = request.get("item")
+        ok, message = dialog.remote_request({"details": item})
+        details = (dialog.remote_panel or {}).get("details")
+        return {"ok": ok, "message": message, "details": details if ok and details and details["id"] == item else None}
 
     def remote_browse(self, request):
         if off := self.remote_plugins_off():
