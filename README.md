@@ -116,7 +116,7 @@ Installing turns plugins on. Installing a newer version the same way replaces th
 
 ### Manage and update plugins
 
-**Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA** or **BETA** badge.
+**Settings → Plugins → Installed plugins** lists each plugin with its version, where it came from, and the GitHub repository its updates come from. A plugin that provides a logo shows it beside its name, and a plugin early in its development shows a small **ALPHA**, **BETA**, or **RC** (release candidate) badge.
 
 [![Settings → Plugins with the plugin folder, busy indicator, and plugin suggestions switch, Install a plugin with Browse plugins, from GitHub, or from a .zip file, and Installed plugins listing AniMatch, Courier, and Subtext with their logos, on and off switches, BETA badges, repositories, Add as app, Remove buttons, arrows to order the plugin buttons, and Check plugins now](docs/screenshots/plugins-settings.png)](docs/screenshots/plugins-settings.png)
 
