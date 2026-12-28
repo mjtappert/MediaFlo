@@ -49,6 +49,8 @@ class Plugin:
     flow: str = ""
     # The size the plugin's window first opens at, before the user picks one: "small", "standard", or "large".
     window: str = "standard"
+    # The host events the plugin wants (see plugin_events.py); empty for all of them.
+    events: tuple = ()
 
 
 ISOLATE_KEY = "plugins/isolated"
@@ -179,6 +181,10 @@ def load_plugin(folder):
     window = manifest.get("window", "standard")
     if window not in ("small", "standard", "large"):
         raise ValueError(tr("The plugin window field must be small, standard, or large."))
+    from .plugin_events import EVENT_NAMES
+    events = manifest.get("events", [])
+    if not isinstance(events, list) or any(name not in EVENT_NAMES for name in events):
+        raise ValueError(tr("The plugin events field must list event names MediaFlo knows. See the plugin guide."))
     from .flow import clean_flow
     flow = manifest.get("flow")
     if flow is not None and not clean_flow(flow):
@@ -186,7 +192,7 @@ def load_plugin(folder):
     return Plugin(manifest["name"].strip(), entry, manifest["id"], version.strip(), icon, updates.strip(), logo_path,
                   destination_path, upload_path, tray, color.strip().lower(), menu_entries(manifest.get("menu", [])),
                   stage, metadata_path, badge.strip(), app, requires, worker_path, receives,
-                  json.dumps(flow) if flow is not None else "", window)
+                  json.dumps(flow) if flow is not None else "", window, tuple(dict.fromkeys(events)))
 
 
 MENU_CONDITIONS = ("", "uploadReady")

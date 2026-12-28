@@ -33,6 +33,7 @@ from .properties import duration_text as format_duration
 from .properties import file_size_text, language_code, probe_media
 from .plugin_destination import load_destination
 from .plugin_host import PluginHostApi, metadata_state, plain_details  # noqa: F401  metadata_state: ui.py takes it from here.
+from .plugin_events import EVENT_NAMES
 from .plugins import PLUGIN_API, accepts_files, plugins_isolated
 from .quick import QML_DIR, QuickDialog
 from .tools import find_installed
@@ -1351,6 +1352,8 @@ def register_plugin_controls():
 class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
     previewsChanged = Signal()
     pluginSettingsSaved = Signal()
+    # MediaFlo tells the plugin what happened: a name from plugin_events.EVENT_NAMES and its details, plain values.
+    hostEvent = Signal(str, "QVariant")
     # AutomationFlo asks the plugin to show its settings: the "configure" key its flow gave (flow.py), or "settings".
     configureRequested = Signal(str)
 
@@ -1491,6 +1494,8 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
                        canOpenPlugins=True, sidecars=True, pluginOptions=True, subtitleMatchAudio=True, queueMemory=True,
                        # MediaFlo 1.19.2: startEncoding takes "existingOutputs", and encodeSample() tries the settings on part of a file.
                        existingOutputs=True, sampleEncode=True, presetUpdate=True, sample=dict(IDLE_SAMPLE), backends=available_backends(),
+                       # MediaFlo 1.19.8: hostEvent(name, details) is emitted for the events in eventNames, and queryLibrary returns the library's titles.
+                       events=True, eventNames=list(plugin.events) or list(EVENT_NAMES), libraryTitles=True,
                        remoteControl=True, remoteFolders=True, remoteRich=True, remoteRequest={"serial": 0, "kind": "", "key": "", "value": None, "paths": [], "items": []})
         register_plugin_controls()
         self.taskbar = self._taskbar()
@@ -2830,6 +2835,9 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
 
     def _next(self):
         if not self.pending:
+            if self.state.get("encoding"):
+                self.publish_event("pluginFinished", {"id": self.plugin.identifier, "name": self.plugin.name, "kind": "queue",
+                                                      "ok": True, "result": "queue complete"})
             if self.state.get("pluginSettings", {}).get("notifyQueueComplete", False):
                 title = tr("{v0} queue complete").format(v0=self.windowTitle())
                 message = tr("All queued transcodes have finished.")

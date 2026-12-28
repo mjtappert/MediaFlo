@@ -797,6 +797,9 @@ class Applying:
                                                  and id(item) not in uploaded_away])
             self.refresh_media_server([item.path for item in selected if item.status in {"Done", "Done with warning"}
                                        and id(item) not in uploaded_away])
+            self.broadcast_plugin_event("filesApplied", plugin_events.files_event(
+                [plugin_events.safe_file_details(item, item.undo_log.get("original"), item.path) for item in selected
+                 if item.status in {"Done", "Done with warning"} and item.undo_log], "window"))
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)
