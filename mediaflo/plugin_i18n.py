@@ -75,10 +75,10 @@ def read_po(path):
 
 
 def plural_index(count, language=None):
-    """Which plural form a count takes: French uses the first for 0 and 1, English for 1 alone."""
+    """Which plural form a count takes: French uses the first for 0 and 1; English, Spanish, and German for 1 alone."""
     language = language or i18n.current_language()
     count = abs(int(count))
-    return 0 if (count <= 1 if language == "fr" else count == 1) else 1
+    return 0 if (count <= 1 if language in i18n.SINGULAR_FOR_ZERO else count == 1) else 1
 
 
 def root_of(plugin):
@@ -110,8 +110,8 @@ def translate(plugin, text, count=None):
 QM_MAGIC = bytes([0x3C, 0xB8, 0x64, 0x18, 0xCA, 0xEF, 0x9C, 0x95, 0xCD, 0x21, 0x1C, 0xBF, 0x60, 0xA1, 0xBD, 0xDD])
 QM_HASHES, QM_MESSAGES, QM_NUMERUS = 0x42, 0x69, 0x88
 TAG_END, TAG_TRANSLATION, TAG_SOURCE, TAG_CONTEXT, TAG_COMMENT = 1, 3, 6, 7, 8
-# Which plural form a count takes, in Qt's numerus rules: French and English as plural_index() says.
-NUMERUS = {"fr": bytes([0x03, 1]), "en": bytes([0x01, 1])}
+# Which plural form a count takes, in Qt's numerus rules: French, English, Spanish, and German as plural_index() says.
+NUMERUS = {"fr": bytes([0x03, 1]), "en": bytes([0x01, 1]), "es": bytes([0x01, 1]), "de": bytes([0x01, 1])}
 
 
 def elf_hash(data):
@@ -203,7 +203,7 @@ def install_app():
     app = QCoreApplication.instance()
     if language == "en" or app is None or _app_translator:
         return None
-    table, contexts = {}, set()
+    table, contexts, own = {}, set(), i18n.catalog(language)
     for path in QML_DIR.rglob("*.qml"):
         try:
             found = QS.findall(path.read_text(encoding="utf-8"))
@@ -213,8 +213,8 @@ def install_app():
             contexts.add(path.stem)
         for text in found:
             english = json.loads('"' + text + '"')
-            if english in i18n.FRENCH:
-                table[english] = i18n.FRENCH[english]
+            if english in own:
+                table[english] = own[english]
     target = state_root() / f"locale-{language}-{__version__}.qm"
     try:
         if not target.exists():

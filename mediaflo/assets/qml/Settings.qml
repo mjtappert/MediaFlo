@@ -28,6 +28,10 @@ Item {
         if (!result)
             return
         settings.selectPage(result.page)
+        // A result in a folded card opens it, so the setting found can be seen.
+        const found = (ui.pages[result.page] || {}).cards || []
+        if (found[result.card] && found[result.card].collapsed)
+            settings.setCollapsed(result.page, result.card, false)
         search.clear()
         pageScroll.forceActiveFocus()
         highlightedCard = result.card
@@ -39,6 +43,26 @@ Item {
         if (results.count > 0) {
             results.currentIndex = Math.max(0, Math.min(results.count - 1, results.currentIndex + step))
             results.positionViewAtIndex(results.currentIndex, ListView.Contain)
+        }
+    }
+
+    // A page's quick action that shows something further down, such as the QR code, brings its card into view.
+    function revealAfter(card) {
+        if (card < 0)
+            return
+        const shown = root.current.cards || []
+        if (shown[card] && shown[card].collapsed)
+            settings.setCollapsed(currentPage, card, false)
+        highlightedCard = card
+        revealPending = true
+        Qt.callLater(root.revealCard)
+    }
+
+    Connections {
+        target: settings
+        function onRevealRequested(page, card) {
+            if (page === root.currentPage)
+                root.revealAfter(card)
         }
     }
 
@@ -300,11 +324,31 @@ Item {
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
                         spacing: 3
-                        Text {
-                            text: root.current.title || ""
-                            color: theme.text
-                            font.pixelSize: 21
-                            font.weight: Font.Bold
+                        // The page's title, with its quick actions at the right, where they stay in reach however
+                        // long the page is.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.current.title || ""
+                                color: theme.text
+                                font.pixelSize: 21
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+                            Repeater {
+                                model: root.current.actions || []
+                                delegate: SettingsField {
+                                    required property var modelData
+                                    objectName: "settingsPageAction_" + modelData.key
+                                    field: modelData
+                                    bridge: settings
+                                    showLabel: false
+                                    Layout.preferredWidth: implicitWidth
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
@@ -347,13 +391,38 @@ Item {
                                 id: cardContent
                                 anchors { fill: parent; margins: 15 }
                                 spacing: 11
-                                Text {
+                                // A collapsible card's title folds it or opens it, with a chevron saying which.
+                                RowLayout {
+                                    id: cardTitle
+                                    objectName: "settingsCardTitle"
                                     Layout.fillWidth: true
                                     visible: modelData.title !== ""
-                                    text: modelData.title
-                                    color: theme.text
-                                    font.pixelSize: 15
-                                    font.weight: Font.DemiBold
+                                    spacing: 8
+                                    readonly property bool folds: modelData.collapsible === true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        color: theme.text
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                    }
+                                    ButtonIcon {
+                                        visible: cardTitle.folds
+                                        name: modelData.collapsed ? "expand" : "collapse"
+                                        color: theme.muted
+                                    }
+                                    Accessible.role: cardTitle.folds ? Accessible.Button : Accessible.StaticText
+                                    Accessible.name: cardTitle.folds
+                                        ? (modelData.collapsed ? root.ui.expandCard : root.ui.collapseCard).replace("{v0}", modelData.title)
+                                        : modelData.title
+                                    TapHandler {
+                                        enabled: cardTitle.folds
+                                        onTapped: settings.setCollapsed(root.currentPage, card.index, !modelData.collapsed)
+                                    }
+                                    HoverHandler {
+                                        enabled: cardTitle.folds
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -377,6 +446,8 @@ Item {
                                         readonly property real headerNeed: headerLine.actions.length > 0
                                             ? headerLine.leadingWidth + headerLine.fullActionsWidth : 0
                                         Layout.fillWidth: true
+                                        // A folded card shows only its title and description.
+                                        visible: !card.modelData.collapsed
                                         spacing: 0
 
                                         FontMetrics {

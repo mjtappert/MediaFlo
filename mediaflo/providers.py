@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from .core import TMDB, EpisodeMissing, show_words, viewer_score
+from .core import TMDB, EpisodeMissing, is_not_found, show_words, viewer_score
 from .credits import is_producer, joined_names
 from . import metadata_cache
 from .i18n import tr
@@ -152,6 +152,23 @@ class TVMaze:
                  "poster_path": ((found["show"].get("image") or {}).get("medium") or "")}
                 for found in results]
 
+    @staticmethod
+    def show_result(show):
+        return {"id": show["id"], "name": show["name"], "first_air_date": show.get("premiered") or "",
+                "overview": plain_text(show.get("summary")), "poster_path": ((show.get("image") or {}).get("medium") or "")}
+
+    def by_external_id(self, kind, source, identifier):
+        """The show TVmaze lists for a TheTVDB or IMDb ID, or None. Movies are not covered."""
+        if kind != "tv" or source not in ("tvdb", "imdb"):
+            return None
+        try:
+            show = self.get("lookup/shows", **{"thetvdb" if source == "tvdb" else "imdb": identifier})
+        except requests.HTTPError as error:
+            if is_not_found(error):
+                return None
+            raise
+        return self.show_result(show) if show and show.get("id") else None
+
     def episode_orders(self, identifier):
         """The other orders the show's episodes come in, as [(order, name, kind)]: its TVmaze alternate lists, with a
         DVD release marked as a DVD order."""
@@ -293,6 +310,20 @@ class TVDB:
                  "release_date": f"{found.get('year') or ''}", "first_air_date": f"{found.get('year') or ''}",
                  "overview": found.get("overview") or "", "poster_path": found.get("image_url") or ""}
                 for found in results if found.get("tvdb_id")]
+
+    def by_id(self, kind, identifier):
+        """The movie or series with this TheTVDB ID, shaped like a search result, or None when there is none."""
+        try:
+            found = self.get(f"{'series' if kind == 'tv' else 'movies'}/{identifier}") or {}
+        except requests.HTTPError as error:
+            if is_not_found(error):
+                return None
+            raise
+        if not found.get("id"):
+            return None
+        year = f"{found.get('year') or (found.get('firstAired') or '')[:4]}"
+        return {"id": int(found["id"]), "name": found.get("name") or "", "release_date": year, "first_air_date": year,
+                "overview": found.get("overview") or "", "poster_path": found.get("image") or ""}
 
     def details(self, item, result):
         identifier = result["id"]

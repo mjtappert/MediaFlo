@@ -54,6 +54,13 @@ Manifest fields:
 | `app` | No | `true` when the plugin can be used on its own, as an app. Needs `"tray": true`. See [Plugins as apps](#plugins-as-apps). MediaFlo 1.14.2 or later; older versions ignore it. |
 | `window` | No | The size the plugin's window first opens at, before the user picks one: `"small"`, `"standard"` (the default, the size the QML asks for), or `"large"`. MediaFlo 1.19.4 or later; older versions open at standard. |
 | `receives` | No | `true` when other plugins may send the plugin files, such as one plugin handing the files it finishes to another to work on next. The user must also let the plugin take them, in the plugin; see [Sending files to another plugin](#sending-files-to-another-plugin). MediaFlo 1.15.0 or later; older versions ignore it. |
+| `events` | No | The [host events](#host-events) the plugin wants, such as `["filesApplied", "automationPass"]`. Its window is only sent those; leave it out to get all of them. An unknown name makes the manifest invalid in MediaFlo 1.19.8 or later; older versions ignore the field and send nothing. |
+
+### A starting point
+
+[plugin-template](plugin-template/README.md) is a small working plugin to copy:
+a manifest, a window built from the shared controls, a Python worker, a French
+catalog, and steps for running it as a local plugin and releasing it.
 
 ### Python adapters
 
@@ -343,7 +350,7 @@ unavailable or overridden by desktop settings.
 ### Button labels
 
 MediaFlo's **Settings → General → Appearance → Button labels** (also offered
-on the welcome screen) decides how buttons that have both an icon and a label
+in the welcome and setup) decides how buttons that have both an icon and a label
 look, in MediaFlo and in every plugin window at once (MediaFlo 1.15.5+):
 
 | Mode | `theme.buttonLabels` | Buttons show |
@@ -825,11 +832,16 @@ copy or an installed one), or `""` when there is none, from MediaFlo 1.14.7.
 From MediaFlo 1.19.4 it also offers `libraries()`, for plugins that look over
 the user's library: `{"saveLocation", "collections", "server"}`, where
 `server` is `{"kind", "name", "libraries", "error"}` for the media server
-chosen in **Settings → Saving files** (`kind` is `"plex"`, `"jellyfin"`, or
-`""` for none), and each library is `{"name", "kind", "paths"}` with `kind`
+chosen in **Settings → Saving files** (`kind` is `"plex"`, `"jellyfin"`,
+`"emby"`, or `""` for none), and each library is `{"name", "kind", "paths"}` with `kind`
 `"movies"`, `"shows"`, or `"other"` and its folders as this computer names
 them, after **Server path**. It asks the server, so call it from `action()`,
 not `query()`.
+From MediaFlo 1.19.8 it also offers `library_titles(offset=0, limit=500,
+kind="")`, MediaFlo's own index of the shows and movies in the save location, so
+a plugin need not scan the folders itself; see [The library's
+titles](#the-librarys-titles). It reads the library the first time MediaFlo has
+no index of it, so call it from `action()`, not `query()`.
 From MediaFlo 1.14.8 it also offers `subtitle_settings()`, `subtitle_kind()`,
 and `subtitle_suffix()`, described in
 [Plugins that make subtitles](#plugins-that-make-subtitles).
@@ -1205,6 +1217,97 @@ has no window and often no display, so:
 
 Test it with `mediaflo-cli match --source <id> --auto --dry-run <folder>`.
 
+## Host events
+
+From MediaFlo 1.19.8, MediaFlo tells a plugin's window what happens, so the
+plugin need not poll. Check `transcoder.state.events`; it is `true` when the
+window gets them, and `transcoder.state.eventNames` lists the ones this plugin
+is sent. Connect to the `hostEvent(name, details)` signal:
+
+```qml
+Connections {
+    target: transcoder
+    function onHostEvent(name, details) {
+        if (name === "filesApplied")
+            console.log(details.count + " applied, first: " + details.files[0].path)
+    }
+}
+```
+
+- Events reach the window while it is open and while it runs hidden, such as a
+  tray plugin's. A plugin whose window has not been opened since MediaFlo
+  started is not sent what happened before.
+- `details` is a map of plain values. Paths are as this computer names them.
+  Lists of files are cut at 200 entries; `count` is always the full number.
+- Events arrive on a later turn of MediaFlo's event loop, never inside the
+  action that caused them, so a handler may call `transcoder` freely. A handler
+  that throws is logged by QML and MediaFlo carries on; one plugin's mistake
+  does not stop the others from being told.
+- To get only some, list them in the manifest's `events`. Without the field a
+  plugin is sent every event, including ones added later, so ignore names you
+  don't know.
+- An event is never sent to the plugin that caused it. Use `transcoder.state`
+  and your own signals for what a plugin does itself.
+
+| Event | When | `details` |
+| --- | --- | --- |
+| `filesAdded` | Files or folders were added to MediaFlo's list, with Add files, a drop, Open with, or the command line. Not for files already in the list. | `count`, `kinds` (`"movie"`, `"tv"`, `"subtitle"`, `"image"`), `paths` (the files added). |
+| `filesApplied` | **Apply** finished files in MediaFlo's window. | `count`, `via` (`"window"`), `files`: one map per applied file, below. |
+| `automationPass` | An Automation pass ended, or stopped on an error. It carries the files that pass applied, as `filesApplied` does for **Apply**. | `ok`, `manual` (asked for with **Look now**), `dryRun` (true when **Report only, don't apply** is on, so nothing was applied), `error` (text when `ok` is false, or the reason the pass did not run), `applied`, `left`, `failed`, `waiting`, `setAside`, `listed` (counts), `summary` (the sentence MediaFlo shows), `files` (as below). |
+| `pluginFinished` | Another plugin finished work: its action ended, its encode queue completed, or it sent files to another plugin. | `id` and `name` of the plugin, `kind` (`"action"`, `"queue"`, or `"sentFiles"`), `ok`, `result` (short text, at most 300 characters). `"action"` also has `action`, its name; `"sentFiles"` has `to`, the receiver's ID, and `paths`. |
+
+Each map in `files` has `path` (where the file is now), `oldPath` (where it was
+before), and `kind`: `"movie"`, `"tv"`, `"subtitle"`, or `"image"`. A movie has
+`title` and `year`; an episode has `show`, `season`, `episode`, `title`, and
+`year` (the show's, when known). When the file is matched, `source` (`"tmdb"`,
+`"tvdb"`, or `"tvmaze"`) and `id` say which entry. Only files that were applied
+as items of their own are listed, so a subtitle that went with its video is not.
+
+```json
+{"count": 1, "via": "window", "files": [
+  {"path": "/media/Movies/Dune (2021)/Dune (2021).mkv", "oldPath": "/in/dune.2021.mkv",
+   "kind": "movie", "title": "Dune", "year": "2021", "source": "tmdb", "id": "438631"}]}
+```
+
+Only passes and applies run by the MediaFlo that has the plugin's window send
+events; Automation run from the command line or another MediaFlo does not.
+Events are tips, not a log. MediaFlo does not queue them for a window that is
+closed or keep them for one that starts later, so read the library or the
+files themselves when you need the full picture.
+
+### The library's titles
+
+From MediaFlo 1.19.8, a plugin can ask for MediaFlo's index of the shows and
+movies in the save location, the one it keeps for putting new files in the
+right folder, without scanning the folders. It costs next to nothing: it is
+read from memory, and MediaFlo reads the library again in the background about
+once a day and adds each file it applies. Check `transcoder.state.libraryTitles`.
+
+In QML, `transcoder.queryLibrary({offset: 0, limit: 500, kind: "show"})` answers
+at once. In an adapter, `host.library_titles(offset=0, limit=500, kind="")`
+answers the same way, and reads the library first if MediaFlo has no index of it
+yet. All options are optional: `kind` is `"movie"` or `"show"` to keep one
+kind, and `limit` is at most 500, so page through a large library with
+`offset` until `offset + titles.length >= total`.
+
+```json
+{"ready": true, "saveLocation": "/media", "total": 812, "offset": 0, "titles": [
+  {"kind": "movie", "title": "Dune", "year": "2021", "folder": "/media/Movies/Dune (2021)", "collection": ""},
+  {"kind": "show", "title": "Bluey", "year": "2018", "folder": "/media/TV/Kids/Bluey (2018)", "collection": "Kids"}]}
+```
+
+- Titles are sorted by name. `year` is the one in the folder's name, `""`
+  when it has none. `collection` is the one of **Settings → Saving files** the
+  folder is in, `""` for none. `folder` is the show's folder (not a season's)
+  or the movie's.
+- `ready` is `false`, with no titles, when there is no save location, it is not
+  connected, or the QML call found MediaFlo has no index yet. In that last case
+  MediaFlo has started reading in the background: ask again in a few seconds.
+- The index lists folders, not files, so it has no file counts or seasons. A
+  folder listed may have gone since the last read; check it before relying on it.
+- It is the save location only. For the media server's libraries, use
+  `host.libraries()`.
+
 ## Background work
 
 Work a plugin does on its own, such as a transfer started from its window,
@@ -1493,9 +1596,12 @@ changes, its token changes, and the new one arrives with the next description.
 ## Translations
 
 A plugin can show in MediaFlo's interface language, chosen in **Settings →
-General → Language** (MediaFlo 1.19.4 or later). Put a gettext catalog for
-each language beside `plugin.json`, such as `locale/fr.po`, with the English
-text as the key, as MediaFlo's own catalog is:
+General → Interface language** (MediaFlo 1.19.4 or later). MediaFlo's
+languages are English, French (`fr`), Spanish (`es`), and German (`de`); the
+last two need MediaFlo 1.19.8 or later. Put a gettext catalog for each
+language you ship beside `plugin.json`, such as `locale/fr.po`, `locale/es.po`,
+or `locale/de.po`, with the English text as the key, as MediaFlo's own catalog
+is. In a language the plugin has no catalog for, it shows in English:
 
 ```
 msgid "Scan library"
@@ -1509,7 +1615,8 @@ msgstr[1] "%n fichiers"
 
 - Every `qsTr("…")` in the plugin's QML files shows translated. For counts,
   write `qsTr("%n files", "", count)` and give the plural forms, as above;
-  French uses the first for 0 and 1.
+  French uses the first for 0 and 1, and English, Spanish, and German only
+  for 1.
 - The `does`, `how`, `label`, and `note` text of the manifest's `flow`, and
   its `menu` entries, are looked up in the same catalog.
 - A Python adapter translates its own messages with `host.tr(text,
@@ -1517,9 +1624,9 @@ msgstr[1] "%n fichiers"
   `host.tr("Reading {name}…").format(name=title)`.
 - Text the catalog doesn't have stays in English, so a catalog can be added a
   little at a time. A plugin's catalog only answers for its own QML files.
-- `theme.language` is MediaFlo's language, such as `"en"` or `"fr"`, for a
-  plugin that picks between singular and plural text itself: French uses the
-  singular for 0 and 1.
+- `theme.language` is MediaFlo's language, (`"en"`, `"fr"`, `"es"`, or
+  `"de"`), for a plugin that picks between singular and plural text itself:
+  French uses the singular for 0 and 1, the others only for 1.
 - MediaFlo reads the language when it starts, so a change applies to plugins
   once MediaFlo is opened again, as it does to MediaFlo.
 
@@ -1558,6 +1665,36 @@ Removing the plugin removes its entry. Only one MediaFlo runs at a time: a
 second start hands its request to the one already running, which shows its
 window or opens the plugin. Adding plugins as apps is not available on macOS
 yet.
+
+## The plugin index
+
+**Settings → Plugins → Available plugins** lists the plugins in `plugins.json`,
+at the root of MediaFlo's repository. A copy ships in `mediaflo/assets/`, so the
+list works offline; when Plugins opens, MediaFlo also reads the newest one from
+`https://raw.githubusercontent.com/mjtappert/MediaFlo/main/plugins.json` in the
+background, and keeps the built-in copy if that fails. The setup's plugin step
+shows the same list.
+
+To have your plugin listed, open a pull request that adds an entry to
+`plugins.json` and, for a logo, an SVG at `mediaflo/assets/plugins/<id>.svg`
+(the copy in `mediaflo/assets/plugins.json` must match the root one). The plugin
+must be on a public GitHub repository with a release users can install. Each
+entry is an object in `plugins`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | The plugin's `id` and `name` from `plugin.json`. |
+| `repository` | `owner/name`, which **Install** downloads the latest release of. |
+| `summary` | One line, up to 160 characters. |
+| `description` | A few sentences, shown in the Install button's tooltip. |
+| `category` | A word such as `Library`, `Subtitles`, `Metadata`, or `Uploads`. |
+| `mediaflo` | The oldest MediaFlo it works with, as in `plugin.json`. Older ones show **Needs MediaFlo** and no Install button. |
+| `color` | `#rrggbb`, as in `plugin.json`. |
+| `logo` | `mediaflo/assets/plugins/<id>.svg`. |
+| `screenshot` | Optional `https` address of a picture; kept for a later release. |
+| `i18n` | Optional `{"fr": {"summary": "…", "description": "…"}}`. |
+
+Entries with a missing or invalid field are skipped.
 
 ## Compatibility and safety
 

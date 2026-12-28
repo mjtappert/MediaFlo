@@ -8737,3 +8737,396 @@ msgstr "RC"
 
 msgid "{v0} is a release candidate: nearly done, and being checked before it's called stable."
 msgstr "{v0} est une version candidate : presque terminée, et vérifiée avant d’être dite stable."
+
+msgid "Your whole library as posters, and what needs a look."
+msgstr "Toute votre bibliothèque en affiches, et ce qui est à revoir."
+
+msgid "Turns picture subtitles from discs into SRT text."
+msgstr "Convertit les sous-titres image des disques en texte SRT."
+
+msgid "The right episode for every anime, from AniDB."
+msgstr "Le bon épisode pour chaque anime, grâce à AniDB."
+
+msgid "Uploads the files you apply to your servers over SFTP."
+msgstr "Envoie les fichiers appliqués vers vos serveurs par SFTP."
+
+msgid "Step %1 of %2"
+msgstr "Étape %1 sur %2"
+
+msgid "Set up"
+msgstr "Configurer"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Skip setup"
+msgstr "Passer la configuration"
+
+msgid "Close and keep what was chosen so far. Settings → General can open this again."
+msgstr "Fermer en gardant ce qui a été choisi jusqu’ici. Paramètres → Général permet de rouvrir cette fenêtre."
+
+msgid "A quick setup"
+msgstr "Une configuration rapide"
+
+msgid "This shows up once, to help with what's new."
+msgstr "Cette fenêtre ne s’affiche qu’une fois, pour vous aider avec les nouveautés."
+
+msgid "Many settings and features have been added to MediaFlo recently. These few steps go through the main ones; skip them if you're set. You can open them again from Settings → General."
+msgstr "De nombreux réglages et fonctions ont été ajoutés récemment à MediaFlo. Ces quelques étapes passent en revue les principaux ; passez-les si tout vous convient. Vous pouvez les rouvrir depuis Paramètres → Général."
+
+msgid "What setup covers"
+msgstr "Ce que couvre la configuration"
+
+msgid "A few steps, each optional. Everything here can be changed later in Settings."
+msgstr "Quelques étapes, toutes facultatives. Tout ceci peut être modifié plus tard dans les Paramètres."
+
+msgid "Metadata keys, and what applying saves: inside the video, beside it, or both."
+msgstr "Les clés de métadonnées, et ce que l’application enregistre : dans la vidéo, à côté, ou les deux."
+
+msgid "MediaFlo Remote, to see and control MediaFlo from your other computers and your phone."
+msgstr "MediaFlo Remote, pour voir et contrôler MediaFlo depuis vos autres ordinateurs et votre téléphone."
+
+msgid "Plugins, automation, and AutomationFlo."
+msgstr "Les extensions, l’automatisation et AutomationFlo."
+
+msgid "Where the titles, details, and artwork MediaFlo finds are saved. You can change this later in Settings → Saving files."
+msgstr "Où sont enregistrés les titres, détails et illustrations que MediaFlo trouve. Vous pouvez changer cela plus tard dans Paramètres → Enregistrement."
+
+msgid "The phone app"
+msgstr "L’app pour téléphone"
+
+msgid "MediaFlo Remote for Android and iOS is free. Install it, then pair it by scanning this computer's QR code. Other computers use MediaFlo's own Remote window (Ctrl+Shift+R)."
+msgstr "MediaFlo Remote pour Android et iOS est gratuit. Installez-le, puis associez-le en scannant le code QR de cet ordinateur. Les autres ordinateurs utilisent la fenêtre Remote de MediaFlo (Ctrl+Maj+R)."
+
+msgid "Plugins and automation"
+msgstr "Extensions et automatisation"
+
+msgid "Three more things MediaFlo can do. Each button closes this window and opens what it names."
+msgstr "Trois autres choses que MediaFlo sait faire. Chaque bouton ferme cette fenêtre et ouvre ce qu’il indique."
+
+msgid "Plugins add their own windows and tools to MediaFlo, and MediaFlo checks for their updates. Pick one to install it from GitHub."
+msgstr "Les extensions ajoutent leurs propres fenêtres et outils à MediaFlo, qui vérifie leurs mises à jour. Choisissez-en une pour l’installer depuis GitHub."
+
+msgid "Open Settings → Plugins"
+msgstr "Ouvrir Paramètres → Extensions"
+
+msgid "Opens Settings → Plugins with %1 filled in, ready to install."
+msgstr "Ouvre Paramètres → Extensions avec %1 déjà saisi, prêt à installer."
+
+msgid "Apply new files in folders you choose without opening each one: MediaFlo matches them, applies those it's sure of, and leaves the rest in the queue for you to check. It runs while MediaFlo is open or in the tray."
+msgstr "Appliquez les nouveaux fichiers des dossiers de votre choix sans les ouvrir un par un : MediaFlo les associe, applique ceux dont il est sûr et laisse les autres dans la liste pour que vous les vérifiiez. Elle fonctionne tant que MediaFlo est ouvert ou dans la zone de notification."
+
+msgid "Open Settings → Automation"
+msgstr "Ouvrir Paramètres → Automatisation"
+
+msgid "A map of how files move into, through, and out of MediaFlo: the folders it watches, the queue, plugins, and where files end up. Open it any time with Ctrl+Shift+F."
+msgstr "Une carte du parcours des fichiers dans MediaFlo : les dossiers surveillés, la liste, les extensions et la destination des fichiers. Ouvrez-la à tout moment avec Ctrl+Maj+F."
+
+msgid "Setup"
+msgstr "Configuration"
+
+msgid "Open setup…"
+msgstr "Ouvrir la configuration…"
+
+msgid "Save Settings, close them, and open the welcome and setup."
+msgstr "Enregistrer et fermer les Paramètres, puis ouvrir l’accueil et la configuration."
+
+msgid "Let MediaFlo on your other computers, and MediaFlo Remote on your phone or tablet, see what this one is doing and control it: automation, the file list, and plugins. Turn on either way, or both. Only the devices each way allows can connect, and only with the pairing code. Sharing works while MediaFlo is running here, in its window or the tray."
+msgstr "Permettez à MediaFlo sur vos autres ordinateurs, et à MediaFlo Remote sur votre téléphone ou tablette, de voir ce que fait celui-ci et de le contrôler : l’automatisation, la liste de fichiers et les extensions. Activez l’une des deux façons, ou les deux. Seuls les appareils autorisés par chacune peuvent se connecter, et seulement avec le code d’association. Le partage fonctionne tant que MediaFlo tourne ici, dans sa fenêtre ou la zone de notification."
+
+msgid "Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's permission and lets in only computers on your Tailscale network, and your local network when that is on, on MediaFlo's port."
+msgstr "Windows bloque les autres ordinateurs tant que MediaFlo n’est pas autorisé. Ceci demande l’autorisation d’un administrateur et ne laisse entrer, sur le port de MediaFlo, que les ordinateurs de votre réseau Tailscale, et de votre réseau local s’il est activé."
+
+msgid "If this computer runs a firewall, such as ufw, it drops connections from your phone without saying so. Run this in a terminal to let in your local network on MediaFlo's port."
+msgstr "Si cet ordinateur utilise un pare-feu, comme ufw, il rejette sans prévenir les connexions de votre téléphone. Lancez ceci dans un terminal pour laisser entrer votre réseau local sur le port de MediaFlo."
+
+msgid "Copied"
+msgstr "Copié"
+
+msgid "The welcome and setup from MediaFlo's first run: metadata keys, what applying writes, MediaFlo Remote, plugins, and automation."
+msgstr "L’accueil et la configuration du premier lancement de MediaFlo : clés de métadonnées, ce que l’application écrit, MediaFlo Remote, extensions et automatisation."
+
+msgid "For phones, tablets, and computers on the same Wi-Fi or wired network. Tailscale isn't needed. These connections are encrypted with this computer's own certificate, and the QR code and link carry its fingerprint, so MediaFlo Remote trusts only this computer."
+msgstr "Pour les téléphones, tablettes et ordinateurs sur le même réseau Wi-Fi ou filaire. Tailscale n’est pas nécessaire. Ces connexions sont chiffrées avec le certificat propre à cet ordinateur, et le code QR et le lien portent son empreinte, pour que MediaFlo Remote ne fasse confiance qu’à cet ordinateur."
+
+msgid "Turn on sharing over Tailscale or on your local network above, then show the code again."
+msgstr "Activez le partage par Tailscale ou sur votre réseau local ci-dessus, puis affichez de nouveau le code."
+
+msgid "still changing within the Wait time. {v0}"
+msgstr "en cours de modification pendant le délai d’attente. {v0}"
+
+msgid "already handled. {v0}"
+msgstr "déjà traité. {v0}"
+
+msgid "Automation: nothing new. Nothing was changed."
+msgstr "Automatisation : rien de nouveau. Rien n’a été modifié."
+
+msgid "Would apply"
+msgstr "Appliquerait"
+
+msgid "Would leave for you to check"
+msgstr "Laisserait à vérifier"
+
+msgid "Would skip"
+msgstr "Ignorerait"
+
+msgid "Automation: {v0}. Nothing was changed."
+msgstr "Automatisation : {v0}. Rien n’a été modifié."
+
+msgid "Write each one as a title, =, and a score from 0 to 100, such as Dune = 90: {v0}"
+msgstr "Écrivez chacun comme un titre, =, puis un score de 0 à 100, par exemple Dune = 90 : {v0}"
+
+msgid "A title is missing before the =: {v0}"
+msgstr "Il manque un titre avant le = : {v0}"
+
+msgid "would apply {v0} file"
+msgstr "appliquerait {v0} fichier"
+
+msgid "would apply {v0} files"
+msgstr "appliquerait {v0} fichiers"
+
+msgid "would leave {v0} for you to check"
+msgstr "laisserait {v0} à vérifier"
+
+msgid "would skip {v0}"
+msgstr "ignorerait {v0}"
+
+msgid "its top match scored {v0}, below the {v1} set for {v2}"
+msgstr "sa meilleure correspondance a obtenu {v0}, sous les {v1} fixés pour {v2}"
+
+msgid "TV episodes are turned off in Settings → Automation."
+msgstr "Les épisodes de séries sont désactivés dans Paramètres → Automatisation."
+
+msgid "Movies are turned off in Settings → Automation."
+msgstr "Les films sont désactivés dans Paramètres → Automatisation."
+
+msgid "it could not be read: {v0}"
+msgstr "il n’a pas pu être lu : {v0}"
+
+msgid "its score is at or above the {v0} set for this title"
+msgstr "son score atteint les {v0} fixés pour ce titre"
+
+msgid ", score {v0}"
+msgstr ", score {v0}"
+
+msgid "no match found. {v0}"
+msgstr "aucune correspondance trouvée. {v0}"
+
+msgid "ID from its .nfo file"
+msgstr "ID issu de son fichier .nfo"
+
+msgid "ID in its tags"
+msgstr "ID dans ses balises"
+
+msgid "ID in its file or folder name"
+msgstr "ID dans le nom de son fichier ou de son dossier"
+
+msgid "Year differs"
+msgstr "L’année diffère"
+
+msgid "{v0} +{v1}"
+msgstr "{v0} +{v1}"
+
+msgid "Runtime differs"
+msgstr "La durée diffère"
+
+msgid "Title only partly alike"
+msgstr "Titre seulement en partie semblable"
+
+msgid "Same title as another result"
+msgstr "Même titre qu’un autre résultat"
+
+msgid "See the plugins available for MediaFlo on GitHub."
+msgstr "Voir les extensions disponibles pour MediaFlo sur GitHub."
+
+msgid "Available plugins"
+msgstr "Extensions disponibles"
+
+msgid "A short list of plugins to get you started. Install one here, or add any other below. Only install plugins you trust."
+msgstr "Une courte liste d’extensions pour commencer. Installez-en une ici, ou ajoutez-en une autre ci-dessous. N’installez que des extensions de confiance."
+
+msgid "Report only, don't apply"
+msgstr "Signaler seulement, ne rien appliquer"
+
+msgid "Preview a pass"
+msgstr "Prévisualiser un passage"
+
+msgid "Look through the watched folders once and list what automation would do, without applying anything."
+msgstr "Parcourt une fois les dossiers surveillés et liste ce que l’automatisation ferait, sans rien appliquer."
+
+msgid "Minimum scores for titles, one on each line"
+msgstr "Scores minimum par titre, un par ligne"
+
+msgid "Minimum for titles"
+msgstr "Minimum par titre"
+
+msgid "Looking through the watched folders…"
+msgstr "Parcours des dossiers surveillés…"
+
+msgid "Automation preview"
+msgstr "Aperçu de l’automatisation"
+
+msgid "Outcome"
+msgstr "Résultat"
+
+msgid "Why"
+msgstr "Raison"
+
+msgid "Save…"
+msgstr "Enregistrer…"
+
+msgid "Copy the report as text."
+msgstr "Copie le rapport sous forme de texte."
+
+msgid "Save the report as a text file."
+msgstr "Enregistre le rapport dans un fichier texte."
+
+msgid "Save the report"
+msgstr "Enregistrer le rapport"
+
+msgid "Text files (*.txt)"
+msgstr "Fichiers texte (*.txt)"
+
+msgid "Plex uses port 32400, and Jellyfin and Emby 8096, unless they were changed."
+msgstr "Plex utilise le port 32400, et Jellyfin et Emby le 8096, sauf s'ils ont été modifiés."
+
+msgid "For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin and Emby, an API key from Dashboard → API Keys. It is kept in the keyring."
+msgstr "Pour Plex, le X-Plex-Token dans l'adresse quand vous affichez le XML d'un élément de la bibliothèque. Pour Jellyfin et Emby, une clé d'API créée dans Tableau de bord → Clés d'API. Elle est conservée dans le trousseau."
+
+msgid "Looks run as usual but change nothing. Automation activity says what each file would have been, such as “Would apply”, and every file is looked at again next time."
+msgstr "Les passages se font comme d’habitude mais ne modifient rien. L’activité de l’automatisation indique ce qui serait arrivé à chaque fichier, par exemple « Appliquerait », et chaque fichier est revu au passage suivant."
+
+msgid "Uses the choices on this page as they are now, even before you save them. Nothing is applied, moved, written, or set aside."
+msgstr "Utilise les choix de cette page tels qu’ils sont, même avant leur enregistrement. Rien n’est appliqué, déplacé, écrit ni mis de côté."
+
+msgid "Give a show or movie a minimum score of its own, written as Title = 90, one per line. It replaces Apply matches for that title, whether higher or lower. Add the year, as Dune (2021) = 90, to tell remakes apart."
+msgstr "Donnez à une série ou à un film son propre score minimum, écrit sous la forme Titre = 90, un par ligne. Il remplace Appliquer les correspondances pour ce titre, qu’il soit plus haut ou plus bas. Ajoutez l’année, comme Dune (2021) = 90, pour distinguer les remakes."
+
+msgid "Invalid minimum score"
+msgstr "Score minimum non valide"
+
+msgid "The preview stopped: {v0}"
+msgstr "L’aperçu s’est arrêté : {v0}"
+
+msgid "Installed"
+msgstr "Installée"
+
+msgid "The plugin list isn't available. Use Browse plugins below."
+msgstr "La liste des extensions n’est pas disponible. Utilisez Parcourir les extensions ci-dessous."
+
+msgid "Install {v0}"
+msgstr "Installer {v0}"
+
+msgid "{v0} is installed. Update it from Installed plugins below."
+msgstr "{v0} est installée. Mettez-la à jour depuis Extensions installées, ci-dessous."
+
+msgid "Needs MediaFlo {v0}"
+msgstr "Nécessite MediaFlo {v0}"
+
+msgid "{v0} needs MediaFlo {v1} or later. You have {v2}."
+msgstr "{v0} nécessite MediaFlo {v1} ou une version ultérieure. Vous avez la {v2}."
+
+msgid "The report could not be saved: {v0}"
+msgstr "Le rapport n’a pas pu être enregistré : {v0}"
+
+msgid "its year is {v0}, the name says {v1}"
+msgstr "son année est {v0}, le nom indique {v1}"
+
+msgid "its title is {v0}"
+msgstr "son titre est {v0}"
+
+msgid "{v0} {v1} is not used: {v2}"
+msgstr "{v0} {v1} n'est pas utilisé : {v2}"
+
+msgid "{v0} answered: Emby {v1}."
+msgstr "{v0} a répondu : Emby {v1}."
+
+msgid "Library"
+msgstr "Bibliothèque"
+
+msgid "Uploads"
+msgstr "Envois"
+
+msgid "The plugin events field must list event names MediaFlo knows. See the plugin guide."
+msgstr "Le champ events du plugin doit lister des noms d’événements que MediaFlo connaît. Voir le guide des plugins."
+
+msgid "Match score {v0} of 100"
+msgstr "Score de correspondance : {v0} sur 100"
+
+msgid "Copy pairing code"
+msgstr "Copier le code d’association"
+
+msgid "Every plugin listed here is installed. Browse plugins below finds more."
+msgstr "Toutes les extensions de cette liste sont installées. Parcourir les extensions, plus bas, en trouve d’autres."
+
+msgid "Show {v0}"
+msgstr "Afficher {v0}"
+
+msgid "Hide {v0}"
+msgstr "Masquer {v0}"
+
+msgid "Use plugins"
+msgstr "Utiliser les extensions"
+
+msgid "Off, no plugin loads, including those installed from GitHub or a .zip file. Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."
+msgstr "Désactivé, aucune extension ne se charge, y compris celles installées depuis GitHub ou un fichier .zip. En installer une l’active. N’utilisez que des extensions de confiance : elles s’exécutent dans MediaFlo."
+
+msgid "How plugins look and work"
+msgstr "Apparence et fonctionnement des extensions"
+
+msgid "From a folder"
+msgstr "Depuis un dossier"
+
+msgid "Choose a plugin directly, or a folder containing several plugin subfolders, such as one you're writing. Plugins installed from GitHub or a .zip file load as well."
+msgstr "Choisissez directement une extension, ou un dossier contenant plusieurs sous-dossiers d’extensions, comme celle que vous écrivez. Les extensions installées depuis GitHub ou un fichier .zip se chargent aussi."
+
+msgid "⚠ Removes embedded tags"
+msgstr "⚠ Supprime les étiquettes intégrées"
+
+msgid "Tags inside {v0} files can't be removed"
+msgstr "Les étiquettes des fichiers {v0} ne peuvent pas être supprimées"
+
+msgid "Removes the tags and artwork inside the video"
+msgstr "Supprime les étiquettes et les images à l’intérieur de la vidéo"
+
+msgid "MKVToolNix is not installed, so the tags and artwork of {v0} were not removed."
+msgstr "MKVToolNix n’est pas installé ; les étiquettes et les images de {v0} n’ont pas été supprimées."
+
+msgid "Tags and artwork will not be removed: install MKVToolNix to change MKV files"
+msgstr "Les étiquettes et les images ne seront pas supprimées : installez MKVToolNix pour modifier les fichiers MKV"
+
+msgid "Removing the tags inside the copy of {v0}"
+msgstr "Suppression des étiquettes dans la copie de {v0}"
+
+msgid "Remove tags inside your videos?"
+msgstr "Supprimer les étiquettes de vos vidéos ?"
+
+msgid "From now on, every video you apply, including those applied by automation, has the title, tags, and cover art inside it deleted, whoever wrote them."
+msgstr "Désormais, chaque vidéo que vous appliquez, y compris par l’automatisation, perd le titre, les étiquettes et la pochette qu’elle contient, quel qu’en soit l’auteur."
+
+msgid "Players and media servers that read the tags inside a video will no longer see them. The video's picture, sound, subtitles, and chapters are not touched. Only Undo puts the tags back."
+msgstr "Les lecteurs et les serveurs multimédias qui lisent les étiquettes d’une vidéo ne les verront plus. L’image, le son, les sous-titres et les chapitres de la vidéo ne sont pas modifiés. Seule la fonction Annuler remet les étiquettes en place."
+
+msgid "Are you sure?"
+msgstr "Êtes-vous sûr ?"
+
+msgid "ARE YOU SURE? The tags inside your videos will be deleted."
+msgstr "ÊTES-VOUS SÛR ? Les étiquettes de vos vidéos seront supprimées."
+
+msgid "Videos applied from now on lose the tags and cover art inside them, and only Undo brings them back."
+msgstr "Les vidéos appliquées à partir de maintenant perdent les étiquettes et la pochette qu’elles contiennent, et seule la fonction Annuler les rétablit."
+
+msgid "I understand the tags inside my videos will be deleted"
+msgstr "Je comprends que les étiquettes de mes vidéos seront supprimées"
+
+msgid "Remove tags"
+msgstr "Supprimer les étiquettes"
+
+msgid "Also remove tags and artwork already inside the video"
+msgstr "Supprimer aussi les étiquettes et les images déjà présentes dans la vidéo"
+
+msgid "Only with \"Only artwork images and an .nfo file beside it\". Each video applied has the title, tags, and cover art already inside it removed, whatever wrote them. Its picture, sound, subtitles, and chapters are not touched. Undo puts the tags back."
+msgstr "Uniquement avec « Seulement les images et un fichier .nfo à côté ». Chaque vidéo appliquée perd le titre, les étiquettes et la pochette qu’elle contient déjà, quel qu’en soit l’auteur. Son image, son son, ses sous-titres et ses chapitres ne sont pas modifiés. Annuler remet les étiquettes en place."
+
+msgid "MKVToolNix is not installed, so MKV tags cannot be removed."
+msgstr "MKVToolNix n’est pas installé ; les étiquettes MKV ne peuvent pas être supprimées."

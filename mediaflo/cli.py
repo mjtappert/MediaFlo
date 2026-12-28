@@ -108,9 +108,10 @@ def read_details(item, naming):
         pass
 
 
-def match_items(items, settings, args, out, starting=lambda item: None):
+def match_items(items, settings, args, out, starting=lambda item: None, skipped=lambda item, top: None):
     """Match each file, asking which result to use or taking the top one with --auto. Returns the matched files.
-    `starting(item)` is called as each file's turn comes."""
+    `starting(item)` is called as each file's turn comes, and `skipped(item, top)` with the top result of one left
+    unmatched for scoring below --min-score."""
     keys = appsettings.source_keys(settings)
     if args.source:
         if args.source not in keys:
@@ -141,6 +142,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
                 choice = candidates[0] if candidates[0].score >= args.min_score else None
                 if choice is None:
                     out(f"? {item.path.name}: skipped, the top result ({candidates[0].title}) scored {candidates[0].score}, below {args.min_score}.")
+                    skipped(item, candidates[0])
             elif candidates[0].confidence in ("exact", "close") or args.accept_weak:
                 choice = candidates[0]
             else:
@@ -169,6 +171,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
         if result[7]:
             out(f"⚠ {item.path.name}: {result[7]}")
         item.match_confidence, item.match_score = choice.confidence, choice.score
+        item.match_reasons = choice.reasons
         read_details(item, naming)
         matched.append(item)
     return matched
@@ -181,7 +184,8 @@ def apply_options(settings, args):
             "subtitle_options": appsettings.subtitle_options(settings), "destination": destination if moving else "",
             "layout": appsettings.folder_layout(settings) if moving else None,
             "nfo": appsettings.writes_nfo(settings), "replace": args.replace,
-            "fast_start": appsettings.keep_fast_start(settings), "embed": appsettings.embeds(settings)}
+            "fast_start": appsettings.keep_fast_start(settings), "embed": appsettings.embeds(settings),
+            "strip": appsettings.strips_embedded(settings)}
 
 
 def preview(items, peers, options, out, verbose):
@@ -191,7 +195,7 @@ def preview(items, peers, options, out, verbose):
         try:
             plan = plan_apply(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
                               options["destination"], options["layout"], listings, replace=options["replace"],
-                              fast_start=options["fast_start"], embed=options.get("embed", True))
+                              fast_start=options["fast_start"], embed=options.get("embed", True), strip=options.get("strip", False))
             # Two files going to one place would otherwise have the second replace the first.
             keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
             if keys & claimed:
@@ -282,7 +286,7 @@ def command_match(args):
             subtitle_paths = [old for old, _ in plans[id(item)].subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, options["sidecar"], options["subtitles"], options["subtitle_options"], peers,
                                   options["destination"], options["layout"], options["nfo"], backup, plans[id(item)].replaces,
-                                  fast_start=options["fast_start"], embed=options.get("embed", True))
+                                  fast_start=options["fast_start"], embed=options.get("embed", True), strip=options.get("strip", False))
             if options["subtitles"] and appsettings.clean_on_apply(settings):
                 warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             out(f"{'⚠' if warnings else '✓'} {Path(item.undo_log['original']).name} → {item.path.name}" + "".join(f"\n    {warning}" for warning in warnings))

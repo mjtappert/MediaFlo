@@ -59,8 +59,9 @@ def run(command):
     return result
 
 
-def cover_attachments(data):
-    """(attachment number, file name, MIME type) for each embedded cover image, numbered as mkvextract counts them.
+def cover_attachments(data, any_image=False):
+    """(attachment number, file name, MIME type) for each embedded cover image, numbered as mkvextract counts them;
+    with `any_image`, every image attachment whatever its name. Fonts and other attachments are never listed.
     FFprobe lists image attachments as video streams marked as attached pictures, and other files as attachments."""
     covers, number = [], 0
     for stream in data.get("streams", []):
@@ -73,7 +74,7 @@ def cover_attachments(data):
         number += 1
         tags = stream.get("tags") or {}
         name, mime = tags.get("filename", ""), tags.get("mimetype", "")
-        if name.lower().startswith("cover") and mime.startswith("image/"):
+        if mime.startswith("image/") and (any_image or name.lower().startswith("cover")):
             covers.append((number, name, mime))
     return covers
 
@@ -132,13 +133,16 @@ def merged_tags(raw, values, locks, clear_missing=False, custom=None):
 
 
 def write_mkv(path, values, locks=(), artwork=None, artwork_type="", remove_artwork=False, lock_artwork=False, clear_missing=False,
-              custom=None):
-    """Write tags, the segment title, and cover art into an MKV in place with mkvpropedit."""
+              custom=None, base=None):
+    """Write tags, the segment title, and cover art into an MKV in place with mkvpropedit. `base` is the set of global
+    tags to start from instead of the file's own, as when putting back tags that were all removed."""
     executable = tool("mkvpropedit")
     if executable is None:
         raise RuntimeError(tr("MKVToolNix is not installed, so MKV tags cannot be written."))
     data = probe_media(path)
     raw = {key: str(value) for key, value in ((data.get("format") or {}).get("tags") or {}).items()}
+    if base is not None:
+        raw = {**{key: value for key, value in raw.items() if key == "title"}, **base}
     with tempfile.TemporaryDirectory() as folder:
         xml = Path(folder) / "tags.xml"
         xml.write_text(tags_xml(merged_tags(raw, values, set(locks), clear_missing, custom)), encoding="utf-8")
@@ -163,21 +167,55 @@ def image_type(data):
     return "png" if data and data.startswith(b"\x89PNG") else "jpeg"
 
 
-def restore_mkv(path, values, had_artwork, artwork, locks=(), custom=None):
+def restore_mkv(path, values, had_artwork, artwork, locks=(), custom=None, base=None):
     """Put back an MKV's earlier tags and cover. A cover that could not be read before is left as it is."""
     write_mkv(path, values, locks=locks, artwork=artwork, artwork_type=image_type(artwork), remove_artwork=not had_artwork,
-              lock_artwork=had_artwork and not artwork, clear_missing=True, custom=custom)
+              lock_artwork=had_artwork and not artwork, clear_missing=True, custom=custom, base=base)
+
+
+# Properties FFprobe reports among the tags that come from the file's header, not from its tag elements.
+NOT_TAGS = {"encoder", "creation_time"}
+
+
+def global_tags(data):
+    """The file's global tag elements as FFprobe lists them, without the header properties it mixes in."""
+    tags = ((data.get("format") or {}).get("tags") or {})
+    return {key: str(value) for key, value in tags.items() if key.lower() not in NOT_TAGS}
+
+
+def has_embedded(path):
+    """Whether an MKV has a title, tag elements, or image attachments that strip_mkv would remove."""
+    data = probe_media(path)
+    return bool(global_tags(data) or cover_attachments(data, any_image=True))
+
+
+def strip_mkv(path):
+    """Remove an MKV's global tags, its segment title, and its image attachments in place with mkvpropedit. The picture,
+    sound, subtitles, chapters, fonts, and other attachments are not touched. Does nothing when there is nothing to remove."""
+    executable = tool("mkvpropedit")
+    if executable is None:
+        raise RuntimeError(tr("MKVToolNix is not installed, so MKV tags cannot be removed."))
+    data = probe_media(path)
+    images = cover_attachments(data, any_image=True)
+    if not (global_tags(data) or images):
+        return
+    # An empty file name for --tags removes the global tags; --delete title removes the segment title if it has one.
+    command = [executable, str(path), "--tags", "global:", "--edit", "info", "--delete", "title"]
+    for _, name, _ in images:
+        command += ["--delete-attachment", f"name:{name}"]
+    run(command)
 
 
 class MkvTagBackup:
     """Puts an MKV's earlier tags back if a later step of applying fails. mkvpropedit changes several places in the
     file, so the old tags are written again rather than restoring saved bytes."""
 
-    def __init__(self, path, values, had_artwork, artwork):
+    def __init__(self, path, values, had_artwork, artwork, base=None):
         self.path, self.values, self.had_artwork, self.artwork = Path(path), dict(values), had_artwork, artwork
+        self.base = base
 
     def restore(self):
-        restore_mkv(self.path, self.values, self.had_artwork, self.artwork)
+        restore_mkv(self.path, self.values, self.had_artwork, self.artwork, base=self.base)
 
     def discard(self):
         pass

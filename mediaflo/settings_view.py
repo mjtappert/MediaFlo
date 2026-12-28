@@ -40,8 +40,11 @@ class Picture:
 class SettingsCard:
     """A titled group of rows. Each add_* method adds one row of a kind Settings.qml lays out."""
 
-    def __init__(self, title="", description=""):
+    def __init__(self, title="", description="", collapsible=False, collapsed=False, on_collapse=None):
+        """A `collapsible` card can be folded to its title, for long lists people only look at now and then; it starts
+        `collapsed` or not, and `on_collapse(collapsed)` is told each time it is folded or opened, to remember it."""
         self.title, self.description = title, description
+        self.collapsible, self.collapsed, self.on_collapse = collapsible, collapsible and collapsed, on_collapse
         self.rows = []
 
     def _add(self, **row):
@@ -99,8 +102,12 @@ class SettingsCard:
 
 
 class SettingsPage:
-    def __init__(self, title, summary, *cards):
+    def __init__(self, title, summary, *cards, actions=()):
+        """`actions` are the page's quick actions, beside its title so they never scroll out of reach: buttons, or
+        (button, card) pairs whose card is brought into view when the button is used, such as a QR code it shows.
+        A button may also be in a card; both places draw the same control."""
         self.title, self.summary, self.cards = title, summary, cards
+        self.actions = tuple(action if isinstance(action, tuple) else (action, None) for action in actions)
         self.group = ""
 
 
@@ -143,6 +150,8 @@ class PageStack(QObject):
 
 class SettingsBridge(QObject):
     stateChanged = Signal()
+    # A page's quick action was used whose card should be brought into view: (page, card).
+    revealRequested = Signal(int, int)
 
     def __init__(self, dialog, parent=None):
         super().__init__(parent)
@@ -158,10 +167,14 @@ class SettingsBridge(QObject):
         self._timer.setInterval(0)
         self._timer.timeout.connect(self.sync)
         for page in dialog.tabs.pages:
-            for card in page.cards:
-                for control in card.controls():
-                    self._key(control)
-                    control.changed.connect(self._timer.start)
+            controls = [control for card in page.cards for control in card.controls()]
+            for control in dict.fromkeys(controls + [action for action, _ in page.actions]):
+                self._key(control)
+                control.changed.connect(self._timer.start)
+            for action, card in page.actions:
+                if card in page.cards and hasattr(action, "clicked"):
+                    action.clicked.connect(lambda *_args, page=page, card=card: self.revealRequested.emit(
+                        self.dialog.tabs.pages.index(page), page.cards.index(card)))
         dialog.tabs.currentChanged.connect(self.sync)
         self.sync()
 
@@ -346,7 +359,11 @@ class SettingsBridge(QObject):
 
     def _card(self, card):
         return {"title": card.title, "description": card.description, "descriptionLink": settings_link_html(card.description),
-                "rows": [self._row(row) for row in card.rows]}
+                "collapsible": card.collapsible, "collapsed": card.collapsed, "rows": [self._row(row) for row in card.rows]}
+
+    def _page_actions(self, page):
+        return [{**self._control(action), "reveal": page.cards.index(card) if card in page.cards else -1}
+                for action, card in page.actions]
 
     def sync(self, *_args):
         from .source_logos import dark_background
@@ -354,9 +371,10 @@ class SettingsBridge(QObject):
         self._timer.stop()
         self._look = (dark_background(self.dialog.palette()), self.dialog.devicePixelRatioF())
         pages = [{"title": page.title, "description": page.summary, "cards": [self._card(card) for card in page.cards],
-                  "group": page.group} for page in self.dialog.tabs.pages]
+                  "actions": self._page_actions(page), "group": page.group} for page in self.dialog.tabs.pages]
         state = {"pages": pages, "page": self.dialog.tabs.currentIndex(), "search": tr("Search settings"), "results": tr("Search results"),
-                 "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save")}
+                 "clearSearch": tr("Clear search"), "noResults": tr("No settings found."), "save": tr("Save"),
+                 "expandCard": tr("Show {v0}"), "collapseCard": tr("Hide {v0}")}
         if state != self._state:
             self._state = state
             self.stateChanged.emit()
@@ -393,6 +411,18 @@ class SettingsBridge(QObject):
         main = getattr(self.dialog, "main", None)
         if hasattr(main, "show_flow_window"):
             main.show_flow_window()
+
+    @Slot(int, int, bool)
+    def setCollapsed(self, page, card, collapsed):
+        """Fold a collapsible card to its title, or open it."""
+        pages = self.dialog.tabs.pages
+        cards = pages[page].cards if 0 <= page < len(pages) else ()
+        found = cards[card] if 0 <= card < len(cards) else None
+        if found is not None and found.collapsible and found.collapsed != collapsed:
+            found.collapsed = collapsed
+            if found.on_collapse is not None:
+                found.on_collapse(collapsed)
+        self.sync()
 
     @Slot(int)
     def selectPage(self, index):

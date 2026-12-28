@@ -3517,7 +3517,8 @@ class BatchWorkflowTests(unittest.TestCase):
             self.window.apply_checked()
             self.wait_for_worker()
         self.assertEqual(apply.call_args.args[9], (existing,))
-        self.assertIs(apply.call_args.args[-1], True)
+        self.assertIs(apply.call_args.args[-2], True)
+        self.assertIs(apply.call_args.args[-1], False)
 
     def test_apply_confirmation_and_artwork_warning_use_destination(self):
         destination = self.folder / "Library"

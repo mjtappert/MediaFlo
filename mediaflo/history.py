@@ -276,7 +276,7 @@ def restore_tags(path, entry, backup_folder=None, keep_fast_start=True):
         artwork = Path(entry["artwork_file"]).read_bytes() if entry.get("artwork_file") and Path(entry["artwork_file"]).exists() else None
         locks = () if entry["tags"].get("credits_snapshot") else (*MOVIE_INFO_FIELDS, "viewer_score")
         restore_mkv(path, entry["tags"], bool(entry.get("had_artwork")), artwork, locks=locks,
-                    custom=custom_fields.from_snapshot(entry["tags"].get("custom_fields")))
+                    custom=custom_fields.from_snapshot(entry["tags"].get("custom_fields")), base=entry["tags"].get("raw_tags"))
         return
 
     def change(tags):

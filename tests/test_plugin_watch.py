@@ -129,6 +129,7 @@ class SendFilesTests(unittest.TestCase):
             owner.plugin_receivers = lambda sender: MainWindow.plugin_receivers(owner, sender)
             owner.send_plugin_files = lambda *args: MainWindow.send_plugin_files(owner, *args)
             owner.plugin_dialogs = {}
+            owner.broadcast_plugin_event = lambda *_args, **_kwargs: None
             answers = []
             owner.ask_connect_plugins = lambda _plugin: answers.pop(0) and (MainWindow.set_plugins_isolated(owner, False) or True)
             sending = TranscoderDialog(ripper, settings)

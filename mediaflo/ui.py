@@ -15,15 +15,15 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
-from .core import (DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from .core import (match_flags, match_flag_summary, score_text, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
 from .cards import set_banner
 from .footer_view import AppFooter
 from .header_view import AppHeader
 from .queue_view import QueueView
-from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog, save_button_labels
+from .dialogs import SettingsDialog, natural_filename_key, BatchEditDialog, CommandPalette, RenumberEpisodesDialog, ResultsDialog, save_button_labels, show_welcome
 from .artwork import planned_artwork
 from .automation_activity import ActivityDialog, ActivityLog, status as automation_words
 from .taskbar_progress import BUSY as TASKBAR_BUSY, TaskbarProgress, WindowsProgress
@@ -44,7 +44,7 @@ from .shell import Shell, Splitter
 from .state_controls import Button, Control, Label, LineEdit, Progress, StatusLine, Switch, TextArea
 from .updates import (download, fetch_latest, fetch_plugin_updates, folder_plugin_updates, install_plugin, install_plugin_archive,
                       installer_name, is_newer, merge_plugin_updates)
-from .queue_table import BADGE_ROLE, DETAIL_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
+from .queue_table import BADGE_ROLE, DETAIL_ROLE, MATCH_FLAG_ROLE, PILL_ROLE, PLUGIN_BADGE_ROLE, DropTable
 from .quick import Theme, dialog_parent
 from .theme import ThemeController
 from .workers import Worker
@@ -896,6 +896,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         if look is not None:
             self.automation_log.finish(look, result)
         self.toast(result.summary())
+        self.broadcast_plugin_event("automationPass", plugin_events.pass_details(result, manual))
         hidden = self.tray is not None and not self.isVisible()
         if hidden and (result.applied or result.left or result.failed or result.problem or manual):
             self.tray.notify(result.summary())
@@ -907,6 +908,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.automation_worker = None
         if look is not None:
             self.automation_log.fail(look, message)
+        self.broadcast_plugin_event("automationPass", {"ok": False, "manual": False, "error": str(message), "applied": 0, "left": 0,
+                                                       "failed": 0, "waiting": 0, "setAside": 0, "listed": 0, "summary": str(message), "files": []})
         if self.tray is not None and not self.isVisible():
             self.tray.notify(tr("Automation stopped: {v0}").format(v0=message))
         self.toast(tr("Automation stopped: {v0}").format(v0=message), "bad", 10_000)
@@ -1029,23 +1032,34 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             cell.setText(tr(text))
             cell.setToolTip(tr(text))
 
-    def configure(self, _checked=False, page="", pairing=False):
-        """Open Settings, at `page` if given; `pairing` shows Remote access's QR code straight away."""
+    def configure(self, _checked=False, page="", pairing=False, repository=""):
+        """Open Settings, at `page` if given; `pairing` shows Remote access's QR code straight away, and `repository`
+        fills in Settings → Plugins → From GitHub."""
         previous_theme = self.theme.mode
         dialog = SettingsDialog(self.settings, previous_theme, self.subtitle_options(), self)
         self.settings_dialog = dialog
+        if repository:
+            dialog.plugin_repository.setText(repository)
         if pairing:
             dialog.toggle_remote_qr(show=True)
         try:
             self._configure_dialog(dialog, page, previous_theme)
             requested = dialog.open_plugin_after
+            setup = dialog.open_setup_after
         finally:
             self.settings_dialog = None
             dialog.deleteLater()
+        if setup:
+            QTimer.singleShot(0, self, self.show_setup)
         if requested is not None:
             entry = next((plugin for plugin in self.plugins if plugin.identifier == requested.identifier), None)
             if entry is not None:
                 self.open_plugin(entry)
+
+    def show_setup(self):
+        """The welcome and setup again, from Settings → General."""
+        show_welcome(self, self.settings)
+        self.refresh_key_banner()
 
     def load_configured_plugin(self):
         self.plugins = []
@@ -1527,10 +1541,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             QTimer.singleShot(150, dialog, lambda: dialog.show_settings(key))
         return True
 
-    def apply_remote_choices(self, enabled, port, code, plugins, lan):
+    def apply_remote_choices(self, enabled, port, code, plugins, lan, tailscale=True):
         """Share this MediaFlo as Settings → Remote access says, now rather than when Settings is saved, as when a
         phone is about to scan the QR code."""
-        remote.save_options(self.settings, enabled, port, code, plugins, lan)
+        remote.save_options(self.settings, enabled, port, code, plugins, lan, tailscale)
         self.settings.sync()
         self.update_remote_server()
         if hasattr(self, "shell"):
@@ -1691,6 +1705,21 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         dialog.finished.connect(lambda _result: self.plugin_closed(folder))
         return dialog
 
+    def broadcast_plugin_event(self, name, details, exclude=None):
+        """Tell the plugin windows, open or hidden, what happened in MediaFlo: `name` (see plugin_events) with `details`
+        as plain values. `exclude` is the window that caused it, which is not told. It never raises, and a plugin that
+        fails to handle it does not stop the others."""
+        try:
+            details = plugin_events.plain(details)
+        except (TypeError, ValueError):
+            return
+        for dialog in list(getattr(self, "plugin_dialogs", {}).values()):
+            if dialog is not exclude:
+                try:
+                    dialog.deliver_event(name, details)
+                except Exception:
+                    pass
+
     def plugin_window_busy(self, dialog):
         """Whether reloading the plugin's window now would lose something: work running, files queued, or work its
         adapter is doing in the background."""
@@ -1770,6 +1799,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.toast(tr("Could not open plugin: {v0}").format(v0=error), "bad", 10_000)
             return False
         dialog.receive_files(sender, paths, details)
+        self.broadcast_plugin_event("pluginFinished", {"id": sender.identifier, "name": sender.name, "kind": "sentFiles",
+                                                       "ok": True, "result": f"sent {len(paths)} files to {target.identifier}",
+                                                       "to": target.identifier, "paths": list(paths)[:plugin_events.MAX_FILES]},
+                                    exclude=self.plugin_dialogs.get(sender.entry.parent))
         if not paths:
             # Only a note between plugins, such as that some work failed; the receiver says so itself.
             return True
@@ -1920,7 +1953,25 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                          "fps": tr("{v0} fps").format(v0=f"{fps:.1f}" if fps < 100 else f"{fps:.0f}") if encoding and fps >= 0 else ""})
         return rows
 
+    def fetch_plugin_index(self, done):
+        """Read the newer plugin index from GitHub in the background, for Settings → Plugins; when it can't be read,
+        the copy bundled with MediaFlo stays. `done(entries)` is called with the entries when it can."""
+        worker = Worker(plugin_index.fetch_online)
+        self.plugin_index_worker = worker
+
+        def finished(entries):
+            try:
+                done(entries)
+            except RuntimeError:
+                # Settings was closed while the list was on its way.
+                pass
+
+        worker.signals.finished.connect(finished)
+        worker.signals.failed.connect(lambda _problem: None)
+        worker.start()
+
     def _configure_dialog(self, dialog, page, previous_theme):
+        dialog.index_fetcher = self.fetch_plugin_index
         dialog.show_page(page)
         dialog.appearance.currentIndexChanged.connect(lambda _: self.theme.preview_mode(dialog.appearance.currentData()))
         labels = Theme.shared()
@@ -1957,6 +2008,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 appsettings.set_write_mode(self.settings, mode)
                 if changed:
                     self.sidecar.setChecked(appsettings.WRITE_MODE_PARTS[mode][1])
+            self.settings.setValue("output/strip_embedded", dialog.strip_embedded.isChecked() and mode == "images_nfo")
             self.settings.setValue("output/directory", dialog.output_directory.text().strip())
             self.settings.setValue("plugins/destination", dialog.transcode_destination.currentData() or "")
             uploader = dialog.upload_plugin.currentData() or ""
@@ -2026,8 +2078,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 plugin_dialog.set_state(**metadata_state(plugin_dialog.plugin, self.settings))
             self.shell.bridge.schedule()
             automation.save_options(self.settings, dialog.automation_options())
-            remote.save_options(self.settings, dialog.remote_enabled.isChecked(), dialog.remote_port.value(), dialog.remote_code,
-                                dialog.remote_plugins.isChecked(), dialog.remote_lan.isChecked())
+            remote.save_options(self.settings, dialog.remote_sharing(), dialog.remote_port.value(), dialog.remote_code,
+                                dialog.remote_plugins.isChecked(), dialog.remote_lan.isChecked(), dialog.remote_tailscale.isChecked())
             # A plugin may have turned the tray on while Settings was open, so only a change made here is saved.
             if dialog.keep_in_tray.isChecked() != dialog.keep_in_tray_was:
                 self.settings.setValue(tray.SETTING, dialog.keep_in_tray.isChecked())
@@ -2185,6 +2237,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.item_baselines[id(item)] = self.item_state(item)
         self.refresh()
         if added:
+            self.broadcast_plugin_event("filesAdded", {"count": len(added), "kinds": sorted({item.kind for item in added}),
+                                                       "paths": [str(item.path) for item in added[:plugin_events.MAX_FILES]]})
             self.select_items(added)
         elif self.current is None and self.items:
             self.table.selectRow(0)
@@ -2351,6 +2405,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                     if collections:
                         detail = item_collection(item, collections) + " · " + detail
                     cell.setData(detail, DETAIL_ROLE)
+                    flags = match_flags(item.match_reasons) if item.matched and not item.status.startswith("Done") else []
+                    if flags:
+                        label, flag_level = match_flag_summary(flags)
+                        cell.setData((label, flag_level, self.match_flag_tip(item, flags)), MATCH_FLAG_ROLE)
                     if (posters_on or art_kinds) and item.matched and not item.status.startswith("Done"):
                         # The artwork for media servers applying it will save, so it shows before anything is written.
                         target, art_layout = self.planned_target(item)
@@ -2381,6 +2439,12 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.update_summary()
         # A file's collection can change after it is selected, as when matching finds its show in Kids/General.
         self.update_collection_button()
+
+    @staticmethod
+    def match_flag_tip(item, flags):
+        """What a row's weak-match pill says on hover: each weak point, then the score and every reason for it."""
+        return "\n".join([*(label for _key, label, _level in flags), "", tr("Match score {v0} of 100").format(v0=item.match_score),
+                          score_text(item.match_reasons)])
 
     def status_state(self, item, entries):
         """(group, level, text) for a file's Status pill, including where it is in the write queue."""

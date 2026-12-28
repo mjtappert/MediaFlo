@@ -17,12 +17,13 @@ Undo.
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import appsettings, plugin_upload
+from . import appsettings, plugin_events, plugin_upload
 from .core import (apply_item, collect, collect_sidecars, guess, guess_cached, parse_labels, path_key, proposed_filename, read_existing,
                    save_location_problem, sidecar_kind, unlinked_sidecars)
 from .i18n import plural, tr
@@ -54,6 +55,10 @@ class Options:
     list_left: bool = True
     movie_labels: tuple = ()
     tv_labels: tuple = ()
+    # Passes only report what they would do (see run_pass's dry run), so nothing is applied or set aside.
+    report_only: bool = False
+    # A minimum score of their own for particular shows or movies, one "Title = 90" or "Title (2021) = 90" each.
+    floors: tuple = ()
 
 
 def options(settings):
@@ -69,7 +74,9 @@ def options(settings):
                    tv_collection=settings.value("automation/tv_collection", "", type=str),
                    list_left=settings.value("automation/list_left", True, type=bool),
                    movie_labels=tuple(parse_labels(settings.value("automation/movie_labels", "", type=str))),
-                   tv_labels=tuple(parse_labels(settings.value("automation/tv_labels", "", type=str))))
+                   tv_labels=tuple(parse_labels(settings.value("automation/tv_labels", "", type=str))),
+                   report_only=settings.value("automation/report_only", False, type=bool),
+                   floors=tuple(line.strip() for line in settings.value("automation/floors", "", type=str).splitlines() if line.strip()))
 
 
 def legacy_min_score(settings):
@@ -96,6 +103,70 @@ def save_options(settings, chosen):
     settings.setValue("automation/list_left", chosen.list_left)
     settings.setValue("automation/movie_labels", "\n".join(chosen.movie_labels))
     settings.setValue("automation/tv_labels", "\n".join(chosen.tv_labels))
+    settings.setValue("automation/report_only", chosen.report_only)
+    settings.setValue("automation/floors", "\n".join(chosen.floors))
+
+
+def parse_floor(line):
+    """(title, year, score) from a line such as "Dune = 90" or "Dune (2021) = 90"; the year is "" if not given. Raises
+    ValueError saying what is wrong."""
+    title, equals, number = line.rpartition("=")
+    number = number.strip().rstrip("%").strip()
+    if not equals or not number.isdigit() or not 0 <= int(number) <= 100:
+        raise ValueError(tr("Write each one as a title, =, and a score from 0 to 100, such as Dune = 90: {v0}").format(v0=line))
+    found = re.fullmatch(r"(.*?)\s*\((\d{4})\)", title.strip())
+    title, year = (found.group(1), found.group(2)) if found else (title.strip(), "")
+    if not title:
+        raise ValueError(tr("A title is missing before the =: {v0}").format(v0=line))
+    return title, year, int(number)
+
+
+def floor_problem(lines):
+    """The first thing wrong with the lines of minimum scores for titles, or ""."""
+    for line in lines:
+        try:
+            parse_floor(line)
+        except ValueError as error:
+            return str(error)
+    return ""
+
+
+def floor_scores(floors):
+    """The scores of the lines that can be read."""
+    return [parse_floor(line)[2] for line in floors if not floor_problem([line])]
+
+
+def floor_for(floors, title, year=""):
+    """The minimum score set for a matched show or movie, or None. A floor with a year only fits that year, and is
+    preferred to one for the title alone; lines that cannot be read are ignored."""
+    found = None
+    for line in floors:
+        try:
+            name, wanted, score = parse_floor(line)
+        except ValueError:
+            continue
+        if name.casefold() != title.strip().casefold() or (wanted and wanted != year):
+            continue
+        if found is None or (wanted and not found[0]):
+            found = (wanted, score)
+    return None if found is None else found[1]
+
+
+def matched_title(item):
+    """(title, year) of what a file was matched to: the show for TV, the movie for a film."""
+    if item.kind == "tv":
+        return item.values.get("series", ""), str(item.values.get("series_year", "") or "")
+    return item.values.get("title", ""), item.values.get("date", "")[:4]
+
+
+def match_words(item):
+    """The match as a person reads it: "Dune (2021)" or "Show S01E02"; "" when there is none."""
+    title, year = matched_title(item)
+    if not title:
+        return ""
+    if item.kind == "tv":
+        return f"{title} S{item.season:02d}E{item.episode:02d}"
+    return f"{title} ({year})" if year else title
 
 
 def layout(settings):
@@ -113,10 +184,15 @@ class PassResult:
     set_aside: int = 0  # files an earlier look left that have not changed since
     listed: int = 0  # files in the window's list, which are left to you
     problem: str = ""  # why the pass did not run at all
+    dry_run: bool = False  # nothing was changed or set aside; `preview` says what would have happened
+    preview: list = field(default_factory=list)  # PreviewEntry, in the order the files were decided
+    files: list = field(default_factory=list)  # what plugins are told of each applied file (plugin_events.file_details)
 
     def summary(self):
         if self.problem:
             return self.problem
+        if self.dry_run:
+            return self.preview_summary()
         parts = []
         if self.applied:
             parts.append(plural(len(self.applied), "applied {v0} file", "applied {v0} files").format(v0=len(self.applied)))
@@ -131,6 +207,47 @@ class PassResult:
         if self.listed:
             parts.append(plural(self.listed, "{v0} in your list", "{v0} in your list").format(v0=self.listed))
         return tr("Automation: {v0}.").format(v0=", ".join(parts)) if parts else tr("Automation: nothing new.")
+
+    def counts(self):
+        return {outcome: sum(entry.outcome == outcome for entry in self.preview) for outcome in OUTCOMES}
+
+    def preview_summary(self):
+        counts = self.counts()
+        if not self.preview:
+            return tr("Automation: nothing new. Nothing was changed.")
+        parts = [plural(counts["apply"], "would apply {v0} file", "would apply {v0} files").format(v0=counts["apply"]),
+                 plural(counts["leave"], "would leave {v0} for you to check", "would leave {v0} for you to check").format(v0=counts["leave"]),
+                 plural(counts["skip"], "would skip {v0}", "would skip {v0}").format(v0=counts["skip"])]
+        return tr("Automation: {v0}. Nothing was changed.").format(v0=", ".join(parts))
+
+    def report_text(self):
+        """The dry run as plain text, one file to a line, for copying or saving."""
+        lines = [self.summary(), ""]
+        for entry in self.preview:
+            parts = [outcome_words(entry.outcome), str(entry.path)]
+            if entry.match:
+                parts.append(entry.match + (tr(", score {v0}").format(v0=entry.score) if entry.score is not None else ""))
+            if entry.why:
+                parts.append(entry.why)
+            lines.append(" | ".join(parts))
+        return "\n".join(lines) + "\n"
+
+
+@dataclass
+class PreviewEntry:
+    path: Path
+    outcome: str  # "apply", "leave" (for you to check), or "skip"
+    match: str = ""  # such as "Dune (2021)" or "Show S01E02"
+    score: int | None = None
+    why: str = ""
+
+
+OUTCOMES = ("apply", "leave", "skip")
+
+
+def outcome_words(outcome):
+    """What a dry run would do with a file, as a person reads it."""
+    return {"apply": tr("Would apply"), "leave": tr("Would leave for you to check"), "skip": tr("Would skip")}[outcome]
 
 
 # How long a file left alone is skipped while it does not change.
@@ -297,16 +414,20 @@ def upload_applied(settings, items, destination, out=lambda text: None, backgrou
 
 
 def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, chosen=None,
-             report=lambda path, state, why="": None, *, bypass_settle=None, background=False):
+             report=lambda path, state, why="": None, *, bypass_settle=None, background=False, dry_run=False):
     """Look through the watched folders once and apply what can be applied with confidence. `skip` holds files not to
     touch, such as the ones in the window's list; `chosen` replaces the options in Settings. `report(path, state, why)`
     is told as each file moves through the pass: "settling" (still being written), "listed", "set_aside", "queued",
     "matching", "applying", "applied" (`why` is where it went), "left", or "failed". `bypass_settle` skips only the
-    modified-time wait for one path during this pass. Returns a PassResult."""
+    modified-time wait for one path during this pass. With `dry_run`, or when the options say to only report, nothing
+    is applied, moved, written, uploaded, or recorded in Memory, so a later pass still looks at every file; each file
+    is reported as "would_apply", "would_leave", or "would_skip", and the PassResult's `preview` lists them. Returns a
+    PassResult."""
     from .cli import apply_options, match_items, preview, read_details
 
     chosen = chosen or options(settings)
-    result = PassResult()
+    dry = dry_run or chosen.report_only
+    result = PassResult(dry_run=dry)
     destination = settings.value("output/directory", "", type=str).strip()
     if not destination:
         result.problem = tr("Automation needs a save location; choose one in Settings → Saving files.")
@@ -322,9 +443,26 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
                                bypass_settle=bypass_settle)
     states = [state for _, state, _ in others]
     result.waiting, result.set_aside, result.listed = states.count("settling"), states.count("set_aside"), states.count("listed")
+
+    def decide(path, outcome, why="", match="", score=None):
+        """Say what a dry run would do with a file."""
+        result.preview.append(PreviewEntry(path, outcome, match, score, why))
+        report(path, f"would_{outcome}", why if not match else (f"{match}: {why}" if why else match))
+        out(f"{outcome_words(outcome)}: {path.name}" + (f" ({match})" if match else "") + (f": {why}" if why else ""))
+
+    reasons = {"settling": tr("still changing within the Wait time. {v0}"), "set_aside": tr("already handled. {v0}"), "listed": "{v0}"}
     for path, state, why in others:
-        report(path, state, why)
-    guessed = [item for item in map(guess, paths) if (chosen.tv if item.kind == "tv" else chosen.movies)]
+        if dry:
+            decide(path, "skip", reasons[state].format(v0=why))
+        else:
+            report(path, state, why)
+    everything = list(map(guess, paths))
+    guessed = [item for item in everything if (chosen.tv if item.kind == "tv" else chosen.movies)]
+    if dry:
+        for item in everything:
+            if all(item is not other for other in guessed):
+                decide(item.path, "skip", tr("TV episodes are turned off in Settings → Automation.") if item.kind == "tv"
+                       else tr("Movies are turned off in Settings → Automation."))
     for item in guessed:
         report(item.path, "queued")
     items = []
@@ -336,6 +474,9 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         try:
             read_existing(item)
         except Exception as error:
+            if dry:
+                decide(path, "skip", tr("it could not be read: {v0}").format(v0=error))
+                continue
             result.failed.append((path, str(error)))
             report(path, "failed", str(error))
             memory.remember(path, why=str(error))
@@ -343,9 +484,13 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         item.values = item.existing.copy()
         items.append(item)
     if not items:
-        memory.save()
+        if not dry:
+            memory.save()
         return result
     notes = {}
+    tops = {}
+    floors = chosen.floors
+    lowest = min([chosen.min_score, *floor_scores(floors)])
 
     def note(text):
         out(text)
@@ -353,25 +498,53 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         name, _, why = text[2:].partition(": ")
         notes[name] = why
 
-    # The score chosen in Settings decides which top results are taken, whatever their titles.
-    arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, min_score=chosen.min_score, json=False,
+    # The score chosen in Settings decides which top results are taken, whatever their titles; a title's own minimum
+    # may be lower, so the least of them lets those through to be judged once their title is known.
+    arguments = SimpleNamespace(source=None, auto=True, accept_weak=False, min_score=lowest, json=False,
                                 episode_order=None, sidecar=False, here=False, replace=False)
-    matched = match_items(items, settings, arguments, note, starting=lambda item: report(item.path, "matching"))
-    confident = []
+
+    def below(score, needed, title, year, own):
+        if own:
+            return tr("its top match scored {v0}, below the {v1} set for {v2}").format(v0=score, v1=needed, v2=title)
+        return tr("its top match scored {v0}, below the {v1} set in Settings").format(v0=score, v1=needed)
+
+    def skipped(item, top):
+        tops[id(item)] = top
+        own = floor_for(floors, top.title, str(top.year or ""))
+        if own is not None or lowest != chosen.min_score:
+            notes[item.path.name] = below(top.score, chosen.min_score if own is None else own, top.title, "", own is not None)
+
+    matched = match_items(items, settings, arguments, note, starting=lambda item: report(item.path, "matching"), skipped=skipped)
+    confident, decided_by_floor = [], {}
     for item in matched:
-        if item.match_score >= chosen.min_score:
+        title, year = matched_title(item)
+        own = floor_for(floors, title, year)
+        needed = chosen.min_score if own is None else own
+        if own is not None:
+            decided_by_floor[id(item)] = own
+        if item.match_score >= needed:
             confident.append(item)
         else:
-            notes[item.path.name] = tr("its top match scored {v0}, below the {v1} set in Settings").format(v0=item.match_score, v1=chosen.min_score)
+            notes[item.path.name] = below(item.match_score, needed, title, year, own is not None)
     matched_ids = {id(item) for item in confident}
     for item in items:
         if id(item) not in matched_ids:
             why = notes.get(item.path.name) or tr("no match it was sure of")
+            if dry:
+                top = tops.get(id(item))
+                if item.matched:
+                    decide(item.path, "leave", why, match_words(item), item.match_score)
+                elif top is not None:
+                    decide(item.path, "leave", why, top.title + (f" ({top.year})" if top.year else ""), top.score)
+                else:
+                    decide(item.path, "skip", tr("no match found. {v0}").format(v0=notes.get(item.path.name, "")).strip())
+                continue
             result.left.append((item.path, why))
             report(item.path, "left", why)
             memory.remember(item.path, why=why)
     if not confident:
-        memory.save()
+        if not dry:
+            memory.save()
         return result
     apply = apply_options(settings, arguments)
     # Without tags in the video, its artwork is always saved beside it.
@@ -399,6 +572,15 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
     backup = appsettings.state_root() / "recovery" if settings.value("output/write_in_place", True, type=bool) else None
     logs, applied_items = [], []
     for item, plan, error in rows:
+        if dry:
+            match = match_words(item)
+            if plan is None:
+                decide(item.path, "leave", error, match, item.match_score)
+            else:
+                own = decided_by_floor.get(id(item))
+                decide(item.path, "apply", tr("its score is at or above the {v0} set for this title").format(v0=own) if own is not None else "",
+                       match, item.match_score)
+            continue
         if plan is None:
             result.left.append((item.path, error))
             report(item.path, "left", error)
@@ -410,12 +592,13 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
             subtitle_paths = [old for old, _ in plan.subtitle_moves] + ([item.path] if item.path.suffix.lower() == ".srt" else [])
             warnings = apply_item(item, apply["sidecar"], apply["subtitles"], apply["subtitle_options"], peers,
                                   apply["destination"], apply["layout"], apply["nfo"], backup, [], fast_start=apply["fast_start"],
-                                  embed=apply["embed"])
+                                  embed=apply["embed"], strip=apply.get("strip", False))
             if apply["subtitles"] and appsettings.clean_on_apply(settings):
                 warnings += clean_applied(item.undo_log, subtitle_paths, appsettings.cleanup_fixes(settings), appsettings.cleanup_options(settings))
             logs.append(item.undo_log)
             applied_items.append(item)
             result.applied.append((original, item.path, warnings))
+            result.files.append(plugin_events.safe_file_details(item, original, item.path))
             report(original, "applied", str(item.path))
             out(f"✓ {original.name} → {item.path}")
         except Exception as error:
@@ -443,5 +626,6 @@ def run_pass(settings, skip=(), out=lambda text: None, now=None, memory=None, ch
         library.record_applied(destination, [new for (_, new, _), keep in zip(result.applied, kept) if keep])
         if logs:
             history(settings).record(plural(len(logs), "Automatically applied {v0} file", "Automatically applied {v0} files").format(v0=len(logs)), logs)
-    memory.save()
+    if not dry:
+        memory.save()
     return result

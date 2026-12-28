@@ -3,7 +3,7 @@ import QtQuick.Controls
 
 // The results for the selected file in the match review: "Leave unchanged" first, then each result as a card with its
 // poster, title, source, overview, and how closely it matches. Python fills `results` (title, detail, overview, level,
-// pill, poster, leave) and keeps currentIndex; picked(index) reports a click or arrow key, activated(index) a double-click.
+// pill, flags, poster, leave); `flags` is a list of {label, level}, the weak points of the result and keeps currentIndex; picked(index) reports a click or arrow key, activated(index) a double-click.
 FocusScope {
     id: root
     signal picked(int index)
@@ -54,6 +54,7 @@ FocusScope {
             required property string overview
             required property string level
             required property string pill
+            required property var flags
             required property string poster
             required property bool leave
             readonly property bool current: ListView.isCurrentItem
@@ -117,6 +118,27 @@ FocusScope {
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
+                Row {
+                    id: weakFlags
+                    objectName: "matchResultFlags"
+                    spacing: 6
+                    visible: card.flags.length > 0
+                    Repeater {
+                        model: card.flags
+                        delegate: MatchReviewPill {
+                            required property var modelData
+                            required property int index
+                            height: 18
+                            // The first fits whole or shortened; a later one shows only when it fits whole beside it.
+                            visible: index === 0 || x + implicitWidth <= weakFlags.parent.width
+                            width: index === 0 ? Math.min(implicitWidth, weakFlags.parent.width) : implicitWidth
+                            label: modelData.label
+                            level: modelData.level
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: modelData.label
+                        }
+                    }
+                }
                 Text {
                     width: parent.width
                     text: card.overview
@@ -124,7 +146,7 @@ FocusScope {
                     color: theme.muted
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
-                    maximumLineCount: 2
+                    maximumLineCount: card.flags.length > 0 ? 1 : 2
                     elide: Text.ElideRight
                     visible: text !== ""
                 }

@@ -99,7 +99,7 @@ class RemoteControl:
     def _update_remote_server(self):
         self.remote_retry.stop()
         chosen = remote.options(self.settings)
-        if not self.automate or not chosen.enabled or not remote.clean_code(chosen.code):
+        if not self.automate or not chosen.sharing or not remote.clean_code(chosen.code):
             if self.remote_server is not None:
                 self.remote_server.close()
             self.remote_problem = ""
@@ -107,6 +107,7 @@ class RemoteControl:
         if self.remote_server is None:
             self.remote_server = remote.Server(self, self)
         self.remote_server.code = chosen.code
+        self.remote_server.tailscale = chosen.tailscale
         if chosen.lan:
             # The local network is answered over HTTPS, on every address, so a new network needs nothing more.
             self.remote_server.use_certificate(*remote.certificate(self.settings))
@@ -140,7 +141,7 @@ class RemoteControl:
         server = self.remote_server
         if server is not None and server.listening:
             if server.lan:
-                addresses = [*remote.tailscale_addresses(), *remote.lan_addresses()]
+                addresses = [*(remote.tailscale_addresses() if server.tailscale else []), *remote.lan_addresses()]
                 return tr("Shared at {v0} ({v1}), port {v2}.").format(v0=remote.computer_name(), v1=", ".join(addresses) or tr("no network yet"),
                                                                        v2=server.port())
             return tr("Shared at {v0} ({v1}), port {v2}.").format(v0=remote.computer_name(), v1=server.address(), v2=server.port())
@@ -397,7 +398,8 @@ class RemoteControl:
             try:
                 plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout,
                                   listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings),
-                                  embed=appsettings.embeds(self.settings))
+                                  embed=appsettings.embeds(self.settings),
+                                  strip=appsettings.strips_embedded(self.settings))
             except (OSError, ValueError) as error:
                 left.append(f"{item.path.name}: {error}")
                 continue

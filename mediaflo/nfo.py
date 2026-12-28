@@ -1,4 +1,4 @@
-"""Kodi, Plex, and Jellyfin .nfo files, written beside a video when the option is on."""
+"""Kodi style .nfo files, which Kodi, Plex, Jellyfin, and Emby read, written beside a video when the option is on."""
 
 import os
 import xml.etree.ElementTree as ET

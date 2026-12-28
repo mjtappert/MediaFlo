@@ -17,10 +17,13 @@ from .ui_helpers import settings_link_html
 STATES = {"settling": ("muted", "Still being written"), "listed": ("muted", "In your list"), "set_aside": ("orange", "Set aside"),
           "queued": ("muted", "Waiting"), "matching": ("rename", "Matching"), "applying": ("rename", "Applying"),
           "applied": ("ready", "Applied"), "left": ("orange", "Left for you"), "failed": ("red", "Failed"),
-          "stopped": ("muted", "Not finished")}
+          "would_apply": ("ready", "Would apply"), "would_leave": ("orange", "Would leave for you to check"),
+          "would_skip": ("muted", "Would skip"), "stopped": ("muted", "Not finished")}
 UNFINISHED = ("queued", "matching", "applying")
 # Files a look leaves as they are this time without trying them.
 PASSED_OVER = ("settling", "listed", "set_aside")
+# What a look that only reports says about each file; nothing is remembered, so the next one says it again.
+WOULD = ("would_apply", "would_leave", "would_skip")
 KEEP = 25
 
 
@@ -43,12 +46,12 @@ class Look:
 
     def progress(self):
         """(files done, files to do), leaving out the ones passed over this time."""
-        states = [state for _, state, _ in self.files.values() if state not in PASSED_OVER]
+        states = [state for _, state, _ in self.files.values() if state not in PASSED_OVER + ("would_skip",)]
         return sum(state not in UNFINISHED for state in states), len(states)
 
     def passed_over(self):
         """What a look that only passed over files did, to tell it is the same as the one before; None if it did more."""
-        if any(state not in PASSED_OVER for _, state, _ in self.files.values()):
+        if any(state not in PASSED_OVER + WOULD for _, state, _ in self.files.values()):
             return None
         return self.problem, sorted((key, state, why) for key, (_, state, why) in self.files.items())
 
@@ -82,8 +85,9 @@ class ActivityLog(QObject):
     def finish(self, look, result):
         look.ended = datetime.now()
         look.summary, look.problem = result.summary(), result.problem
-        look.level = ("red" if result.failed else "orange" if result.left or result.problem else "ready" if result.applied
-                      else "muted")
+        would = result.counts() if result.dry_run else {"apply": 0, "leave": 0}
+        look.level = ("red" if result.failed else "orange" if result.left or result.problem or would["leave"]
+                      else "ready" if result.applied or would["apply"] else "muted")
         self.last = look
         earlier = self.looks[1] if len(self.looks) > 1 else None
         if not look.files and not look.problem:

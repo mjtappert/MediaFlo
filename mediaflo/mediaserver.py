@@ -1,8 +1,8 @@
-"""Tell Plex or Jellyfin to look again at the folders MediaFlo just applied files to, so the new names, tags, and
+"""Tell Plex, Jellyfin, or Emby to look again at the folders MediaFlo just applied files to, so the new names, tags, and
 artwork show without waiting for the server's own scan.
 
 Settings → Saving files keeps the server's kind, its address, and its token: Plex's X-Plex-Token, or a Jellyfin API
-key made in its Dashboard → API Keys. The token is kept in the keyring like the metadata keys.
+key made in its Dashboard → API Keys, as is Emby's. The token is kept in the keyring like the metadata keys.
 
 Plex scans one library section's folder at a time: MediaFlo lists the sections, finds the one whose folder holds each
 applied file, and asks it to scan just that file's folder. Jellyfin is told which files changed, and looks at them.
@@ -22,7 +22,7 @@ import requests
 from . import keystore
 from .i18n import tr
 
-KINDS = {"plex": "Plex", "jellyfin": "Jellyfin"}
+KINDS = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
 TOKEN_ACCOUNT, TOKEN_SETTING = "mediaserver-token", "mediaserver/token"
 TIMEOUT = 15
 # How long MediaFlo waits for the server to finish its scan before it refreshes or analyzes the items, and how often it
@@ -175,6 +175,9 @@ class Plex:
 
 
 class Jellyfin:
+    name = "Jellyfin"
+    update_type = "Created"
+
     def __init__(self, url, token, session=None):
         self.url, self.token = url, token
         self.session = session or requests.Session()
@@ -184,7 +187,10 @@ class Jellyfin:
         response = self.session.get(self.url + "/System/Info", timeout=TIMEOUT)
         response.raise_for_status()
         info = response.json()
-        return tr("{v0} answered: Jellyfin {v1}.").format(v0=info.get("ServerName") or "Jellyfin", v1=info.get("Version") or "")
+        return self.answered(info.get("ServerName") or self.name, info.get("Version") or "")
+
+    def answered(self, server, version):
+        return tr("{v0} answered: Jellyfin {v1}.").format(v0=server, v1=version)
 
     def libraries(self):
         """[{"name", "kind", "paths"}] for the server's libraries; kind is "movies", "shows", or "other"."""
@@ -198,7 +204,7 @@ class Jellyfin:
         """Tell Jellyfin each path was made or changed; it looks at them itself. Returns no paths: Jellyfin doesn't say
         which it couldn't place."""
         response = self.session.post(self.url + "/Library/Media/Updated",
-                                     json={"Updates": [{"Path": path, "UpdateType": "Created"} for path in paths]}, timeout=TIMEOUT)
+                                     json={"Updates": [{"Path": path, "UpdateType": self.update_type} for path in paths]}, timeout=TIMEOUT)
         response.raise_for_status()
         return []
 
@@ -239,6 +245,22 @@ class Jellyfin:
         return len(found)
 
 
+class Emby(Jellyfin):
+    """Emby, which Jellyfin was forked from, answers the same requests. It takes its API key in X-Emby-Token, wants
+    changed files reported as Modified, and serves everything under /emby, which the address may or may not include."""
+    name = "Emby"
+    update_type = "Modified"
+
+    def __init__(self, url, token, session=None):
+        url = url.rstrip("/")
+        super().__init__(url if url.lower().endswith("/emby") else url + "/emby", token, session)
+        del self.session.headers["Authorization"]
+        self.session.headers["X-Emby-Token"] = token
+
+    def answered(self, server, version):
+        return tr("{v0} answered: Emby {v1}.").format(v0=server, v1=version)
+
+
 def client(config, session=None):
     if not config["kind"]:
         raise ValueError(tr("Choose a media server in Settings → Saving files first."))
@@ -246,7 +268,7 @@ def client(config, session=None):
         raise ValueError(tr("Enter the media server's address, such as http://192.168.1.20:32400."))
     if not config["token"]:
         raise ValueError(tr("Enter the media server's token or API key in Settings → Saving files."))
-    return (Plex if config["kind"] == "plex" else Jellyfin)(config["url"], config["token"], session)
+    return {"plex": Plex, "jellyfin": Jellyfin, "emby": Emby}[config["kind"]](config["url"], config["token"], session)
 
 
 def explain(error, kind):

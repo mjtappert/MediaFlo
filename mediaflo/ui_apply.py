@@ -9,7 +9,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from .i18n import plural, tr
-from . import appsettings, library, mediaserver
+from . import appsettings, library, mediaserver, plugin_events
 from .batch_rename import rename_entry, rename_plan
 from .subtitle_cleanup import clean_applied
 from .fileops import error_text
@@ -562,6 +562,7 @@ class Applying:
         subtitle_options = self.subtitle_options()
         write_nfo_files = appsettings.writes_nfo(self.settings)
         embed = appsettings.embeds(self.settings)
+        strip = appsettings.strips_embedded(self.settings)
         backup_folder = self.recovery_root() if self.settings.value("output/write_in_place", True, type=bool) else None
         fast_start = appsettings.keep_fast_start(self.settings)
         write_posters = appsettings.poster_kinds(self.settings)
@@ -590,7 +591,7 @@ class Applying:
                     where = {"file": item.path.name, "index": index, "count": len(selected)}
                     warnings = apply_item(item, sidecar, subtitles, subtitle_options, peers, destination, layout, write_nfo_files,
                                           backup_folder, replacing.get(id(item), ()), transfer_reporter(control, **where), fast_start,
-                                          trash_replaced, embed)
+                                          trash_replaced, embed, strip)
                     if cleaning:
                         warnings += clean_applied(item.undo_log, subtitle_paths.get(id(item), []), *cleanup)
                     outcomes.append((item, None, warnings))
@@ -677,7 +678,8 @@ class Applying:
                 try:
                     plan = plan_apply(item, sidecar, self.subtitles.isChecked(), self.subtitle_options(), peers, destination, layout,
                                       listings, replace=True, fast_start=appsettings.keep_fast_start(self.settings),
-                                      embed=appsettings.embeds(self.settings))
+                                      embed=appsettings.embeds(self.settings),
+                                      strip=appsettings.strips_embedded(self.settings))
                     plan.trash = trash
                     # Two selected files going to one place would otherwise have the second replace the first.
                     keys = {path_key(path) for path in [plan.target, *(new for _, new in plan.subtitle_moves)]}
@@ -797,6 +799,9 @@ class Applying:
                                                  and id(item) not in uploaded_away])
             self.refresh_media_server([item.path for item in selected if item.status in {"Done", "Done with warning"}
                                        and id(item) not in uploaded_away])
+            self.broadcast_plugin_event("filesApplied", plugin_events.files_event(
+                [plugin_events.safe_file_details(item, item.undo_log.get("original"), item.path) for item in selected
+                 if item.status in {"Done", "Done with warning"} and item.undo_log], "window"))
         for item in selected:
             if item.status in {"Done", "Done with warning"}:
                 self.item_baselines[id(item)] = self.item_state(item)

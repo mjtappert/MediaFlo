@@ -99,9 +99,14 @@ class QmlInfoWindowTests(unittest.TestCase):
              mock.patch.object(dialogs.keystore, "save_key") as save_key:
             dialog = WelcomeDialog(settings)
             window = self.show(dialog)
+            # The keys are on the second step, and Enter there goes on to the next.
+            dialog.view.rootObject().setProperty("step", 1)
+            QTest.qWait(20)
             self.assertEqual(window.activeFocusItem().objectName(), "welcomeKey_tmdb")
             QTest.keyClicks(dialog.view, "abc123")
             QTest.keyClick(dialog.view, Qt.Key.Key_Return)
+            self.assertEqual(dialog.view.rootObject().property("step"), 2)
+            self.find(dialog, "welcomeSkip").clicked.emit()
         save_key.assert_called_once_with(settings, "abc123", "tmdb")
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 

@@ -15,11 +15,11 @@ Renaming a library by hand is slow, and a tool that changes hundreds of files at
 - **See every change before it happens.** Each file shows its new name, folder, tags, artwork, and subtitles side by side. **Needs review** and **Next issue** take you to the files that need a decision. Files that are already right say **Already correct**. Filter rules such as `codec:hevc length:>90` narrow a big queue to what you're working on.
 - **Know why a match was chosen.** Every result has a score from 0 to 100 and the reasons for it, including whether a movie's length fits the file. Fix one episode's show and give it to the rest of the season in one click. Answers are kept, so matching works offline too.
 - **Undo the whole change, not just the rename.** Undo puts back names, folders, embedded tags, artwork, and subtitles. Try a small batch first, and keep backups of files you can't replace.
-- **Your library, your naming.** Filename and folder templates, labels such as `4K` or a Plex ID, and aired, DVD, or absolute episode order. New episodes land beside the shows you already have. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex or Jellyfin refreshes after each apply.
+- **Your library, your naming.** Filename and folder templates, labels such as `4K` or a Plex ID, and aired, DVD, or absolute episode order. New episodes land beside the shows you already have. **Check the library** finds episodes there twice, gaps in a season, and stray copies, and Plex, Jellyfin, or Emby refreshes after each apply.
 - **You decide what touches the file.** Embed tags and cover art, save artwork and `.nfo` files beside the video for your media server, or do both. Or save only the artwork and `.nfo` files, so the video itself is never written to.
 - **Batch the tedious parts.** Link, rename, and clean up subtitles, and compare audio tracks across a season to fix their language labels.
 - **Automate without losing control.** Watch folders apply the matches MediaFlo is confident about and leave the rest for you. Run them from the desktop, or with `mediaflo-cli` on a headless server.
-- **Run it where your files are.** MediaFlo is free and open source for Windows, macOS (Apple Silicon), and Linux. Control a home server from another computer with [MediaFlo Remote](#mediaflo-remote), or from your phone with the iOS and Android app, over Tailscale or your local network. [Plugins](#plugins) add more, installed from GitHub or a `.zip` and updated alongside MediaFlo.
+- **Run it where your files are.** MediaFlo is free and open source for Windows, macOS (Apple Silicon), and Linux, in English, French, Spanish, and German. Control a home server from another computer with [MediaFlo Remote](#mediaflo-remote), or from your phone with the iOS and Android app, over Tailscale or your local network. [Plugins](#plugins) add more, installed from GitHub or a `.zip` and updated alongside MediaFlo.
 
 ## Screenshots
 
@@ -41,9 +41,9 @@ A file that is already named, filed, and tagged as its match says **Already corr
 
 Already correct (light: [full size](docs/screenshots/already-correct-light.png) · dark: [full size](docs/screenshots/already-correct-dark.png)) · Filter rules (light: [full size](docs/screenshots/filter-rules-light.png) · dark: [full size](docs/screenshots/filter-rules-dark.png)) · One show for the season (light: [full size](docs/screenshots/same-show-light.png) · dark: [full size](docs/screenshots/same-show-dark.png))
 
-### Your library: Plex and Jellyfin, and checking what is there
+### Your library: Plex, Jellyfin, and Emby, and checking what is there
 
-Choose Plex or Jellyfin in **Settings → Saving files → Media server**, and MediaFlo has it scan the files it applies. Turn on **Refresh their metadata and artwork after the scan** to have the server reload their details and artwork once its scan is done, so new posters and .nfo files show at once, and **Analyze them too (Plex only)** to have Plex read their codecs, resolution, and audio again. **More ▾ → Check the library…** looks over the files already there for episodes there twice, missing episodes, and stray copies. To browse the whole library as posters, add the [Stacks](https://github.com/mjtappert/Stacks) plugin.
+Choose Plex, Jellyfin, or Emby in **Settings → Saving files → Media server**, and MediaFlo has it scan the files it applies. Turn on **Refresh their metadata and artwork after the scan** to have the server reload their details and artwork once its scan is done, so new posters and .nfo files show at once, and **Analyze them too (Plex only)** to have Plex read their codecs, resolution, and audio again. **More ▾ → Check the library…** looks over the files already there for episodes there twice, missing episodes, and stray copies. To browse the whole library as posters, add the [Stacks](https://github.com/mjtappert/Stacks) plugin.
 
 [![Settings → Saving files → Media server with Plex chosen, its address, a hidden token, Server path /data/media, and Test connection saying Plex answered with 3 libraries](docs/screenshots/media-server-light.png)](docs/screenshots/media-server-light.png)
 
@@ -51,13 +51,22 @@ Choose Plex or Jellyfin in **Settings → Saving files → Media server**, and M
 
 Media server (light: [full size](docs/screenshots/media-server-light.png) · dark: [full size](docs/screenshots/media-server-dark.png)) · Check the library (light: [full size](docs/screenshots/library-check-light.png) · dark: [full size](docs/screenshots/library-check-dark.png))
 
-### The welcome screen
+### Welcome and setup
 
-Pick the theme and how buttons are labelled the first time MediaFlo opens: icons and labels, icons only (each button names itself in its tooltip), or adaptive, which drops the labels as the window narrows. Plugins follow the same setting, and both can be changed later in **Settings → General → Appearance**. The welcome screen also introduces [MediaFlo Remote](#mediaflo-remote): turn on sharing over Tailscale or your local network, get the phone app, and choose **Pair a phone…** to go straight to the QR code.
+The first time MediaFlo opens, a short setup walks through it in four steps. **Set up** goes on from the welcome, **Back** returns, and **Skip setup** closes from any step, keeping what was chosen. Everything is optional and can be changed later in Settings; **Settings → General → Open setup…** opens it again. After the update to MediaFlo 1.19.8, everyone sees the setup once, without the disclaimer.
 
-[![MediaFlo's welcome screen with the disclaimer, an Appearance card with Theme and Button labels drop-downs above a preview of the buttons, fields for TMDB and TheTVDB keys, and a MediaFlo Remote card with switches for Tailscale and the local network, Pair a phone, and Get the phone app](docs/screenshots/welcome-light.png)](docs/screenshots/welcome-light.png)
+1. **Welcome:** read the disclaimer and pick the theme and how buttons are labelled: icons and labels, icons only (each button names itself in its tooltip), or adaptive, which drops the labels as the window narrows. Plugins follow the same setting.
+2. **Metadata:** add a TMDB or TheTVDB key, choose what applying writes (tags and artwork inside the video, images and an .nfo file beside it, or both), and see where the data comes from.
+3. **MediaFlo Remote:** share this MediaFlo over Tailscale, on your local network, or both; let other devices through this computer's firewall; get the phone app, or choose **Pair a phone…** to go straight to the QR code.
+4. **Plugins and automation:** pick a plugin to install it from GitHub, and open automation or AutomationFlo.
 
-[Open the full-size light screenshot](docs/screenshots/welcome-light.png) · [Open the full-size dark screenshot](docs/screenshots/welcome-dark.png)
+| Light | Dark |
+| --- | --- |
+| [![Step 1 of 4, Welcome to MediaFlo, in light mode: the disclaimer, Appearance with Theme and Button labels above a preview of the buttons, and what setup covers, with Skip setup and Set up](docs/screenshots/setup-1-welcome-light.png)](docs/screenshots/setup-1-welcome-light.png) | [![Step 1 of 4, Welcome to MediaFlo, in dark mode](docs/screenshots/setup-1-welcome-dark.png)](docs/screenshots/setup-1-welcome-dark.png) |
+| [![Step 2 of 4, Metadata, in light mode: TMDB and TheTVDB key fields, the four choices of what applying writes, and the metadata sources' credits](docs/screenshots/setup-2-metadata-light.png)](docs/screenshots/setup-2-metadata-light.png) | [![Step 2 of 4, Metadata, in dark mode](docs/screenshots/setup-2-metadata-dark.png)](docs/screenshots/setup-2-metadata-dark.png) |
+| [![Step 3 of 4, MediaFlo Remote, in light mode: switches for Tailscale and the local network, the firewall command with Copy, and Get the phone app and Pair a phone](docs/screenshots/setup-3-remote-light.png)](docs/screenshots/setup-3-remote-light.png) | [![Step 3 of 4, MediaFlo Remote, in dark mode](docs/screenshots/setup-3-remote-dark.png)](docs/screenshots/setup-3-remote-dark.png) |
+| [![Step 4 of 4, Plugins and automation, in light mode: tiles for four plugins with their logos, then Automation and AutomationFlo, with Get started](docs/screenshots/setup-4-plugins-light.png)](docs/screenshots/setup-4-plugins-light.png) | [![Step 4 of 4, Plugins and automation, in dark mode](docs/screenshots/setup-4-plugins-dark.png)](docs/screenshots/setup-4-plugins-dark.png) |
+| [![A quick setup, shown once after an update, in light mode: a note that it shows up once to help with what's new, then Appearance and what setup covers](docs/screenshots/setup-after-update-light.png)](docs/screenshots/setup-after-update-light.png) | [![A quick setup after an update, in dark mode](docs/screenshots/setup-after-update-dark.png)](docs/screenshots/setup-after-update-dark.png) |
 
 ### AutomationFlo
 
@@ -98,11 +107,11 @@ Plugins add their own windows and tools to MediaFlo, such as an encoder that wor
 - **[Stacks](https://github.com/mjtappert/Stacks)**: Your whole library, on the shelf. Shows every movie and show in your Plex or Jellyfin libraries, or MediaFlo's save location, as posters from the artwork beside your files, with filters by library and collection. It lists what needs a look, such as episodes there twice, missing episodes, and copies in more than one quality, and sends those files to MediaFlo's queue. It only reads your library. Needs MediaFlo 1.19.4 or later.
 - **[Subtext](https://github.com/mjtappert/Subtext)**: Reads the picture subtitles from discs and saves them as SRT text subtitles, with Tesseract OCR. Needs MediaFlo 1.14.7 or later.
 
-Install any of them from **Settings → Plugins** by entering its repository, such as `mjtappert/AniMatch`.
+These are also listed in MediaFlo itself, under **Settings → Plugins → Available plugins**, from the [`plugins.json`](plugins.json) file in this repository. Install any of them there with one click, or by entering its repository, such as `mjtappert/AniMatch`, under **From GitHub**.
 
 ### Add and install plugins
 
-Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Browse plugins** there opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
+Click **Add plugins** in the top-right corner, the **Do more with plugins** link under the empty file list, or open **Settings → Plugins**, to get started. **Available plugins** there lists them with an Install button, and **Browse plugins** opens the [list above](#available-plugins). Once you have no use for them, turn off **Suggest plugins while none are installed** to hide the button and the link.
 
 [![MediaFlo header with the outlined Add plugins button next to Flow ▾, Undo, and Settings](docs/screenshots/plugins-launcher.png)](docs/screenshots/plugins-launcher.png)
 
@@ -110,7 +119,7 @@ There are three ways to add a plugin:
 
 - **From GitHub:** Under **Install a plugin**, enter the plugin's public repository as `owner/name` or paste its github.com link, then click **Install**. MediaFlo downloads the latest release and unpacks it into its own plugins folder.
 - **From a .zip file:** Click **Install or update…** to install a plugin or update an installed one from a downloaded archive, including releases from private repositories.
-- **From a folder:** Turn on **Enable local plugins** and choose a folder that contains `plugin.json`, or a folder with several plugin subfolders. This suits plugins you are writing or keep in a Git checkout.
+- **From a folder:** Turn on **Use plugins** and, under **Install a plugin → From a folder**, choose a folder that contains `plugin.json`, or a folder with several plugin subfolders. This suits plugins you are writing or keep in a Git checkout.
 
 Installing turns plugins on. Installing a newer version the same way replaces the old one. MediaFlo checks every plugin before installing it, and refuses archives that hold more than one plugin, contain paths outside the plugin folder, or are larger than 100 MB.
 
@@ -160,7 +169,7 @@ Only one MediaFlo runs at a time, so opening a plugin's app while MediaFlo is al
 
 ### Write a plugin
 
-A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, and small Python adapters let them deliver encodes to a destination, upload applied files with transfers queued in the background, add a metadata source, or do their own work on files, such as making subtitles that follow MediaFlo's naming. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
+A plugin is a folder with a `plugin.json` manifest and a QML panel. The manifest can also give a version, an icon or its own symbol, a settings-list logo, a brand color for its button, extra menu entries, an alpha or beta stage, whether it can be used on its own as an app, and the GitHub repository to check for updates. Plugins can use MediaFlo's shared controls, presets, and FFmpeg-based tools, and small Python adapters let them deliver encodes to a destination, upload applied files with transfers queued in the background, add a metadata source, or do their own work on files, such as making subtitles that follow MediaFlo's naming. Copy the [starter plugin](docs/plugin-template) to begin, and open a pull request adding yours to [`plugins.json`](plugins.json) to have it listed. Start with the human-readable [plugin API guide](docs/plugins.md); the detailed [plugin authoring instructions](docs/plugins/AGENTS.md) cover implementation requirements and release workflow.
 
 ## Install and run
 
@@ -234,7 +243,7 @@ python3 -m venv .venv
 
 ## Quick start
 
-1. **Choose a metadata provider.** On first launch, add a TMDB or TheTVDB key, or skip setup and use TVmaze for TV without a key. You can change providers in **Settings → Matching & metadata → Providers & API keys**. Online matches and artwork need internet access.
+1. **Choose a metadata provider.** On first launch, the setup's Metadata step takes a TMDB or TheTVDB key, or skip setup and use TVmaze for TV without a key. You can change providers in **Settings → Matching & metadata → Providers & API keys**. Online matches and artwork need internet access.
 2. **Add files or scan a folder.** Start with a few videos and their matching SRT files, then choose **Match selected** to review the results. Double-click a name in the list to fix it before matching.
 3. **Review the proposed edits.** Check the names, destination, artwork, tags, and subtitles. Leave the save location empty to keep files in their current folders.
 4. **Apply when ready.** Read the final preview, then confirm. Open **Undo** to search for a past change and review what can be restored.
@@ -246,7 +255,7 @@ MKV renaming works without extra tools; writing MKV tags or cover art needs [MKV
 Run MediaFlo on a home server or virtual machine and control it from another computer, or from your phone or tablet, over [Tailscale](https://tailscale.com/) from anywhere your tailnet reaches, or on your local network. Nothing is opened to the internet, and nothing needs forwarding on your router: Tailscale carries the connection, MediaFlo answers only your tailnet (and your local network, if you turn that on), and only to its pairing code.
 
 1. Install Tailscale on both computers and sign them in to the same tailnet. Both need MediaFlo 1.17.0 or later; opening one file, reviewing matches, and batch rename need 1.18.0 or later on the computer you control.
-2. On the computer to control, open **Settings → Remote access**, turn on **Let my other computers connect over Tailscale**, and **Copy** the pairing code. On Windows, also choose **Allow through Windows Firewall**, which lets in only computers on your tailnet, on MediaFlo's port (47823 unless you change it).
+2. On the computer to control, open **Settings → Remote access**, turn on **Over Tailscale, from anywhere**, and **Copy** the pairing code. On Windows, also choose **Allow through Windows Firewall**, which lets in only computers on your tailnet, on MediaFlo's port (47823 unless you change it).
 3. On your computer, open **MediaFlo Remote** from **Flow ▾ → MediaFlo Remote…** beside **Undo** at the top of the window, or **Ctrl+Shift+R**. Choose **Add computer** and enter its Tailscale name (such as `media-server`) or `100.x` address, the port, and the code.
 
 [![Settings → Remote access with sharing over Tailscale turned on, the port, the pairing code with Copy and New code, Let them control plugins too, and Open MediaFlo Remote](docs/screenshots/remote-settings-light.png)](docs/screenshots/remote-settings-light.png)
@@ -261,7 +270,7 @@ The MediaFlo Remote window then shows the other computer in three tabs: **Automa
 
 Settings (light: [full size](docs/screenshots/remote-settings-light.png) · dark: [full size](docs/screenshots/remote-settings-dark.png)) · Automation (light: [full size](docs/screenshots/remote-window-light.png) · dark: [full size](docs/screenshots/remote-window-dark.png)) · File queue (light: [full size](docs/screenshots/remote-files-light.png) · dark: [full size](docs/screenshots/remote-files-dark.png)) · Plugins (light: [full size](docs/screenshots/remote-plugins-light.png) · dark: [full size](docs/screenshots/remote-plugins-dark.png)) · One file (light: [full size](docs/screenshots/remote-file-light.png) · dark: [full size](docs/screenshots/remote-file-dark.png))
 
-**On your local network:** turn on **Also let devices on my local network connect** under **Settings → Remote access** (MediaFlo 1.18.1 or later) to connect from the same Wi-Fi or wired network, with or without Tailscale. Those connections use HTTPS with a certificate MediaFlo makes for that computer; the QR code and link carry its fingerprint, so MediaFlo Remote trusts only that computer. On Windows, choose **Allow through Windows Firewall** again after turning it on.
+**On your local network:** turn on **On my local network** under **Settings → Remote access** (MediaFlo 1.18.1 or later) to connect from the same Wi-Fi or wired network. Tailscale isn't needed; since MediaFlo 1.19.8 each switch works on its own, and with Tailscale off, computers on your tailnet are refused. Those connections use HTTPS with a certificate MediaFlo makes for that computer; the QR code and link carry its fingerprint, so MediaFlo Remote trusts only that computer. On Windows, choose **Allow through Windows Firewall** again after turning it on.
 
 ### MediaFlo Remote for iOS and Android
 
@@ -289,4 +298,4 @@ MediaFlo is released under the [MIT License](LICENSE). Bundled FFprobe and FFmpe
 
 MediaFlo uses the TMDB API but is not endorsed, certified, or otherwise approved by TMDB. Metadata is provided by TheTVDB; consider [contributing](https://thetvdb.com) or [subscribing](https://thetvdb.com/subscribe). TV information from [TVmaze](https://www.tvmaze.com) is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See the [provider logo credits](mediaflo/assets/sources/README.md).
 
-MediaFlo is independent of Plex, Jellyfin, and Kodi. Plex is a trademark of Plex, Inc. Kodi is a registered trademark of the XBMC Foundation. Jellyfin is the name of the Jellyfin project.
+MediaFlo is independent of Plex, Jellyfin, Emby, and Kodi. Plex is a trademark of Plex, Inc. Kodi is a registered trademark of the XBMC Foundation. Jellyfin is the name of the Jellyfin project. Emby is a trademark of Emby LLC.

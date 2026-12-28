@@ -6,17 +6,17 @@ import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QEvent, QLocale, QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDate, QEvent, QLocale, QSettings, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, remote, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, plugin_index, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
-from .core import (CONFIDENCE_ORDER, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
+from .core import (CONFIDENCE_ORDER, match_flags, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
                    rank_artwork_options, safe_component, subtitle_language, template_error)
 from .core import normalized_name
 from .core import COUNTRIES, FOLDER_FIELDS, LANGUAGES, ORDER_KINDS, TEXTLESS, ORGANIZED_TV_FOLDERS, SOURCE_NAMES, order_key, order_kind_words, order_of_kind, FolderLayout, folder_template_error, output_path, save_location_problem
@@ -1203,12 +1203,26 @@ def save_button_labels(settings, mode):
 REMOTE_APP_URL = "https://github.com/mjtappert/MediaFlo-Remote/releases/latest"
 
 
-class WelcomeDialog(QuickDialog):
-    """First-run welcome: the disclaimer, the theme and button labels, and optional TMDB and TheTVDB keys in one
-    window. `keys` holds what is typed for each source; the theme and button labels take effect as they are picked."""
+def plugin_showcase():
+    """The plugins the setup shows, from the plugin index bundled with MediaFlo (plugin_index.py), with their logos in
+    assets/plugins."""
+    shown = []
+    for entry in plugin_index.load_bundled():
+        logo = plugin_index.logo_file(entry)
+        if logo is not None:
+            shown.append({"id": entry["id"], "name": entry["name"], "repository": entry["repository"],
+                          "color": entry["color"], "text": plugin_index.localized(entry)[0], "logo": logo.as_uri()})
+    return shown
 
-    def __init__(self, settings, parent=None):
-        super().__init__(tr("Welcome to MediaFlo"), parent, size=(600, 760), minimum=(580, 480))
+
+class WelcomeDialog(QuickDialog):
+    """The welcome and setup, in four steps: the disclaimer and appearance, metadata keys and what applying writes,
+    MediaFlo Remote, and plugins and automation. `mode` is "welcome" (the first run, or from Settings) or "setup" (once
+    after an upgrade, without the disclaimer). `keys` holds what is typed for each source; the theme and button labels
+    take effect as they are picked, the rest when the window closes."""
+
+    def __init__(self, settings, parent=None, mode="welcome"):
+        super().__init__(tr("Welcome to MediaFlo"), parent, size=(620, 760), minimum=(580, 480))
         close_only(self)
         self.settings = settings
         self.keys = {"tmdb": keystore.load_key(settings), "tvdb": keystore.load_key(settings, "tvdb")}
@@ -1222,20 +1236,47 @@ class WelcomeDialog(QuickDialog):
                       "labels": [{"label": label, "value": mode} for label, mode in button_label_choices()],
                       "preview": [{"text": tr("Add files"), "icon": "add"}, {"text": tr("Scan folder"), "icon": "folder"},
                                   {"text": tr("Undo"), "icon": "undo"}, {"text": tr("Settings"), "icon": "settings"}]}
+        # What applying writes, as Settings → Saving files offers it.
+        self.write_mode = appsettings.write_mode(settings)
+        modes = [{"label": tr("Embedded only: tags and artwork inside the video"), "value": "embed"},
+                 {"label": tr("Embedded, and artwork images beside the video"), "value": "embed_images"},
+                 {"label": tr("Embedded, artwork images, and an .nfo file beside the video"), "value": "embed_images_nfo"},
+                 {"label": tr("Only artwork images and an .nfo file beside it: the video isn't changed"), "value": "images_nfo"}]
+        if self.write_mode == "embed_nfo":
+            modes.insert(1, {"label": tr("Embedded, and an .nfo file beside the video"), "value": "embed_nfo"})
         words = {"title": tr("Welcome to MediaFlo"), "logo": (Path(__file__).with_name("assets") / "mediaflo.svg").as_uri(),
                  "logoName": tr("MediaFlo logo"), "before": tr("Before you start"), "disclaimer": disclaimer_text(),
+                 "stepOf": tr("Step %1 of %2"), "setUp": tr("Set up"), "next": tr("Next"), "back": tr("Back"),
+                 "skip": tr("Skip setup"), "skipTip": tr("Close and keep what was chosen so far. Settings → General can open this again."),
+                 "setupTitle": tr("A quick setup"),
+                 "setupOnce": tr("This shows up once, to help with what's new."),
+                 "setupOnceHint": tr("Many settings and features have been added to MediaFlo recently. These few steps go through the "
+                                     "main ones; skip them if you're set. You can open them again from Settings → General."),
+                 "setupCovers": tr("What setup covers"),
+                 "setupCoversHint": tr("A few steps, each optional. Everything here can be changed later in Settings."),
+                 "coversMetadata": tr("Metadata keys, and what applying saves: inside the video, beside it, or both."),
+                 "coversRemote": tr("MediaFlo Remote, to see and control MediaFlo from your other computers and your phone."),
+                 "coversMore": tr("Plugins, automation, and AutomationFlo."),
                  "appearance": tr("Appearance"),
                  "appearanceHint": tr("Choose how MediaFlo looks. You can change this later in Settings → General."),
                  "theme": tr("Theme"), "buttonLabels": tr("Button labels"),
                  "labelsHint": tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."),
+                 "metadataTitle": tr("Metadata"),
                  "keys": tr("Metadata keys"),
                  "keysHint": tr("Movies need a TMDB or TheTVDB key. TVmaze searches TV without one. You can change this later in Settings → Matching & metadata."),
+                 "writing": tr("What applying writes"),
+                 "writingHint": tr("Where the titles, details, and artwork MediaFlo finds are saved. You can change this later in Settings → Saving files."),
+                 "writingNote": tr("Tags and artwork inside the video travel with it to any player. Images and .nfo files beside it are "
+                                   "what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make "
+                                   "an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for "
+                                   "some files."),
                  "sources": tr("Metadata sources"),
                  "sourcesHint": tr("Titles, details, and artwork come from these services, depending on the sources you use."),
                  "sourcesNote": tr("These names and logos belong to their owners and are shown only to credit where the data comes from. "
                                    "Showing them does not mean that any of these services endorses, certifies, or approves MediaFlo."),
                  "start": tr("Get started"),
                  "remote": tr("MediaFlo Remote"),
+                 "remoteShare": tr("Share this MediaFlo"),
                  "remoteHint": tr("See and control this MediaFlo from your other computers and your phone or tablet: follow and run "
                                   "automation, match and apply files in the queue, and use plugins. It works while MediaFlo is "
                                   "running here, in its window or the tray, and only with this computer's pairing code."),
@@ -1244,14 +1285,56 @@ class WelcomeDialog(QuickDialog):
                                            "Nothing is opened to the internet."),
                  "remoteLan": tr("On my local network"),
                  "remoteLanHint": tr("For devices on the same Wi-Fi or wired network, encrypted with this computer's own certificate."),
+                 "remotePhone": tr("The phone app"),
+                 "remotePhoneHint": tr("MediaFlo Remote for Android and iOS is free. Install it, then pair it by scanning this "
+                                       "computer's QR code. Other computers use MediaFlo's own Remote window (Ctrl+Shift+R)."),
                  "remoteApp": tr("Get the phone app"), "remoteAppTip": REMOTE_APP_URL,
                  "remotePair": tr("Pair a phone…"),
                  "remotePairTip": tr("After this window, open Settings → Remote access with the QR code to scan in MediaFlo Remote."),
-                 "remoteLater": tr("You can turn these on or off later in Settings → Remote access.")}
+                 "remoteLater": tr("You can turn these on or off later in Settings → Remote access."),
+                 "moreTitle": tr("Plugins and automation"),
+                 "moreHint": tr("Three more things MediaFlo can do. Each button closes this window and opens what it names."),
+                 "plugins": tr("Plugins"),
+                 "pluginsHint": tr("Plugins add their own windows and tools to MediaFlo, and MediaFlo checks for their updates. "
+                                   "Pick one to install it from GitHub."),
+                 "pluginsOpen": tr("Open Settings → Plugins"),
+                 "pluginsInstall": tr("Opens Settings → Plugins with %1 filled in, ready to install."),
+                 "automation": tr("Automation"),
+                 "automationHint": tr("Apply new files in folders you choose without opening each one: MediaFlo matches them, applies "
+                                      "those it's sure of, and leaves the rest in the queue for you to check. It runs while MediaFlo "
+                                      "is open or in the tray."),
+                 "automationOpen": tr("Open Settings → Automation"),
+                 "flowHint": tr("A map of how files move into, through, and out of MediaFlo: the folders it watches, the queue, "
+                                "plugins, and where files end up. Open it any time with Ctrl+Shift+F."),
+                 "flowOpen": tr("Open AutomationFlo")}
         shared = remote.options(settings)
-        self.remote = {"tailscale": shared.enabled, "lan": shared.enabled and shared.lan}
+        self.remote = {"tailscale": shared.enabled and shared.tailscale, "lan": shared.enabled and shared.lan}
+        self.remote_port = shared.port
+        # What lets other devices past this computer's firewall: Windows Firewall's prompt, or a ufw command on Linux.
+        firewall = {"kind": "", "command": ""}
+        if sys.platform == "win32":
+            firewall["kind"] = "windows"
+        elif sys.platform.startswith("linux"):
+            firewall = {"kind": "linux", "command": remote.linux_firewall_command(shared.port, remote.lan_networks())}
+        self.firewall = firewall
+        self.firewall_command = firewall["command"]
+        words.update({
+            "firewall": tr("Firewall"),
+            "firewallWindows": tr("Windows blocks other computers until MediaFlo is allowed. This asks for an administrator's "
+                                  "permission and lets in only computers on your Tailscale network, and your local network "
+                                  "when that is on, on MediaFlo's port."),
+            "firewallAllow": tr("Allow through Windows Firewall"),
+            "firewallLinux": tr("If this computer runs a firewall, such as ufw, it drops connections from your phone without saying "
+                                "so. Run this in a terminal to let in your local network on MediaFlo's port."),
+            "firewallCopy": tr("Copy"), "firewallCopyTip": tr("Copy the firewall command"), "firewallCopied": tr("Copied")})
         self.pair_after = False
-        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote))
+        # A page of Settings, or "flow" for AutomationFlo, to open after this window, and a plugin's repository to
+        # fill in on Settings → Plugins.
+        self.open_page_after = ""
+        self.repository_after = ""
+        showcase = plugin_showcase()
+        self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote),
+                      firewall=firewall, showcase=showcase, writeModes={"selected": self.write_mode, "options": modes}, mode=mode if mode in ("welcome", "setup") else "welcome")
 
     @Slot(str, str)
     def set_key(self, source, text):
@@ -1263,6 +1346,12 @@ class WelcomeDialog(QuickDialog):
         if way in self.remote:
             self.remote[way] = bool(on)
 
+    @Slot(str)
+    def set_write_mode(self, mode):
+        """Choose what applying writes, saved when the window closes."""
+        if mode in appsettings.WRITE_MODE_PARTS:
+            self.write_mode = mode
+
     @Slot()
     def pair_phone(self):
         """Close, then show the pairing QR code in Settings → Remote access, with sharing turned on."""
@@ -1270,6 +1359,30 @@ class WelcomeDialog(QuickDialog):
             self.remote["tailscale"] = True
         self.pair_after = True
         self.accept_dialog()
+
+    @Slot()
+    def allow_firewall(self):
+        """Ask Windows to let other computers reach MediaFlo's port, on the local network too when that is chosen."""
+        remote.allow_through_firewall(self.remote_port, self.remote["lan"], self.remote["tailscale"] or not self.remote["lan"])
+
+    @Slot()
+    def copy_firewall(self):
+        QGuiApplication.clipboard().setText(self.firewall_command)
+
+    @Slot(str)
+    def install_after(self, repository):
+        """Close, then open Settings → Plugins with `repository` filled in to install."""
+        if any(entry["repository"] == repository for entry in plugin_showcase()):
+            self.repository_after = repository
+            self.open_page_after = "plugins"
+            self.accept_dialog()
+
+    @Slot(str)
+    def open_after(self, page):
+        """Close, then open `page` of Settings ("plugins", "automation") or AutomationFlo ("flow")."""
+        if page in ("plugins", "automation", "flow"):
+            self.open_page_after = page
+            self.accept_dialog()
 
     @Slot(str)
     def set_theme(self, mode):
@@ -1281,34 +1394,61 @@ class WelcomeDialog(QuickDialog):
         save_button_labels(self.settings, mode)
 
     def accept(self):
-        """Save any keys that were entered. Empty fields leave a saved key alone."""
+        """Save any keys that were entered, and the other choices. Empty fields leave a saved key alone."""
         for source in ("tmdb", "tvdb"):
             if self.keys[source].strip():
                 keystore.save_key(self.settings, self.keys[source].strip(), source)
+        if self.write_mode != appsettings.write_mode(self.settings):
+            appsettings.set_write_mode(self.settings, self.write_mode)
         shared = remote.options(self.settings)
         on = any(self.remote.values())
         if on or shared.enabled:
-            # Over the local network alone, Tailscale's listening is off; with both, both.
+            # Each way lets in only its own devices: over the local network alone, computers on the tailnet are refused.
             remote.save_options(self.settings, on, shared.port, shared.code or remote.ensure_code(self.settings), shared.plugins,
-                                lan=self.remote["lan"])
+                                lan=self.remote["lan"], tailscale=self.remote["tailscale"])
         super().accept()
 
 
-def show_welcome_once(parent, settings):
-    """Show the welcome window on the first run only. Returns True if it was shown."""
-    if settings.value("legal/disclaimer_accepted", False, type=bool):
-        return False
-    dialog = WelcomeDialog(settings, parent)
+# Raised when the setup gains steps worth showing to everyone once more, after an upgrade.
+SETUP_VERSION = 1
+
+
+def welcome_mode(settings):
+    """"welcome" on the first run, "setup" once after an upgrade to a MediaFlo with a newer setup, otherwise ""."""
+    if not settings.value("legal/disclaimer_accepted", False, type=bool):
+        return "welcome"
+    if settings.value("setup/version", 0, type=int) < SETUP_VERSION:
+        return "setup"
+    return ""
+
+
+def show_welcome(parent, settings, mode="welcome"):
+    """Show the welcome and setup, then what was asked for at its end: pairing a phone, a page of Settings, or
+    AutomationFlo."""
+    dialog = WelcomeDialog(settings, parent, mode)
     dialog.exec()
-    pair = dialog.pair_after
+    pair, page, repository = dialog.pair_after, dialog.open_page_after, dialog.repository_after
     dialog.deleteLater()
     settings.setValue("legal/disclaimer_accepted", True)
     settings.setValue("setup/key_notice_shown", True)
+    settings.setValue("setup/version", SETUP_VERSION)
     # Sharing chosen here starts now, and Pair a phone… goes on to the QR code.
     if hasattr(parent, "update_remote_server"):
         parent.update_remote_server()
     if pair and hasattr(parent, "configure"):
         QTimer.singleShot(0, parent, lambda: parent.configure(page="remote", pairing=True))
+    elif page == "flow" and hasattr(parent, "show_flow_window"):
+        QTimer.singleShot(0, parent, parent.show_flow_window)
+    elif page and hasattr(parent, "configure"):
+        QTimer.singleShot(0, parent, lambda: parent.configure(page=page, repository=repository))
+
+
+def show_welcome_once(parent, settings):
+    """Show the welcome on the first run, or the setup once after an upgrade. Returns True if either was shown."""
+    mode = welcome_mode(settings)
+    if not mode:
+        return False
+    show_welcome(parent, settings, mode)
     return True
 
 
@@ -1552,7 +1692,7 @@ class SettingsDialog(QDialog):
         self.button_labels.setCurrentIndex(max(0, self.button_labels.findData(appsettings.button_labels(settings))))
         theme.add_row(tr("Button labels"), self.button_labels,
                       note=tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."))
-        self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")))
+        self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr"), ("Español", "es"), ("Deutsch", "de")))
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, note=tr("Takes effect the next time MediaFlo opens."))
         self.size_units = Choice(((tr("GB / MB (decimal)"), "decimal"), (tr("GiB / MiB (binary)"), "binary")))
@@ -1572,7 +1712,14 @@ class SettingsDialog(QDialog):
         self.notifications = Switch(tr("Show notifications"), appsettings.notifications(settings))
         background.add_row("", self.notifications, note=tr("What each look applied, plugins finishing or failing, and other news while "
                                                            "the window is closed. Plugins' notifications follow this too."))
-        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background)
+        # The welcome and setup from the first run, opened again after Settings saves and closes.
+        setup = SettingsCard(tr("Setup"))
+        self.open_setup_after = False
+        open_setup = Button(tr("Open setup…"), tr("Save Settings, close them, and open the welcome and setup."), icon="wand")
+        open_setup.clicked.connect(self.open_setup)
+        setup.add_row("", open_setup, note=tr("The welcome and setup from MediaFlo's first run: metadata keys, what applying writes, "
+                                              "MediaFlo Remote, plugins, and automation."))
+        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background, setup)
 
         # File list
         opening = SettingsCard(tr("When MediaFlo opens"))
@@ -1593,15 +1740,13 @@ class SettingsDialog(QDialog):
         adding.add_row("", self.fold_companions, note=tr("A subtitle or image listed on its own, such as one in a Subs folder, that has a video's name without its language and flags, or will once both are matched, leaves the list and is renamed with that video. Subtitles beside their video always go with it."))
         self.file_list_page = SettingsPage(tr("File queue"), tr("What the queue holds when MediaFlo opens, when files are added, and after they are applied."), opening, adding, finished)
 
-        plugins = SettingsCard(tr("Local plugins"))
-        self.plugin_enabled = Switch(tr("Enable local plugins"), settings.value("plugins/enabled", False, type=bool))
+        # How plugin buttons look and what plugins may do; the folder of local plugins is a way to install, below.
+        plugins = SettingsCard(tr("How plugins look and work"))
+        # Turns every plugin on or off, installed ones too, so it leads the page (see Installed plugins below).
+        self.plugin_enabled = Switch(tr("Use plugins"), settings.value("plugins/enabled", False, type=bool))
         self.plugin_folder = LineEdit(settings.value("plugins/folder", "", type=str), tr("Folder containing plugin.json"))
         browse_plugin = Button(tr("Browse"), icon="folder")
         browse_plugin.clicked.connect(self.browse_plugin_folder)
-        plugins.add_row("", self.plugin_enabled, note=tr("Only enable plugins you trust. Plugins run inside MediaFlo."))
-        plugins.add_row(tr("Plugin folder"), self.plugin_folder, browse_plugin,
-                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders. "
-                                "Plugins installed from GitHub or a .zip file load as well."))
         self.plugin_indicator = Choice(((tr("Pulsing ring"), "ring"), (tr("Pulsing underline"), "bar"), (tr("Dot"), "dot")))
         self.plugin_indicator.setCurrentIndex(max(0, self.plugin_indicator.findData(
             settings.value("plugins/activity_indicator", "ring", type=str))))
@@ -1629,11 +1774,27 @@ class SettingsDialog(QDialog):
         install = SettingsCard(tr("Install a plugin"),
                                tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
                                   "newer version of a plugin replaces the old one."))
-        self.browse_plugins_button = Button(tr("Browse plugins"), tr("See the plugins available for MediaFlo, with the repository to enter for each."),
+        self.browse_plugins_button = Button(tr("Browse plugins"), tr("See the plugins available for MediaFlo on GitHub."),
                                             icon="search")
         self.browse_plugins_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(AVAILABLE_PLUGINS_URL)))
         install.add_row(tr("Find plugins"), self.browse_plugins_button,
                         note=tr("Opens the list of available plugins on GitHub. Enter one's repository below to install it."))
+        # Folded once any plugin is installed, so Installed plugins and its updates stay near the top; opening or
+        # folding it is remembered.
+        folded_key = "settings/collapsed/available_plugins"
+        self.plugin_index_card = SettingsCard(tr("Available plugins"),
+                                              tr("A short list of plugins to get you started. Install one here, or add any other "
+                                                 "below. Only install plugins you trust."),
+                                              collapsible=True,
+                                              collapsed=settings.value(folded_key, bool(installed_plugins(parent)), type=bool),
+                                              on_collapse=lambda folded: settings.setValue(folded_key, folded))
+        # The index MediaFlo ships; Settings → Plugins swaps in the newer one from GitHub once it has been read.
+        self.plugin_index = plugin_index.load_bundled()
+        self.plugin_index_buttons = []
+        # Set by the main window: reads the index from GitHub in the background and tells `set_plugin_index`.
+        self.index_fetcher = None
+        self.index_fetched = False
+        self.build_plugin_index()
         self.plugin_repository = LineEdit("", tr("owner/name or github.com link"))
         self.install_plugin_button = Button(tr("Install"), icon="import")
         self.install_plugin_button.clicked.connect(self.install_plugin)
@@ -1645,6 +1806,9 @@ class SettingsDialog(QDialog):
             icon="folder")
         self.install_plugin_file_button.clicked.connect(self.install_plugin_file)
         install.add_row(tr("From a .zip file"), self.install_plugin_file_button, static=(self.plugin_install_status,))
+        install.add_row(tr("From a folder"), self.plugin_folder, browse_plugin,
+                        note=tr("Choose a plugin directly, or a folder containing several plugin subfolders, such as one "
+                                "you're writing. Plugins installed from GitHub or a .zip file load as well."))
         updates = SettingsCard(tr("Installed plugins"))
         self.plugins_card = updates
         # (plugin, field) for each plugin currently shown in the installed list.
@@ -1675,7 +1839,14 @@ class SettingsDialog(QDialog):
             updates.add_text(self.no_plugins_hint)
         self.describe_installed_plugins()
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
-        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins, install, updates)
+        # What people come back for, their plugins and updates, comes first; the list to install from, then the other
+        # ways in, then how plugins look and behave.
+        using = SettingsCard(tr("Plugins"))
+        using.add_row("", self.plugin_enabled, note=tr("Off, no plugin loads, including those installed from GitHub or a .zip file. "
+                                                       "Installing one turns this on. Only use plugins you trust: they run inside MediaFlo."))
+        self.plugins_page = SettingsPage(tr("Plugins"), "", using, updates, self.plugin_index_card, install, plugins,
+                                         # Check plugins now is already first in Installed plugins, at the top.
+                                         actions=(self.install_plugin_file_button,))
 
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
@@ -1791,16 +1962,24 @@ class SettingsDialog(QDialog):
                                 "what Plex, Jellyfin, and Kodi® read, and with them alone the video is never written to, except to make "
                                 "an MP4 fast start when Keep MP4s fast start is on. The Artwork tab can still leave out the images for "
                                 "some files."))
+        self.strip_embedded = Switch(tr("Also remove tags and artwork already inside the video"), appsettings.strips_embedded(settings))
+        self.strip_embedded.clicked.connect(self.choose_strip_embedded)
+        self.write_mode.currentIndexChanged.connect(lambda _: self.follow_strip_embedded())
+        self.follow_strip_embedded()
+        writing.add_row("", self.strip_embedded,
+                        note=tr("Only with \"Only artwork images and an .nfo file beside it\". Each video applied has the title, tags, and cover "
+                                "art already inside it removed, whatever wrote them. Its picture, sound, subtitles, and chapters are not "
+                                "touched. Undo puts the tags back."))
         server = SettingsCard(tr("Media server"))
         chosen_server = mediaserver.load_settings(settings)
-        self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin")))
+        self.server_kind = Choice(((tr("None"), ""), ("Plex", "plex"), ("Jellyfin", "jellyfin"), ("Emby", "emby")))
         self.server_kind.setCurrentIndex(max(0, self.server_kind.findData(chosen_server["kind"])))
         server.add_row(tr("Refresh"), self.server_kind, note=tr("After applying, MediaFlo asks the server to look at the files it changed, "
                                                                  "so new names, tags, and artwork show without waiting for the server's own scan."))
         self.server_url = LineEdit(chosen_server["url"], "http://192.168.1.20:32400")
-        server.add_row(tr("Address"), self.server_url, note=tr("Plex uses port 32400 and Jellyfin 8096 unless they were changed."))
+        server.add_row(tr("Address"), self.server_url, note=tr("Plex uses port 32400, and Jellyfin and Emby 8096, unless they were changed."))
         self.server_token = LineEdit(chosen_server["token"], tr("Token or API key"), password=True)
-        server.add_row(tr("Token"), self.server_token, note=tr("For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin, "
+        server.add_row(tr("Token"), self.server_token, note=tr("For Plex, the X-Plex-Token in the address when you view a library item's XML. For Jellyfin and Emby, "
                                                               "an API key from Dashboard → API Keys. It is kept in the keyring."))
         self.server_remote = LineEdit(chosen_server["remote"], tr("Only if the server sees the save location elsewhere"))
         server.add_row(tr("Server path"), self.server_remote, note=tr("What the server calls the save location, when it runs on another computer "
@@ -1837,6 +2016,15 @@ class SettingsDialog(QDialog):
         auto.add_row(tr("Look every"), self.automation_interval)
         self.automation_settle = Number(chosen.settle, 0, 1440, tr(" min"))
         auto.add_row(tr("Wait"), self.automation_settle, note=tr("A file changed more recently than this is left for the next look, so copies and downloads can finish."))
+        self.automation_report_only = Switch(tr("Report only, don't apply"), chosen.report_only)
+        auto.add_row("", self.automation_report_only,
+                     note=tr("Looks run as usual but change nothing. Automation activity says what each file would have been, such as “Would apply”, and every file is looked at again next time."))
+        self.automation_preview = Button(tr("Preview a pass"), tr("Look through the watched folders once and list what automation would do, without applying anything."))
+        self.automation_preview.clicked.connect(self.preview_automation)
+        self.automation_preview_status = Label("", role="hint")
+        self.preview_worker = None
+        auto.add_row("", self.automation_preview, static=(self.automation_preview_status,),
+                     note=tr("Uses the choices on this page as they are now, even before you save them. Nothing is applied, moved, written, or set aside."))
         if tray.available():
             # Automation needs MediaFlo running, so turning it on keeps MediaFlo in the tray as well.
             self.automation_enabled.toggled.connect(lambda on: on and self.keep_in_tray.setChecked(True))
@@ -1853,6 +2041,11 @@ class SettingsDialog(QDialog):
         self.automation_min_score.setCurrentIndex(self.automation_min_score.findData(chosen.min_score))
         rules.add_row(tr("Apply matches"), self.automation_min_score,
                       note=tr("Each match is scored from 0 to 100 by how alike the titles are, whether the years agree, whether another result has the same title, and whether other sources agree. Matches below the score chosen are left for you to check."))
+        self.automation_floors = TextArea("\n".join(chosen.floors), "Dune = 90\nThe Office (2005) = 80", height=64)
+        self.automation_floors.setAccessibleName(tr("Minimum scores for titles, one on each line"))
+        rules.add_row(tr("Minimum for titles"), self.automation_floors,
+                      note=tr("Give a show or movie a minimum score of its own, written as Title = 90, one per line. It replaces Apply matches for that title, "
+                              "whether higher or lower. Add the year, as Dune (2021) = 90, to tell remakes apart."))
         collections = layout.collections
         self.automation_movie_collection = Choice()
         self.automation_tv_collection = Choice()
@@ -1886,26 +2079,32 @@ class SettingsDialog(QDialog):
             "Files go to the save location, in the folders from Settings → Saving files. If those are empty, "
             "movies go in {v0} and TV in {v1}. Shows and movies you already have go in their existing folders and collections, as set there. Existing files are never replaced. Automation needs a save location.").format(
             v0=automation.DEFAULT_MOVIE_FOLDERS, v1=automation.DEFAULT_TV_FOLDERS))
-        self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where)
+        self.automation_page = SettingsPage(tr("Automation"), tr("Apply new files in folders you choose without opening each one."), auto, rules, where,
+                                            actions=(self.automation_preview,))
 
         # Remote access
         shared = remote.options(settings)
         self.remote_code = shared.code or remote.new_code()
         sharing = SettingsCard(tr("Share this MediaFlo"), tr(
-            "Let MediaFlo on your other computers see what this one is doing and control it: automation, the file list, "
-            "and plugins. Only computers on your Tailscale network can connect, and only with the pairing code."))
-        self.remote_enabled = Switch(tr("Let my other computers connect over Tailscale"), shared.enabled)
-        status = getattr(parent, "remote_status", lambda: "")() if shared.enabled else ""
-        sharing.add_row("", self.remote_enabled, note=status or tr(
-            "Off by default. Works while MediaFlo is running here, in its window or the tray, and Tailscale is connected."))
-        self.remote_lan = Switch(tr("Also let devices on my local network connect"), shared.lan)
+            "Let MediaFlo on your other computers, and MediaFlo Remote on your phone or tablet, see what this one is doing "
+            "and control it: automation, the file list, and plugins. Turn on either way, or both. Only the devices each way allows "
+            "can connect, and only with the pairing code. Sharing works while MediaFlo is running here, in its window or the tray."))
+        # Either switch shares this MediaFlo; each lets in only the devices it names.
+        self.remote_tailscale = Switch(tr("Over Tailscale, from anywhere"), shared.enabled and shared.tailscale)
+        status = getattr(parent, "remote_status", lambda: "")() if shared.sharing else ""
+        sharing.add_row("", self.remote_tailscale, note=tr(
+            "Needs Tailscale on this computer and the other device, signed in to the same tailnet. Nothing is opened to the internet."))
+        self.remote_lan = Switch(tr("On my local network"), shared.enabled and shared.lan)
         sharing.add_row("", self.remote_lan, note=tr(
-            "For phones, tablets, and computers on the same Wi-Fi or wired network, with or without Tailscale. These "
+            "For phones, tablets, and computers on the same Wi-Fi or wired network. Tailscale isn't needed. These "
             "connections are encrypted with this computer's own certificate, and the QR code and link carry its "
             "fingerprint, so MediaFlo Remote trusts only this computer."))
+        if status:
+            sharing.add_text(Static(status, role="hint"), label=tr("Now"))
         self.remote_lan.toggled.connect(lambda _on: self.refresh_remote_qr())
+        self.remote_tailscale.toggled.connect(lambda _on: self.refresh_remote_qr())
         # Sharing starts or stops as soon as it is turned on or off, so a phone can pair before Settings is saved.
-        self.remote_enabled.toggled.connect(lambda _on: self.apply_remote_now())
+        self.remote_tailscale.toggled.connect(lambda _on: self.apply_remote_now())
         self.remote_lan.toggled.connect(lambda _on: self.apply_remote_now())
         if sys.platform.startswith("linux"):
             command = remote.linux_firewall_command(shared.port, remote.lan_networks())
@@ -1919,7 +2118,8 @@ class SettingsDialog(QDialog):
         sharing.add_row(tr("Port"), self.remote_port, note=tr("Other computers use this port with this computer's Tailscale name or address, or its local network address."))
         if sys.platform == "win32":
             firewall = Button(tr("Allow through Windows Firewall"), icon="server")
-            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value(), self.remote_lan.isChecked()))
+            firewall.clicked.connect(lambda: remote.allow_through_firewall(self.remote_port.value(), self.remote_lan.isChecked(),
+                                                                         self.remote_tailscale.isChecked()))
             sharing.add_row("", firewall, note=tr("Windows blocks other computers until MediaFlo is allowed. This asks for an "
                                                   "administrator's permission and lets in only computers on your Tailscale network, "
                                                   "and your local network when that is on, on this port. Choose it again after "
@@ -1953,8 +2153,11 @@ class SettingsDialog(QDialog):
         open_remote = Button(tr("Open MediaFlo Remote…"), icon="remote")
         open_remote.clicked.connect(lambda: getattr(parent, "show_remote_window", lambda: None)())
         connecting.add_row("", open_remote)
+        copy_code_now = Button(tr("Copy pairing code"), tr("Copy the pairing code"), icon="file")
+        copy_code_now.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.remote_code))
         self.remote_page = SettingsPage(tr("Remote access"), tr("See and control MediaFlo on your other computers."), sharing,
-                                        self.remote_pairing, connecting)
+                                        self.remote_pairing, connecting,
+                                        actions=((self.remote_qr_button, self.remote_pairing), copy_code_now))
 
         # Filenames
         templates = SettingsCard(tr("Name templates"), tr("Fields in braces are filled in for each file. Leave a box empty to use the default."))
@@ -2231,6 +2434,7 @@ class SettingsDialog(QDialog):
                     control.setParent(self)
                     control.setObjectName(f"{name}_{key}" if key else name)
         self.settings_bridge = SettingsBridge(self, self)
+        self.tabs.currentChanged.connect(lambda _index: self.tabs.currentWidget() is self.plugins_page and self.load_plugin_index())
         self.settings_view = QuickPanel("Settings", "settings", {"settings": self.settings_bridge}, self)
         self.settings_view.setObjectName("settingsQml")
         self.settings_bridge.panel = self.settings_view
@@ -2311,12 +2515,24 @@ class SettingsDialog(QDialog):
             self.metadata_source.addItem(plugin_source_label(found), found.identifier)
         self.metadata_source.setCurrentIndex(max(self.metadata_source.findData(chosen), 0))
 
+    def open_setup(self):
+        """Save Settings and close them, then have the main window open the welcome and setup."""
+        self.open_setup_after = True
+        self.accept()
+        if self.result() != QDialog.DialogCode.Accepted:
+            self.open_setup_after = False
+
     def open_plugin_settings(self, plugin):
         """Save Settings and close them, then have the main window open the plugin's own window."""
         self.open_plugin_after = plugin
         self.accept()
         if self.result() != QDialog.DialogCode.Accepted:
             self.open_plugin_after = None
+
+    def deleteLater(self):
+        # Settings.qml reads settings_bridge, which goes first otherwise.
+        self.settings_view.release()
+        super().deleteLater()
 
     def accept(self):
         if not self.enabled_built_in() and not self.plugin_sources:
@@ -2388,6 +2604,12 @@ class SettingsDialog(QDialog):
                 box.setFocus()
                 QMessageBox.warning(self, tr("Invalid artwork name"), f"{kind_name(key)}: {problem}")
                 return
+        problem = automation.floor_problem([line.strip() for line in self.automation_floors.toPlainText().splitlines() if line.strip()])
+        if problem:
+            self.tabs.setCurrentWidget(self.automation_page)
+            self.automation_floors.setFocus()
+            QMessageBox.warning(self, tr("Invalid minimum score"), problem)
+            return
         for box in (self.automation_movie_labels, self.automation_tv_labels):
             problem = next(filter(None, map(label_error, parse_labels(box.toPlainText()))), "")
             if problem:
@@ -2563,7 +2785,7 @@ class SettingsDialog(QDialog):
     def remote_link(self):
         """The pairing link for this computer as Settings shows it now, or "" with no address to put in it: its
         Tailscale address, and with local network access on, its local address and certificate fingerprint."""
-        addresses = remote.tailscale_addresses()
+        addresses = remote.tailscale_addresses() if self.remote_tailscale.isChecked() else []
         lan = remote.lan_addresses() if self.remote_lan.isChecked() else []
         if not addresses and not lan:
             return ""
@@ -2575,8 +2797,12 @@ class SettingsDialog(QDialog):
         """Put the sharing settings on this page to use now, as Save would, so what the QR code or link says works."""
         apply = getattr(self.owner, "apply_remote_choices", None)
         if callable(apply):
-            apply(self.remote_enabled.isChecked(), self.remote_port.value(), self.remote_code, self.remote_plugins.isChecked(),
-                  self.remote_lan.isChecked())
+            apply(self.remote_sharing(), self.remote_port.value(), self.remote_code, self.remote_plugins.isChecked(),
+                  self.remote_lan.isChecked(), self.remote_tailscale.isChecked())
+
+    def remote_sharing(self):
+        """Whether Remote access shares this MediaFlo: over Tailscale, the local network, or both."""
+        return self.remote_tailscale.isChecked() or self.remote_lan.isChecked()
 
     def copy_remote_link(self):
         self.apply_remote_now()
@@ -2599,7 +2825,10 @@ class SettingsDialog(QDialog):
         card.rows = [row for row in card.rows if not row.get("pairing")]
         if getattr(self, "remote_qr_shown", False):
             link = self.remote_link()
-            if not link:
+            if not self.remote_sharing():
+                card._add(kind="static", static=(Static(tr("Turn on sharing over Tailscale or on your local network above, "
+                                                          "then show the code again."), role="hint"),), pairing=True)
+            elif not link:
                 card._add(kind="static", static=(Static(tr("Tailscale isn't connected on this computer, so there is no address to "
                                                           "put in the code. Start Tailscale, or turn on local network access, then "
                                                           "show the code again."), role="hint"),),
@@ -2624,7 +2853,40 @@ class SettingsDialog(QDialog):
             movie_collection=self.automation_movie_collection.currentData() or "", tv_collection=self.automation_tv_collection.currentData() or "",
             list_left=self.automation_list_left.isChecked(),
             movie_labels=tuple(parse_labels(self.automation_movie_labels.toPlainText())),
-            tv_labels=tuple(parse_labels(self.automation_tv_labels.toPlainText())))
+            tv_labels=tuple(parse_labels(self.automation_tv_labels.toPlainText())),
+            report_only=self.automation_report_only.isChecked(),
+            floors=tuple(line.strip() for line in self.automation_floors.toPlainText().splitlines() if line.strip()))
+
+    def preview_automation(self):
+        """Run one pass over the watched folders in the background without applying anything, and list the result."""
+        if self.preview_worker is not None:
+            return
+        problem = automation.floor_problem(self.automation_options().floors)
+        if problem:
+            self.tabs.setCurrentWidget(self.automation_page)
+            self.automation_floors.setFocus()
+            QMessageBox.warning(self, tr("Invalid minimum score"), problem)
+            return
+        chosen = self.automation_options()
+        # A settings object of its own, as QSettings is not shared between threads.
+        settings = QSettings(self.settings.fileName(), self.settings.format())
+        self.preview_worker = Worker(lambda: automation.run_pass(settings, chosen=chosen, dry_run=True))
+        self.automation_preview.setEnabled(False)
+        self.automation_preview_status.setText(tr("Looking through the watched folders…"))
+        self.preview_worker.signals.finished.connect(self.preview_done)
+        self.preview_worker.signals.failed.connect(self.preview_failed)
+        self.preview_worker.start()
+
+    def preview_done(self, result):
+        self.preview_worker = None
+        self.automation_preview.setEnabled(True)
+        self.automation_preview_status.setText("")
+        AutomationPreviewDialog(result, self).exec()
+
+    def preview_failed(self, message):
+        self.preview_worker = None
+        self.automation_preview.setEnabled(True)
+        self.automation_preview_status.setText(tr("The preview stopped: {v0}").format(v0=message))
 
     def browse_scan_folder(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Choose folder to scan on start"), self.scan_folder.text().strip())
@@ -2765,9 +3027,54 @@ class SettingsDialog(QDialog):
         self.describe_installed_plugins()
         self.settings_bridge.sync()
 
-    def install_plugin(self):
+    def build_plugin_index(self):
+        """Draw the plugin index as rows: a logo, the name and category, what it does, and an Install button, or a note
+        that it needs a newer MediaFlo. Plugins already installed are left out; they are in Installed plugins."""
+        card = self.plugin_index_card
+        card.rows = []
+        self.plugin_index_buttons = []
+        installed = {plugin.identifier for plugin in installed_plugins(self.owner)}
+        for entry in self.plugin_index:
+            if entry["id"] in installed:
+                continue
+            summary, description = plugin_index.localized(entry)
+            old = plugin_index.needs_newer(entry)
+            button = Button(tr("Install"), description, icon="import")
+            button.setEnabled(not old)
+            button.setAccessibleName(tr("Install {v0}").format(v0=entry["name"]))
+            button.clicked.connect(lambda entry=entry: self.install_plugin(entry["repository"]))
+            self.plugin_index_buttons.append(button)
+            badge, tip = ("", "")
+            if old:
+                badge = tr("Needs MediaFlo {v0}").format(v0=entry["mediaflo"])
+                tip = tr("{v0} needs MediaFlo {v1} or later. You have {v2}.").format(v0=entry["name"], v1=entry["mediaflo"], v2=__version__)
+            logo = plugin_index.logo_file(entry)
+            card.add_row(entry["name"], button, note=summary, heading=True,
+                         label_picture=Picture("file", str(logo), 24, 24) if logo else None, label_icon="apps",
+                         label_badge=badge, badge_tip=tip, label_detail=plugin_index.category_name(entry["category"]))
+        if not card.rows:
+            card.add_text(Static(tr("Every plugin listed here is installed. Browse plugins below finds more.") if self.plugin_index
+                                 else tr("The plugin list isn't available. Use Browse plugins below."), role="hint"))
+        bridge = getattr(self, "settings_bridge", None)
+        if bridge is not None:
+            bridge.sync()
+
+    def load_plugin_index(self):
+        """Once, when Plugins is first shown, ask the main window to read the newer index from GitHub."""
+        if self.index_fetched or self.index_fetcher is None:
+            return
+        self.index_fetched = True
+        self.index_fetcher(self.set_plugin_index)
+
+    def set_plugin_index(self, entries):
+        """Show the index read from GitHub in place of the bundled one."""
+        if entries:
+            self.plugin_index = entries
+            self.build_plugin_index()
+
+    def install_plugin(self, name=None):
         try:
-            name = repository(self.plugin_repository.text())
+            name = repository(name if isinstance(name, str) else self.plugin_repository.text())
         except ValueError as error:
             self.plugin_install_status.setText(str(error))
             return
@@ -2793,6 +3100,11 @@ class SettingsDialog(QDialog):
     def set_plugin_installing(self, busy):
         self.install_plugin_button.setEnabled(not busy)
         self.install_plugin_file_button.setEnabled(not busy)
+        if busy:
+            for button in self.plugin_index_buttons:
+                button.setEnabled(False)
+        else:
+            self.build_plugin_index()
 
     def plugin_installed(self, name, plugin, problem):
         self.set_plugin_installing(False)
@@ -2803,6 +3115,7 @@ class SettingsDialog(QDialog):
         if "/" in name:
             self.plugin_repository.clear()
         self.refresh_installed_plugins()
+        self.build_plugin_index()
         message = tr("Installed {v0} {v1}. Open it from the top bar.").format(v0=plugin.name, v1=plugin.version)
         loaded = next((item for item in getattr(self.owner, "plugins", []) if item.identifier == plugin.identifier), None)
         if loaded is not None and loaded.entry.parent != plugin.entry.parent:
@@ -2888,6 +3201,18 @@ class SettingsDialog(QDialog):
     def choose_plugin_icons(self, checked):
         self.plugin_icons_choice = checked
 
+    def follow_strip_embedded(self):
+        """Removing what is inside the videos goes only with "images_nfo"; with another choice it is off and cannot be turned on."""
+        only = self.write_mode.currentData() == "images_nfo"
+        self.strip_embedded.setEnabled(only)
+        if not only:
+            self.strip_embedded.setChecked(False)
+
+    def choose_strip_embedded(self, checked):
+        """Turning it on asks twice, because it deletes tags from every video applied from now on. Turning it off asks nothing."""
+        if checked and not (confirm_strip_embedded(self) and confirm_strip_embedded_again(self)):
+            self.strip_embedded.setChecked(False)
+
     def follow_plugin_icons(self):
         """The plugin icon switch shows what the Button labels choice gives until it is set: icons with Adaptive, and
         always with Icons only."""
@@ -2953,6 +3278,38 @@ def with_score(words, candidate):
     return tr("{v0} · {v1}").format(v0=words, v1=candidate.score) if candidate.reasons else words
 
 
+def confirm_strip_embedded(parent=None):
+    """The first warning before the video's own tags are removed when applying. Cancel is the default."""
+    box = QMessageBox(QMessageBox.Icon.Warning, tr("Remove tags inside your videos?"),
+                      tr("From now on, every video you apply, including those applied by automation, has the title, tags, and cover art "
+                         "inside it deleted, whoever wrote them."), QMessageBox.StandardButton.NoButton, parent)
+    box.setInformativeText(tr("Players and media servers that read the tags inside a video will no longer see them. The video's picture, "
+                              "sound, subtitles, and chapters are not touched. Only Undo puts the tags back."))
+    go = box.addButton(tr("Continue"), QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is go
+
+
+def confirm_strip_embedded_again(parent=None):
+    """The second, stronger warning: the button stays off until the person says they understand. Cancel is the default."""
+    box = QMessageBox(QMessageBox.Icon.Warning, tr("Are you sure?"),
+                      tr("ARE YOU SURE? The tags inside your videos will be deleted."), QMessageBox.StandardButton.NoButton, parent)
+    box.setInformativeText(tr("Videos applied from now on lose the tags and cover art inside them, and only Undo brings them back."))
+    understand = QCheckBox(tr("I understand the tags inside my videos will be deleted"))
+    box.setCheckBox(understand)
+    go = box.addButton(tr("Remove tags"), QMessageBox.ButtonRole.DestructiveRole)
+    cancel = box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+    go.setEnabled(False)
+    understand.toggled.connect(go.setEnabled)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is go and understand.isChecked()
+
+
 class MatchReviewDialog(QuickDialog):
     """Pick a match for each file from every available source; nothing is downloaded until the choices are accepted.
     The files, results, and the chosen result's details are drawn by MatchReview.qml; `current_row` is the file shown."""
@@ -2982,7 +3339,7 @@ class MatchReviewDialog(QuickDialog):
         sources = ", ".join(SOURCE_NAMES[source] for source in self.keys)
         self.file_rows = RowModel(["name", "detail", "level", "pill", "tip"], self)
         self.file_rows.set_rows([{"name": item.path.name, "detail": "", "level": "muted", "pill": "", "tip": ""} for item, _ in self.rows])
-        self.results = RowModel(["title", "detail", "overview", "level", "pill", "poster", "leave"], self)
+        self.results = RowModel(["title", "detail", "overview", "level", "pill", "flags", "poster", "leave"], self)
         for row in range(len(self.rows)):
             self.update_file_row(row)
         self.set_state(kind=kind if kind in ORDER_KINDS else "aired", searching=False)
@@ -3042,7 +3399,7 @@ class MatchReviewDialog(QuickDialog):
             _, candidates = self.rows[row]
             title = tr("Results for {v0}").format(v0=self.rows[row][0].path.name)
             rows.append({"title": tr("Leave unchanged"), "detail": tr("Keep this file's current name and tags"), "overview": "",
-                         "level": "muted", "pill": "", "poster": "", "leave": True})
+                         "level": "muted", "pill": "", "flags": [], "poster": "", "leave": True})
             self.result_keys.append(None)
             for candidate in candidates:
                 poster = candidate.result.get("poster_path")
@@ -3051,6 +3408,7 @@ class MatchReviewDialog(QuickDialog):
                              "detail": f"{SOURCE_NAMES[candidate.source]} {candidate.result.get('id')}",
                              "overview": " ".join((candidate.result.get("overview") or "").split()),
                              "level": candidate_level(candidate), "pill": with_score(confidence_label(candidate.confidence), candidate),
+                             "flags": [{"label": label, "level": level} for _key, label, level in match_flags(candidate.reasons)][:2],
                              "poster": self.poster_urls.get(key, ""), "leave": False})
                 self.result_keys.append(key)
                 if key and key not in self.poster_urls:
@@ -3521,8 +3879,8 @@ class ApplyPreviewDialog(QuickDialog):
             text = tr("Will not be applied: {v0}").format(v0=error)
             lines = [dict(text=text, tip=text, level="red", bold=False)]
         else:
-            lines = [dict(text=("⚠ " if kind in ("warning", "replace", "server_art_replace") else "") + text, tip=text,
-                          level="orange" if kind in ("warning", "server_art_replace") else "red" if kind == "replace" else "",
+            lines = [dict(text=("⚠ " if kind in ("warning", "replace", "server_art_replace", "strip", "strip_skipped") else "") + text, tip=text,
+                          level="orange" if kind in ("warning", "server_art_replace", "strip", "strip_skipped") else "red" if kind == "replace" else "",
                           bold=kind == "replace") for kind, text, _ in steps]
         self.steps.set_rows(lines)
         self.set_state(current=row, detailsTitle=self.details_title)
@@ -3575,6 +3933,42 @@ class ResultsDialog(QuickDialog):
         words = {"title": tr(title), "summary": tr(summary), "level": worst, "file": tr("File"), "result": tr("Result"),
                  "details": tr("Details"), "close": tr("Close")}
         self.show_qml("Results", words, resultRows=self.model)
+
+
+class AutomationPreviewDialog(QuickDialog):
+    """What a pass over the watched folders would do, file by file, from a dry run (automation.run_pass with
+    dry_run); the report can be copied or saved as text."""
+
+    def __init__(self, result, parent=None):
+        super().__init__(tr("Automation preview"), parent, size=(980, 520))
+        close_only(self)
+        self.result = result
+        levels = {"apply": "ready", "leave": "orange", "skip": "muted"}
+        self.model = RowModel(("file", "match", "score", "result", "details", "level"), self)
+        self.model.set_rows([dict(file=entry.path.name, match=entry.match, score="" if entry.score is None else str(entry.score),
+                                  result=automation.outcome_words(entry.outcome), details=entry.why, level=levels[entry.outcome])
+                             for entry in result.preview])
+        counts = result.counts()
+        words = {"title": tr("Automation preview"), "summary": result.summary(),
+                 "level": "red" if result.problem else "orange" if counts["leave"] else "ready" if counts["apply"] else "muted",
+                 "file": tr("File"), "match": tr("Match"), "score": tr("Score"), "result": tr("Outcome"), "details": tr("Why"),
+                 "copy": tr("Copy"), "save": tr("Save…"), "close": tr("Close"),
+                 "copyTip": tr("Copy the report as text."), "saveTip": tr("Save the report as a text file.")}
+        self.show_qml("AutomationPreview", words, resultRows=self.model)
+
+    @Slot()
+    def copy_report(self):
+        QGuiApplication.clipboard().setText(self.result.report_text())
+
+    @Slot()
+    def save_report(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save the report"), "MediaFlo automation preview.txt", tr("Text files (*.txt)"))
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.result.report_text(), encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, tr("Save"), tr("The report could not be saved: {v0}").format(v0=error))
 
 
 class UndoDialog(QuickDialog):

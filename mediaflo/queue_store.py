@@ -10,7 +10,7 @@ from .core import guess, read_existing
 
 SAVED_FIELDS = ("kind", "query", "season", "episode", "filename", "labels", "media", "subtitle_overrides", "companions", "values", "proposed", "locks", "tmdb_artwork_type",
                 "custom_artwork_type", "custom_artwork_source", "artwork_choice", "lock_artwork", "tmdb_id", "selected",
-                "matched", "match_signature", "match_confidence", "match_score", "match_source", "episode_order", "episode_order_name", "collection", "status")
+                "matched", "match_signature", "match_confidence", "match_score", "match_reasons", "match_source", "episode_order", "episode_order_name", "collection", "status")
 ARTWORK_FIELDS = ("tmdb_artwork", "custom_artwork")
 
 
@@ -72,6 +72,7 @@ class QueueStore:
             item.locks = set(item.locks)
             item.labels = tuple(item.labels)
             item.match_signature = tuple(item.match_signature) if item.match_signature else None
+            item.match_reasons = tuple(tuple(reason) for reason in item.match_reasons or ())
             for name in ARTWORK_FIELDS:
                 stored = self.artwork_dir / entry[name] if entry.get(name) else None
                 setattr(item, name, stored.read_bytes() if stored and stored.is_file() else None)

@@ -4,9 +4,9 @@
 
 Each link opens the full-size screenshot. Choose the theme that's easiest for you to read.
 
-## First launch
+## First launch and setup
 
-- **Welcome screen:** Read the disclaimer, pick the theme and button labels with a preview of the buttons, and add TMDB or TheTVDB keys. [Welcome screen in light mode](screenshots/welcome-light.png) · [Welcome screen in dark mode](screenshots/welcome-dark.png)
+- **Welcome and setup:** Four steps on the first run, and once for everyone after the update to 1.19.8. **Welcome:** the disclaimer, theme, and button labels. [Light](screenshots/setup-1-welcome-light.png) · [Dark](screenshots/setup-1-welcome-dark.png). **Metadata:** keys and what applying writes. [Light](screenshots/setup-2-metadata-light.png) · [Dark](screenshots/setup-2-metadata-dark.png). **MediaFlo Remote:** sharing, the firewall, and the phone app. [Light](screenshots/setup-3-remote-light.png) · [Dark](screenshots/setup-3-remote-dark.png). **Plugins and automation:** plugins to install, automation, and AutomationFlo. [Light](screenshots/setup-4-plugins-light.png) · [Dark](screenshots/setup-4-plugins-dark.png). **After an update:** the same setup without the disclaimer. [Light](screenshots/setup-after-update-light.png) · [Dark](screenshots/setup-after-update-dark.png)
 
 ## Matching and review
 
@@ -17,7 +17,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Match review:** Compare posters, descriptions, and title matches from each provider. [Match review in light mode](screenshots/match-review-light.png) · [Match review in dark mode](screenshots/match-review-dark.png)
 - **Episode order:** Match DVD or absolute numbering using the orders available for each show. [Episode order in light mode](screenshots/episode-order-light.png) · [Episode order in dark mode](screenshots/episode-order-dark.png)
 
-## Local plugins
+## Plugins
 
 - **Main window:** Find [Add plugins in the header](screenshots/plugins-launcher.png), open a [busy plugin's menu](screenshots/plugins-controls.png), follow [plugin progress in the footer](screenshots/plugins-progress.png), and hover it for the [progress card](screenshots/plugins-progress-card.png).
 - **Settings → Plugins:** [Browse available plugins, install them from GitHub or a .zip file, set update repositories, order the plugin buttons, check for plugin updates, and remove plugins](screenshots/plugins-settings.png).
@@ -27,7 +27,7 @@ Each link opens the full-size screenshot. Choose the theme that's easiest for yo
 - **Already correct:** Files already named, filed, and tagged as matched say so, with a filter of their own. [Already correct in light mode](screenshots/already-correct-light.png) · [Already correct in dark mode](screenshots/already-correct-dark.png)
 - **Filter rules:** Narrow the queue with rules such as `kind:tv codec:h264`. [Filter rules in light mode](screenshots/filter-rules-light.png) · [Filter rules in dark mode](screenshots/filter-rules-dark.png)
 - **One show for the season:** Give the show chosen for one episode to the others. [Choose matches in light mode](screenshots/same-show-light.png) · [Choose matches in dark mode](screenshots/same-show-dark.png)
-- **Media server:** Have Plex or Jellyfin refresh after each apply. [Media server in light mode](screenshots/media-server-light.png) · [Media server in dark mode](screenshots/media-server-dark.png)
+- **Media server:** Have Plex, Jellyfin, or Emby refresh after each apply. [Media server in light mode](screenshots/media-server-light.png) · [Media server in dark mode](screenshots/media-server-dark.png)
 - **Check the library:** Find episodes there twice, gaps, and stray copies in the save location. [Check the library in light mode](screenshots/library-check-light.png) · [Check the library in dark mode](screenshots/library-check-dark.png)
 
 ## Subtitles and tracks
