@@ -209,6 +209,8 @@ class Item:
     match_signature: tuple | None = None
     match_confidence: str = ""
     match_score: int = 0
+    # The reasons behind match_score, as given by score_candidates(); see match_flags().
+    match_reasons: tuple = ()
     match_source: str = ""
     # The order a TV episode's season and episode numbers count in, from its source, such as a DVD order; "" for the
     # source's usual order. See the sources' episode_orders().
@@ -1287,6 +1289,38 @@ def score_runtimes(candidates, file_minutes, runtime, tries=3):
 def score_text(reasons, separator="\n"):
     """The reasons for a score, as 'Title matches +70', one to a line unless another separator is given."""
     return separator.join(f"{tr(text).format(v0=value)} {points:+d}" for text, points, value in reasons)
+
+
+# A title this alike or less is flagged as only partly alike, in orange below TITLE_ORANGE_BELOW and muted above it.
+TITLE_FLAG_BELOW = 90
+TITLE_ORANGE_BELOW = 75
+
+
+def match_flags(reasons):
+    """The weak points of a match as [(key, label, level)], most important first, from the reasons of a score (a
+    Candidate's `reasons`, an Item's `match_reasons`). Nothing is returned for a strong match. The level is "orange"
+    for a reason that argues against the match and "muted" for one that only calls for a look. Year and runtime
+    disagreements come first, then a title only partly alike, then another result with the same title."""
+    flags = {}
+    for text, _points, value in reasons or ():
+        if text == "Year differs from {v0}":
+            flags["year"] = (1, tr("Year differs"), "orange")
+        elif text == "Length differs: {v0}":
+            flags["runtime"] = (2, tr("Runtime differs"), "orange")
+        elif text == "Title is {v0}% alike" and isinstance(value, (int, float)) and value < TITLE_FLAG_BELOW:
+            flags["title"] = (3, tr("Title only partly alike"), "orange" if value < TITLE_ORANGE_BELOW else "muted")
+        elif text == "Another result has the same title":
+            flags["same_title"] = (4, tr("Same title as another result"), "muted")
+    return [(key, label, level) for key, (_rank, label, level) in sorted(flags.items(), key=lambda pair: pair[1][0])]
+
+
+def match_flag_summary(flags):
+    """(label, level) for a queue row's pill: the most important weak point, with a count when more follow; None
+    for a strong match."""
+    if not flags:
+        return None
+    label = flags[0][1] if len(flags) == 1 else tr("{v0} +{v1}").format(v0=flags[0][1], v1=len(flags) - 1)
+    return label, flags[0][2]
 
 
 def inferred_item(item, inferred):

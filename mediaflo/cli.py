@@ -169,6 +169,7 @@ def match_items(items, settings, args, out, starting=lambda item: None):
         if result[7]:
             out(f"⚠ {item.path.name}: {result[7]}")
         item.match_confidence, item.match_score = choice.confidence, choice.score
+        item.match_reasons = choice.reasons
         read_details(item, naming)
         matched.append(item)
     return matched
