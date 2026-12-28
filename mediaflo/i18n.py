@@ -9,8 +9,12 @@ from PySide6.QtCore import QLocale
 LOCALE = Path(__file__).with_name("assets") / "locale"
 
 
-SUPPORTED = ("en", "fr")
+SUPPORTED = ("en", "fr", "es", "de")
+# The languages that use the singular for 0 as well as 1. Spanish and German, like English, only for exactly 1.
+SINGULAR_FOR_ZERO = ("fr",)
 _language = "en"
+_catalogs = {}
+_active = {}
 
 
 def system_language():
@@ -19,9 +23,11 @@ def system_language():
 
 
 def configure(preference):
-    """Use the saved preference ("system", "en", or "fr"); "system" follows the operating system."""
+    """Use the saved preference ("system", "en", "fr", "es", or "de"); "system" follows the operating system."""
     global _language
     _language = preference if preference in SUPPORTED else system_language()
+    _active.clear()
+    _active.update(catalog(_language))
 
 
 def current_language():
@@ -31,12 +37,12 @@ def current_language():
 def tr(text):
     if _language == "en":
         return text
-    return FRENCH.get(text, text)
+    return _active.get(text, text)
 
 
 def plural(count, one, many):
     """The translated singular or plural message for `count`. French uses the singular for 0 and 1."""
-    singular = count in (0, 1) if _language == "fr" else count == 1
+    singular = count in (0, 1) if _language in SINGULAR_FOR_ZERO else count == 1
     return tr(one if singular else many)
 
 
@@ -70,12 +76,28 @@ def read_catalog(path):
     return found
 
 
-FRENCH = read_catalog(LOCALE / "fr.po")
+def catalog(language):
+    """{English: translation} for `language`, read from assets/locale/<language>.po once; {} for English or a
+    language without a catalog."""
+    if language == "en" or language not in SUPPORTED:
+        return {}
+    if language not in _catalogs:
+        path = LOCALE / f"{language}.po"
+        _catalogs[language] = read_catalog(path) if path.exists() else {}
+    return _catalogs[language]
 
 
-def register(english, french):
+def __getattr__(name):
+    if name == "FRENCH":
+        return catalog("fr")
+    raise AttributeError(name)
+
+
+def register(english, translation, language="fr"):
     """Add a translation whose key is defined elsewhere, such as a module's HTML constant."""
-    FRENCH[english] = french
+    catalog(language)[english] = translation
+    if language == _language:
+        _active[english] = translation
 
 
 

@@ -109,7 +109,7 @@ def main():
     from .plugin_i18n import install_app
     install_app()
     qt_translator = QTranslator()
-    if current_language() == "fr" and qt_translator.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+    if current_language() != "en" and qt_translator.load(f"qtbase_{current_language()}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
     request = launch_request(sys.argv[1:])
     # A MediaFlo already running does what this launch was asked to, such as opening a plugin as an app.

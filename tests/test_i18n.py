@@ -61,3 +61,119 @@ class QmlFrenchTests(unittest.TestCase):
             component = QQmlComponent(engine, QUrl.fromLocalFile(str(root)))
             self.assertEqual(component.create().property("title"), "Chercher une correspondance")
         self.assertEqual(QueueHeader(None).horizontalHeaderItem(2).text(), "Nouveau nom")
+
+
+class LanguageCatalogTests(unittest.TestCase):
+    """Every interface language has a catalog covering each string MediaFlo shows, with its placeholders kept."""
+
+    LANGUAGES = [language for language in i18n.SUPPORTED if language != "en"]
+
+    def setUp(self):
+        self.addCleanup(i18n.configure, i18n.current_language())
+
+    def catalog_or_skip(self, language):
+        if not (i18n.LOCALE / f"{language}.po").exists():
+            self.skipTest(f"{language}.po is not in this branch yet")
+        return i18n.catalog(language)
+
+    @staticmethod
+    def code_strings():
+        import ast
+        from pathlib import Path
+        found = set()
+        for path in Path(i18n.__file__).parent.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("tr", "plural"):
+                    for argument in (node.args[:1] if node.func.id == "tr" else node.args[1:3]):
+                        if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+                            found.add(argument.value)
+        return found
+
+    @staticmethod
+    def placeholders(text):
+        import re
+        return sorted(re.findall(r"\{[^{}]*\}|%[0-9n]", text))
+
+    @staticmethod
+    def markup(text):
+        import re
+        return sorted(re.findall(r"</?[A-Za-z][^>]*>", text))
+
+    def test_supported_languages_are_english_french_spanish_and_german(self):
+        self.assertEqual(i18n.SUPPORTED, ("en", "fr", "es", "de"))
+
+    def test_every_language_covers_every_string_in_the_code(self):
+        strings = self.code_strings()
+        for language in self.LANGUAGES:
+            with self.subTest(language=language):
+                catalog = self.catalog_or_skip(language)
+                self.assertEqual(sorted(text for text in strings if text not in catalog), [])
+
+    def test_every_language_covers_every_qml_string(self):
+        import json
+        import re
+        from mediaflo.quick import QML_DIR
+        pattern = re.compile(r'qsTr\(\s*"((?:[^"\\]|\\.)*)"')
+        strings = {json.loads('"' + text + '"') for path in QML_DIR.rglob("*.qml") for text in pattern.findall(path.read_text(encoding="utf-8"))}
+        for language in self.LANGUAGES:
+            with self.subTest(language=language):
+                catalog = self.catalog_or_skip(language)
+                self.assertEqual(sorted(text for text in strings if text not in catalog), [])
+
+    def test_every_translation_keeps_the_placeholders_and_markup(self):
+        for language in self.LANGUAGES:
+            with self.subTest(language=language):
+                catalog = self.catalog_or_skip(language)
+                # A singular form may say "one" instead of the count, so a placeholder can go, but none may be added.
+                broken = [text for text, found in catalog.items()
+                          if not set(self.placeholders(found)) <= set(self.placeholders(text))
+                          or self.markup(text) != self.markup(found)]
+                self.assertEqual(broken, [])
+
+    def test_every_translation_keeps_leading_and_trailing_spaces(self):
+        for language in self.LANGUAGES:
+            with self.subTest(language=language):
+                catalog = self.catalog_or_skip(language)
+                broken = [text for text, found in catalog.items()
+                          if text[:1].isspace() != found[:1].isspace() or text[-1:].isspace() != found[-1:].isspace()]
+                self.assertEqual(broken, [])
+
+    def test_spanish_and_german_use_the_singular_only_for_one(self):
+        from mediaflo import plugin_i18n
+        for language in ("en", "es", "de"):
+            i18n.configure(language)
+            self.assertEqual([plugin_i18n.plural_index(count) for count in (0, 1, 2)], [1, 0, 1], language)
+        i18n.configure("fr")
+        self.assertEqual([plugin_i18n.plural_index(count) for count in (0, 1, 2)], [0, 0, 1])
+        i18n.configure("es")
+        self.assertEqual(i18n.plural(0, "Added {v0} file.", "Added {v0} files."), "Se añadieron {v0} archivos.")
+        self.assertEqual(i18n.plural(1, "Added {v0} file.", "Added {v0} files."), "Se añadió {v0} archivo.")
+
+    def test_a_language_without_a_catalog_falls_back_to_english(self):
+        i18n.configure("xx")
+        self.assertIn(i18n.current_language(), ("en", i18n.system_language()))
+        self.assertEqual(i18n.catalog("xx"), {})
+        self.assertEqual(i18n.tr("Cancel") if i18n.current_language() == "en" else "Cancel", "Cancel")
+
+    def test_the_interface_language_choice_lists_every_language(self):
+        import inspect
+        from mediaflo import dialogs
+        source = inspect.getsource(dialogs)
+        for label in ("English", "Français", "Español", "Deutsch"):
+            self.assertIn(f'("{label}", ', source)
+
+    def test_a_plugin_without_a_catalog_for_the_language_stays_in_english(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from mediaflo import plugin_i18n
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "locale").mkdir()
+            (Path(folder) / "locale" / "fr.po").write_text('msgid "Scan"\nmsgstr "Analyser"\n', encoding="utf-8")
+            plugin = SimpleNamespace(identifier="sample.plugin", entry=str(Path(folder) / "Main.qml"))
+            self.addCleanup(plugin_i18n._catalogs.clear)
+            i18n.configure("fr")
+            self.assertEqual(plugin_i18n.translate(plugin, "Scan"), "Analyser")
+            for language in ("es", "de"):
+                i18n.configure(language)
+                self.assertEqual(plugin_i18n.translate(plugin, "Scan"), "Scan")

@@ -1693,7 +1693,7 @@ class SettingsDialog(QDialog):
         self.button_labels.setCurrentIndex(max(0, self.button_labels.findData(appsettings.button_labels(settings))))
         theme.add_row(tr("Button labels"), self.button_labels,
                       note=tr("Icons only names each button in its tooltip. Adaptive drops the labels as the window narrows. Plugins follow this too."))
-        self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr")))
+        self.interface_language = Choice(((tr("Follow system"), "system"), ("English", "en"), ("Français", "fr"), ("Español", "es"), ("Deutsch", "de")))
         self.interface_language.setCurrentIndex(max(0, self.interface_language.findData(settings.value("appearance/language", "system", type=str))))
         theme.add_row(tr("Interface language"), self.interface_language, note=tr("Takes effect the next time MediaFlo opens."))
         self.size_units = Choice(((tr("GB / MB (decimal)"), "decimal"), (tr("GiB / MiB (binary)"), "binary")))
