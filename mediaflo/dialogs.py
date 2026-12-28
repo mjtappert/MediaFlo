@@ -1545,7 +1545,7 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
         new_label = tr("New name")
         sorts = [{"label": tr(label).format(v0=new_label), "value": value} for label, value in self.SORTS]
-        words = {"title": "RenameFlo" if app else tr("Rename selected files"), "pattern": tr("Pattern"), "counter": tr("Counter"), "options": tr("Options"),
+        words = {"title": "RenameFlo" if app else (tr("Rename selected files") if self.items else tr("Rename files")), "pattern": tr("Pattern"), "counter": tr("Counter"), "options": tr("Options"),
                  "example": tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series),
                  "showFromNames": tr("Start with the show's name from the filenames"),
                  "showFromNamesTip": tr("Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>."),

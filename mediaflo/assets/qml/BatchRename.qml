@@ -656,7 +656,10 @@ DialogPage {
                 }
             }
         }
+        }
+        }
 
+        // Sorting and ordering stay in view with the list, outside the settings that scroll.
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: orderRow.implicitHeight + 4
@@ -702,9 +705,6 @@ DialogPage {
                     onClicked: dialog.move_selected(1)
                 }
             }
-        }
-
-        }
         }
 
         Rectangle {
