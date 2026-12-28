@@ -27,7 +27,7 @@ DialogPage {
             id: topScroll
             objectName: "renameTop"
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, Math.max(180, main.height - 230))
+            Layout.preferredHeight: Math.min(contentHeight, Math.max(120, main.height - 280))
             Layout.minimumHeight: 120
             contentWidth: width
             contentHeight: topColumn.implicitHeight
