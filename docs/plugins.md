@@ -1424,6 +1424,72 @@ the one `transcoder.clearQueue()` asks, are taken as answered while a remote
 request is handled; give the action a `confirm` so the user is asked there
 instead.
 
+### Posters and details pages
+
+MediaFlo 1.19.7 and later let a panel show its items as a grid of posters and
+open a page for one item. Check `transcoder.state.remoteRich` first; older
+MediaFlo ignores everything below. Older MediaFlo Remote windows and phone apps
+show a poster panel as the usual list.
+
+Panel keys:
+
+| Key | What it holds |
+| --- | --- |
+| `layout` | `"list"` (the default) or `"posters"`: items as 2:3 poster tiles instead of rows. Settings and actions are unchanged. |
+| `details` | The page of the item the user opened, or `null` or absent when none is. |
+
+Item keys, besides those above:
+
+| Key | What it holds |
+| --- | --- |
+| `image` | Absolute path to a JPEG or PNG of at most 20 MB inside the plugin's own data folder (`host.data_folder` for its Python). Any other path is dropped. Other computers get an opaque token for it, never the path, and ask MediaFlo for the picture. |
+| `badge` | Short text on the tile's corner, at most 24 characters, such as `4K HDR`. |
+| `percent` | A whole number from 0 to 100, drawn as a ring: red below 40, orange to 74, yellow to 99, green at 100. |
+| `opens` | `true` when the item has a details page. Tapping the tile asks for it. |
+
+`details` is `{id, title, subtitle, image, backdrop, text, badges, sections,
+actions}`: `id` is the item it belongs to; `title` and `subtitle` up to 300
+characters; `image` is the poster and `backdrop` a wide picture shown faded
+behind the top, both paths as for items; `text` is plain text up to 4000
+characters; `badges` up to 8 of `{label, level}`; `sections` up to 12 of
+`{heading, facts, rows}`, where `facts` (up to 16) are `{label, value, badge,
+level}` tiles and `rows` (up to 200) are `{id, title, detail, status, level}`;
+`actions` up to 8, in the form of panel actions without `pick`, `extensions`,
+and `items`.
+
+When the user opens an item, `remoteRequest` has `kind: "details"`, `value` and
+`items[0]` the item's `id`. Build its `details`, call `setRemote` with it, and
+answer with `remoteDone` while handling the request. If the user presses one of
+the details' actions, the request is the usual `kind: "action"` with `key` the
+action's key and `items` the details' `id` (and the `id`s of rows in its
+sections, when the other computer sent them). The other computer asks for the
+page again afterwards, so build it again from the current state.
+
+```qml
+readonly property var remoteDescription: ({
+    layout: transcoder.state.remoteRich ? "posters" : "list",
+    items: movies.map(m => ({ id: m.id, title: m.title, detail: m.year, image: m.posterPath,
+                              badge: m.quality, percent: m.percentComplete, opens: true })),
+    actions: [],
+    details: openId === "" ? null : {
+        id: openId, title: current.title, subtitle: current.summary,
+        image: current.posterPath, backdrop: current.backdropPath, text: current.plot,
+        badges: [{ label: current.quality, level: "info" }],
+        sections: [{ heading: qsTr("Seasons"),
+                     rows: current.seasons.map(s => ({ id: s.id, title: s.name, detail: s.episodes,
+                                                       status: s.missing, level: "warning" })) }],
+        actions: [{ key: "search", label: qsTr("Search for missing"), confirm: qsTr("Search now?") }]
+    }
+})
+// In handleRemote(request):
+if (request.kind === "details")
+    openId = request.value
+```
+
+Only items with `opens: true` can be asked for. The files named by `image` and
+`backdrop` must still be there when the other computer asks; if a file
+changes, its token changes, and the new one arrives with the next description.
+
 ## Translations
 
 A plugin can show in MediaFlo's interface language, chosen in **Settings →

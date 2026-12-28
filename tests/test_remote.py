@@ -1101,6 +1101,66 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(remote.setting_value(size, "1080"), "1080")
         self.assertIsNone(remote.setting_value(size, "720"))
 
+    def test_keeps_posters_and_details_within_their_limits(self):
+        seen = []
+
+        def images(path):
+            seen.append(path)
+            return "" if "outside" in path else "i" + "0" * 16
+
+        panel = remote.clean_panel({
+            "layout": "posters",
+            "items": [{"id": "a", "title": "A", "image": "/data/a.jpg", "badge": "x" * 40, "percent": 74.6, "opens": True},
+                      {"id": "b", "image": "/outside/b.jpg", "percent": 101, "opens": "yes"},
+                      {"id": "c", "percent": True}],
+            "details": {"id": "a", "title": "T" * 400, "text": "t" * 5000, "image": "/data/a.jpg", "backdrop": "/outside/x.jpg",
+                        "badges": [{"label": f"b{number}", "level": "neon"} for number in range(10)],
+                        "sections": [{"heading": "H", "facts": [{"label": "L", "value": "V", "badge": "B", "level": "good"}] * 20,
+                                      "rows": [{"id": "r", "title": "R"}, {"id": "r"}, {"title": "no id"}]}] * 14,
+                        "actions": [{"key": f"k{number}", "label": "Go", "pick": "files", "items": True} for number in range(10)]}},
+            images)
+        self.assertEqual(panel["layout"], "posters")
+        a, b, c = panel["items"]
+        self.assertEqual((a["image"], a["badge"], a["percent"], a["opens"]), ("i" + "0" * 16, "x" * 24, 74, True))
+        self.assertEqual((b["image"], b["percent"], b["opens"]), ("", -1, False))
+        self.assertEqual(c["percent"], -1)
+        details = panel["details"]
+        self.assertEqual((len(details["title"]), len(details["text"]), details["backdrop"]), (300, 4000, ""))
+        self.assertEqual((len(details["badges"]), details["badges"][0]["level"]), (8, "muted"))
+        self.assertEqual((len(details["sections"]), len(details["sections"][0]["facts"]), [row["id"] for row in details["sections"][0]["rows"]]),
+                         (12, 16, ["r"]))
+        self.assertEqual(len(details["actions"]), 8)
+        self.assertNotIn("pick", details["actions"][0])
+        self.assertNotIn("items", details["actions"][0])
+
+    def test_without_the_new_keys_a_panel_is_a_list_and_images_are_dropped(self):
+        panel = remote.clean_panel({"items": [{"id": "a", "image": "/data/a.jpg", "badge": "B"}], "details": "junk"})
+        self.assertEqual((panel["layout"], panel["details"], panel["items"][0]["image"]), ("list", None, ""))
+        self.assertEqual(remote.clean_panel({"layout": "carousel"})["layout"], "list")
+        self.assertIsNone(remote.clean_details({"title": "no id"}))
+
+    def test_an_image_must_be_a_small_picture_inside_the_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "data"
+            (root / "sub").mkdir(parents=True)
+            good = root / "sub" / "a.JPG"
+            good.write_bytes(b"x")
+            (root / "notes.txt").write_bytes(b"x")
+            (Path(directory) / "other.png").write_bytes(b"x")
+            big = root / "big.png"
+            big.write_bytes(b"x")
+            with big.open("r+b") as file:
+                file.truncate(remote.MAX_IMAGE_BYTES + 1)
+            link = root / "link.png"
+            try:
+                link.symlink_to(Path(directory) / "other.png")
+            except OSError:
+                link = root / "nolink.png"
+            self.assertEqual(remote.image_file(str(good), root), good.resolve())
+            for refused in (root / "notes.txt", Path(directory) / "other.png", big, link, root / "sub", root / "nothing.png",
+                            root / ".." / "other.png", "relative.png", "", None, 5):
+                self.assertIsNone(remote.image_file(str(refused) if refused is not None and not isinstance(refused, int) else refused, root), refused)
+
     def test_browses_a_folder_leaving_hidden_entries_out(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1423,3 +1483,207 @@ class FirewallTests(unittest.TestCase):
         self.assertIn("dir=in action=allow protocol=TCP", command)
         with patch.object(remote.sys, "platform", "linux"):
             self.assertFalse(remote.allow_through_firewall(50000))
+
+
+RICH = """import QtQuick
+Item {
+    property var opened: ""
+    property string last: ""
+    readonly property var remoteDescription: ({
+        summary: last,
+        layout: "posters",
+        items: [
+            { id: "m1", title: "Arrival", detail: "2016", status: "1 missing", level: "warning", image: "%(poster)s", badge: "4K HDR", percent: 83, opens: true },
+            { id: "m2", title: "Elsewhere", image: "%(outside)s", percent: 250, opens: false }
+        ],
+        settings: [],
+        actions: [{ key: "refresh", label: "Refresh", items: true }],
+        details: opened === "" ? null : {
+            id: opened, title: "Arrival (2016)", subtitle: "Movie · 74 GiB", image: "%(poster)s", backdrop: "%(backdrop)s",
+            text: "A linguist is recruited.", badges: [{ label: "4K HDR", level: "info" }],
+            sections: [{ heading: "Video", facts: [{ label: "Video", value: "2160p", badge: "Fast start", level: "good" }],
+                         rows: [{ id: "s1", title: "Season 1", detail: "10 episodes", status: "1 missing", level: "warning" }] }],
+            actions: [{ key: "fix", label: "Fix it", confirm: "Really?" }, { key: "off", label: "Off", enabled: false }]
+        }
+    })
+    onRemoteDescriptionChanged: transcoder.setRemote(remoteDescription)
+    Component.onCompleted: transcoder.setRemote(remoteDescription)
+    Connections {
+        target: transcoder
+        function onChanged() { handleRemote(transcoder.state.remoteRequest) }
+    }
+    property int handled: 0
+    function handleRemote(request) {
+        if (!request || request.serial <= handled)
+            return
+        handled = request.serial
+        last = request.kind + ":" + request.key + ":" + request.value + ":" + request.items.join(",") + ":" + (transcoder.state.remoteRich === true)
+        if (request.kind === "details")
+            opened = request.value
+        transcoder.remoteDone(request.serial, true, "")
+    }
+}
+"""
+
+
+class RichPluginTests(WindowCase):
+    """Posters and details pages in a plugin's panel."""
+
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from mediaflo import appsettings
+        self.data = appsettings.state_root() / "plugin-data" / "rich"
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(lambda: [path.unlink() for path in self.data.glob("*")])
+        self.paths = {}
+        for name, size in (("poster.png", (400, 600)), ("backdrop.jpg", (1600, 900))):
+            image = QImage(*size, QImage.Format.Format_RGB32)
+            image.fill(QColor("#2b4a73"))
+            painter = QPainter(image)
+            painter.fillRect(0, size[1] // 2, size[0], size[1] - size[1] // 2, QColor("#c2703d"))
+            painter.end()
+            self.assertTrue(image.save(str(self.data / name)))
+            self.paths[name] = (self.data / name).as_posix()
+        self.outside = self.folder / "outside.png"
+        image.save(str(self.outside))
+        self.plugin = self.folder / "plugin"
+        self.plugin.mkdir()
+        (self.plugin / "Rich.qml").write_text(RICH % {"poster": self.paths["poster.png"], "backdrop": self.paths["backdrop.jpg"],
+                                                       "outside": self.outside.as_posix()}, encoding="utf-8")
+        (self.plugin / "plugin.json").write_text(json.dumps(dict(api=1, id="rich", name="Rich", entry="Rich.qml", icon="video")), encoding="utf-8")
+        self.settings.setValue("plugins/enabled", True)
+        self.settings.setValue("plugins/folder", str(self.plugin))
+        self.window.load_configured_plugin()
+        self.assertTrue(self.window.remote_action({"action": "start_plugin", "plugin": "rich"})["ok"])
+
+    def panel(self):
+        return next(panel for panel in self.window.remote_state()["panels"] if panel["id"] == "rich")
+
+    def act(self, **request):
+        return self.window.remote_action({"plugin": "rich", **request})
+
+    def test_the_state_says_pictures_are_offered_and_the_panel_keeps_the_new_keys(self):
+        self.assertIs(self.window.remote_state()["pluginImages"], True)
+        panel = self.panel()
+        self.assertEqual(panel["layout"], "posters")
+        first, second = panel["items"]
+        self.assertTrue(re.fullmatch(r"i[0-9a-f]{16}", first["image"]), first)
+        self.assertNotIn(self.data.as_posix(), json.dumps(panel))
+        self.assertEqual((first["badge"], first["percent"], first["opens"]), ("4K HDR", 83, True))
+        self.assertEqual((second["image"], second["percent"], second["opens"]), ("", -1, False))
+        self.assertIsNone(panel["details"])
+
+    def test_a_picture_is_sent_by_its_token_and_only_known_tokens(self):
+        token = self.panel()["items"][0]["image"]
+        answer = self.act(action="plugin_image", image=token)
+        self.assertTrue(answer["ok"], answer)
+        self.assertTrue(answer["image"].startswith("data:image/jpeg;base64,"))
+        large = self.act(action="plugin_image", image=token, size="large")
+        self.assertTrue(large["ok"])
+        self.assertGreater(len(large["image"]), len(answer["image"]))
+        for refused in (self.act(action="plugin_image", image="i0000000000000000"), self.act(action="plugin_image", image=str(self.outside)),
+                        self.act(action="plugin_image"), self.window.remote_action({"action": "plugin_image", "plugin": "nobody", "image": token})):
+            self.assertFalse(refused["ok"])
+            self.assertTrue(refused["error"])
+        # The file is gone, or no longer the one the token was made for.
+        Path(self.paths["poster.png"]).write_bytes(b"not the same")
+        self.assertFalse(self.act(action="plugin_image", image=token)["ok"])
+        Path(self.paths["poster.png"]).unlink()
+        self.assertFalse(self.act(action="plugin_image", image=token)["ok"])
+
+    def test_a_token_stands_for_one_plugins_files(self):
+        token = self.panel()["items"][0]["image"]
+        dialog = next(iter(self.window.plugin_dialogs.values()))
+        self.assertIsNotNone(dialog.remote_image(token))
+        self.assertIsNone(dialog.remote_image(remote.image_token(self.outside)))
+        self.assertEqual(dialog.remote_image_token(str(self.outside)), "")
+        self.assertEqual(dialog.remote_image_token(str(self.data / ".." / ".." / "x.png")), "")
+
+    def test_details_are_asked_for_and_their_actions_taken_with_their_id(self):
+        answer = self.act(action="plugin_details", item="m1")
+        self.assertTrue(answer["ok"], answer)
+        details = answer["details"]
+        self.assertEqual((details["id"], details["title"], details["subtitle"]), ("m1", "Arrival (2016)", "Movie · 74 GiB"))
+        self.assertTrue(details["image"].startswith("i") and details["backdrop"].startswith("i"))
+        self.assertEqual(details["badges"], [{"label": "4K HDR", "level": "info"}])
+        self.assertEqual(details["sections"][0]["facts"][0]["badge"], "Fast start")
+        self.assertEqual(details["sections"][0]["rows"][0]["id"], "s1")
+        self.assertEqual([action["key"] for action in details["actions"]], ["fix", "off"])
+        self.assertEqual(self.panel()["summary"], "details::m1:m1:true")
+        self.assertEqual(self.panel()["details"]["id"], "m1")
+
+        self.assertTrue(self.act(action="plugin_action", key="fix", items=["m1"])["ok"])
+        self.assertEqual(self.panel()["summary"], "action:fix:undefined:m1:true")
+        self.assertTrue(self.act(action="plugin_action", key="fix", items=["s1", "m1", "other"])["ok"])
+        self.assertEqual(self.panel()["summary"], "action:fix:undefined:s1,m1:true")
+        self.assertFalse(self.act(action="plugin_action", key="off", items=["m1"])["ok"])
+        self.assertFalse(self.act(action="plugin_action", key="nothing", items=["m1"])["ok"])
+        # A picture's token from the page works like the panel's.
+        self.assertTrue(self.act(action="plugin_image", image=details["backdrop"], size="large")["ok"])
+
+    def test_only_items_that_open_have_a_page(self):
+        for item in ("m2", "nobody", None):
+            answer = self.act(action="plugin_details", item=item)
+            self.assertFalse(answer["ok"])
+            self.assertIsNone(answer["details"] if "details" in answer else None)
+        self.assertIsNone(self.panel()["details"])
+
+    def test_nothing_is_shown_once_plugins_are_not_shared(self):
+        token = self.panel()["items"][0]["image"]
+        self.settings.setValue(remote.PLUGINS, False)
+        for request in ({"action": "plugin_image", "image": token}, {"action": "plugin_details", "item": "m1"}):
+            answer = self.act(**request)
+            self.assertFalse(answer["ok"])
+            self.assertIn("turned off", answer["message"])
+
+    def test_the_remote_window_shows_posters_and_a_details_page(self):
+        from PySide6.QtQuick import QQuickItem
+        server = remote.Server(self.window, self.window)
+        server.code = "K7QM-2HXP-9RTD-4WVA"
+        self.assertTrue(server.listen("127.0.0.1", 0), server.error())
+        self.addCleanup(server.close)
+        remote.save_sessions(self.settings, [{"name": "VM", "address": "127.0.0.1", "port": server.port(), "code": server.code}])
+        viewer = RemoteWindow(self.window)
+        self.addCleanup(lambda: viewer.client and viewer.client.close())
+        self.addCleanup(viewer.deleteLater)
+        messages = []
+        from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+        previous = qInstallMessageHandler(lambda kind, _context, message: messages.append(message) if kind != QtMsgType.QtDebugMsg else None)
+        self.addCleanup(qInstallMessageHandler, previous)
+        self.assertTrue(wait_until(lambda: viewer.state["connected"] and viewer.state["panel"]["remote"]), viewer.state)
+        viewer.resize(viewer.standard_size)
+        viewer.show()
+        self.assertTrue(viewer.state["panel"]["posters"])
+        self.assertEqual([(row["title"], row["badge"], row["percent"], row["opens"]) for row in viewer.panel_rows.rows],
+                         [("Arrival", "4K HDR", 83, True), ("Elsewhere", "", -1, False)])
+        token = viewer.panel_rows.rows[0]["image"]
+        self.assertTrue(wait_until(lambda: token in viewer.pictures), viewer.picture_urls)
+        viewer.view.rootObject().setProperty("page", 2)
+        QCoreApplication.processEvents()
+        grid = viewer.view.rootObject().findChild(QQuickItem, "remotePosterGrid")
+        self.assertTrue(grid.isVisible())
+
+        viewer.tileClicked("m2")
+        self.assertFalse(viewer.state["details"]["open"])
+        viewer.tileClicked("m1")
+        self.assertTrue(wait_until(lambda: viewer.state["details"]["open"] and not viewer.state["details"]["loading"]), viewer.state["details"])
+        details = viewer.state["details"]
+        self.assertEqual((details["title"], details["sections"][0]["rows"][0]["title"]), ("Arrival (2016)", "Season 1"))
+        self.assertTrue(wait_until(lambda: details["backdrop"] and "L" + details["backdrop"] in viewer.pictures), viewer.picture_urls)
+        page = viewer.view.rootObject().findChild(QQuickItem, "remoteDetailsPage")
+        self.assertTrue(page.isVisible())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+            viewer.runDetailsAction("fix")
+            self.assertEqual(asked.call_count, 1)
+        self.assertTrue(self.window.remote_state() and "action:fix" not in self.panel()["summary"])
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            viewer.runDetailsAction("fix")
+        self.assertTrue(wait_until(lambda: self.panel()["summary"].startswith("details")), self.panel()["summary"])
+        viewer.closeDetails()
+        self.assertFalse(viewer.state["details"]["open"])
+        viewer.hide()
+        QCoreApplication.processEvents()
+        # Layout rearrangement notes of the window's header, which the window already gives offscreen, are not new.
+        self.assertEqual([message for message in messages if "recursive rearrange" not in message], [])
+        self.assertEqual([message for message in messages if "RemotePosters" in message or "RemoteDetails" in message], [])

@@ -8716,3 +8716,15 @@ msgstr "L’enregistrement des images à côté de chaque vidéo se choisit dans
 
 msgid "Embedded, and an .nfo file beside the video"
 msgstr "Intégré, et fichier .nfo à côté de la vidéo"
+
+msgid "{v0} has nothing more to show about that."
+msgstr "{v0} n’a rien de plus à montrer à ce sujet."
+
+msgid "That picture is not there any more."
+msgstr "Cette image n’existe plus."
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "There is nothing more to show about this."
+msgstr "Il n’y a rien de plus à montrer à ce sujet."

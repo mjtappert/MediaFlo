@@ -22,6 +22,17 @@ proof that comes back, an HMAC of the nonce and that fingerprint keyed with the 
 the code. Only then does it send the code. One port serves both: a connection that starts a TLS handshake is answered
 over TLS, any other as plain HTTP, which only the tailnet and this computer may use.
 
+Since MediaFlo 1.19.7, "pluginImages": true in the state says plugins may describe posters and details pages. A panel
+has "layout" ("list" or "posters") and "details" (the page of the item last opened, or null); its items have "image"
+(an opaque token), "badge", "percent" (-1 for none) and "opens". Two more actions:
+
+    {"action": "plugin_image", "plugin": id, "image": token, "size": "small"|"large"}
+        -> {"ok": true, "image": "data:image/jpeg;base64,…"}, 360 px or 1280 px
+    {"action": "plugin_details", "plugin": id, "item": item id}
+        -> {"ok", "message", "details": the page or null}
+
+and plugin_action also takes a key from the page's "actions", with the page's id (or a row's) as items.
+
 The window that shows the other MediaFlo is RemoteWindow,
 in remote_view.py; what the shared one answers with is in ui_remote.py.
 """
@@ -394,6 +405,9 @@ SETTING_TYPES = ("switch", "choice", "number", "text", "folder")
 PICKS = ("", "files", "folder")
 KEY = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 MAX_PANEL_ITEMS = 500
+LAYOUTS = ("list", "posters")
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_LISTING = 2000
 
 
@@ -414,9 +428,104 @@ def _choice_value(value):
     return str(value) if isinstance(value, (str, int, float)) else None
 
 
-def clean_panel(description):
-    """A plugin's remote description, keeping only what is well formed: {summary, items, settings, actions}. None when
-    it is not a description at all."""
+def image_file(path, folder):
+    """The file `path` names when it is a JPEG or PNG of at most 20 MB inside `folder`, a plugin's own data folder,
+    or None."""
+    if not isinstance(path, str) or not path or len(path) > 2000 or folder is None:
+        return None
+    try:
+        found, root = Path(path).resolve(), Path(folder).resolve()
+        if found.suffix.lower() not in IMAGE_SUFFIXES or not found.is_file() or not found.is_relative_to(root):
+            return None
+        return found if found.stat().st_size <= MAX_IMAGE_BYTES else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def image_token(path):
+    """An opaque name for the image file `path`, which changes when the file does, or "" when it cannot be read."""
+    import hashlib
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return ""
+    return "i" + hashlib.sha256(f"{path}|{info.st_size}|{info.st_mtime_ns}".encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _image(images, path):
+    """The token `images` gives the image at `path`, "" when there is none or it is refused."""
+    if images is None or not isinstance(path, str) or not path:
+        return ""
+    token = images(path)
+    return token if isinstance(token, str) else ""
+
+
+def _clean_actions(raw_actions, limit, plain=False):
+    actions, keys = [], set()
+    for raw in list(raw_actions or [])[:limit]:
+        if not isinstance(raw, dict):
+            continue
+        key = raw.get("key")
+        if not isinstance(key, str) or not KEY.match(key) or key in keys or not _text(raw.get("label"), 60):
+            continue
+        keys.add(key)
+        action = {"key": key, "label": _text(raw.get("label"), 60), "icon": _text(raw.get("icon"), 40),
+                  "note": _text(raw.get("note"), 300), "enabled": raw.get("enabled", True) is not False,
+                  "primary": raw.get("primary") is True, "danger": raw.get("danger") is True,
+                  "confirm": _text(raw.get("confirm"), 300)}
+        if not plain:
+            extensions = [extension.lower().lstrip(".") for extension in list(raw.get("extensions") or [])[:40]
+                          if isinstance(extension, str) and re.fullmatch(r"\.?[A-Za-z0-9]{1,10}", extension)]
+            action.update(pick=raw.get("pick") if raw.get("pick") in PICKS else "", extensions=extensions,
+                          items=raw.get("items") is True)
+        actions.append(action)
+    return actions
+
+
+def _level(value):
+    return value if value in LEVELS else "muted"
+
+
+def clean_details(raw, images=None):
+    """The page of one item a plugin described, as clean_panel keeps it, or None when there is none."""
+    if not isinstance(raw, dict):
+        return None
+    identifier = raw.get("id")
+    identifier = str(identifier)[:2000] if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) else ""
+    if not identifier:
+        return None
+    badges = [{"label": _text(badge.get("label"), 40), "level": _level(badge.get("level"))}
+              for badge in list(raw.get("badges") or [])[:8] if isinstance(badge, dict) and _text(badge.get("label"), 40)]
+    sections = []
+    for section in list(raw.get("sections") or [])[:12]:
+        if not isinstance(section, dict):
+            continue
+        facts = [{"label": _text(fact.get("label"), 120), "value": _text(fact.get("value"), 300),
+                  "badge": _text(fact.get("badge"), 40), "level": _level(fact.get("level"))}
+                 for fact in list(section.get("facts") or [])[:16] if isinstance(fact, dict)]
+        rows, seen = [], set()
+        for row in list(section.get("rows") or [])[:200]:
+            if not isinstance(row, dict):
+                continue
+            row_id = row.get("id")
+            row_id = str(row_id)[:2000] if isinstance(row_id, (str, int)) and not isinstance(row_id, bool) else ""
+            if not row_id or row_id in seen:
+                continue
+            seen.add(row_id)
+            rows.append({"id": row_id, "title": _text(row.get("title"), 300) or row_id, "detail": _text(row.get("detail"), 300),
+                         "status": _text(row.get("status"), 80), "level": _level(row.get("level"))})
+        sections.append({"heading": _text(section.get("heading"), 120), "facts": facts, "rows": rows})
+    text = raw.get("text")
+    return {"id": identifier, "title": _text(raw.get("title"), 300) or identifier, "subtitle": _text(raw.get("subtitle"), 300),
+            "image": _image(images, raw.get("image")), "backdrop": _image(images, raw.get("backdrop")),
+            "text": text.replace("\r\n", "\n").strip()[:4000] if isinstance(text, str) else "",
+            "badges": badges, "sections": sections, "actions": _clean_actions(raw.get("actions"), 8, plain=True)}
+
+
+def clean_panel(description, images=None):
+    """A plugin's remote description, keeping only what is well formed: {summary, layout, items, settings, actions,
+    details}. None when it is not a description at all. `images`, when given, is called with an image path and returns
+    the token that stands for it, or "" when the path is refused; without it no images are kept."""
     if not isinstance(description, dict):
         return None
     items, seen = [], set()
@@ -432,7 +541,10 @@ def clean_panel(description):
         items.append({"id": identifier, "title": _text(raw.get("title"), 300) or identifier,
                       "detail": _text(raw.get("detail"), 300), "status": _text(raw.get("status"), 80),
                       "level": raw.get("level") if raw.get("level") in LEVELS else "muted",
-                      "progress": progress if progress is not None and 0 <= progress <= 1 else -1})
+                      "progress": progress if progress is not None and 0 <= progress <= 1 else -1,
+                      "image": _image(images, raw.get("image")), "badge": _text(raw.get("badge"), 24),
+                      "percent": int(percent) if (percent := _number(raw.get("percent"))) is not None and 0 <= percent <= 100 else -1,
+                      "opens": raw.get("opens") is True})
     settings, keys = [], set()
     for raw in list(description.get("settings") or [])[:40]:
         if not isinstance(raw, dict) or raw.get("type") not in SETTING_TYPES:
@@ -476,22 +588,10 @@ def clean_panel(description):
                            placeholder=_text(raw.get("placeholder"), 120))
         keys.add(key)
         settings.append(setting)
-    actions, keys = [], set()
-    for raw in list(description.get("actions") or [])[:12]:
-        if not isinstance(raw, dict):
-            continue
-        key = raw.get("key")
-        if not isinstance(key, str) or not KEY.match(key) or key in keys or not _text(raw.get("label"), 60):
-            continue
-        keys.add(key)
-        extensions = [extension.lower().lstrip(".") for extension in list(raw.get("extensions") or [])[:40]
-                      if isinstance(extension, str) and re.fullmatch(r"\.?[A-Za-z0-9]{1,10}", extension)]
-        actions.append({"key": key, "label": _text(raw.get("label"), 60), "icon": _text(raw.get("icon"), 40),
-                        "note": _text(raw.get("note"), 300), "enabled": raw.get("enabled", True) is not False,
-                        "primary": raw.get("primary") is True, "danger": raw.get("danger") is True,
-                        "confirm": _text(raw.get("confirm"), 300), "pick": raw.get("pick") if raw.get("pick") in PICKS else "",
-                        "extensions": extensions, "items": raw.get("items") is True})
-    return {"summary": _text(description.get("summary"), 300), "items": items, "settings": settings, "actions": actions}
+    actions = _clean_actions(description.get("actions"), 12)
+    return {"summary": _text(description.get("summary"), 300),
+            "layout": description.get("layout") if description.get("layout") in LAYOUTS else "list",
+            "items": items, "settings": settings, "actions": actions, "details": clean_details(description.get("details"), images)}
 
 
 def _path(value):
@@ -912,6 +1012,17 @@ class Client(QObject):
     def ask(self, action, **values):
         """Run `action` there and hand back its whole answer with `answered`, for actions that send more than a message."""
         self._go(lambda: self._post({"action": action, **values}, lambda reply: self._asked(action, reply)))
+
+    def ask_then(self, action, then, **values):
+        """Run `action` there and call then(ok, message, answer) with its whole answer, for requests that must be told
+        apart, such as pictures asked for together."""
+        def finished(reply):
+            status, answer, problem = self._answer(reply)
+            if problem or answer is None:
+                then(False, problem or tr("{v0} did not answer.").format(v0=self.session["name"]), {})
+            else:
+                then(bool(answer.get("ok")) and status == 200, str(answer.get("message", "")), answer)
+        self._go(lambda: self._post({"action": action, **values}, finished))
 
     def _asked(self, action, reply):
         status, answer, problem = self._answer(reply)
