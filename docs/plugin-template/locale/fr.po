@@ -1,0 +1,32 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: fr\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "My Plugin"
+msgstr "Mon extension"
+
+msgid "Say hello"
+msgstr "Dire bonjour"
+
+msgid "Runs the action in worker.py and shows what it answers."
+msgstr "Lance l’action de worker.py et affiche sa réponse."
+
+msgid "Working"
+msgstr "En cours"
+
+msgid "Nothing yet."
+msgstr "Rien pour l’instant."
+
+msgid "This MediaFlo can't run plugin actions."
+msgstr "Cette version de MediaFlo ne peut pas lancer d’actions d’extension."
+
+msgid "This is a starting point for a plugin. Replace this text with what your plugin does and any disclaimer it needs."
+msgstr "Ceci est un point de départ pour une extension. Remplacez ce texte par ce que fait votre extension et par l’avertissement dont elle a besoin."
+
+msgid "Saying hello…"
+msgstr "Je dis bonjour…"
+
+msgid "Hello, {name}!"
+msgstr "Bonjour, {name} !"

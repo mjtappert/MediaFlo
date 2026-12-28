@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "plugins": [
+    {
+      "id": "stacks",
+      "name": "Stacks",
+      "repository": "mjtappert/Stacks",
+      "summary": "Your whole library as posters, and what needs a look.",
+      "description": "Shows every movie and show in your Plex or Jellyfin libraries, or MediaFlo's save location, as posters from the artwork beside your files, with filters by library and collection. It lists what needs a look, such as episodes there twice, missing episodes, and copies in more than one quality, and sends those files to MediaFlo's queue. It only reads your library.",
+      "category": "Library",
+      "mediaflo": "1.19.5",
+      "color": "#14a39a",
+      "logo": "mediaflo/assets/plugins/stacks.svg",
+      "screenshot": "",
+      "i18n": {
+        "fr": {
+          "summary": "Toute votre bibliothèque en affiches, et ce qui est à revoir.",
+          "description": "Affiche chaque film et chaque série de vos bibliothèques Plex ou Jellyfin, ou de l’emplacement d’enregistrement de MediaFlo, en affiches tirées des images à côté de vos fichiers, avec des filtres par bibliothèque et par collection. Elle liste ce qui mérite un coup d’œil, comme les épisodes en double, les épisodes manquants et les copies en plusieurs qualités, et envoie ces fichiers dans la file de MediaFlo. Elle ne fait que lire votre bibliothèque."
+        }
+      }
+    },
+    {
+      "id": "subtext",
+      "name": "Subtext",
+      "repository": "mjtappert/Subtext",
+      "summary": "Turns picture subtitles from discs into SRT text.",
+      "description": "Reads the picture subtitles from discs and saves them as SRT text subtitles, with Tesseract OCR, beside each video or in a folder you choose.",
+      "category": "Subtitles",
+      "mediaflo": "1.14.7",
+      "color": "#ea6a1f",
+      "logo": "mediaflo/assets/plugins/subtext.svg",
+      "screenshot": "",
+      "i18n": {
+        "fr": {
+          "summary": "Convertit les sous-titres image des disques en texte SRT.",
+          "description": "Lit les sous-titres image des disques et les enregistre en sous-titres texte SRT, avec la reconnaissance de texte Tesseract, à côté de chaque vidéo ou dans un dossier de votre choix."
+        }
+      }
+    },
+    {
+      "id": "animematch",
+      "name": "AniMatch",
+      "repository": "mjtappert/AniMatch",
+      "summary": "The right episode for every anime, from AniDB.",
+      "description": "Finds the right episode for every anime. Adds AniDB as a metadata source, maps TV seasons to AniDB's entries, and is built to take more anime sources later.",
+      "category": "Metadata",
+      "mediaflo": "1.14.5",
+      "color": "#e9407a",
+      "logo": "mediaflo/assets/plugins/animematch.svg",
+      "screenshot": "",
+      "i18n": {
+        "fr": {
+          "summary": "Le bon épisode pour chaque anime, grâce à AniDB.",
+          "description": "Trouve le bon épisode pour chaque anime. Ajoute AniDB comme source de métadonnées, associe les saisons des séries aux entrées d’AniDB, et est conçue pour accueillir d’autres sources d’anime plus tard."
+        }
+      }
+    },
+    {
+      "id": "courier",
+      "name": "Courier",
+      "repository": "mjtappert/Courier",
+      "summary": "Uploads the files you apply to your servers over SFTP.",
+      "description": "Uploads the files you apply to your own servers over SFTP, with saved connections and background transfers.",
+      "category": "Uploads",
+      "mediaflo": "1.14.5",
+      "color": "#7e47d8",
+      "logo": "mediaflo/assets/plugins/courier.svg",
+      "screenshot": "",
+      "i18n": {
+        "fr": {
+          "summary": "Envoie les fichiers appliqués vers vos serveurs par SFTP.",
+          "description": "Envoie les fichiers que vous appliquez vers vos propres serveurs par SFTP, avec des connexions enregistrées et des transferts en arrière-plan."
+        }
+      }
+    }
+  ]
+}

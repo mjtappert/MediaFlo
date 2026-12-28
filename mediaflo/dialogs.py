@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import current_language, plural, tr
-from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, remote, tray
+from . import __version__, appsettings, automation, autostart, keystore, library, mediaserver, metadata_cache, plugin_apps, plugin_index, remote, tray
 from .audio_tracks import AUDIO_LANGUAGES, plan_languages, plan_tracks, track_kind, track_kinds, track_text, valid_language
 from .batch_rename import pattern_names, rename_plan, show_from_names
 from .core import (CONFIDENCE_ORDER, match_flags, score_candidates, score_text, DEFAULT_LABELS, change_summary, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, ID_SAMPLES, MEDIA_SAMPLES, Candidate, Item, SubtitleOptions, proposed_filename, label_error, match_confidence, parse_labels,
@@ -1204,15 +1204,15 @@ REMOTE_APP_URL = "https://github.com/mjtappert/MediaFlo-Remote/releases/latest"
 
 
 def plugin_showcase():
-    """The plugins the setup shows, with their logos in assets/plugins: the public ones listed on GitHub."""
-    return [{"id": "stacks", "name": "Stacks", "repository": "mjtappert/Stacks", "color": "#14a39a",
-             "text": tr("Your whole library as posters, and what needs a look.")},
-            {"id": "subtext", "name": "Subtext", "repository": "mjtappert/Subtext", "color": "#ea6a1f",
-             "text": tr("Turns picture subtitles from discs into SRT text.")},
-            {"id": "animematch", "name": "AniMatch", "repository": "mjtappert/AniMatch", "color": "#e9407a",
-             "text": tr("The right episode for every anime, from AniDB.")},
-            {"id": "courier", "name": "Courier", "repository": "mjtappert/Courier", "color": "#7e47d8",
-             "text": tr("Uploads the files you apply to your servers over SFTP.")}]
+    """The plugins the setup shows, from the plugin index bundled with MediaFlo (plugin_index.py), with their logos in
+    assets/plugins."""
+    shown = []
+    for entry in plugin_index.load_bundled():
+        logo = plugin_index.logo_file(entry)
+        if logo is not None:
+            shown.append({"id": entry["id"], "name": entry["name"], "repository": entry["repository"],
+                          "color": entry["color"], "text": plugin_index.localized(entry)[0], "logo": logo.as_uri()})
+    return shown
 
 
 class WelcomeDialog(QuickDialog):
@@ -1332,8 +1332,7 @@ class WelcomeDialog(QuickDialog):
         # fill in on Settings → Plugins.
         self.open_page_after = ""
         self.repository_after = ""
-        showcase = [{**entry, "logo": (Path(__file__).with_name("assets") / "plugins" / f"{entry['id']}.svg").as_uri()}
-                    for entry in plugin_showcase()]
+        showcase = plugin_showcase()
         self.show_qml("Welcome", words, keyFields=fields, credits=credits, appearance=appearance, remoteChoice=dict(self.remote),
                       firewall=firewall, showcase=showcase, writeModes={"selected": self.write_mode, "options": modes}, mode=mode if mode in ("welcome", "setup") else "welcome")
 
@@ -1777,11 +1776,21 @@ class SettingsDialog(QDialog):
         install = SettingsCard(tr("Install a plugin"),
                                tr("MediaFlo unpacks the plugin into its own plugins folder and turns plugins on. Installing a "
                                   "newer version of a plugin replaces the old one."))
-        self.browse_plugins_button = Button(tr("Browse plugins"), tr("See the plugins available for MediaFlo, with the repository to enter for each."),
+        self.browse_plugins_button = Button(tr("Browse plugins"), tr("See the plugins available for MediaFlo on GitHub."),
                                             icon="search")
         self.browse_plugins_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(AVAILABLE_PLUGINS_URL)))
         install.add_row(tr("Find plugins"), self.browse_plugins_button,
                         note=tr("Opens the list of available plugins on GitHub. Enter one's repository below to install it."))
+        self.plugin_index_card = SettingsCard(tr("Available plugins"),
+                                              tr("A short list of plugins to get you started. Install one here, or add any other "
+                                                 "below. Only install plugins you trust."))
+        # The index MediaFlo ships; Settings → Plugins swaps in the newer one from GitHub once it has been read.
+        self.plugin_index = plugin_index.load_bundled()
+        self.plugin_index_buttons = []
+        # Set by the main window: reads the index from GitHub in the background and tells `set_plugin_index`.
+        self.index_fetcher = None
+        self.index_fetched = False
+        self.build_plugin_index()
         self.plugin_repository = LineEdit("", tr("owner/name or github.com link"))
         self.install_plugin_button = Button(tr("Install"), icon="import")
         self.install_plugin_button.clicked.connect(self.install_plugin)
@@ -1823,7 +1832,7 @@ class SettingsDialog(QDialog):
             updates.add_text(self.no_plugins_hint)
         self.describe_installed_plugins()
         self.check_plugins_button.setEnabled(bool(self.plugin_repositories))
-        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins, install, updates)
+        self.plugins_page = SettingsPage(tr("Plugins"), "", plugins, self.plugin_index_card, install, updates)
 
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))
@@ -2399,6 +2408,7 @@ class SettingsDialog(QDialog):
                     control.setParent(self)
                     control.setObjectName(f"{name}_{key}" if key else name)
         self.settings_bridge = SettingsBridge(self, self)
+        self.tabs.currentChanged.connect(lambda _index: self.tabs.currentWidget() is self.plugins_page and self.load_plugin_index())
         self.settings_view = QuickPanel("Settings", "settings", {"settings": self.settings_bridge}, self)
         self.settings_view.setObjectName("settingsQml")
         self.settings_bridge.panel = self.settings_view
@@ -2991,9 +3001,53 @@ class SettingsDialog(QDialog):
         self.describe_installed_plugins()
         self.settings_bridge.sync()
 
-    def install_plugin(self):
+    def build_plugin_index(self):
+        """Draw the plugin index as rows: a logo, the name and category, what it does, and an Install button, or a note
+        that it is installed or needs a newer MediaFlo."""
+        card = self.plugin_index_card
+        card.rows = []
+        self.plugin_index_buttons = []
+        installed = {plugin.identifier for plugin in installed_plugins(self.owner)}
+        for entry in self.plugin_index:
+            summary, description = plugin_index.localized(entry)
+            old = plugin_index.needs_newer(entry)
+            button = Button(tr("Install"), description, icon="import")
+            button.setEnabled(entry["id"] not in installed and not old)
+            button.setAccessibleName(tr("Install {v0}").format(v0=entry["name"]))
+            button.clicked.connect(lambda entry=entry: self.install_plugin(entry["repository"]))
+            self.plugin_index_buttons.append(button)
+            badge, tip = ("", "")
+            if entry["id"] in installed:
+                badge, tip = tr("Installed"), tr("{v0} is installed. Update it from Installed plugins below.").format(v0=entry["name"])
+            elif old:
+                badge = tr("Needs MediaFlo {v0}").format(v0=entry["mediaflo"])
+                tip = tr("{v0} needs MediaFlo {v1} or later. You have {v2}.").format(v0=entry["name"], v1=entry["mediaflo"], v2=__version__)
+            logo = plugin_index.logo_file(entry)
+            card.add_row(entry["name"], button, note=summary, heading=True,
+                         label_picture=Picture("file", str(logo), 24, 24) if logo else None, label_icon="apps",
+                         label_badge=badge, badge_tip=tip, label_detail=plugin_index.category_name(entry["category"]))
+        if not card.rows:
+            card.add_text(Static(tr("The plugin list isn't available. Use Browse plugins below."), role="hint"))
+        bridge = getattr(self, "settings_bridge", None)
+        if bridge is not None:
+            bridge.sync()
+
+    def load_plugin_index(self):
+        """Once, when Plugins is first shown, ask the main window to read the newer index from GitHub."""
+        if self.index_fetched or self.index_fetcher is None:
+            return
+        self.index_fetched = True
+        self.index_fetcher(self.set_plugin_index)
+
+    def set_plugin_index(self, entries):
+        """Show the index read from GitHub in place of the bundled one."""
+        if entries:
+            self.plugin_index = entries
+            self.build_plugin_index()
+
+    def install_plugin(self, name=None):
         try:
-            name = repository(self.plugin_repository.text())
+            name = repository(name if isinstance(name, str) else self.plugin_repository.text())
         except ValueError as error:
             self.plugin_install_status.setText(str(error))
             return
@@ -3019,6 +3073,11 @@ class SettingsDialog(QDialog):
     def set_plugin_installing(self, busy):
         self.install_plugin_button.setEnabled(not busy)
         self.install_plugin_file_button.setEnabled(not busy)
+        if busy:
+            for button in self.plugin_index_buttons:
+                button.setEnabled(False)
+        else:
+            self.build_plugin_index()
 
     def plugin_installed(self, name, plugin, problem):
         self.set_plugin_installing(False)
@@ -3029,6 +3088,7 @@ class SettingsDialog(QDialog):
         if "/" in name:
             self.plugin_repository.clear()
         self.refresh_installed_plugins()
+        self.build_plugin_index()
         message = tr("Installed {v0} {v1}. Open it from the top bar.").format(v0=plugin.name, v1=plugin.version)
         loaded = next((item for item in getattr(self.owner, "plugins", []) if item.identifier == plugin.identifier), None)
         if loaded is not None and loaded.entry.parent != plugin.entry.parent:
