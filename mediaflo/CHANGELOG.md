@@ -4,9 +4,11 @@
 
 **For plugins**
 - **Posters and details pages in a plugin's remote panel.** A plugin that checks `transcoder.state.remoteRich` can describe its panel with `layout: "posters"`, give items an `image`, `badge`, `percent`, and `opens`, and answer a new `"details"` request with a page of its own: backdrop, poster, title, badges, text, sections of facts and rows, and actions. Images must be JPEG or PNG files in the plugin's data folder. See docs/plugins.md, Remote control.
+- **Release candidates.** A plugin's manifest can give its stage as `"rc"`, shown as an RC badge in Settings → Plugins, as ALPHA and BETA are.
 
 **MediaFlo Remote**
 - **Poster grids and details pages.** A plugin panel that asks for posters is shown as a grid of tiles with the poster, title, a badge, a percent ring, and its status. Items with a page open it, with Back, the backdrop faded behind the top, facts, rows, and the page's buttons. Panels that don't ask for posters look as before. Needs MediaFlo 1.19.7 on both computers.
+
 ## 1.19.6
 
 **Saving files**

@@ -8728,3 +8728,12 @@ msgstr "Retour"
 
 msgid "There is nothing more to show about this."
 msgstr "Il n’y a rien de plus à montrer à ce sujet."
+
+msgid "The plugin stage must be alpha, beta, or rc, or left out once the plugin is stable."
+msgstr "Le stade de l’extension doit être alpha, beta ou rc, ou être omis une fois l’extension stable."
+
+msgid "RC"
+msgstr "RC"
+
+msgid "{v0} is a release candidate: nearly done, and being checked before it's called stable."
+msgstr "{v0} est une version candidate : presque terminée, et vérifiée avant d’être dite stable."
