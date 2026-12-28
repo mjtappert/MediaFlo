@@ -1841,7 +1841,8 @@ class SettingsDialog(QDialog):
         # What people come back for, their plugins and updates, comes first; the list to install from, then the other
         # ways in, then how plugins look and behave.
         self.plugins_page = SettingsPage(tr("Plugins"), "", updates, self.plugin_index_card, install, plugins,
-                                         actions=(self.check_plugins_button, self.install_plugin_file_button))
+                                         # Check plugins now is already first in Installed plugins, at the top.
+                                         actions=(self.install_plugin_file_button,))
 
         # Save location
         folders = SettingsCard(tr("Destination & folders"), tr("Each / starts a folder. Folders that do not exist yet are created."))

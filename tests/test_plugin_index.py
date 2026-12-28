@@ -136,10 +136,10 @@ class PluginIndexTests(unittest.TestCase):
         page = dialog.plugins_page
         self.assertEqual([card.title for card in page.cards], ["Installed plugins", "Available plugins", "Install a plugin", "Local plugins"])
         self.assertFalse(dialog.plugin_index_card.collapsed)
-        # Check for updates and Install from a file are the page's quick actions, beside its title.
-        self.assertEqual([action for action, _ in page.actions], [dialog.check_plugins_button, dialog.install_plugin_file_button])
+        # Install from a file is the page's quick action; Check plugins now is already first in the top card.
+        self.assertEqual([action for action, _ in page.actions], [dialog.install_plugin_file_button])
         state = dialog.settings_bridge.state["pages"][dialog.tabs.indexOf(page)]
-        self.assertEqual([action["label"] for action in state["actions"]], ["Check plugins now", "Install or update…"])
+        self.assertEqual([action["label"] for action in state["actions"]], ["Install or update…"])
         # Folding is remembered.
         dialog.settings_bridge.setCollapsed(dialog.tabs.indexOf(page), 1, True)
         self.assertTrue(dialog.plugin_index_card.collapsed)
