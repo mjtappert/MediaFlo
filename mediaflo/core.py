@@ -942,6 +942,24 @@ class TMDB:
             raise ValueError(tr("Enter a search term."))
         return self.get(f"search/{kind}", query=query.strip()).get("results", [])
 
+    def by_id(self, kind, identifier):
+        """The movie or show with this TMDB ID, shaped like a search result, or None when TMDB has no such title."""
+        try:
+            found = self.get(f"{kind}/{identifier}")
+        except requests.HTTPError as error:
+            if is_not_found(error):
+                return None
+            raise
+        return found if found.get("id") else None
+
+    def by_external_id(self, kind, source, identifier):
+        """The movie or show TMDB lists for an IMDb ID, or None. One request to TMDB's /find. Other IDs are not looked up."""
+        if source != "imdb":
+            return None
+        found = self.get(f"find/{identifier}", external_source="imdb_id")
+        results = found.get("movie_results" if kind == "movie" else "tv_results") or []
+        return results[0] if results else None
+
     def runtime(self, kind, identifier):
         """A movie's length in minutes, or 0 when TMDB doesn't say."""
         return int(self.get(f"movie/{identifier}").get("runtime") or 0) if kind == "movie" else 0
@@ -1158,6 +1176,8 @@ class Candidate:
     # How sure MediaFlo is of the result, 0 to 100, and the reasons, as given by score_candidates().
     score: int = 0
     reasons: tuple = ()
+    # Where the file's own ID for this result was found ("nfo", "tags", or "folder"), or "" for a result found by name.
+    id_origin: str = ""
 
     @property
     def title(self):
@@ -1198,6 +1218,15 @@ def find_candidates(client, item, match_by_title=False):
     return sorted(candidates, key=lambda candidate: CONFIDENCE_ORDER[candidate.confidence])
 
 
+# A result the file's own ID points to is as sure as a result can be short of the file being checked: automation's
+# "Very sure" level (90 and up) takes it.
+ID_SCORE = 95
+
+
+def id_reason(origin):
+    return {"nfo": tr("ID from its .nfo file"), "tags": tr("ID in its tags"), "folder": tr("ID in its file or folder name")}[origin]
+
+
 def score_candidates(item, candidates, query=None):
     """Give each result a score from 0 to 100 for how sure MediaFlo is that it is the file, with the reasons: how
     close its title is to the name searched for, whether its year agrees with one in the file's name, whether another
@@ -1208,6 +1237,10 @@ def score_candidates(item, candidates, query=None):
     scored = []
     for position, (candidate, title) in enumerate(zip(candidates, titles)):
         reasons = []
+        if candidate.id_origin:
+            # The file names this title by its ID; find_id_candidates() has already checked it fits the name.
+            scored.append(replace(candidate, score=ID_SCORE, reasons=((id_reason(candidate.id_origin), ID_SCORE, ""),)))
+            continue
         if candidate.inferred:
             score = 85
             reasons.append(("Episode found from its title", 85, ""))

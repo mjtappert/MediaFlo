@@ -1,7 +1,11 @@
 """Searching every source for a file and using the result chosen for it, shared by the window and the command line."""
 
-from .core import (CONFIDENCE_ORDER, SOURCE_NAMES, EpisodeMissing, fetch_candidate, find_candidates, known_year, proposed_filename,
-                   score_candidates, score_runtimes, sidecar_kind)
+import difflib
+from dataclasses import replace
+
+from .core import (CONFIDENCE_ORDER, SOURCE_NAMES, Candidate, EpisodeMissing, fetch_candidate, find_candidates, guess_cached,
+                   known_year, normalized_name, proposed_filename, score_candidates, score_runtimes, sidecar_kind)
+from .file_ids import file_ids
 from .i18n import tr
 from .providers import make_client
 
@@ -40,9 +44,72 @@ def make_clients(keys, languages=("en", "en", "US")):
     return clients
 
 
+# A title this alike (0 to 1) to the file's name, or less, is not the file's: the ID in its name or .nfo is a wrong one.
+UNLIKE = 0.5
+
+
+def contradiction(item, candidate):
+    """Why the title an ID points to cannot be the file's, or "": a year more than one apart from the name's, or a title
+    not at all like it."""
+    year = known_year(item)
+    if year and candidate.year.isdigit() and abs(int(year) - int(candidate.year)) > 1:
+        return tr("its year is {v0}, the name says {v1}").format(v0=candidate.year, v1=year)
+    wanted = normalized_name(item.query)
+    names = [normalized_name(candidate.result.get(key)) for key in ("title", "name", "original_title", "original_name")]
+    if wanted and any(names) and max(difflib.SequenceMatcher(None, wanted, name).ratio() for name in names if name) < UNLIKE:
+        return tr("its title is {v0}").format(v0=candidate.title)
+    return ""
+
+
+def lookup_by_id(client, kind, source, identifier):
+    """The title a client has for an ID of `source` (tmdb, tvdb, or imdb), or None when it can't look that up."""
+    if source == client.source and hasattr(client, "by_id"):
+        return client.by_id(kind, identifier)
+    if source != client.source and hasattr(client, "by_external_id"):
+        return client.by_external_id(kind, source, identifier)
+    return None
+
+
+def id_candidates(clients, item):
+    """(candidates, why not, errors): the titles a file's own IDs point to in the sources the user has, one lookup each,
+    and, when an ID's title does not fit the file's name, a sentence saying so."""
+    found, why, errors = [], [], []
+    # An item the user has since searched for or renamed no longer stands for what its name says.
+    guessed = guess_cached(item.path)
+    if guessed.kind != item.kind or guessed.query != item.query:
+        return found, why, errors
+    ids = file_ids(item)
+    for name, client in clients.items():
+        if isinstance(client, Unavailable):
+            continue
+        # The source's own ID is one request; an IMDb or TheTVDB ID takes a lookup through the source, so it comes second.
+        for source, identifier, origin in sorted(ids, key=lambda known: known[0] != name):
+            try:
+                result = lookup_by_id(client, item.kind, source, identifier)
+            except Exception as error:
+                errors.append(tr("{v0}: {v1}").format(v0=SOURCE_NAMES[name], v1=client.redact(error)))
+                continue
+            if not result:
+                continue
+            candidate = Candidate(result, "exact", source=name, id_origin=origin)
+            reason = contradiction(item, candidate)
+            if not reason:
+                found.append(candidate)
+                break
+            why.append(tr("{v0} {v1} is not used: {v2}").format(
+                v0=SOURCE_NAMES.get(source, source.upper()), v1=identifier, v2=reason))
+    return found, why, errors
+
+
 def gather_candidates(clients, item, match_by_title=False):
-    """Search every source for one file. Returns (item, candidates best first, error text if nothing was found)."""
+    """Search every source for one file. Returns (item, candidates best first, error text if nothing was found).
+    A file with an ID for a source the user has is looked up by that ID instead, when its title fits the file's name."""
     candidates, errors = [], []
+    why = []
+    if not match_by_title:
+        by_id, why, errors = id_candidates(clients, item)
+        if by_id:
+            return item, score_candidates(item, by_id), ""
     for index, (source, client) in enumerate(clients.items()):
         try:
             candidates += [(index, candidate) for candidate in find_candidates(client, item, match_by_title)]
@@ -53,9 +120,12 @@ def gather_candidates(clients, item, match_by_title=False):
     year = known_year(item)
     candidates.sort(key=lambda pair: (CONFIDENCE_ORDER[pair[1].confidence], bool(year) and pair[1].year != year, pair[0]))
     ordered = score_candidates(item, [candidate for _, candidate in candidates])
+    if why and ordered:
+        # Say why the file's own ID was passed over, on the result shown first.
+        ordered[0] = replace(ordered[0], reasons=ordered[0].reasons + tuple((text.replace("{", "{{").replace("}", "}}"), 0, "") for text in why))
     if item.kind == "movie" and len(ordered) > 1:
         ordered = score_runtimes(ordered, file_minutes(item), lambda candidate: movie_runtime(clients, candidate))
-    return item, ordered, "" if ordered else "; ".join(errors)
+    return item, ordered, "" if ordered else "; ".join(errors + why)
 
 
 def file_minutes(item):
