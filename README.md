@@ -250,6 +250,10 @@ python3 -m venv .venv
 
 MKV renaming works without extra tools; writing MKV tags or cover art needs [MKVToolNix](https://mkvtoolnix.download/). Check **Settings → About → Tools** to see what's available.
 
+### Batch rename and RenameFlo
+
+**Batch rename…** renames files from a pattern, with no match needed. It opens with or without a selection: drop files or folders on its list, or use **Add files…** and **Add folder…**. For renaming without the rest of MediaFlo, turn on **Settings → General → Tools → Add RenameFlo as an app** to open it from your app launcher (Linux and Windows), with MediaFlo in the system tray, or run `mediaflo --tool renameflo`. See the [user guide](docs/user-guide.md).
+
 ## MediaFlo Remote
 
 Run MediaFlo on a home server or virtual machine and control it from another computer, or from your phone or tablet, over [Tailscale](https://tailscale.com/) from anywhere your tailnet reaches, or on your local network. Nothing is opened to the internet, and nothing needs forwarding on your router: Tailscale carries the connection, MediaFlo answers only your tailnet (and your local network, if you turn that on), and only to its pairing code.

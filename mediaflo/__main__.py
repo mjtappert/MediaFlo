@@ -84,12 +84,16 @@ def smoke_test(report):
 
 
 def launch_request(arguments):
-    """What a launch asks for: {"plugin": id} to open a plugin as an app, {"tray": True} to start in the tray, or {}
+    """What a launch asks for: {"plugin": id} to open a plugin as an app, {"tool": name} for one of MediaFlo's own tools (RenameFlo), {"tray": True} to start in the tray, or {}
     to show the window."""
     if "--plugin" in arguments:
         position = arguments.index("--plugin")
         if position + 1 < len(arguments) and arguments[position + 1]:
             return {"plugin": arguments[position + 1]}
+    if "--tool" in arguments:
+        position = arguments.index("--tool")
+        if position + 1 < len(arguments) and arguments[position + 1]:
+            return {"tool": arguments[position + 1]}
     return {"tray": True} if "--tray" in arguments else {}
 
 
@@ -122,6 +126,10 @@ def main():
     listener.listen()
     # --plugin opens only that plugin's window, with MediaFlo in the system tray.
     if request.get("plugin") and window.launch_plugin(request["plugin"]):
+        window.recover_interrupted_writes()
+        return app.exec()
+    # --tool renameflo opens only RenameFlo's window, the same way.
+    if request.get("tool") and window.launch_tool(request["tool"]):
         window.recover_interrupted_writes()
         return app.exec()
     # --tray, used when MediaFlo starts at login, opens it with only its tray icon when it keeps running there.

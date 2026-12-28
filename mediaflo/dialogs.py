@@ -3,6 +3,7 @@ from dataclasses import replace
 import html
 import io
 import itertools
+import os
 import re
 import sys
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import shiboken6
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QSettings, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage, QKeySequence, QPixmap, QShortcut, QTextDocument
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QShortcut, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout,
 )
@@ -40,6 +41,8 @@ from .plugins import UPDATE_FOLDER_KEY, load_plugins, order_plugins, plugins_iso
 from .settings_view import PageStack, Picture, SettingsBridge, SettingsCard, SettingsPage, Static
 from .state_controls import ActionList, Button, Choice, Control, Label, LineEdit, Number, Switch, TextArea
 from .workers import Worker
+from . import pickers
+from .core import collect, collect_sidecars, guess, sidecar_kind, unlinked_sidecars
 
 
 AVAILABLE_PLUGINS_URL = "https://github.com/mjtappert/MediaFlo#available-plugins"
@@ -1478,15 +1481,25 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
     inserted = Signal(int)
     SIZE_KEY = "batch_rename/window_size"
 
-    def __init__(self, items, peers, options, include_subtitles, parent=None, settings=None):
-        super().__init__(tr("Batch rename files"), parent, size=(980, 840), minimum=(820, 700))
+    def __init__(self, items, peers, options, include_subtitles, parent=None, settings=None, app=False):
+        # As its own app, RenameFlo, the window carries that name and its logo.
+        super().__init__("RenameFlo" if app else tr("Batch rename files"), parent, size=(980, 840), minimum=(820, 700))
+        self.app = app
+        if app:
+            self.setWindowIcon(QIcon(str(plugin_apps.renameflo().logo)))
         # Relative to the screen, as the subtitle cleanup window is, so the title bar stays below the desktop's bar on a short screen.
         self.standard_size, minimum = screen_standard_size(parent.screen() if parent is not None else None, 980, 780, 0.82, 0.8, (760, 520))
         self.setMinimumSize(minimum)
         self.settings = settings
         self.items = list(items)
         self.queue_order = list(items)
-        self.peers = peers
+        # The files in MediaFlo's list, which the window may be given none of; the ones dropped on it are added to its own list only.
+        self.queue_items = list(peers)
+        self.dropped = {}
+        self.dropping = False
+        self.scanning = 0
+        self.notice = ""
+        self.opened_empty = not self.items
         self.options = options
         self.include_subtitles = include_subtitles
         self.plan = []
@@ -1510,7 +1523,7 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
         self.reading = set()
         # The labels to give every included file, from the labels in Settings, and the ones every file has to start with, so
         # a label taken off the menu is taken off the files' own labels too.
-        self.labels = self.common_labels = tuple(label for label in self.label_presets() if all(label in item.labels for item in self.items))
+        self.labels = self.common_labels = tuple(label for label in self.label_presets() if self.items and all(label in item.labels for item in self.items))
         self.keep_labels = False
         self.library_root = ""
         self.menus = []
@@ -1523,13 +1536,16 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
         last = load_last(settings) if settings is not None and not self.suggested else None
         if last is not None:
             self.use_setup(last, with_labels=bool(last.labels or last.keep_labels))
+        if self.opened_empty and not self.pattern.strip():
+            self.pattern = DEFAULT_PATTERN
+        self.opening_pattern = self.pattern
         self.model = RowModel(("number", "original", "cleaned", "folders", "target", "noName", "subtitles", "included", "muted", "pill", "pillTip", "pillLevel"), self)
         self.step_model = RowModel(("kind", "active", "find", "replace", "regex", "matchCase", "mode", "text", "count", "where", "position",
                                     "caseMode", "toSpaces", "collapse", "trim", "problem"), self)
         series = next((item.query for item in self.items if item.kind == "tv" and item.query), "Firefly")
         new_label = tr("New name")
         sorts = [{"label": tr(label).format(v0=new_label), "value": value} for label, value in self.SORTS]
-        words = {"title": tr("Rename selected files"), "pattern": tr("Pattern"), "counter": tr("Counter"), "options": tr("Options"),
+        words = {"title": "RenameFlo" if app else (tr("Rename selected files") if self.items else tr("Rename files")), "pattern": tr("Pattern"), "counter": tr("Counter"), "options": tr("Options"),
                  "example": tr("Example: {v0} - S01E<Inc Nr:01>").format(v0=series),
                  "showFromNames": tr("Start with the show's name from the filenames"),
                  "showFromNamesTip": tr("Read the show, season, and first episode from the files' names or folders, as in Firefly - S01E<Inc Nr:05>."),
@@ -1570,7 +1586,11 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
                  "dragTip": tr("Drag rows or use Move up/down to reorder. Counters follow the new order."),
                  "include": tr("Rename this file"), "includeAll": tr("Rename every file"),
                  "original": tr("Original"), "new": new_label, "subtitles": tr("Subtitles"),
-                 "rename": tr("Rename files"), "cancel": tr("Cancel")}
+                 "rename": tr("Rename files"), "cancel": tr("Cancel"),
+                 "emptyTitle": tr("Drop videos or folders here"), "emptyHint": tr("Videos, subtitles, and thumbnails, or whole folders of them."),
+                 "dropTitle": tr("Drop to add to the list"), "addFiles": tr("Add files…"), "addFilesTip": tr("Add videos and subtitles"),
+                 "addFolder": tr("Add folder…"), "addFolderTip": tr("Add the videos in a folder and its subfolders"),
+                 "removeRow": tr("Remove from list"), "removeRowTip": tr("Take the selected file out of this window. It is not deleted.")}
         self.set_state(fullScreen=False, maximized=False, windowSize="standard", windowSizes=self.window_size_choices())
         self.update_preview()
         self.show_qml("BatchRename", words, renameRows=self.model, renameSteps=self.step_model, sortOptions=sorts)
@@ -1580,6 +1600,12 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
         self.opening_size = settings.value(self.SIZE_KEY, "standard", type=str) if settings is not None else "standard"
         self.resize(self._preset_size(self.opening_size if self.opening_size in ("small", "large") else "standard"))
         self._sync_window_state()
+
+    @property
+    def peers(self):
+        """The files a video's subtitles are told apart by: those in MediaFlo's list, and those dropped on this window."""
+        known = {id(item) for item in self.queue_items}
+        return self.queue_items + [item for item in self.dropped.values() if id(item) not in known]
 
     # -- the window --------------------------------------------------------------------------------------------------
 
@@ -1697,7 +1723,7 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
                        ready=bool(self.plan), allIncluded=not self.excluded, patternProblem=problems[0] if problems else "", sort=self.sort,
                        steps=len(self.steps), keepLabels=self.keep_labels, foldersFrom=self.folders_from, extensionMode=self.extension_mode, extension=self.extension,
                        extensionProblem=self.preview.extension_problem if self.preview is not None else "", canSaveFolders=bool(self.save_location),
-                       stepsUnused=steps_unused(self.current_setup()),
+                       stepsUnused=steps_unused(self.current_setup()), dropping=self.dropping, empty=not self.items,
                        chosenLabels=", ".join(label.strip() for label in self.labels), **values)
 
     @Slot(str)
@@ -1928,6 +1954,103 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
         self.update_preview()
 
     @Slot(int)
+    def remove_row(self, row=-1):
+        """Take the file at `row` (the selected one without a row) out of this window. The file is left alone, and so is
+        MediaFlo's list."""
+        row = self.current_row if row < 0 else row
+        if not 0 <= row < len(self.items):
+            return
+        item = self.items.pop(row)
+        self.queue_order = [other for other in self.queue_order if other is not item]
+        self.dropped.pop(id(item), None)
+        self.excluded.discard(id(item))
+        self.reading.discard(id(item))
+        self.current_row = min(row, len(self.items) - 1)
+        self.update_preview()
+
+    # -- files dropped or chosen ---------------------------------------------------------------------------------------
+
+    @Slot(bool)
+    def set_dropping(self, on):
+        """Files are being dragged over the list (or no longer are): its outline lights up."""
+        if on != self.dropping:
+            self.dropping = on
+            self.publish()
+
+    @Slot("QVariantList")
+    def drop_urls(self, urls):
+        self.set_dropping(False)
+        paths = [url.toLocalFile() for url in urls if hasattr(url, "isLocalFile") and url.isLocalFile()]
+        if paths:
+            self.add_paths(paths)
+
+    def input_directory(self):
+        previous = self.settings.value("input/last_directory", "", type=str) if self.settings is not None else ""
+        return previous if previous and Path(previous).is_dir() else str(Path.home())
+
+    def remember_directory(self, path):
+        if self.settings is not None:
+            self.settings.setValue("input/last_directory", str(Path(path).absolute()))
+
+    @Slot()
+    def add_files(self):
+        paths = pickers.files(tr("Add videos and subtitles"), self.input_directory(), tr("Videos, subtitles, and thumbnails (*.mp4 *.m4v *.mkv *.srt *.jpg *.jpeg *.png *.MP4 *.M4V *.MKV *.SRT *.JPG *.JPEG *.PNG)"))
+        if paths:
+            self.remember_directory(Path(paths[0]).parent)
+            self.add_paths(paths)
+
+    @Slot()
+    def add_folder(self):
+        path = pickers.folder(tr("Scan folder and subfolders"), self.input_directory())
+        if path:
+            self.remember_directory(path)
+            self.add_paths([path])
+
+    def add_paths(self, paths):
+        """Add the videos in `paths` (files, and folders with their subfolders) to the list, and the subtitles and images
+        no video here goes with, read in the background as MediaFlo's list reads them."""
+        self.scanning += 1
+        worker = Worker(lambda: (collect(paths), collect_sidecars(paths)))
+        worker.signals.finished.connect(lambda found: self.paths_found(paths, *found))
+        worker.signals.failed.connect(lambda _error: self.paths_found(paths, [], []))
+        worker.start()
+
+    def paths_found(self, paths, videos, sidecars):
+        if not shiboken6.isValid(self):
+            return
+        self.scanning = max(0, self.scanning - 1)
+        here = {os.path.normcase(os.path.abspath(item.path)) for item in self.items}
+        known = {os.path.normcase(os.path.abspath(item.path)): item for item in self.queue_items}
+
+        def listed(path):
+            key = os.path.normcase(os.path.abspath(path))
+            return None if key in here else known.get(key) or guess(path)
+
+        new = [item for item in map(listed, videos) if item is not None]
+        present = [item for item in self.items if not sidecar_kind(item.path)] + new
+        taken = here | {os.path.normcase(os.path.abspath(item.path)) for item in new}
+        unclaimed = [path for path in sidecars if os.path.normcase(os.path.abspath(path)) not in taken]
+        new += [item for item in map(listed, unlinked_sidecars(unclaimed, present, chosen=paths)) if item is not None]
+        # The same file named twice in one drop is listed once.
+        new = list({id(item): item for item in new}.values())
+        notice = ""
+        if not new:
+            notice = tr("Those files are already in the list.") if videos or sidecars else tr("No videos, subtitles, or episode thumbnails were found in what was dropped.")
+        for item in new:
+            self.items.append(item)
+            self.queue_order.append(item)
+            if all(item is not other for other in self.queue_items):
+                self.dropped[id(item)] = item
+        if new and self.show_from_names and self.pattern.strip() in ("", DEFAULT_PATTERN, self.suggested, *([self.opening_pattern] if self.opened_empty else [])):
+            found = self.suggested_pattern()
+            if found:
+                self.suggested = self.pattern = found
+        self.update_preview()
+        if notice:
+            self.message = notice
+            self.publish()
+
+    @Slot(int)
     def move_selected(self, direction):
         source = self.current_row
         if source < 0 or not 0 <= source + direction < len(self.items):
@@ -2022,7 +2145,9 @@ class BatchRenameDialog(WindowSizes, QuickDialog):
                              pillLevel=("bad" if problem.blocking else "warning") if problem else ""))
         blocked = sum(1 for row in self.preview.rows if row.included and row.blocking)
         left = sum(1 for row in self.preview.rows if not row.included or not row.changed and not row.blocking)
-        if self.preview.pattern_problems:
+        if not self.items:
+            self.message = tr("Drop the files you want to rename here, or add them with the buttons.")
+        elif self.preview.pattern_problems:
             self.message = self.preview.pattern_problems[0]
         elif self.preview.extension_problem:
             self.message = self.preview.extension_problem
@@ -2135,7 +2260,17 @@ class SettingsDialog(QDialog):
         open_setup.clicked.connect(self.open_setup)
         setup.add_row("", open_setup, note=tr("The welcome and setup from MediaFlo's first run: metadata keys, what applying writes, "
                                               "MediaFlo Remote, plugins, and automation."))
-        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background, setup)
+        # MediaFlo's own windows as apps of their own.
+        tools = SettingsCard(tr("Tools"))
+        self.renameflo_app = Switch(tr("Add RenameFlo as an app"), plugin_apps.supported() and plugin_apps.added(plugin_apps.renameflo()))
+        self.renameflo_app_was = self.renameflo_app.isChecked()
+        tool_note = tr("Opens RenameFlo, MediaFlo's batch renamer, on its own from your app launcher, with MediaFlo in the system tray. "
+                       "Drop files on it to rename them.")
+        if not plugin_apps.supported():
+            tool_note += " " + tr("This is not available on this system.")
+            self.renameflo_app.setEnabled(False)
+        tools.add_row("", self.renameflo_app, note=tool_note)
+        general_page = SettingsPage(tr("General"), tr("How MediaFlo looks, and whether it keeps running in the background."), theme, background, tools, setup)
 
         # File list
         opening = SettingsCard(tr("When MediaFlo opens"))

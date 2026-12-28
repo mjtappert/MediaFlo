@@ -70,6 +70,8 @@ class History:
                 entries[-1]["together"] = True
             if log.get("labels"):
                 entries[-1]["labels"] = log["labels"]
+            if log.get("outside_queue"):
+                entries[-1]["outside_queue"] = True
             if log.get("created_folders"):
                 entries[-1]["created_folders"] = log["created_folders"]
             if log.get("uploaded"):

@@ -18,7 +18,7 @@ GET_ICON_LOCATION, SET_ICON_LOCATION, SET_PATH = 16, 17, 20
 
 
 def app_id(plugin):
-    return f"MediaFlo.Plugin.{plugin.identifier}"[:128]
+    return f"MediaFlo.{getattr(plugin, 'kind', 'plugin').title()}.{plugin.identifier}"[:128]
 
 
 class GUID(ctypes.Structure):

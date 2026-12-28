@@ -1,7 +1,7 @@
-"""Plugins in the app launcher. A plugin whose plugin.json sets "app" can be added as an app of its own: a menu entry on
+"""Plugins, and MediaFlo's own tools, in the app launcher. A plugin whose plugin.json sets "app" can be added as an app of its own: a menu entry on
 Linux, or a Start menu shortcut on Windows, named and drawn like the plugin. It starts MediaFlo with --plugin, which
 opens only the plugin's window and keeps MediaFlo in the system tray, or hands the request to the MediaFlo already
-running."""
+running. RenameFlo, the batch renamer, can be added the same way, as a Tool, which starts MediaFlo with --tool."""
 
 import os
 import subprocess
@@ -16,14 +16,44 @@ from . import autostart
 MARKER = "X-MediaFlo-Managed=true"
 
 
+class Tool:
+    """One of MediaFlo's own windows as an app: it looks like a plugin to this module, with a name, an identifier, and a
+    logo, and starts MediaFlo with --tool."""
+
+    flag = "--tool"
+    kind = "tool"
+    app = True
+
+    def __init__(self, identifier, name, logo):
+        self.identifier = identifier
+        self.name = name
+        self.logo = Path(logo)
+
+
+def renameflo():
+    return Tool("renameflo", "RenameFlo", Path(__file__).parent / "assets" / "renameflo.svg")
+
+
+def tools():
+    return [renameflo()]
+
+
+def kind(app):
+    return getattr(app, "kind", "plugin")
+
+
 def supported(system=None):
     system = system or sys.platform
     return system.startswith("linux") or system == "win32"
 
 
-def command(identifier):
-    """The program and arguments that open the plugin as an app."""
-    return [*autostart.command()[:-1], "--plugin", identifier]
+def command(identifier, flag="--plugin"):
+    """The program and arguments that open the plugin (or, with --tool, the tool) as an app."""
+    return [*autostart.command()[:-1], flag, identifier]
+
+
+def app_command(app):
+    return command(app.identifier, getattr(app, "flag", "--plugin"))
 
 
 def applications_folder():
@@ -45,11 +75,11 @@ def icon_folder():
 def entry_path(plugin, system=None):
     if (system or sys.platform) == "win32":
         return start_menu_folder() / f"{safe_name(plugin.name)}.lnk"
-    return applications_folder() / f"mediaflo-plugin-{plugin.identifier}.desktop"
+    return applications_folder() / f"mediaflo-{kind(plugin)}-{plugin.identifier}.desktop"
 
 
 def safe_name(name):
-    return "".join(character for character in name if character not in '<>:"/\\|?*').strip() or "MediaFlo plugin"
+    return "".join(character for character in name if character not in '<>:"/\\|?*').strip() or "MediaFlo app"
 
 
 def save_icon(plugin, suffix):
@@ -73,10 +103,10 @@ def desktop_entry(plugin, icon=None):
     folder = autostart.project_folder()
     return ("[Desktop Entry]\nType=Application\n"
             f"Name={plugin.name}\nComment={plugin.name} in MediaFlo\n"
-            f"Exec={' '.join(autostart.desktop_argument(part) for part in command(plugin.identifier))}\n"
+            f"Exec={' '.join(autostart.desktop_argument(part) for part in app_command(plugin))}\n"
             + (f"Path={folder}\n" if folder else "")
             + f"Icon={icon or 'mediaflo'}\nTerminal=false\nCategories=AudioVideo;Video;\n"
-            f"X-MediaFlo-Plugin={plugin.identifier}\n{MARKER}\n")
+            f"X-MediaFlo-{kind(plugin).title()}={plugin.identifier}\n{MARKER}\n")
 
 
 def added(plugin, system=None):
@@ -94,7 +124,7 @@ def set_added(plugin, on, system=None):
         if on:
             from . import windows_identity
 
-            parts = command(plugin.identifier)
+            parts = app_command(plugin)
             folder = autostart.project_folder()
             wanted = (str(parts[0]), subprocess.list2cmdline(parts[1:]), str(folder or ""),
                       str(save_icon(plugin, ".ico") or parts[0]), windows_identity.app_id(plugin))
@@ -123,7 +153,7 @@ def set_added(plugin, on, system=None):
 def refresh(plugins, system=None):
     """Rewrite the entries of the plugins already added, so a moved MediaFlo or an updated plugin's name and logo carry
     over. Problems are left for the next time."""
-    for plugin in plugins:
+    for plugin in [*plugins, *tools()]:
         if plugin.app and supported(system):
             try:
                 if added(plugin, system):

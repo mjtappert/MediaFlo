@@ -9520,3 +9520,30 @@ msgstr "« Changer en » ne s'applique qu'aux vidéos renommées ; les sous-titr
 
 msgid "Folders"
 msgstr "Dossiers"
+
+msgid "Add folder…"
+msgstr "Ajouter un dossier…"
+
+msgid "Add the videos in a folder and its subfolders"
+msgstr "Ajouter les vidéos d’un dossier et de ses sous-dossiers"
+
+msgid "Take the selected file out of this window. It is not deleted."
+msgstr "Retire le fichier sélectionné de cette fenêtre. Il n’est pas supprimé."
+
+msgid "Drop the files you want to rename here, or add them with the buttons."
+msgstr "Déposez ici les fichiers à renommer, ou ajoutez-les avec les boutons."
+
+msgid "Those files are already in the list."
+msgstr "Ces fichiers sont déjà dans la liste."
+
+msgid "No videos, subtitles, or episode thumbnails were found in what was dropped."
+msgstr "Aucune vidéo, aucun sous-titre ni aucune vignette d’épisode n’a été trouvé dans ce qui a été déposé."
+
+msgid "Opens RenameFlo, MediaFlo's batch renamer, on its own from your app launcher, with MediaFlo in the system tray. Drop files on it to rename them."
+msgstr "Ouvre RenameFlo, le renommeur par lots de MediaFlo, seul depuis votre lanceur d'applications, avec MediaFlo dans la zone de notification. Déposez-y des fichiers pour les renommer."
+
+msgid "Add RenameFlo as an app"
+msgstr "Ajouter RenameFlo comme application"
+
+msgid "This is not available on this system."
+msgstr "Cela n'est pas disponible sur ce système."
