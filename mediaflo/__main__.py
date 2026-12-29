@@ -1,3 +1,4 @@
+import os
 import sys
 
 # First, since libraries loaded below, such as keyring, can start programs as they load, which on Windows would open
@@ -119,6 +120,10 @@ def main():
     # A MediaFlo already running does what this launch was asked to, such as opening a plugin as an app.
     if instance.hand_off(request):
         return 0
+    # A hidden diagnostic of what keeps the main thread busy; nothing is imported or started unless asked for.
+    if os.environ.get("MEDIAFLO_PROFILE"):
+        from . import profiling
+        profiling.start(app)
     window = MainWindow(check_updates=True, restore_queue=True, automate=True)
     app.setWindowIcon(window.windowIcon())
     listener = instance.Listener(window)

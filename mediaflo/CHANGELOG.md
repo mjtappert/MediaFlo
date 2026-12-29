@@ -4,6 +4,8 @@
 
 **Under the hood**
 - **Python 3.15.** The Windows, macOS, and Linux builds now bring Python 3.15 instead of 3.12. When the source install finds no Python 3.10 or newer, it now installs 3.15.
+- **Less CPU while idle.** MediaFlo watched every event in the app to keep dialogs over the window they were opened from, so each animation frame and timer anywhere, plugins' windows included, went through Python. It now watches only dialogs. On a setup with automation, sharing, and several plugins in the tray, that was most of the 6% of a core MediaFlo used while doing nothing.
+- **A diagnostic report.** Start MediaFlo with `MEDIAFLO_PROFILE=1` to have it write, every minute, what kept it busy: see docs/user-guide.md, Diagnostics.
 - **See what MediaFlo runs on.** Settings → About → Tools lists the Python MediaFlo runs on, whether it came with MediaFlo or from your computer, and its Qt and PySide6 versions. `mediaflo-cli --version` prints the same on a second line, handy when reporting a problem.
 
 ## 1.20.1

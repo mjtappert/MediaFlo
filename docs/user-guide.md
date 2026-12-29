@@ -273,3 +273,14 @@ The phone shows the same connection pill, **Test connection**, and when each com
 
 To add a computer, open **Settings → Remote access** on it and choose **Show QR code** under **Pair a phone or tablet**, then in the app choose **Add computer** and **Scan QR code**. **Copy link** copies the same details as a `mediaflo://pair` link to paste in the app instead, or the name, address, port, and code can be typed in. The QR code and link hold the pairing code, so they stay hidden until you show them; hide them again once your device has them. If you changed the port or made a new code, save first.
 
+## Diagnostics
+
+If MediaFlo uses CPU while it should be idle, start it with `MEDIAFLO_PROFILE=1` and leave it for a few minutes. Every 60 seconds (or `MEDIAFLO_PROFILE=<seconds>`), and once more when it quits, it writes a report of what kept it busy: the Python code on its main thread, the Qt events and timers it handled each second, how many frames each window drew and which QML animations and timers were running, its threads' CPU, and its windows. Reports go to the terminal and are added to `profile.log` in MediaFlo's data folder (`~/.local/share/MediaFlo/MediaFlo` on Linux, `%LOCALAPPDATA%\MediaFlo\MediaFlo` on Windows, `~/Library/Application Support/MediaFlo/MediaFlo` on macOS). Quit MediaFlo first, so this one doesn't hand its launch to the one already running.
+
+- **Source install, from the MediaFlo folder:** `MEDIAFLO_PROFILE=1 .venv/bin/python -m mediaflo`
+- **Linux packages:** `MEDIAFLO_PROFILE=1 mediaflo`, or for the AppImage `MEDIAFLO_PROFILE=1 ./MediaFlo-<version>-x86_64.AppImage`
+- **Windows (PowerShell):** `$env:MEDIAFLO_PROFILE=1; & "$env:LOCALAPPDATA\Programs\MediaFlo\MediaFlo.exe"`
+- **macOS:** `MEDIAFLO_PROFILE=1 /Applications/MediaFlo.app/Contents/MacOS/MediaFlo`
+
+Counting events makes MediaFlo a little busier while it is on, so compare the event and frame rates rather than the CPU figure. Without the variable nothing is loaded or started.
+
