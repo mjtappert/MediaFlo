@@ -7,6 +7,7 @@ import re
 import stat
 import shutil
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -525,10 +526,20 @@ def vaapi_encodes(executable, encoder, pixel):
     return result.returncode == 0
 
 
-@lru_cache(maxsize=1)
+# One asker at a time: MediaFlo can ask for the backends on another thread while it starts (mediaflo.__main__), and a
+# window that is made meanwhile waits for that answer rather than asking FFmpeg again.
+_BACKENDS_ASKED = threading.Lock()
+
+
 def available_backends():
     """The backends this computer's FFmpeg can use: the CPU always, and each GPU whose encoders it has (and, for AMD on
-    Linux, a GPU render node to run them on)."""
+    Linux, a GPU render node to run them on). Asked of FFmpeg once."""
+    with _BACKENDS_ASKED:
+        return _available_backends()
+
+
+@lru_cache(maxsize=1)
+def _available_backends():
     found = {"software"}
     for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
         if not executable:
@@ -543,6 +554,9 @@ def available_backends():
                     vaapi_device() and vaapi_encodes(executable, "h264_vaapi", "nv12"))):
                 found.add(backend)
     return [backend for backend in BACKENDS if backend in found]
+
+
+available_backends.cache_clear = _available_backends.cache_clear
 ENCODING_PRESETS = ("veryfast", "fast", "medium", "slow", "veryslow")
 PICTURE_FIELDS = ("crop", "crop_top", "crop_bottom", "crop_left", "crop_right", "deinterlace", "detelecine", "denoise",
                   "denoise_method", "deblock", "sharpen", "grayscale", "rotate", "flip", "max_width", "scaler",

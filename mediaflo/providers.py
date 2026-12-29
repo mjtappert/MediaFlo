@@ -2,7 +2,10 @@
 
 import re
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from .core import TMDB, EpisodeMissing, is_not_found, show_words, viewer_score
 from .credits import is_producer, joined_names

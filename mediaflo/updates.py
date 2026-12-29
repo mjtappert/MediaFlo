@@ -12,7 +12,10 @@ import time
 import zipfile
 from pathlib import Path
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from . import __version__, system_package
 

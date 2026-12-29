@@ -13,7 +13,10 @@ import os
 import time
 from pathlib import Path
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from .i18n import tr
 
@@ -25,8 +28,19 @@ SETTING = "metadata/offline"
 _state = {"offline": False, "folder": None}
 
 
-class NotCached(requests.ConnectionError):
-    """Working offline, and this was never looked up."""
+_not_cached = []
+
+
+def __getattr__(name):
+    """NotCached, made when first asked for: it is a requests.ConnectionError, and requests is loaded only when used."""
+    if name == "NotCached":
+        if not _not_cached:
+            class NotCached(requests.ConnectionError):
+                """Working offline, and this was never looked up."""
+            NotCached.__module__ = __name__
+            _not_cached.append(NotCached)
+        return _not_cached[0]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def configure(settings=None, offline=None, folder=None):
@@ -87,7 +101,7 @@ def get_json(session, url, params=None, unwrap=None, **options):
     if offline():
         data = load(name)
         if data is None:
-            raise NotCached(tr("Working offline, and this wasn't looked up before."))
+            raise __getattr__("NotCached")(tr("Working offline, and this wasn't looked up before."))
         return data
     try:
         response = session.get(url, params=params, timeout=options.get("timeout", 20))

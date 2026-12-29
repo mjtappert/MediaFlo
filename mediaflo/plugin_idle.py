@@ -76,7 +76,7 @@ def keep_reason(window, dialog, now=None):
         return "host events"
     seen = getattr(window, "remote_client_at", None)
     if (dialog.remote_panel is not None and seen is not None and now - seen < REMOTE_SECONDS
-            and remote.options(window.settings).plugins):
+            and window.settings.value(remote.PLUGINS, True, type=bool)):
         return "remote client"
     if now - dialog.last_active < IDLE_SECONDS:
         return "not idle long enough"

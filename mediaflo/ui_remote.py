@@ -75,14 +75,15 @@ class RemoteControl:
             work = self.__dict__["_remote_work"] = RemoteWork()
         return work
 
-    def setup_remote(self):
+    def setup_remote(self, start=True):
         self.remote_server = None
         self.remote_problem = ""
         self.remote_window = None
         self.remote_retry = QTimer(self)
         self.remote_retry.setSingleShot(True)
         self.remote_retry.timeout.connect(self.update_remote_server)
-        self.update_remote_server()
+        if start:
+            self.update_remote_server()
 
     def update_remote_server(self):
         """Share this MediaFlo, or stop, as Settings → Remote access says. Only the MediaFlo that runs in the
@@ -98,6 +99,10 @@ class RemoteControl:
 
     def _update_remote_server(self):
         self.remote_retry.stop()
+        if self.remote_server is None and not self.settings.value(remote.ENABLED, False, type=bool):
+            # Not shared and never was: no need to read the pairing code from the keyring, which is slow to start.
+            self.remote_problem = ""
+            return
         chosen = remote.options(self.settings)
         if not self.automate or not chosen.sharing or not remote.clean_code(chosen.code):
             if self.remote_server is not None:
@@ -188,6 +193,8 @@ class RemoteControl:
     # What is shared.
 
     def remote_state(self, view=None):
+        # Another computer wants the file list: read the saved one if it was left for later.
+        self.ensure_queue_restored()
         # Asked every few seconds by each device, so what was kept for files that have left the list goes here.
         self.remote_work.forget_gone(self.items)
         level, headline, details, words = self.automation_status()
@@ -303,6 +310,7 @@ class RemoteControl:
                    "batch_rename": self.remote_batch_rename, "file_frame": self.remote_file_frame,
                    "file_frame_use": self.remote_file_frame_use, "server_art": self.remote_server_art, "flow": self.remote_flow}
         action = actions.get(request["action"])
+        self.ensure_queue_restored()
         if action is None:
             return refused(tr("This MediaFlo does not know how to do that. Update MediaFlo on both computers."))
         return action(request)

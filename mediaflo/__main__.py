@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 
 # First, since libraries loaded below, such as keyring, can start programs as they load, which on Windows would open
 # a console window for a moment.
@@ -10,7 +11,7 @@ hide_consoles()
 from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
-from . import __version__, instance
+from . import __version__, instance, keystore
 from .dialogs import show_welcome_once
 from .i18n import configure as configure_language, current_language
 from .ui import MainWindow
@@ -124,23 +125,41 @@ def main():
     if os.environ.get("MEDIAFLO_PROFILE"):
         from . import profiling
         profiling.start(app)
-    window = MainWindow(check_updates=True, restore_queue=True, automate=True)
+    return run(app, request)
+
+
+def run(app, request):
+    """Start MediaFlo as `request` asks (see launch_request) and run until it quits. The window that was asked for is
+    shown first: the tray icon, the plugins' metadata sources, and the main window's saved file list and key note
+    follow once it is up (MainWindow's defer_startup), and the tray still opens the main window afterwards."""
+    if request.get("plugin"):
+        # The encoders and GPUs FFmpeg offers take a quarter of a second to ask for and the plugin's window needs them
+        # when it is made, so they are asked for while the rest of MediaFlo is made.
+        from .transcode import available_backends
+        threading.Thread(target=available_backends, name="mediaflo-backends", daemon=True).start()
+        # And the keyring a plugin that uploads asks whether it can keep secrets in.
+        keystore.preload()
+    window = MainWindow(check_updates=True, restore_queue=True, automate=True, defer_startup=True)
     app.setWindowIcon(window.windowIcon())
     listener = instance.Listener(window)
     listener.requested.connect(window.handle_launch)
     listener.listen()
     # --plugin opens only that plugin's window, with MediaFlo in the system tray.
     if request.get("plugin") and window.launch_plugin(request["plugin"]):
+        window.finish_startup_after_paint(next(iter(window.plugin_dialogs.values())))
         window.recover_interrupted_writes()
         return app.exec()
     # --tool renameflo opens only RenameFlo's window, the same way.
     if request.get("tool") and window.launch_tool(request["tool"]):
+        window.finish_startup_after_paint(window.renameflo_dialog)
         window.recover_interrupted_writes()
         return app.exec()
     # --tray, used when MediaFlo starts at login, opens it with only its tray icon when it keeps running there.
-    if request.get("tray") and window.tray is not None:
-        window.recover_interrupted_writes()
-        return app.exec()
+    if request.get("tray"):
+        window.finish_startup()
+        if window.tray is not None:
+            window.recover_interrupted_writes()
+            return app.exec()
     window.show()
     window.recover_interrupted_writes()
     if show_welcome_once(window, QSettings()):

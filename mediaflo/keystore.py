@@ -4,6 +4,7 @@ when one is available, falling back to local settings when there is none."""
 import logging
 import re
 import sys
+import threading
 
 from .i18n import tr
 
@@ -62,19 +63,33 @@ def _linux_backend():
     return chosen or NoKeyring()
 
 
+# Choosing the keyring takes a while (it imports the backends and asks the desktop for its secret service), so it can
+# be started on another thread, by preload(), while MediaFlo does other things. One at a time, so that a caller
+# arriving meanwhile waits for that choice instead of making its own.
+_CHOOSING = threading.Lock()
+
+
 def _keyring():
     try:
         import keyring
         from keyring.backends.fail import Keyring as NoKeyring
     except ImportError:
         return None
-    if sys.platform.startswith("linux") and keyring.core._keyring_backend is None:
-        try:
-            keyring.set_keyring(_linux_backend())
-        except Exception:
-            pass
-    backend = keyring.get_keyring()
+    with _CHOOSING:
+        if sys.platform.startswith("linux") and keyring.core._keyring_backend is None:
+            try:
+                keyring.set_keyring(_linux_backend())
+            except Exception:
+                pass
+        backend = keyring.get_keyring()
     return None if isinstance(backend, NoKeyring) else keyring
+
+
+def preload():
+    """Choose the keyring on a background thread, so the first key read or secrets check does not wait for it."""
+    thread = threading.Thread(target=_keyring, name="mediaflo-keyring", daemon=True)
+    thread.start()
+    return thread
 
 
 def storage_name():
