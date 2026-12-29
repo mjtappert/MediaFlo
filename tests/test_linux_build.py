@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("linux_build", ROOT / "packaging" / "linux" / "build.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
+spec = importlib.util.spec_from_file_location("qt_prune", ROOT / "packaging" / "qt_prune.py")
+qt_prune = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qt_prune)
 spec = importlib.util.spec_from_file_location("qml_modules", ROOT / "packaging" / "qml_modules.py")
 qml_modules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qml_modules)
@@ -48,6 +51,40 @@ class LinuxBuildTests(unittest.TestCase):
         modules = {".".join(path.parent.relative_to(qml).parts) for path in qml_modules.needed_modules(qml)}
         self.assertLessEqual({"QtQuick.Controls.Fusion", "QtQuick.Controls.Basic", "QtQuick.Layouts", "Qt.labs.qmlmodels"}, modules)
         self.assertFalse({name for name in modules if name.startswith(("QtWebEngine", "QtQuick3D", "QtQuick.Controls.Material"))})
+
+    def test_the_builds_leave_out_the_qt_files_mediaflo_does_not_use(self):
+        qt = "/x/PySide6/Qt"
+        gone = [f"{qt}/translations/qtbase_ja.qm", f"{qt}/translations/qtdeclarative_pt_BR.qm", f"{qt}/translations/qt_help_ru.qm",
+                f"{qt}/plugins/platformthemes/libqgtk3.so", f"{qt}/plugins/platforms/libqeglfs.so", f"{qt}/plugins/platforms/qminimal.dll",
+                f"{qt}/plugins/qmltooling/libqmldbg_tcp.so", f"{qt}/plugins/generic/libqevdevtouchplugin.so",
+                f"{qt}/plugins/egldeviceintegrations/libqeglfs-kms-integration.so", f"{qt}/plugins/imageformats/qtiff.dll",
+                f"{qt}/plugins/imageformats/libqtga.so", "/x/PySide6/opengl32sw.dll", "/x/PySide6/QtCore.pyi"]
+        kept = [f"{qt}/translations/qtbase_{code}.qm" for code in ("de", "en", "es", "fr")] + [
+            f"{qt}/translations/qt_help_fr.qm", f"{qt}/plugins/platforms/libqxcb.so", f"{qt}/plugins/platforms/qwindows.dll",
+            f"{qt}/plugins/platforms/libqoffscreen.so", f"{qt}/plugins/platforms/libqcocoa.dylib", f"{qt}/plugins/platforms/libqwayland.so",
+            f"{qt}/plugins/platformthemes/libqxdgdesktopportal.so", f"{qt}/plugins/imageformats/libqjpeg.so",
+            f"{qt}/plugins/imageformats/qsvg.dll", f"{qt}/plugins/imageformats/qico.dll", f"{qt}/plugins/imageformats/libqwebp.so",
+            f"{qt}/plugins/imageformats/libqgif.so", f"{qt}/plugins/tls/libqopensslbackend.so", f"{qt}/plugins/iconengines/libqsvgicon.so",
+            f"{qt}/plugins/networkinformation/libqnetworkmanager.so", f"{qt}/qml/QtQuick/Controls/Basic/Button.qml",
+            "/x/wcwidth/_wcwidth_c.pyi", "/x/PySide6/Qt6Core.dll"]
+        self.assertEqual([path for path in gone if not qt_prune.unused(path)], [])
+        self.assertEqual([path for path in kept if qt_prune.unused(path)], [])
+        entries = [(path.rsplit("/", 1)[0], path, "DATA") for path in gone + kept]
+        self.assertEqual([entry[1] for entry in qt_prune.prune(entries)], kept)
+        # The languages kept are those MediaFlo has a catalog for, English being its source text.
+        catalogs = {path.stem for path in (ROOT / "mediaflo" / "assets" / "locale").glob("*.po")}
+        self.assertEqual(set(qt_prune.LANGUAGES), catalogs | {"en"})
+
+    def test_every_platforms_spec_prunes_the_same_way(self):
+        for name in ("linux", "macos", "windows"):
+            path = ROOT / "packaging" / name / "build.py"
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("from qt_prune import install, prune", text, name)
+            self.assertIn("part.binaries, part.datas = prune(part.binaries), prune(part.datas)", text, name)
+        text = build.pyinstaller_spec()
+        compile(text, "MediaFlo.spec", "exec")
+        self.assertLess(text.index("install()"), text.index("Analysis("))
+        self.assertIn(str(ROOT / "packaging"), text)
 
     def test_the_smoke_test_reports_qml_that_cannot_find_its_modules(self):
         self.assertEqual(qml_errors(), [])

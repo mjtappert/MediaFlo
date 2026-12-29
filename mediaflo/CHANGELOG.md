@@ -1,8 +1,13 @@
 # Change notes
 
-## Unreleased
+## 1.20.2
+
+**MediaFlo Remote**
+- **Less to download.** A phone or another computer showing this MediaFlo now only downloads its state when it changed: each answer carries an `ETag`, and asking again with it gets a short "not modified" while nothing is different, which is most polls. This MediaFlo also builds the state once a second however many devices ask, and the Remote window no longer redraws when nothing changed. MediaFlo Remote 0.3.5 on phones asks this way; older apps and older MediaFlo keep working as before. The protocol is in docs/user-guide.md.
 
 **Under the hood**
+- **Less CPU in the main window.** The main window and the icons on buttons no longer ask Python about every event they get, such as each frame's update and every mouse move; they listen for the theme changing instead, and still follow Light, Dark, and the Omarchy theme and its corners.
+- **Smaller Linux, Windows, and macOS builds.** The builds leave out Qt files MediaFlo and its plugins never use: Qt's translations for languages MediaFlo has no catalog for, plugins for boards without a desktop (EGLFS, framebuffer, VNC, evdev input), QML debugging, TIFF, TGA, ICNS and WBMP picture formats, Qt Quick Controls' designer files, PySide6's typing stubs, the GTK 3 platform theme with the GTK libraries it pulled in, and on Windows the software OpenGL renderer (opengl32sw.dll). The Linux folder went from 450 MB to 381 MB.
 - **Python 3.15.** The Windows, macOS, and Linux builds now bring Python 3.15 instead of 3.12. When the source install finds no Python 3.10 or newer, it now installs 3.15.
 - **Less CPU while idle.** MediaFlo watched every event in the app to keep dialogs over the window they were opened from, so each animation frame and timer anywhere, plugins' windows included, went through Python. It now watches only dialogs. On a setup with automation, sharing, and several plugins in the tray, that was most of the 6% of a core MediaFlo used while doing nothing.
 - **A diagnostic report.** Start MediaFlo with `MEDIAFLO_PROFILE=1` to have it write, every minute, what kept it busy: see docs/user-guide.md, Diagnostics.

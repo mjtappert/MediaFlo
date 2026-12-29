@@ -67,6 +67,12 @@ def pyinstaller_spec(icon, version):
     return f"""# Made by packaging/macos/build.py; changes here are lost on the next build.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
+# Leaves out the Qt plugins, translations, and files MediaFlo does not use (see packaging/qt_prune.py).
+import sys
+sys.path.insert(0, {str(HOOKS.parent)!r})
+from qt_prune import install, prune
+install()
+
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
               hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker", "sqlite3"], excludes=["tkinter"],
@@ -74,6 +80,8 @@ common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") 
               hookspath=[{str(HOOKS)!r}])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)
 cli = Analysis([{str(LAUNCHERS / "cli.py")!r}], **common)
+for part in (app, cli):
+    part.binaries, part.datas = prune(part.binaries), prune(part.datas)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r}, console=False,
               target_arch="arm64", upx=False)
 cli_exe = EXE(PYZ(cli.pure), cli.scripts, [], exclude_binaries=True, name="mediaflo-cli", console=True,
