@@ -12,7 +12,7 @@ py -3 -c "import sys; sys.exit(not sys.version_info[:2] >= (3, 10))" >nul 2>&1
 if not errorlevel 1 goto create_with_py
 python -c "import sys; sys.exit(not sys.version_info[:2] >= (3, 10))" >nul 2>&1
 if not errorlevel 1 goto create_with_python
-echo Python 3.10 or later was not found. Installing Python 3.12 for your user...
+echo Python 3.10 or later was not found. Installing Python 3.15 for your user...
 call :install_python
 if errorlevel 1 goto failure
 if defined UV_EXE goto create_with_uv
@@ -23,7 +23,7 @@ py -3 -m venv "%~dp0.venv-windows"
 goto check_venv
 
 :create_with_uv
-"%UV_EXE%" venv --seed --python 3.12 "%~dp0.venv-windows"
+"%UV_EXE%" venv --seed --python 3.15 "%~dp0.venv-windows"
 goto check_venv
 
 :create_with_python
@@ -57,11 +57,11 @@ if errorlevel 1 goto setup_error
 exit /b 0
 
 :install_python
-rem Installs Python 3.12 for the current user only. Uses winget when available; otherwise uv.
+rem Installs Python 3.15 for the current user only. Uses winget when available; otherwise uv.
 set "UV_EXE="
 where winget >nul 2>&1
 if errorlevel 1 goto install_python_uv
-winget install --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements
+winget install --id Python.Python.3.15 --scope user --silent --accept-package-agreements --accept-source-agreements
 py -3 -c "import sys; sys.exit(not sys.version_info[:2] >= (3, 10))" >nul 2>&1
 if not errorlevel 1 exit /b 0
 
@@ -70,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_NO_MODIFY_PATH='
 if errorlevel 1 exit /b 1
 set "UV_EXE=%USERPROFILE%\.local\bin\uv.exe"
 if not exist "%UV_EXE%" exit /b 1
-"%UV_EXE%" python install 3.12
+"%UV_EXE%" python install 3.15
 if errorlevel 1 exit /b 1
 exit /b 0
 

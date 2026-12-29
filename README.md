@@ -229,7 +229,7 @@ Extract `MediaFlo-<version>.zip` to a permanent, writable folder. Keep all of it
 - **Linux:** Run `./install_linux.sh` in the folder. If you already have Python 3.10 or newer, `python3 install_linux.py` runs setup directly. Setup creates `.venv` and adds MediaFlo to your application menu without `sudo`. If `venv` or `pip` is missing, install your distribution's Python packages for them and try again.
 - **Windows:** Double-click `MediaFlo.bat`. First launch creates `.venv-windows`; it may take a few minutes. If setup fails, the launcher stays open to show the error. Create a desktop shortcut to the launcher rather than moving it out of the folder.
 
-First setup needs internet access. If Python 3.10 or newer isn't available, the launcher installs Python 3.12 for your user (using [uv](https://docs.astral.sh/uv/) on Linux, or winget with uv as a fallback on Windows). On Linux, rerun setup after updating, or remove the old `.venv` and rerun setup if you move the folder.
+First setup needs internet access. If Python 3.10 or newer isn't available, the launcher installs Python 3.15 for your user (using [uv](https://docs.astral.sh/uv/) on Linux, or winget with uv as a fallback on Windows). On Linux, rerun setup after updating, or remove the old `.venv` and rerun setup if you move the folder.
 
 **Manual Linux setup** (no application-menu entry):
 
