@@ -204,6 +204,17 @@ class TimingFixTests(unittest.TestCase):
         cues = [(1000, 2000, "|"), (3000, 4000, "..."), (5000, 6000, "?"), (7000, 8000, "- _ -"), (9000, 10000, "Fine.")]
         self.assertEqual([text for _, _, text in corpus_check.run("en", cues, {"empty"})], ["...", "?", "Fine."])
 
+    def test_leaving_out_a_word_fix_leaves_out_the_later_ones_for_that_subtitle_only(self):
+        cues = corpus_check.srt([(1000, 2000, "lt's late wlth tirne"), (3000, 4000, "lt's late wlth tirne")])
+        fixes = {"ocr", "ocr_words", "ocr_letters"}
+        every = clean(cues, fixes, "en")
+        self.assertEqual([(change.cue, change.fix) for change in every.changes], [(1, "ocr"), (1, "ocr_words"), (1, "ocr_letters"), (2, "ocr"), (2, "ocr_words"), (2, "ocr_letters")])
+        skipped = clean(cues, fixes, "en", skip={(1, "ocr")})
+        self.assertEqual([(change.cue, change.fix) for change in skipped.changes], [(2, "ocr"), (2, "ocr_words"), (2, "ocr_letters")])
+        self.assertIn("lt's late wlth tirne", skipped.text)
+        later = clean(cues, fixes, "en", skip={(1, "ocr_letters")})
+        self.assertIn("It's late with tirne", later.text)
+
     def test_each_change_can_be_left_out(self):
         cues = corpus_check.srt([(1000, 1100, "A"), (1200, 2000, "A"), (3000, 4000, "B")])
         every = clean(cues, {"duplicates", "durations"}, "en")

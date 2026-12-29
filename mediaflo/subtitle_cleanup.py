@@ -424,6 +424,9 @@ FRAME_RATES = (23.976, 24.0, 25.0, 29.97, 30.0)
 # are kept MIN_GAP apart, two frames at 24 fps, where Leave a gap is on; subtitles that say the same and are at most
 # SAME_WITHIN apart are one.
 SHORT, MIN_DURATION, MIN_GAP, SAME_WITHIN = 500, 1000, 84, 125
+# The fixes that put a misread word right, in the order they run: leaving one out of a subtitle leaves out the rest, so a
+# word the user left as it was is not put right by the next one.
+WORD_FIXES = ("ocr", "ocr_words", "ocr_letters", "accents", "spelling")
 # Marks a picture of nothing is read as, alone in a subtitle.
 JUNK = re.compile(r"^[\s|_'`´‘’~^\\/,;:.\-–—*]*$")
 
@@ -494,7 +497,13 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
                "styles": style_of(cues) if {"quotes", "ellipsis_style", "dashes"} & set(fixes) else {},
                "mixed_case": mostly_mixed_case(cues) if "all_caps" in fixes else False}
     for cue in cues:
+        left_out = False
         for key, (_, _, _, function) in FIXES.items():
+            if key in WORD_FIXES:
+                # A word fix left out of a subtitle leaves the later ones that would put the same word right out too.
+                left_out = left_out or (cue.number, key) in skip
+                if left_out:
+                    continue
             if function is None or key not in fixes or (cue.number, key) in skip:
                 continue
             fixed = function(cue.lines, context)
