@@ -614,16 +614,17 @@ class HealthCheckDialog(QuickDialog):
 
 
 class LibraryCheckDialog(QuickDialog):
-    """What the library check found in the save location, with a button to add those files to the list."""
+    """What the library check found in the save location, with a button to add those files to the list and one to move
+    the files left without their video to the trash."""
 
     def __init__(self, root, rows, parent=None):
         super().__init__(tr("Check the library"), parent, size=(900, 560))
-        from .library_check import ISSUES
+        from .library_check import ISSUES, addable, orphans
         self.action = None
-        files = {path for path, kind, _ in rows if kind != "gap"}
+        files, left = addable(rows), orphans(rows)
         summary = (plural(len(rows), "Found {v0} thing to look at in {v1}.", "Found {v0} things to look at in {v1}.").format(v0=len(rows), v1=root)
                    if rows else tr("Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, "
-                                   "and one copy of each movie.").format(v0=root))
+                                   "one copy of each movie, and no subtitles, .nfo files, or images left without their video.").format(v0=root))
 
         def shown(path):
             try:
@@ -633,12 +634,16 @@ class LibraryCheckDialog(QuickDialog):
 
         self.model = RowModel(("file", "problem", "details", "level"), self)
         self.model.set_rows([dict(file=shown(path), problem=tr(ISSUES[kind]), details=details,
-                                  level="yellow" if kind in ("gap", "unnumbered") else "orange") for path, kind, details in rows])
+                                  level="yellow" if kind in ("gap", "unnumbered", "orphan") else "orange") for path, kind, details in rows])
         self.fixes = [{"kind": "queue", "label": plural(len(files), "Add {v0} file to the list", "Add {v0} files to the list").format(v0=len(files))}] if files else []
+        if left:
+            self.fixes.append({"kind": "trash", "label": plural(len(left), "Move {v0} file left without its video to the trash",
+                                                                "Move {v0} files left without their video to the trash").format(v0=len(left))})
         words = {"title": tr("Check the library"), "summary": summary, "file": tr("File"), "problem": tr("Problem"),
                  "details": tr("Details"), "close": tr("Close"), "empty": tr("Nothing to look at."),
-                 "hint": tr("Only names and folders are read; nothing is changed. Add the files to the list to match them again, "
-                            "then apply to rename or move them. Missing episodes are only those between ones you have.")}
+                 "hint": tr("Only names and folders are read; nothing is changed until you choose. Add the files to the list to match them again, "
+                            "then apply to rename or move them. Files left without their video can go to the trash. "
+                            "Missing episodes are only those between ones you have.")}
         self.show_qml("HealthCheck", words, healthRows=self.model, fixes=self.fixes)
 
     @Slot(str)

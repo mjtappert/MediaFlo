@@ -9694,3 +9694,72 @@ msgstr "Untertitel neu nummerieren"
 
 msgid "Number the subtitles 1, 2, 3 … when the numbers skip, repeat, or are out of order."
 msgstr "Die Untertitel mit 1, 2, 3 … nummerieren, wenn die Nummern springen, sich wiederholen oder durcheinander sind."
+
+msgid "Only names and folders are read; nothing is changed until you choose. Add the files to the list to match them again, then apply to rename or move them. Files left without their video can go to the trash. Missing episodes are only those between ones you have."
+msgstr "Es werden nur Namen und Ordner gelesen; nichts wird geändert, bevor du es wählst. Füge die Dateien zur Liste hinzu, um sie erneut zuzuordnen, und wende dann an, um sie umzubenennen oder zu verschieben. Dateien ohne ihr Video können in den Papierkorb. Fehlende Episoden sind nur die zwischen Episoden, die du hast."
+
+msgid "Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, one copy of each movie, and no subtitles, .nfo files, or images left without their video."
+msgstr "Alle Serien und Filme in {v0} gehen auf: keine Episode doppelt, keine Lücken, keine Episode im Ordner einer anderen Staffel, eine Kopie pro Film und keine Untertitel, .nfo-Dateien oder Bilder ohne ihr Video."
+
+msgid "Move {v0} file left without its video to the trash"
+msgstr "{v0} Datei ohne ihr Video in den Papierkorb verschieben"
+
+msgid "Move {v0} files left without their video to the trash"
+msgstr "{v0} Dateien ohne ihr Video in den Papierkorb verschieben"
+
+msgid "It could not be moved to the trash."
+msgstr "Sie konnte nicht in den Papierkorb verschoben werden."
+
+msgid "No video in this folder is named like it."
+msgstr "Kein Video in diesem Ordner hat einen ähnlichen Namen."
+
+msgid "There is no video in this folder for it."
+msgstr "In diesem Ordner gibt es kein Video dazu."
+
+msgid "{v0} has no videos left."
+msgstr "{v0} enthält keine Videos mehr."
+
+msgid "Move to the trash?"
+msgstr "In den Papierkorb verschieben?"
+
+msgid "They go to the trash. Undo puts back the ones it can find there; you can restore the rest from the trash yourself."
+msgstr "Sie kommen in den Papierkorb. Rückgängig macht die rückgängig, die es dort findet; die übrigen kannst du selbst aus dem Papierkorb wiederherstellen."
+
+msgid "Move to the trash"
+msgstr "In den Papierkorb verschieben"
+
+msgid "Moved {v0} file to the trash."
+msgstr "{v0} Datei in den Papierkorb verschoben."
+
+msgid "Moved {v0} files to the trash."
+msgstr "{v0} Dateien in den Papierkorb verschoben."
+
+msgid "Undo puts it back."
+msgstr "Rückgängig legt sie zurück."
+
+msgid "Undo puts them back."
+msgstr "Rückgängig legt sie zurück."
+
+msgid "Moved {v0} file left without its video to the trash"
+msgstr "{v0} Datei ohne ihr Video in den Papierkorb verschoben"
+
+msgid "Moved {v0} files left without their video to the trash"
+msgstr "{v0} Dateien ohne ihr Video in den Papierkorb verschoben"
+
+msgid "Undo cannot put them back; restore them from the trash."
+msgstr "Rückgängig kann sie nicht zurücklegen; stelle sie aus dem Papierkorb wieder her."
+
+msgid "{v0} file has no video left to go with. Move it to the trash?"
+msgstr "{v0} Datei hat kein Video mehr, zu dem sie gehört. In den Papierkorb verschieben?"
+
+msgid "{v0} files have no video left to go with. Move them to the trash?"
+msgstr "{v0} Dateien haben kein Video mehr, zu dem sie gehören. In den Papierkorb verschieben?"
+
+msgid "Undo puts back {v0} of them; restore the rest from the trash."
+msgstr "Rückgängig legt {v0} davon zurück; stelle den Rest aus dem Papierkorb wieder her."
+
+msgid "Not moved"
+msgstr "Nicht verschoben"
+
+msgid "Left without its video"
+msgstr "Ohne ihr Video"

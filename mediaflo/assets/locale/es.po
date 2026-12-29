@@ -9697,3 +9697,72 @@ msgstr "Volver a numerar los subtítulos"
 
 msgid "Number the subtitles 1, 2, 3 … when the numbers skip, repeat, or are out of order."
 msgstr "Numerar los subtítulos 1, 2, 3 … cuando los números se saltan, se repiten o están desordenados."
+
+msgid "Only names and folders are read; nothing is changed until you choose. Add the files to the list to match them again, then apply to rename or move them. Files left without their video can go to the trash. Missing episodes are only those between ones you have."
+msgstr "Solo se leen los nombres y las carpetas; no se cambia nada hasta que lo elijas. Añade los archivos a la lista para asociarlos de nuevo y luego aplica para renombrarlos o moverlos. Los archivos que se quedaron sin su vídeo pueden ir a la papelera. Los episodios que faltan son solo los que están entre otros que tienes."
+
+msgid "Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, one copy of each movie, and no subtitles, .nfo files, or images left without their video."
+msgstr "Todas las series y películas de {v0} cuadran: ningún episodio repetido, ningún hueco, ningún episodio en la carpeta de otra temporada, una sola copia de cada película, y ningún subtítulo, archivo .nfo ni imagen que se haya quedado sin su vídeo."
+
+msgid "Move {v0} file left without its video to the trash"
+msgstr "Mover a la papelera {v0} archivo que se quedó sin su vídeo"
+
+msgid "Move {v0} files left without their video to the trash"
+msgstr "Mover a la papelera {v0} archivos que se quedaron sin su vídeo"
+
+msgid "It could not be moved to the trash."
+msgstr "No se pudo mover a la papelera."
+
+msgid "No video in this folder is named like it."
+msgstr "Ningún vídeo de esta carpeta tiene un nombre parecido."
+
+msgid "There is no video in this folder for it."
+msgstr "No hay ningún vídeo en esta carpeta para él."
+
+msgid "{v0} has no videos left."
+msgstr "{v0} ya no tiene vídeos."
+
+msgid "Move to the trash?"
+msgstr "¿Mover a la papelera?"
+
+msgid "They go to the trash. Undo puts back the ones it can find there; you can restore the rest from the trash yourself."
+msgstr "Van a la papelera. Deshacer devuelve los que encuentra allí; los demás puedes restaurarlos tú desde la papelera."
+
+msgid "Move to the trash"
+msgstr "Mover a la papelera"
+
+msgid "Moved {v0} file to the trash."
+msgstr "Se movió {v0} archivo a la papelera."
+
+msgid "Moved {v0} files to the trash."
+msgstr "Se movieron {v0} archivos a la papelera."
+
+msgid "Undo puts it back."
+msgstr "Deshacer lo devuelve."
+
+msgid "Undo puts them back."
+msgstr "Deshacer los devuelve."
+
+msgid "Moved {v0} file left without its video to the trash"
+msgstr "Se movió a la papelera {v0} archivo que se quedó sin su vídeo"
+
+msgid "Moved {v0} files left without their video to the trash"
+msgstr "Se movieron a la papelera {v0} archivos que se quedaron sin su vídeo"
+
+msgid "Undo cannot put them back; restore them from the trash."
+msgstr "Deshacer no puede devolverlos; restáuralos desde la papelera."
+
+msgid "{v0} file has no video left to go with. Move it to the trash?"
+msgstr "{v0} archivo se quedó sin vídeo con el que ir. ¿Moverlo a la papelera?"
+
+msgid "{v0} files have no video left to go with. Move them to the trash?"
+msgstr "{v0} archivos se quedaron sin vídeo con el que ir. ¿Moverlos a la papelera?"
+
+msgid "Undo puts back {v0} of them; restore the rest from the trash."
+msgstr "Deshacer devuelve {v0} de ellos; restaura el resto desde la papelera."
+
+msgid "Not moved"
+msgstr "No movido"
+
+msgid "Left without its video"
+msgstr "Sin su vídeo"

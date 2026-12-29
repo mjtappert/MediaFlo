@@ -7,6 +7,9 @@
 - **Off unless you choose them.** **Restore missing accents**, **Add missing ¿ and ¡**, **Add the space before ? ! ; and :** (French), **Use one kind of ellipsis**, **Fix text in all capitals**, **Close italics on every line**, and **Leave a gap between subtitles**. Remove text for the hearing impaired now also removes `[sounds]` that run over two lines and the dash left on the one line that stays.
 - **Fixes to existing fixes.** Fix common OCR errors turned `<i>` into `<I>` and `i.e.` into `I.e.`; it no longer reads tags as text. Fix line breaks now also evens out three lines and a last line with a single word. Spelling no longer changes a name's first letter (`Iggy` to `Piggy`), a word that stops at an apostrophe (`goin'`), or Spanish text, whose dictionary lacks too many ordinary words. Right-click a look-alike letters or accents change to always leave a word alone.
 
+**Check the library**
+- **Files left without their video.** Check the library now also lists subtitles (`.srt .ass .ssa .sub .idx .sup .vtt`), `.nfo` files, and images whose video is no longer there. Names are compared the way MediaFlo links them: a subtitle's language and flags (`.en.forced`, `.sdh`) and an image's `-thumb`, `-poster`, or `-fanart` are left off, a stacked video's `-cd1` is too, and a `Subs` folder goes with the videos beside it. A folder's own artwork and `.nfo` files (`poster.jpg`, `folder.jpg`, `season01-poster.jpg`, `tvshow.nfo`, `movie.nfo`) are only listed when the folder has no videos at all. **Move N files left without their video to the trash** asks first, and Undo puts back the ones it can find in the trash (on Linux); **Add N files to the list** takes the subtitles and images MediaFlo can match on their own.
+
 **Fixes**
 - **Batch rename and RenameFlo let go of their window when closed.** Each one stayed in memory, with its own QML engine, until MediaFlo quit, and they filled the terminal with "of null" warnings as it did.
 
