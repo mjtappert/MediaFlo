@@ -695,12 +695,17 @@ DialogPage {
                 DialogButton {
                     objectName: "renameMoveUp"
                     text: words.moveUp
+                    iconName: "up"
+                    // Labelled while the row has room; a narrow window shows the arrows, named in their tooltips.
+                    alwaysIcon: orderRow.width < 760
                     enabled: dialog.state.current > 0
                     onClicked: dialog.move_selected(-1)
                 }
                 DialogButton {
                     objectName: "renameMoveDown"
                     text: words.moveDown
+                    iconName: "down"
+                    alwaysIcon: orderRow.width < 760
                     enabled: dialog.state.current >= 0 && dialog.state.current < files.count - 1
                     onClicked: dialog.move_selected(1)
                 }

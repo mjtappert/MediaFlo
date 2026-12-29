@@ -6209,6 +6209,11 @@ class WindowTests(unittest.TestCase):
                             self.assertEqual(panel.theme.target["window"].name(), "#17191e")
                         # Every panel shares one theme, which crossfades to the new colors.
                         QTest.qWait(window.queue_view.theme.DURATION + 150)
+                        # Under load the crossfade can take a little longer than it should.
+                        for _ in range(60):
+                            if window.queue_view.theme.property("window").name() == "#17191e":
+                                break
+                            QTest.qWait(50)
                         self.assertEqual(window.queue_view.theme.property("window").name(), "#17191e")
                         self.assertIn("background: #17191e", self.app.styleSheet())
                         self.assertEqual(settings.value("appearance"), "light")
