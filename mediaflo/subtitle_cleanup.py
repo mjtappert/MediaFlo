@@ -12,11 +12,14 @@ import re
 
 from .i18n import tr
 from .subtitle_check import decode
+from .subtitle_ocr import (TAG, names, fix_accents, fix_all_caps, fix_apostrophe_spaces, fix_dashes, fix_ellipses, fix_ellipsis_style,
+                           fix_french_spacing, fix_hyphen_splits, fix_italics, fix_italics_lines, fix_look_alikes,
+                           fix_missing_marks, fix_ocr, fix_quotes, fix_spanish_marks, fix_strays, fix_word_lists, spelling_dictionary,
+                           style_of, visible)
 
 # Subtitle Edit's usual longest line; longer ones are broken, and two short ones joined.
 MAX_LINE = 43
 TIME_LINE = re.compile(r"^\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})(.*)$")
-TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
 FONT_TAG = re.compile(r"</?font\b[^>]*>", re.IGNORECASE)
 COLOUR_TAG = re.compile(r"\{\\c&?H?[0-9A-Fa-f]*&?\}|\{\\[0-9]?c&H[0-9A-Fa-f]+&\}")
 # Text that was saved as UTF-8 and read back as Windows-1252, as in â™ª for ♪ and â€™ for ’.
@@ -74,10 +77,6 @@ def render(cues, newline="\r\n"):
     return (newline * 2).join(blocks) + newline
 
 
-def visible(text):
-    return TAG.sub("", text)
-
-
 # Fixes that change the text of one cue at a time: (lines, context) -> lines.
 
 def remove_font_colours(lines, context):
@@ -111,21 +110,34 @@ def fix_missing_spaces(lines, context):
         line = re.sub(r"(?<=[a-zà-ÿ])([,;!?])(?=[A-Za-zÀ-ÿ])", r"\1 ", line)
         line = re.sub(r"(?<=[a-zà-ÿ]{2})\.(?=[A-ZÀ-Þ](?:[a-zà-ÿ'’]|\b))", ". ", line)
         line = re.sub(r"(?<=\w)(\.\.\.|…)(?=[A-Za-zÀ-ÿ]{2})", r"\1 ", line)
+        if context.get("language") == "fr":
+            # French puts a space before ? ! ; so one glued to the next word is the end of the sentence before it.
+            line = re.sub(r"(?<=\s)([?!;])(?=[A-Za-zÀ-ÿ])", r"\1 ", line)
         fixed.append(line)
     return fixed
 
 
 def fix_line_breaks(lines, context):
-    """Leave out empty lines, join two short lines that fit on one, and break a line that is too long in two near its
-    middle. Dialogue, where lines start with a dash, keeps its lines."""
+    """Leave out empty lines, join two short lines that fit on one, break a line that is too long in two near its
+    middle, and balance lines that are not: three lines, or a short last line, such as a word alone, after a long one.
+    Dialogue, where lines start with a dash, keeps its lines."""
     lines = [line for line in lines if line.strip()]
     dialogue = len(lines) > 1 and all(visible(line).lstrip().startswith(("-", "–")) for line in lines)
     if dialogue:
         return lines
     joined = " ".join(line.strip() for line in lines)
     if len(lines) > 1 and len(visible(joined)) <= MAX_LINE:
-        return [joined]
-    if all(len(visible(line)) <= MAX_LINE for line in lines) or len(visible(joined)) > MAX_LINE * 2:
+        return fix_italics([joined], context)
+    if len(visible(joined)) > MAX_LINE * 2:
+        return lines
+    if all(len(visible(line)) <= MAX_LINE for line in lines):
+        # Three lines are two; two lines with a word or two alone on the last one are evened out.
+        if len(lines) >= 3:
+            return balanced_break(joined)
+        if len(lines) == 2 and len(visible(lines[1]).split()) == 1 and len(visible(lines[0])) > 2 * len(visible(lines[1])) + 8:
+            better = balanced_break(joined)
+            if max(len(visible(line)) for line in better) < len(visible(lines[0])):
+                return better
         return lines
     return balanced_break(joined)
 
@@ -142,58 +154,6 @@ def balanced_break(text):
         return abs(position - middle) - (8 if after_punctuation else 0)
     best = min(spaces, key=score)
     return [text[:best].rstrip(), text[best + 1:].lstrip()]
-
-
-def fix_ocr(lines, context):
-    """Errors from reading picture subtitles. In English a capital I becomes a lower-case l; in French the Il that
-    starts so many sentences becomes ]], [[, |l, or ||."""
-    language = context.get("language", "en")
-    if language == "fr":
-        return [fix_french_ocr(line) for line in lines]
-    if language not in ("en", ""):
-        return lines
-    fixed = []
-    for line in lines:
-        line = re.sub(r"(?<![\w'’])l(?=['’](m|ll|ve|d)\b)", "I", line)
-        line = re.sub(r"(?<![\w'’-])l(?![\w'’-])", "I", line)
-        line = re.sub(r"(?<![\w'’])i(?=['’](m|ll|ve|d)\b)", "I", line)
-        line = re.sub(r"(?<![\w'’-])i(?![\w'’-])", "I", line)
-        # A sentence starting lt, lf, ln, or ls is It, If, In, or Is.
-        line = re.sub(r"(^|[.!?♪-]\s+|^<[^>]+>)l([tfns])(?=['’\s,.!?])", lambda match: match.group(1) + "I" + match.group(2), line)
-        fixed.append(line)
-    return fixed
-
-
-# French words that start with l, for telling an extra | before one, as in |le, from the Il of |l faut, when there is
-# no French dictionary.
-FRENCH_L_WORDS = {"le", "la", "les", "lui", "leur", "leurs", "là", "lorsque", "loin", "long", "lendemain"}
-
-
-def french_word(word):
-    checker = spelling_dictionary("fr")
-    return word in FRENCH_L_WORDS or (checker is not None and word in checker)
-
-
-def fix_french_ocr(line):
-    """French text read from a picture: the Il that starts so many sentences read as ]], [[, |l, or ||, and l read as
-    |. A | before a word that already starts with l, as in |le or |les, is left out."""
-    start = r"(?<![\w\[\]|])"
-
-    def pipe_l(match):
-        rest = match.group(1)
-        elided = not rest and match.string[match.end():match.end() + 1] in ("'", "’")
-        # l' as in |l'a is the word l', and le, la, or les a word that already has its l.
-        if elided or (rest and french_word("l" + rest.lower())):
-            return "l" + rest
-        return "Il" + rest
-
-    # |l followed by the rest of a word: le, la, les, and other words starting with l lose the |; |l, |ls is Il, Ils.
-    line = re.sub(start + r"\|l([a-zà-ÿ]*)(?=[\s'’,.!?;:]|$)", pipe_l, line)
-    # ]], [[, and || at the start of a word, before more of it or a lower-case word, are Il.
-    line = re.sub(start + r"(?:\]\]|\[\[|\|\|)(?=[a-zà-ÿ'’]|\s+[a-zà-ÿ])", "Il", line)
-    # || inside a word is ll, as in a||ée; a | touching a lower-case letter or an apostrophe is l, as in |e, e|le, |'homme.
-    line = re.sub(r"(?<=[a-zà-ÿ])\|\|(?=[a-zà-ÿ])", "ll", line)
-    return re.sub(r"(?<=[a-zà-ÿ])\||\|(?=[a-zà-ÿ'’])", "l", line)
 
 
 # What a ♪ is often read as, in three kinds. A strong look-alike, such as J or an OCR's i'J, is a note at either end of
@@ -313,18 +273,20 @@ def pair_notes(lines):
 
 
 def remove_hearing_impaired(lines, context):
-    """Leave out sound descriptions in brackets or parentheses, and speaker names such as JOHN: at a line's start."""
+    """Leave out sound descriptions in brackets or parentheses, even when they run over two lines, and speaker names
+    such as JOHN: at a line's start. A dialogue dash left on the only line that is left goes too."""
+    text = re.sub(r"[ \t]*[\[(][^\])]*[\])][ \t]*", " ", "\n".join(lines))
     fixed = []
-    for line in lines:
-        line = re.sub(r"\s*[\[(][^\])]*[\])]\s*", " ", line)
+    for line in text.split("\n"):
         line = re.sub(r"^(\s*(?:<[^>]+>)*-?\s*)[A-Z][A-Z0-9 .'’-]{1,30}:\s+", r"\1", line)
-        line = re.sub(r"\s{2,}", " ", line).strip()
+        line = re.sub(r"(<[^/>]+>) +", r"\1", re.sub(r"\s{2,}", " ", line)).strip()
         if visible(line).strip(" -–♪"):
             fixed.append(line)
+    if len(fixed) < len(lines) and len(fixed) == 1:
+        fixed = [re.sub(r"^((?:<[^>]+>)*)[-–]\s*", r"\1", fixed[0])]
     return fixed
 
 
-_dictionaries = {}
 # English misspellings a spellchecker gets wrong, or cannot fix one letter at a time: words run together and missing
 # apostrophes, as subtitles often have them.
 COMMON_MISSPELLINGS = {
@@ -338,27 +300,18 @@ COMMON_MISSPELLINGS = {
 CLEAR_LEAD = 5
 
 
-def spelling_dictionary(language):
-    """The spellchecker for a language, or None for one without a dictionary."""
-    if language not in _dictionaries:
-        try:
-            from spellchecker import SpellChecker
-
-            _dictionaries[language] = SpellChecker(language=language, distance=1)
-        except Exception:
-            _dictionaries[language] = None
-    return _dictionaries[language]
-
-
 def fix_spelling(lines, context):
     """Correct words the dictionary does not know when one word a letter away is far more common than any other, and
     common English misspellings. Names (a capital letter mid-sentence), words in capitals or with digits, short words,
     and words used several times in the file, which are probably names or slang, are left alone."""
-    checker = spelling_dictionary(context.get("language") or "en")
+    language = context.get("language") or "en"
+    # Spanish is left out: its dictionary lacks too many ordinary words (estoy, quiero, dame) for unknown to mean wrong.
+    checker = None if language == "es" else spelling_dictionary(language)
     if checker is None:
         return lines
     repeated = context.get("repeated_words", set()) | context.get("ignored_words", set())
-    english = (context.get("language") or "en") == "en"
+    known_names = names(language)
+    english = language == "en"
 
     def correct(match):
         word = match.group(0)
@@ -366,7 +319,10 @@ def fix_spelling(lines, context):
         before = match.string[:start].rstrip()
         sentence_start = not before or before[-1] in ".!?♪-–\"“" or before.endswith(">")
         lower = word.lower()
-        if (word[0].isupper() and not sentence_start) or lower in repeated:
+        if (word[0].isupper() and not sentence_start) or lower in repeated or word in known_names:
+            return word
+        # A word that stops at an apostrophe, such as goin', is dropped letters, not a misspelling.
+        if match.string[match.end():match.end() + 1] in ("'", "’"):
             return word
         if english and lower in COMMON_MISSPELLINGS:
             fixed = COMMON_MISSPELLINGS[lower]
@@ -377,6 +333,9 @@ def fix_spelling(lines, context):
             if not candidates or candidates[0] == lower or (len(candidates) > 1 and checker[candidates[0]] < CLEAR_LEAD * checker[candidates[1]]):
                 return word
             fixed = candidates[0]
+        # A name's first letter is not mistyped: Iggy is not Piggy.
+        if word[0].isupper() and fixed[0].lower() != lower[0]:
+            return word
         return fixed[0].upper() + fixed[1:] if word[0].isupper() else fixed
 
     return [re.sub(r"[A-Za-zÀ-ÿ]+(?:['’][A-Za-zÀ-ÿ]+)?", correct, line) for line in lines]
@@ -421,26 +380,52 @@ def repeated_unknown_words(cues, language, times=3):
 
 
 # Every fix, in the order they run: key -> (name, what it does, on in Fix common errors, function or None for the
-# fixes that work on the whole file).
+# fixes that work on the whole file). The ones that are off unless chosen change style or may change correct text.
 FIXES = {
     "encoding": ("Fix text encoding", "Save as UTF-8, and repair characters that were garbled by the wrong encoding, such as â™ª for ♪.", True, None),
     "fonts": ("Remove font colors", "Remove <font> tags and color codes, keeping italics and bold.", False, remove_font_colours),
     "formatting": ("Remove all formatting", "Remove every tag: italics, bold, underline, fonts, and positions.", False, remove_formatting),
-    "hearing": ("Remove text for the hearing impaired", "Remove [sounds], (sounds), and speaker names such as JOHN:.", False, remove_hearing_impaired),
+    "hearing": ("Remove text for the hearing impaired", "Remove [sounds], (sounds), even over two lines, and speaker names such as JOHN:.", False, remove_hearing_impaired),
+    "italics": ("Fix italics tags", "Close an <i>, <b>, or <u> left open, and remove a closing tag with no opening one, tags inside the same tag, empty tags, and capitals or spaces in a tag.", True, fix_italics),
     "music": ("Fix music notes (♪)", "Put back ♪ where it was read as J, #, ¶, or other punctuation around song lyrics.", True, fix_music_notes),
-    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l. French: ]], [[, |l, and || that should be Il, and | that should be l, as in |a or e|le.", True, fix_ocr),
+    "quotes": ("Fix quotes and apostrophes", "Put right an apostrophe read as ” ` or ´, and '' or `` for \", and use the ' or ’ and the \" or “ ” the file uses most all through.", True, fix_quotes),
+    "strays": ("Remove stray marks", "Remove a lone ` ´ | _ or ' left at the end of a line, and doubled commas.", True, fix_strays),
+    "ocr": ("Fix common OCR errors", "English: l and i that should be I, as in l'm, lt's, or a lone l, I'II for I'll, and 1O for 10. French: ]], [[, |l, ll, and || that should be Il, | that should be l, and I' or Ie for l' or le. Spanish: Io and Ia for lo and la. German: lch, lst, and lhr for Ich, Ist, and Ihr.", True, fix_ocr),
+    "ocr_words": ("Fix known OCR misreadings", "Replace words OCR reads wrongly in a known way, such as tñere for there, 0f for of, apres for après, and aujourdhui for aujourd'hui, from word lists made for the language.", True, fix_word_lists),
+    "ocr_letters": ("Fix look-alike letters", "Correct a word the dictionary does not know when swapping letters that look alike (I, l, 1, and |; rn and m; O and 0; S and 5; cl and d; vv and w; li and h; in German ii and ü, and B and ß) makes a word it knows that is far more common than any other, as in tirne for time or wlth for with. Names and words the file uses often are left alone.", True, fix_look_alikes),
+    "accents": ("Restore missing accents", "French, Spanish, and German: add the accent a word the dictionary does not know lacks when that makes a word it knows that is far more common than any other, such as tres for très or carino for cariño.", False, fix_accents),
+    "apostrophes": ("Fix spaces around apostrophes", "Remove the space in don 't, can' t, I' m, and It 's, and in French l' homme.", True, fix_apostrophe_spaces),
+    "marks": ("Fix ¿ and ¡", "Spanish: put back ¿ and ¡ read as i, j, 1, or ! at the start of a question or exclamation, as in iQué haces?", True, fix_spanish_marks),
+    "missing_marks": ("Add missing ¿ and ¡", "Spanish: add the ¿ or ¡ a question or exclamation lacks where its first word starts a sentence.", False, fix_missing_marks),
     "spaces": ("Fix missing spaces", "Add the space missing after a comma, full stop, or other punctuation.", True, fix_missing_spaces),
     "extra_spaces": ("Remove extra spaces", "Remove double spaces, spaces at the ends of lines, and spaces before punctuation.", True, remove_extra_spaces),
+    "french_spacing": ("Add the space before ? ! ; and :", "French: put the space French typography puts before ? ! ; and :, as in Pourquoi ?", False, fix_french_spacing),
+    "ellipsis": ("Fix ellipses", "Write .. or five or more dots, and spaced dots, as ..., and remove the space before an ellipsis that ends a line.", True, fix_ellipses),
+    "ellipsis_style": ("Use one kind of ellipsis", "Use … or ..., whichever the file uses most, all through.", False, fix_ellipsis_style),
+    "dashes": ("Fix dialogue dashes", "Write the dash that starts a line of dialogue one way all through the file: - Hi or -Hi, and - or –, whichever it uses most.", True, fix_dashes),
+    "hyphen_split": ("Join words split with a hyphen", "Join a word split over two lines, as in some- and thing, keeping the hyphen when the joined word is not in the dictionary.", True, fix_hyphen_splits),
+    "all_caps": ("Fix text in all capitals", "Write a subtitle that is all capitals, in a file that is not, as sentences. Names the dictionary does not know keep their capital.", False, fix_all_caps),
     "replace": ("Your replacements", "Replace text from your own list in Settings → Subtitles, such as a name that is always misspelled.", False, apply_replacements),
     "spelling": ("Fix spelling", "Correct misspelled words that have a single likely fix. Names and words the file uses often are left alone.", False, fix_spelling),
-    "line_breaks": ("Fix line breaks", f"Join two short lines, break lines longer than {MAX_LINE} characters, and remove empty lines.", True, fix_line_breaks),
+    "line_breaks": ("Fix line breaks", f"Join two short lines, break lines longer than {MAX_LINE} characters, even out three lines or a last line with one word, and remove empty lines.", True, fix_line_breaks),
+    "italics_lines": ("Close italics on every line", "Close italics, bold, and underline at the end of each line and open them again on the next, so each line stands alone.", False, fix_italics_lines),
     "timing": ("Shift timing", "Move every subtitle earlier or later, or convert its times from one frame rate to another.", False, None),
+    "empty": ("Remove empty subtitles", "Remove subtitles with no text left, or only a stray mark, and number the rest again.", True, None),
+    "duplicates": ("Merge repeated subtitles", "Join a subtitle to the one before it when they say the same and follow on, as a picture subtitle that was read twice.", True, None),
     "overlaps": ("Fix overlapping times", "End a subtitle just before the next one starts when they overlap.", True, None),
-    "empty": ("Remove empty subtitles", "Remove subtitles with no text left, and number the rest again.", True, None),
+    "durations": ("Fix subtitles that are too short", "Show a subtitle that lasts under half a second, or ends before it starts, for a second, as far as the next one allows.", True, None),
+    "gaps": ("Leave a gap between subtitles", "End a subtitle two frames (84 ms) before the next one starts when the gap is shorter.", False, None),
+    "numbering": ("Number the subtitles again", "Number the subtitles 1, 2, 3 … when the numbers skip, repeat, or are out of order.", True, None),
 }
 DEFAULT_FIXES = tuple(key for key, (_, _, default, _) in FIXES.items() if default)
 # Frame rates subtitles are converted between: one made for a 25 fps release runs slow on a 23.976 fps one.
 FRAME_RATES = (23.976, 24.0, 25.0, 29.97, 30.0)
+# Subtitles that last less than SHORT milliseconds are shown for MIN_DURATION, as far as the next one allows; subtitles
+# are kept MIN_GAP apart, two frames at 24 fps, where Leave a gap is on; subtitles that say the same and are at most
+# SAME_WITHIN apart are one.
+SHORT, MIN_DURATION, MIN_GAP, SAME_WITHIN = 500, 1000, 84, 125
+# Marks a picture of nothing is read as, alone in a subtitle.
+JUNK = re.compile(r"^[\s|_'`´‘’~^\\/,;:.\-–—*]*$")
 
 
 def milliseconds(time):
@@ -495,11 +480,19 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
             text, utf8 = repaired, True
     newline = "\r\n" if "\r\n" in text else "\n"
     cues = parse(text)
+    if "numbering" in fixes and (0, "numbering") not in skip and [cue.number for cue in cues] != list(range(1, len(cues) + 1)):
+        changes.append(Change(0, "numbering", ", ".join(str(cue.number) for cue in cues[:8]) + (" …" if len(cues) > 8 else ""),
+                              ", ".join(str(number) for number in range(1, min(len(cues), 8) + 1)) + (" …" if len(cues) > 8 else "")))
+        for number, cue in enumerate(cues, 1):
+            cue.number = number
     originals = {cue.number: "\n".join(cue.lines) for cue in cues}
+    dictionary_fixes = {"spelling", "ocr_letters", "accents"} & set(fixes)
     context = {"language": language, "note_evidence": note_evidence(cues) if "music" in fixes else set(),
-               "repeated_words": repeated_unknown_words(cues, language) if "spelling" in fixes else set(),
+               "repeated_words": repeated_unknown_words(cues, language) if dictionary_fixes else set(),
                "ignored_words": {word.lower() for word in options.get("ignored_words", ())},
-               "replacements": options.get("replacements", ())}
+               "replacements": options.get("replacements", ()),
+               "styles": style_of(cues) if {"quotes", "ellipsis_style", "dashes"} & set(fixes) else {},
+               "mixed_case": mostly_mixed_case(cues) if "all_caps" in fixes else False}
     for cue in cues:
         for key, (_, _, _, function) in FIXES.items():
             if function is None or key not in fixes or (cue.number, key) in skip:
@@ -539,12 +532,58 @@ def clean(data, fixes, language="", skip=frozenset(), options=None, edits=None):
     if "empty" in fixes:
         kept = []
         for cue in cues:
-            if not visible("".join(cue.lines)).strip() and (cue.number, "empty") not in skip:
+            shown = "".join(cue.lines)
+            if (not visible(shown).strip() or (JUNK.match(visible(shown)) and ".." not in shown)) and (cue.number, "empty") not in skip:
                 changes.append(Change(cue.number, "empty", "\n".join(cue.lines) or tr("(empty)"), tr("(removed)")))
                 continue
             kept.append(cue)
         cues = kept
+    if "duplicates" in fixes:
+        kept = []
+        for cue in cues:
+            previous = kept[-1] if kept else None
+            if (previous is not None and (cue.number, "duplicates") not in skip and same_text(previous, cue)
+                    and milliseconds(cue.start) - milliseconds(previous.end) <= SAME_WITHIN):
+                changes.append(Change(cue.number, "duplicates", "\n".join(cue.lines), tr("(joined to the one before)")))
+                previous.end = timestamp(max(milliseconds(previous.end), milliseconds(cue.end)))
+                continue
+            kept.append(cue)
+        cues = kept
+    if "durations" in fixes:
+        for cue, following in zip(cues, [*cues[1:], None]):
+            start, end = milliseconds(cue.start), milliseconds(cue.end)
+            if end - start >= SHORT or (cue.number, "durations") in skip:
+                continue
+            limit = milliseconds(following.start) - (MIN_GAP if "gaps" in fixes else 1) if following else start + MIN_DURATION
+            new_end = max(end, min(start + MIN_DURATION, limit))
+            if new_end != end:
+                changes.append(Change(cue.number, "durations", f"{cue.start} --> {cue.end}", f"{cue.start} --> {timestamp(new_end)}"))
+                cue.end = timestamp(new_end)
+    if "gaps" in fixes:
+        for cue, following in zip(cues, cues[1:]):
+            start, end, next_start = milliseconds(cue.start), milliseconds(cue.end), milliseconds(following.start)
+            if (cue.number, "gaps") in skip or not 0 <= next_start - end < MIN_GAP or next_start - MIN_GAP - start < SHORT:
+                continue
+            changes.append(Change(cue.number, "gaps", f"{cue.start} --> {cue.end}", f"{cue.start} --> {timestamp(next_start - MIN_GAP)}"))
+            cue.end = timestamp(next_start - MIN_GAP)
     return Cleaned(render(cues, newline) if changes else text, changes, utf8, cues, originals)
+
+
+def same_text(first, second):
+    """Whether two subtitles show the same words, with the same tags, whatever their spacing and capitals."""
+    def words(cue):
+        return " ".join(visible(" ".join(cue.lines)).casefold().split())
+
+    def tags(cue):
+        return [tag.lower() for tag in TAG.findall(" ".join(cue.lines))]
+    return bool(words(first)) and words(first) == words(second) and tags(first) == tags(second)
+
+
+def mostly_mixed_case(cues):
+    """Whether most of a file's subtitles have lower-case letters, so one with none stands out."""
+    lettered = [cue for cue in cues if any(character.isalpha() for line in cue.lines for character in visible(line))]
+    mixed = [cue for cue in lettered if any(character.islower() for line in cue.lines for character in visible(line))]
+    return bool(lettered) and len(mixed) >= 0.6 * len(lettered)
 
 
 def repair_mojibake(text):

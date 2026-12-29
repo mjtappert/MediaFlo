@@ -2788,7 +2788,7 @@ class SettingsDialog(QDialog):
         cleanup.add_row(tr("Replacements"), self.replacements, note=tr("One per line, as find -> replace. Used by the Your replacements fix; a word is only replaced as a whole word."))
         self.ignored_words = TextArea(settings.value("subtitles/ignored_words", "", type=str), "Kaylee\nShiny", height=84)
         self.ignored_words.setAccessibleName(tr("Words spelling leaves alone, one on each line"))
-        cleanup.add_row(tr("Leave alone"), self.ignored_words, note=tr("Words Fix spelling never changes, such as names. Right-click a spelling change in the preview to add one."))
+        cleanup.add_row(tr("Leave alone"), self.ignored_words, note=tr("Words Fix spelling, Fix look-alike letters, and Restore missing accents never change, such as names. Right-click one of their changes in the preview to add a word."))
         self.subtitle_page = SettingsPage(tr("Subtitles"), tr("How subtitles linked to each video are renamed with it."), renaming, cleanup)
 
         # Artwork

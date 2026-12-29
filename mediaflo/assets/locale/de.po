@@ -9553,3 +9553,144 @@ msgstr "Führt MediaFlo und die Python-Teile seiner Plugins aus."
 
 msgid "Draws MediaFlo's windows and plugins."
 msgstr "Zeichnet die Fenster von MediaFlo und seinen Plugins."
+
+msgid "Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling or look-alike letters change to always leave a word alone."
+msgstr "Klicke auf das Tag einer Änderung, um nur diese Änderung auszulassen, oder entferne das Häkchen beim Untertitel, um alle auszulassen. Doppelklicke auf einen Untertitel, um ihn selbst zu korrigieren. Rechtsklicke auf eine Rechtschreib- oder Ähnliche-Buchstaben-Änderung, um ein Wort immer unverändert zu lassen."
+
+msgid "Words Fix spelling, Fix look-alike letters, and Restore missing accents never change, such as names. Right-click one of their changes in the preview to add a word."
+msgstr "Wörter, die „Rechtschreibung korrigieren“, „Ähnliche Buchstaben korrigieren“ und „Fehlende Akzente ergänzen“ nie ändern, etwa Namen. Rechtsklicke in der Vorschau auf eine ihrer Änderungen, um ein Wort hinzuzufügen."
+
+msgid "(joined to the one before)"
+msgstr "(mit dem vorherigen verbunden)"
+
+msgid "Remove [sounds], (sounds), even over two lines, and speaker names such as JOHN:."
+msgstr "[Geräusche], (Geräusche), auch über zwei Zeilen, und Sprechernamen wie JOHN: entfernen."
+
+msgid "Fix italics tags"
+msgstr "Kursiv-Tags korrigieren"
+
+msgid "Close an <i>, <b>, or <u> left open, and remove a closing tag with no opening one, tags inside the same tag, empty tags, and capitals or spaces in a tag."
+msgstr "Ein offen gebliebenes <i>, <b> oder <u> schließen und ein schließendes Tag ohne öffnendes, Tags im selben Tag, leere Tags sowie Großbuchstaben oder Leerzeichen in einem Tag entfernen."
+
+msgid "Fix quotes and apostrophes"
+msgstr "Anführungszeichen und Apostrophe korrigieren"
+
+msgid "Put right an apostrophe read as ” ` or ´, and '' or `` for \", and use the ' or ’ and the \" or “ ” the file uses most all through."
+msgstr "Einen als ” ` oder ´ gelesenen Apostroph korrigieren, '' oder `` durch \" ersetzen und in der ganzen Datei das ' oder ’ und das \" oder “ ” verwenden, das die Datei am häufigsten nutzt."
+
+msgid "Remove stray marks"
+msgstr "Störzeichen entfernen"
+
+msgid "Remove a lone ` ´ | _ or ' left at the end of a line, and doubled commas."
+msgstr "Ein einzelnes ` ´ | _ oder ' am Zeilenende sowie doppelte Kommas entfernen."
+
+msgid "English: l and i that should be I, as in l'm, lt's, or a lone l, I'II for I'll, and 1O for 10. French: ]], [[, |l, ll, and || that should be Il, | that should be l, and I' or Ie for l' or le. Spanish: Io and Ia for lo and la. German: lch, lst, and lhr for Ich, Ist, and Ihr."
+msgstr "Englisch: l und i, die I sein sollen, etwa in l'm, lt's oder einem einzelnen l, I'II für I'll und 1O für 10. Französisch: ]], [[, |l, ll und ||, die Il sein sollen, | statt l sowie I' oder Ie für l' oder le. Spanisch: Io und Ia für lo und la. Deutsch: lch, lst und lhr für Ich, Ist und Ihr."
+
+msgid "Fix known OCR misreadings"
+msgstr "Bekannte OCR-Fehllesungen korrigieren"
+
+msgid "Replace words OCR reads wrongly in a known way, such as tñere for there, 0f for of, apres for après, and aujourdhui for aujourd'hui, from word lists made for the language."
+msgstr "Wörter ersetzen, die die OCR auf bekannte Weise falsch liest, etwa tñere für there, 0f für of, apres für après und aujourdhui für aujourd'hui, mit Wortlisten für die jeweilige Sprache."
+
+msgid "Fix look-alike letters"
+msgstr "Ähnliche Buchstaben korrigieren"
+
+msgid "Correct a word the dictionary does not know when swapping letters that look alike (I, l, 1, and |; rn and m; O and 0; S and 5; cl and d; vv and w; li and h; in German ii and ü, and B and ß) makes a word it knows that is far more common than any other, as in tirne for time or wlth for with. Names and words the file uses often are left alone."
+msgstr "Ein dem Wörterbuch unbekanntes Wort korrigieren, wenn das Vertauschen ähnlich aussehender Buchstaben (I, l, 1 und |; rn und m; O und 0; S und 5; cl und d; vv und w; li und h; im Deutschen ii und ü sowie B und ß) ein bekanntes Wort ergibt, das viel häufiger ist als jedes andere, etwa tirne für time oder wlth für with. Namen und Wörter, die die Datei oft nutzt, bleiben unverändert."
+
+msgid "Restore missing accents"
+msgstr "Fehlende Akzente ergänzen"
+
+msgid "French, Spanish, and German: add the accent a word the dictionary does not know lacks when that makes a word it knows that is far more common than any other, such as tres for très or carino for cariño."
+msgstr "Französisch, Spanisch und Deutsch: den fehlenden Akzent eines dem Wörterbuch unbekannten Wortes ergänzen, wenn das ein bekanntes Wort ergibt, das viel häufiger ist als jedes andere, etwa tres für très, carino für cariño oder mude für müde."
+
+msgid "Fix spaces around apostrophes"
+msgstr "Leerzeichen um Apostrophe korrigieren"
+
+msgid "Remove the space in don 't, can' t, I' m, and It 's, and in French l' homme."
+msgstr "Das Leerzeichen in don 't, can' t, I' m und It 's sowie im Französischen in l' homme entfernen."
+
+msgid "Fix ¿ and ¡"
+msgstr "¿ und ¡ korrigieren"
+
+msgid "Spanish: put back ¿ and ¡ read as i, j, 1, or ! at the start of a question or exclamation, as in iQué haces?"
+msgstr "Spanisch: als i, j, 1 oder ! gelesene ¿ und ¡ am Anfang einer Frage oder eines Ausrufs wiederherstellen, etwa in iQué haces?"
+
+msgid "Add missing ¿ and ¡"
+msgstr "Fehlende ¿ und ¡ ergänzen"
+
+msgid "Spanish: add the ¿ or ¡ a question or exclamation lacks where its first word starts a sentence."
+msgstr "Spanisch: das fehlende ¿ oder ¡ einer Frage oder eines Ausrufs ergänzen, wenn ihr erstes Wort einen Satz beginnt."
+
+msgid "Add the space before ? ! ; and :"
+msgstr "Leerzeichen vor ? ! ; und : ergänzen"
+
+msgid "French: put the space French typography puts before ? ! ; and :, as in Pourquoi ?"
+msgstr "Französisch: das Leerzeichen setzen, das die französische Typografie vor ? ! ; und : verlangt, etwa in Pourquoi ?"
+
+msgid "Fix ellipses"
+msgstr "Auslassungspunkte korrigieren"
+
+msgid "Write .. or five or more dots, and spaced dots, as ..., and remove the space before an ellipsis that ends a line."
+msgstr "Zwei oder fünf und mehr Punkte sowie durch Leerzeichen getrennte Punkte als ... schreiben und das Leerzeichen vor Auslassungspunkten am Zeilenende entfernen."
+
+msgid "Use one kind of ellipsis"
+msgstr "Eine Art Auslassungspunkte verwenden"
+
+msgid "Use … or ..., whichever the file uses most, all through."
+msgstr "… oder ... verwenden, was die Datei am häufigsten nutzt, in der ganzen Datei."
+
+msgid "Fix dialogue dashes"
+msgstr "Dialogstriche korrigieren"
+
+msgid "Write the dash that starts a line of dialogue one way all through the file: - Hi or -Hi, and - or –, whichever it uses most."
+msgstr "Den Strich am Anfang einer Dialogzeile in der ganzen Datei gleich schreiben: - Hi oder -Hi, und - oder –, was die Datei am häufigsten nutzt."
+
+msgid "Join words split with a hyphen"
+msgstr "Mit Bindestrich getrennte Wörter verbinden"
+
+msgid "Join a word split over two lines, as in some- and thing, keeping the hyphen when the joined word is not in the dictionary."
+msgstr "Ein über zwei Zeilen getrenntes Wort verbinden, etwa some- und thing, und den Bindestrich behalten, wenn das verbundene Wort nicht im Wörterbuch steht."
+
+msgid "Fix text in all capitals"
+msgstr "Text in Großbuchstaben korrigieren"
+
+msgid "Write a subtitle that is all capitals, in a file that is not, as sentences. Names the dictionary does not know keep their capital."
+msgstr "Einen Untertitel ganz in Großbuchstaben in einer Datei, die das nicht ist, als Sätze schreiben. Dem Wörterbuch unbekannte Namen behalten ihren Großbuchstaben."
+
+msgid "Join two short lines, break lines longer than 43 characters, even out three lines or a last line with one word, and remove empty lines."
+msgstr "Zwei kurze Zeilen verbinden, Zeilen über 43 Zeichen umbrechen, drei Zeilen oder eine letzte Zeile mit einem Wort ausgleichen und leere Zeilen entfernen."
+
+msgid "Close italics on every line"
+msgstr "Kursiv in jeder Zeile schließen"
+
+msgid "Close italics, bold, and underline at the end of each line and open them again on the next, so each line stands alone."
+msgstr "Kursiv, Fett und Unterstrichen am Ende jeder Zeile schließen und in der nächsten wieder öffnen, damit jede Zeile für sich steht."
+
+msgid "Remove subtitles with no text left, or only a stray mark, and number the rest again."
+msgstr "Untertitel ohne Text oder nur mit einem Störzeichen entfernen und die übrigen neu nummerieren."
+
+msgid "Merge repeated subtitles"
+msgstr "Wiederholte Untertitel zusammenfassen"
+
+msgid "Join a subtitle to the one before it when they say the same and follow on, as a picture subtitle that was read twice."
+msgstr "Einen Untertitel mit dem vorherigen verbinden, wenn sie dasselbe sagen und aufeinander folgen, etwa ein doppelt gelesenes Untertitelbild."
+
+msgid "Fix subtitles that are too short"
+msgstr "Zu kurze Untertitel korrigieren"
+
+msgid "Show a subtitle that lasts under half a second, or ends before it starts, for a second, as far as the next one allows."
+msgstr "Einen Untertitel, der unter einer halben Sekunde dauert oder vor seinem Beginn endet, eine Sekunde lang zeigen, soweit der nächste es erlaubt."
+
+msgid "Leave a gap between subtitles"
+msgstr "Abstand zwischen Untertiteln lassen"
+
+msgid "End a subtitle two frames (84 ms) before the next one starts when the gap is shorter."
+msgstr "Einen Untertitel zwei Einzelbilder (84 ms) vor dem Beginn des nächsten enden lassen, wenn der Abstand kürzer ist."
+
+msgid "Number the subtitles again"
+msgstr "Untertitel neu nummerieren"
+
+msgid "Number the subtitles 1, 2, 3 … when the numbers skip, repeat, or are out of order."
+msgstr "Die Untertitel mit 1, 2, 3 … nummerieren, wenn die Nummern springen, sich wiederholen oder durcheinander sind."

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Clean up subtitles**
+- **Many more OCR errors fixed.** On a test set of 221 errors that Tesseract-style OCR makes in English, French, Spanish, and German subtitles, the usual fixes put right 196, up from 50, and none of 182 correct lines are changed. New fixes, on by default: **Fix known OCR misreadings** (word lists from Subtitle Edit, MIT License, for each language), **Fix look-alike letters** (`tirne` for `time`, `wlth` for `with`, `fiIm`, `0ne`, `5he`, `vvhy`, `fiir` for `für`, using the dictionary and only for a word it does not know, never a name), **Fix quotes and apostrophes**, **Fix spaces around apostrophes** (`don 't`, `l' homme`), **Fix ellipses**, **Fix dialogue dashes**, **Remove stray marks**, **Join words split with a hyphen**, **Fix italics tags**, **Fix ¿ and ¡** (Spanish `iQué?` and `jNo!`), **Merge repeated subtitles**, **Fix subtitles that are too short**, and **Number the subtitles again**. Fix common OCR errors also reads `I'II`, `1O`, `lch`, `Ie`, `Io`, and `weiB`, per language. Each shows by name in the preview and can be left out on its own.
+- **Off unless you choose them.** **Restore missing accents**, **Add missing ¿ and ¡**, **Add the space before ? ! ; and :** (French), **Use one kind of ellipsis**, **Fix text in all capitals**, **Close italics on every line**, and **Leave a gap between subtitles**. Remove text for the hearing impaired now also removes `[sounds]` that run over two lines and the dash left on the one line that stays.
+- **Fixes to existing fixes.** Fix common OCR errors turned `<i>` into `<I>` and `i.e.` into `I.e.`; it no longer reads tags as text. Fix line breaks now also evens out three lines and a last line with a single word. Spelling no longer changes a name's first letter (`Iggy` to `Piggy`), a word that stops at an apostrophe (`goin'`), or Spanish text, whose dictionary lacks too many ordinary words. Right-click a look-alike letters or accents change to always leave a word alone.
+
 **Fixes**
 - **Batch rename and RenameFlo let go of their window when closed.** Each one stayed in memory, with its own QML engine, until MediaFlo quit, and they filled the terminal with "of null" warnings as it did.
 

@@ -122,7 +122,7 @@ def match_pictures(data, listed):
 
 
 def corrected_words(before, after):
-    """The words in `before` that a spelling change replaced, in the order they appear."""
+    """The words in `before` that a spelling, look-alike letters, or accents change replaced, in the order they appear."""
     words = r"[^\W\d_]+(?:['’][^\W\d_]+)?"
     kept = set(re.findall(words, after))
     return [word for word in dict.fromkeys(re.findall(words, before)) if word not in kept]
@@ -233,7 +233,7 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
             "fromName": tr("Frame rate the subtitles were made for"), "toName": tr("Frame rate of the video"),
             "ratesHint": tr("For subtitles made for a release with another frame rate."),
             "change": tr("Change"), "before": tr("Before"), "after": tr("After"),
-            "hint": tr("Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling change to always leave a word alone."),
+            "hint": tr("Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling or look-alike letters change to always leave a word alone."),
             "leaveOut": tr("Leave this change out"), "keepChange": tr("Make this change"),
             "correct": tr("Correct"), "correctTip": tr("Double-click to correct this subtitle yourself."),
             "correctMenu": tr("Correct this subtitle…"), "leaveAlone": tr("Always leave “{v0}” alone"),
@@ -544,11 +544,11 @@ class SubtitleCleanupDialog(WindowSizes, QuickDialog):
                       checked=(path, cue, change.fix) not in self.unticked) for change in changes]
         shown_after = tr("(removed)") if after is None else after
         # A subtitle only its times change for shows its times.
-        times = [change for change in changes if change.fix == "overlaps"]
+        times = [change for change in changes if change.fix in ("overlaps", "durations", "gaps")]
         if cue and times and after == before:
             before, shown_after = times[0].before, times[-1].after
         before_parts, after_parts = compared(before, shown_after)
-        spelling = next((change for change in changes if change.fix == "spelling"), None)
+        spelling = next((change for change in changes if change.fix in ("spelling", "ocr_letters", "accents")), None)
         entry = dict(kind="change", path=path, file=file_row, cue=cue, fix=changes[-1].fix, where=where,
                      name=", ".join(chip["name"] for chip in chips), before=one_line(before), after=one_line(shown_after),
                      beforeText=before, afterText=after if after is not None else "", beforeParts=before_parts,
