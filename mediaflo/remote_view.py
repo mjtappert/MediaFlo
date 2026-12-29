@@ -226,6 +226,7 @@ class RemoteWindow(WindowSizes, QDialog):
         if session is not None and not self.editing:
             self.client = remote.Client(session, self)
             self.client.stateReceived.connect(self.received)
+            self.client.stateUnchanged.connect(self.unchanged)
             self.client.failed.connect(self.unreachable)
             self.client.actionFinished.connect(self.action_finished)
             self.client.browsed.connect(self.browsed)
@@ -249,10 +250,35 @@ class RemoteWindow(WindowSizes, QDialog):
         if self.client is not None:
             self.client.fetch_state()
 
+    def unchanged(self):
+        """The state is what was last shown (a 304): nothing is drawn again, but the computer has answered."""
+        self.last_seen = time.monotonic()
+        noted = self.testing is not None
+        self.note_answer()
+        self.follow_open()
+        if noted or self.problem:
+            self.problem = ""
+            self.refresh()
+
     def received(self, answer):
         self.remote, self.problem = answer, ""
-        now = time.time()
         self.last_seen = time.monotonic()
+        self.note_answer()
+        ids = {item["id"] for item in answer.get("items", [])}
+        self.chosen &= ids
+        panel = self.panel()
+        self.panel_chosen &= {item["id"] for item in panel["items"]} if panel else set()
+        self.follow_open()
+        self.refresh()
+
+    def note_answer(self):
+        """Say how fast the computer answered, when it was asked to be tested, and keep when it last did."""
+        now = time.time()
+        session = self.session()
+        # Kept with the computer, at most once a minute, for the tip on its button.
+        if session is not None and now - float(session.get("lastSeen", 0) or 0) >= 60:
+            session["lastSeen"] = now
+            remote.save_sessions(self.settings, self.sessions)
         if self.testing is not None:
             took = round((self.last_seen - self.testing) * 1000)
             self.testing = None
@@ -260,17 +286,6 @@ class RemoteWindow(WindowSizes, QDialog):
             self.note, self.note_level = (tr("Answered on the local network in {v0} ms.") if kind == tr("Local network")
                                           else tr("Answered over Tailscale in {v0} ms.") if kind == tr("Tailscale")
                                           else tr("Answered in {v0} ms.")).format(v0=took), "ready"
-        session = self.session()
-        # Kept with the computer, at most once a minute, for the tip on its button.
-        if session is not None and now - float(session.get("lastSeen", 0) or 0) >= 60:
-            session["lastSeen"] = now
-            remote.save_sessions(self.settings, self.sessions)
-        ids = {item["id"] for item in answer.get("items", [])}
-        self.chosen &= ids
-        panel = self.panel()
-        self.panel_chosen &= {item["id"] for item in panel["items"]} if panel else set()
-        self.follow_open()
-        self.refresh()
 
     def follow_open(self):
         """Ask again about the file open and the matches being reviewed, as the list is asked again."""

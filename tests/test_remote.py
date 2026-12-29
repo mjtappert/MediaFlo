@@ -32,8 +32,12 @@ class Handler:
     def __init__(self):
         self.requests = []
 
-    def remote_state(self):
-        return {"api": remote.API, "name": "vm", "items": []}
+    name = "vm"
+    builds = 0
+
+    def remote_state(self, view=None):
+        self.builds += 1
+        return {"api": remote.API, "name": self.name, "items": [], "view": view or {}}
 
     def remote_action(self, request):
         self.requests.append(request)
@@ -114,6 +118,124 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn("pairing code", refused[0][1])
         self.assertEqual(refused[1][:2], ("action", False))
         self.assertEqual(len(handler.requests), 2)
+
+    def asked(self, server, tag=None, query=""):
+        headers = {"authorization": "Bearer K7QM-2HXP-9RTD-4WVA"}
+        if tag is not None:
+            headers["if-none-match"] = tag
+        return server.answer("GET", "/api/v1/state" + query, headers, b"", "127.0.0.1")
+
+    def test_the_state_has_an_etag_of_its_body_and_a_matching_one_is_told_nothing_changed(self):
+        import hashlib
+        server, handler = self.serve()
+        status, body, headers = self.asked(server)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["ETag"], '"' + hashlib.sha256(body).hexdigest()[:32] + '"')
+        self.assertRegex(headers["ETag"], r'^"[0-9a-f]{32}"$')
+        self.assertEqual(json.loads(body)["name"], "vm")
+        tag = headers["ETag"]
+        for given in (tag, "W/" + tag, '"other", ' + tag, "*"):
+            self.assertEqual(self.asked(server, given), (304, b"", {"ETag": tag}), given)
+        self.assertEqual(self.asked(server, '"0000"')[0], 200)
+        # handle() still answers with the state as a dict, and 304 as an empty one.
+        right = {"authorization": "Bearer K7QM-2HXP-9RTD-4WVA", "if-none-match": tag}
+        self.assertEqual(server.handle("GET", "/api/v1/state", right, b"", "127.0.0.1"), (304, {}))
+        # Only the state has ETags, and only for those with the code.
+        self.assertEqual(server.answer("GET", "/api/v1/state", {"if-none-match": tag}, b"", "127.0.0.1")[0], 401)
+        self.assertEqual(server.answer("POST", "/api/v1/action", {**right}, b'{"action": "run_automation"}', "127.0.0.1")[2], {})
+
+    def test_a_changed_state_gets_a_new_etag_and_each_query_has_its_own(self):
+        server, handler = self.serve()
+        with patch.object(remote, "STATE_KEPT", 0):
+            _status, _body, headers = self.asked(server)
+            tag = headers["ETag"]
+            self.assertEqual(self.asked(server, tag)[0], 304)
+            handler.name = "renamed"
+            status, body, changed = self.asked(server, tag)
+            self.assertEqual((status, json.loads(body)["name"]), (200, "renamed"))
+            self.assertNotEqual(changed["ETag"], tag)
+            self.assertEqual(self.asked(server, changed["ETag"])[0], 304)
+            # The old ETag no longer matches, and another query's state is another body.
+            self.assertEqual(self.asked(server, tag)[0], 200)
+            searched = self.asked(server, changed["ETag"], "?search=beta&filter=review&limit=5&ignored=1")
+            self.assertEqual(searched[0], 200)
+            self.assertEqual(json.loads(searched[1])["view"], {"search": "beta", "filter": "review", "limit": "5"})
+            self.assertEqual(self.asked(server, searched[2]["ETag"], "?search=beta&filter=review&limit=5")[0], 304)
+            self.assertEqual(self.asked(server, searched[2]["ETag"])[0], 200)
+
+    def test_the_state_is_built_once_for_devices_asking_together_and_again_after_a_change(self):
+        server, handler = self.serve()
+        for _ in range(3):
+            self.asked(server)
+        self.assertEqual(handler.builds, 1)
+        self.asked(server, query="?search=a")
+        self.assertEqual(handler.builds, 2)
+        # An action forgets what was built, so the state asked for next shows what it did.
+        handler.name = "after"
+        server.answer("POST", "/api/v1/action", {"authorization": "Bearer K7QM-2HXP-9RTD-4WVA"}, b'{"action": "x"}', "127.0.0.1")
+        self.assertEqual(json.loads(self.asked(server)[1])["name"], "after")
+        handler.name = "later"
+        server.forget()
+        self.assertEqual(json.loads(self.asked(server)[1])["name"], "later")
+        # And not reused for longer than STATE_KEPT.
+        handler.name = "much later"
+        with patch("mediaflo.remote.time.monotonic", return_value=time.monotonic() + remote.STATE_KEPT + 1):
+            self.assertEqual(json.loads(self.asked(server)[1])["name"], "much later")
+
+    def test_a_client_sends_the_etag_back_and_hears_nothing_when_the_state_is_unchanged(self):
+        server, handler = self.serve()
+        client, answers = self.client(server, "K7QM-2HXP-9RTD-4WVA")
+        unchanged = []
+        client.stateUnchanged.connect(lambda: unchanged.append(1))
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: answers))
+        self.assertRegex(client.etag[0], r'^"[0-9a-f]{32}"$')
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: unchanged))
+        self.assertEqual(len(answers), 1)
+        self.assertEqual(handler.builds, 1)
+        # Changed there: the whole state comes, with the new ETag.
+        old = client.etag
+        handler.name = "renamed"
+        server.forget()
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: len(answers) == 2))
+        self.assertEqual(answers[1][1]["name"], "renamed")
+        self.assertNotEqual(client.etag, old)
+        # Asking for part of the list sends no ETag of the whole list's, and gets its own.
+        client.view = {"search": "x"}
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: len(answers) == 3))
+        self.assertEqual(answers[2][1]["view"], {"search": "x"})
+        client.fetch_state()
+        self.assertTrue(wait_until(lambda: len(unchanged) == 2))
+
+    def test_the_etag_and_an_empty_304_go_over_the_wire(self):
+        from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+        from PySide6.QtCore import QUrl
+        server, _handler = self.serve()
+        manager = QNetworkAccessManager()
+        self.addCleanup(manager.deleteLater)
+
+        def get(tag=None):
+            request = QNetworkRequest(QUrl(f"http://127.0.0.1:{server.port()}/api/v1/state"))
+            request.setRawHeader(b"Authorization", b"Bearer K7QM-2HXP-9RTD-4WVA")
+            if tag:
+                request.setRawHeader(b"If-None-Match", tag.encode())
+            reply = manager.get(request)
+            self.assertTrue(wait_until(reply.isFinished))
+            status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            result = (status, bytes(reply.readAll().data()), bytes(reply.rawHeader("ETag").data()).decode(),
+                      bytes(reply.rawHeader("Content-Length").data()).decode(), bytes(reply.rawHeader("Connection").data()).decode(),
+                      bytes(reply.rawHeader("Cache-Control").data()).decode())
+            reply.deleteLater()
+            return result
+
+        status, body, tag, length, connection, cache = get()
+        self.assertEqual((status, connection, cache, length), (200, "close", "no-store", str(len(body))))
+        self.assertRegex(tag, r'^"[0-9a-f]{32}"$')
+        status, body, again, length, connection, cache = get(tag)
+        self.assertEqual((status, body, again, length, connection, cache), (304, b"", tag, "0", "close", "no-store"))
 
     def test_stops_answering_a_computer_after_too_many_wrong_codes(self):
         server, _handler = self.serve()
@@ -407,6 +529,19 @@ class HostTests(WindowCase):
         self.assertEqual(viewer.state["fileCount"], "Showing 1 of 1")
         viewer.setFileView("", "")
         self.assertTrue(wait_until(lambda: len(viewer.item_rows.rows) == 2))
+        # Asked again with nothing changed there, the window is told so and draws nothing again.
+        self.assertTrue(wait_until(lambda: viewer.client.fetching is None and not viewer.client.again))
+        viewer.fetch()
+        self.assertTrue(wait_until(lambda: viewer.client.fetching is None))
+        unchanged, drawn = [], []
+        viewer.client.stateUnchanged.connect(lambda: unchanged.append(1))
+        viewer.client.stateReceived.connect(lambda state: drawn.append(state))
+        for _ in range(2):
+            viewer.fetch()
+            self.assertTrue(wait_until(lambda: viewer.client.fetching is None))
+        self.assertTrue(wait_until(lambda: unchanged))
+        self.assertEqual(drawn, [])
+        self.assertTrue(viewer.state["connected"])
 
         viewer.toggleItem(str(self.videos[0]))
         self.assertEqual(viewer.state["chosenCount"], 1)
