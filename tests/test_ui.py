@@ -3872,6 +3872,24 @@ class BatchWorkflowTests(unittest.TestCase):
         self.addCleanup(dialog.deleteLater)
         self.assertFalse(dialog.notifications.isChecked())
 
+    def test_closed_automationflo_and_remote_windows_unload_their_qml_first(self):
+        from PySide6.QtCore import qInstallMessageHandler
+        from mediaflo.flow_view import FlowWindow
+        from mediaflo.remote_view import RemoteWindow
+        messages = []
+        previous = qInstallMessageHandler(lambda _kind, _context, message: messages.append(message))
+        try:
+            for window in (FlowWindow(self.window), RemoteWindow(self.window)):
+                window.show()
+                QTest.qWait(30)
+                window.hide()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
+        finally:
+            qInstallMessageHandler(previous)
+        self.assertEqual([message for message in messages if "of null" in message], [])
+
     def test_automationflo_explains_itself_once_says_when_little_is_set_up_and_can_be_simplified(self):
         from mediaflo.flow_view import FlowWindow
         self.window.settings.setValue("automation/folders", "")

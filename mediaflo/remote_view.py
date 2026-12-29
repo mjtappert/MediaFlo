@@ -35,6 +35,10 @@ class RemoteWindow(WindowSizes, QDialog):
     # Buttons and menus shown for a plugin's actions besides its main ones; the rest go in a More menu.
     ACTION_BUTTONS = 3
 
+    def deleteLater(self):
+        QuickPanel.release_all(self)
+        super().deleteLater()
+
     def __init__(self, window):
         super().__init__(dialog_parent(window))
         keep_open(self, window)

@@ -284,6 +284,10 @@ class QuickPanel(QQuickWidget):
         for key, value in (properties or {}).items():
             context.setContextProperty(key, value)
         self.prepare()
+        # Unloaded as MediaFlo quits, while the objects its QML reads are still there.
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.release)
         source = name if isinstance(name, Path) else QML_DIR / f"{name}.qml"
         self.setSource(QUrl.fromLocalFile(str(source)))
         if self.status() == QQuickWidget.Status.Error:
@@ -292,6 +296,13 @@ class QuickPanel(QQuickWidget):
 
     def prepare(self):
         """Called before the QML is loaded, to give it more context properties or images."""
+
+    @staticmethod
+    def release_all(window):
+        """Unload every QML panel inside `window`, before it is deleted: a panel deleted after the window it reads,
+        as `dialog` or `settings`, has its bindings read again with that gone, and each warns that it is null."""
+        for panel in window.findChildren(QuickPanel):
+            panel.release()
 
     def release(self):
         """Unload the QML while the objects it reads, such as its dialog, are still there. Deleted after them, its
