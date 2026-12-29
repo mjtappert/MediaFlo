@@ -1,5 +1,10 @@
 # Change notes
 
+## Unreleased
+
+**Fixes**
+- **Batch rename and RenameFlo let go of their window when closed.** Each one stayed in memory, with its own QML engine, until MediaFlo quit, and they filled the terminal with "of null" warnings as it did.
+
 ## 1.20.2
 
 **MediaFlo Remote**

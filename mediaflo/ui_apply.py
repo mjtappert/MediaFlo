@@ -389,9 +389,14 @@ class Applying:
         # With nothing selected the window opens empty and takes files dropped on it or chosen in it.
         selected = self.target_items()
         dialog = BatchRenameDialog(selected, self.items, self.subtitle_options(), self.subtitles.isChecked(), self, self.settings)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        self.rename_files(list(dialog.plan), library_root=dialog.library_root)
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+            plan, library_root = list(dialog.plan), dialog.library_root
+        finally:
+            # Each window holds its own QML engine; one left behind would stay in memory until MediaFlo quits.
+            dialog.deleteLater()
+        if accepted:
+            self.rename_files(plan, library_root=library_root)
 
     def launch_renameflo(self):
         """Open RenameFlo, the batch rename window, as an app of its own: empty, taking dropped files, with MediaFlo kept in
@@ -425,8 +430,12 @@ class Applying:
         return True
 
     def renameflo_closed(self, dialog, result):
-        if result == QDialog.DialogCode.Accepted and dialog.plan:
-            self.rename_files(list(dialog.plan), library_root=dialog.library_root)
+        plan, library_root = list(dialog.plan), dialog.library_root
+        if getattr(self, "renameflo_dialog", None) is dialog:
+            self.renameflo_dialog = None
+        dialog.deleteLater()
+        if result == QDialog.DialogCode.Accepted and plan:
+            self.rename_files(plan, library_root=library_root)
         # Closing the last window quits MediaFlo unless it is kept running in the tray.
         if not self.isVisible() and (self.tray is None or not tray.keeps_running(self.settings)):
             QTimer.singleShot(0, self, self.quit_from_tray)
