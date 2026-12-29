@@ -6,7 +6,7 @@ it runs in can do, and in which MediaFlo version each part appeared. The API
 itself is described in the [plugin guide](plugins.md) and the [plugin authoring
 reference](plugins/AGENTS.md); this page only classifies it.
 
-The plugin API is `"api": 1`. MediaFlo 1.20.2 speaks it and refuses a plugin
+The plugin API is `"api": 1`. MediaFlo 1.20.3 speaks it and refuses a plugin
 for a newer one. Everything below is within API 1.
 
 ## Tiers
@@ -427,6 +427,7 @@ above.
 | 1.19.7 | Provisional: posters and details pages in remote panels (`remoteRich`); manifest stage `"rc"`. |
 | 1.19.8 | Provisional: host events (`events`, `eventNames`, `hostEvent`, manifest `events`); the library's titles (`libraryTitles`, `queryLibrary`, `host.library_titles`); Spanish and German plugin catalogs. |
 | 1.20.2 | A plugin can rely on PySide6's Essentials modules only; a hidden plugin window is unloaded after 10 minutes idle, and `MEDIAFLO_KEEP_PLUGINS=1` turns that off. |
+| 1.20.3 | `locale/en.po` gives a plugin's English plural forms; this page and its deprecation rule. |
 
 ## Keeping this page true
 

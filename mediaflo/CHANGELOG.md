@@ -1,6 +1,6 @@
 # Change notes
 
-## Unreleased
+## 1.20.3
 
 **Clean up subtitles**
 - **Many more OCR errors fixed.** On a test set of 221 errors that Tesseract-style OCR makes in English, French, Spanish, and German subtitles, the usual fixes put right 196, up from 50, and none of 182 correct lines are changed. New fixes, on by default: **Fix known OCR misreadings** (word lists from Subtitle Edit, MIT License, for each language), **Fix look-alike letters** (`tirne` for `time`, `wlth` for `with`, `fiIm`, `0ne`, `5he`, `vvhy`, `fiir` for `für`, using the dictionary and only for a word it does not know, never a name), **Fix quotes and apostrophes**, **Fix spaces around apostrophes** (`don 't`, `l' homme`), **Fix ellipses**, **Fix dialogue dashes**, **Remove stray marks**, **Join words split with a hyphen**, **Fix italics tags**, **Fix ¿ and ¡** (Spanish `iQué?` and `jNo!`), **Merge repeated subtitles**, **Fix subtitles that are too short**, and **Number the subtitles again**. Fix common OCR errors also reads `I'II`, `1O`, `lch`, `Ie`, `Io`, and `weiB`, per language. Each shows by name in the preview and can be left out on its own.
