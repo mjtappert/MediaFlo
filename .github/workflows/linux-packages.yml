@@ -59,7 +59,7 @@ jobs:
           sudo apt-get install -y "./dist/MediaFlo-$VERSION-amd64.deb"
           QT_QPA_PLATFORM=offscreen mediaflo --smoke-test report.json
           cat report.json
-          test "$(mediaflo-cli --version)" = "MediaFlo $VERSION"
+          test "$(mediaflo-cli --version | head -n 1)" = "MediaFlo $VERSION"
           desktop-file-validate /usr/share/applications/MediaFlo.desktop
           sudo apt-get remove -y mediaflo
           test ! -e /usr/bin/mediaflo
@@ -69,7 +69,7 @@ jobs:
             dnf -y -q install "/dist/MediaFlo-$VERSION-x86_64.rpm" desktop-file-utils
             QT_QPA_PLATFORM=offscreen mediaflo --smoke-test /tmp/report.json
             cat /tmp/report.json
-            test "$(mediaflo-cli --version)" = "MediaFlo $VERSION"
+            test "$(mediaflo-cli --version | head -n 1)" = "MediaFlo $VERSION"
             desktop-file-validate /usr/share/applications/MediaFlo.desktop
             dnf -y -q remove mediaflo
             test ! -e /usr/bin/mediaflo'

@@ -177,3 +177,16 @@ class CommandLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionTests(unittest.TestCase):
+    def test_version_is_the_first_line_then_python_and_qt(self):
+        import platform
+        from contextlib import redirect_stdout
+        from mediaflo import __version__
+        out = StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.parser().parse_args(["--version"])
+        first, second = out.getvalue().splitlines()
+        self.assertEqual(first, f"MediaFlo {__version__}")
+        self.assertTrue(second.startswith(f"Python {platform.python_version()} (from this computer) · Qt "), second)

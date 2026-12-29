@@ -9547,3 +9547,12 @@ msgstr "Ajouter RenameFlo comme application"
 
 msgid "This is not available on this system."
 msgstr "Cela n'est pas disponible sur ce système."
+
+msgid "This computer's"
+msgstr "Celui de cet ordinateur"
+
+msgid "Runs MediaFlo and its plugins' Python parts."
+msgstr "Exécute MediaFlo et les parties Python de ses extensions."
+
+msgid "Draws MediaFlo's windows and plugins."
+msgstr "Dessine les fenêtres de MediaFlo et de ses extensions."

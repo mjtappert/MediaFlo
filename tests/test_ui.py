@@ -5232,6 +5232,20 @@ class BatchWorkflowTests(unittest.TestCase):
         self.assertIsNone(self.window.shell.item("attribution"))
         attribution = next(item["text"] for row in cards["Credits and disclaimer"]["rows"] for item in row["static"] if "FFprobe" in item["text"])
         self.assertIn("FFmpeg", attribution)
+        # Tools says which Python and Qt this MediaFlo runs on.
+        import platform
+        import PySide6
+        tools = {row["label"]: row["static"][0]["text"] for row in cards["Tools"]["rows"] if row["static"]}
+        self.assertIn(platform.python_version(), tools["Python"])
+        self.assertIn("This computer&#x27;s", tools["Python"])
+        self.assertIn(PySide6.__version__, tools["Qt"])
+        from unittest.mock import patch
+        import sys
+        with patch.object(sys, "frozen", True, create=True):
+            dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)
+            cards = {card["title"]: card for card in settings_page(dialog, "About")["cards"]}
+        tools = {row["label"]: row["static"][0]["text"] for row in cards["Tools"]["rows"] if row["static"]}
+        self.assertIn("Included with MediaFlo", tools["Python"])
 
     def test_about_credits_each_metadata_source_with_its_logo_and_notice(self):
         dialog = SettingsDialog(self.window.settings, self.window.theme.mode, self.window.subtitle_options(), self.window)

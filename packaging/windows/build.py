@@ -154,7 +154,7 @@ def pyinstaller_command(spec):
 
 def check_cli(exe, version):
     """Run mediaflo-cli.exe and check it prints MediaFlo's version."""
-    output = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+    output = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout.strip().splitlines()[0]
     print(f"{exe.name} --version: {output}")
     if output != f"MediaFlo {version}":
         raise SystemExit(f"{exe} did not report MediaFlo {version}.")

@@ -4,6 +4,7 @@
 
 **Under the hood**
 - **Python 3.15.** The Windows, macOS, and Linux builds now bring Python 3.15 instead of 3.12. When the source install finds no Python 3.10 or newer, it now installs 3.15.
+- **See what MediaFlo runs on.** Settings → About → Tools lists the Python MediaFlo runs on, whether it came with MediaFlo or from your computer, and its Qt and PySide6 versions. `mediaflo-cli --version` prints the same on a second line, handy when reporting a problem.
 
 ## 1.20.1
 

@@ -98,7 +98,7 @@ def smoke_test(app, version):
     # keyring's macOS Keychain backend is keyring.backends.macOS.Keyring.
     if found.get("keyring") != "Keyring":
         raise SystemExit(f"{app} could not reach the macOS Keychain: {found.get('keyring')}")
-    output = subprocess.run([str(app / "Contents" / "MacOS" / "mediaflo-cli"), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+    output = subprocess.run([str(app / "Contents" / "MacOS" / "mediaflo-cli"), "--version"], capture_output=True, text=True, timeout=120).stdout.strip().splitlines()[0]
     print(f"mediaflo-cli --version: {output}")
     if output != f"MediaFlo {version}":
         raise SystemExit(f"mediaflo-cli did not report MediaFlo {version}.")
