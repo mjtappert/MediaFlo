@@ -13,6 +13,7 @@
 **For plugins**
 - **What is stable.** docs/plugin-api-stability.md says which parts of the plugin API are stable and which are provisional, how a plugin checks what the MediaFlo it runs in can do, and which MediaFlo version added each part, from 1.12.4 on. Parts added in 1.18 and earlier are stable and only grow. Parts added in 1.19 (host events, the library's titles, posters in remote panels, sample encodes, the window size in the manifest, and the rest of that list) are provisional, and become stable when 1.21 ships if they have not changed.
 - **How a part is deprecated.** It is announced here, under For plugins, and keeps working for at least three minor versions and six months, whichever is longer. From the release that announces it, MediaFlo logs a warning, once for each plugin and part, when a plugin uses it. Nothing is deprecated now.
+- **English plurals.** A plugin's `qsTr("%n files", "", 1)` read "1 files" in English. A `locale/en.po` with the English plural forms now gives "1 file"; see docs/plugins.md, Translations.
 - **The page is tested.** A test checks its lists against the code: the manifest fields MediaFlo reads, the values in `transcoder.state`, the host methods, the events, and the shared controls.
 
 **Fixes**

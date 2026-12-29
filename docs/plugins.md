@@ -1627,7 +1627,10 @@ msgstr[1] "%n fichiers"
 - Every `qsTr("…")` in the plugin's QML files shows translated. For counts,
   write `qsTr("%n files", "", count)` and give the plural forms, as above;
   French uses the first for 0 and 1, and English, Spanish, and German only
-  for 1.
+  for 1. English shows the text as written, so `qsTr("%n files", "", 1)`
+  reads "1 files" unless the plugin ships a `locale/en.po` with the English
+  forms (`msgstr[0] "%n file"`, `msgstr[1] "%n files"`); MediaFlo 1.20.3 and
+  later read it, and it needs only the plural entries.
 - The `does`, `how`, `label`, and `note` text of the manifest's `flow`, and
   its `menu` entries, are looked up in the same catalog.
 - A Python adapter translates its own messages with `host.tr(text,

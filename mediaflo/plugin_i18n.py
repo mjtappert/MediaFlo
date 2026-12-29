@@ -86,12 +86,15 @@ def root_of(plugin):
 
 
 def catalog(plugin):
-    """The plugin's translations in MediaFlo's language, read once; {} in English or without a catalog."""
+    """The plugin's translations in MediaFlo's language, read once; {} without a catalog. A plugin's English text
+    needs no catalog, but locale/en.po may give the English plural forms its qsTr("%n …") strings need."""
     language = i18n.current_language()
     key = (plugin.identifier, language)
     with _lock:
         if key not in _catalogs:
-            _catalogs[key] = {} if language == "en" else read_po(root_of(plugin) / "locale" / f"{language}.po")
+            # English is the text itself; an en.po, when there is one, gives its plural forms, such as
+            # "Save %n change" for qsTr("Save %n changes", "", 1).
+            _catalogs[key] = read_po(root_of(plugin) / "locale" / f"{language}.po")
         return _catalogs[key]
 
 
@@ -169,8 +172,8 @@ def translator_file(plugin, language):
 
 
 def install(plugin):
-    """Install the plugin's translator once, before its window's QML is loaded. Nothing happens in English or
-    without a catalog."""
+    """Install the plugin's translator once, before its window's QML is loaded. Nothing happens without a catalog
+    for MediaFlo's language, in English an en.po with plural forms."""
     app = QCoreApplication.instance()
     if app is None or not catalog(plugin):
         return None
