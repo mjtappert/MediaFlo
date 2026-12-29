@@ -2,8 +2,9 @@
 
 cryptography 51 publishes a cp315-abi3.abi3t wheel for Windows whose _rust module needs python3t.dll, which only a
 free-threaded Python has, so on the usual Python 3.15 SFTP (paramiko) fails with "DLL load failed while importing
-_rust". When that happens, the same version's cp311-abi3 wheel, which works on every Python from 3.11, is installed
-in its place. Run with the Python whose packages need it; does nothing when cryptography already imports.
+_rust" (Python itself may find that DLL, but a PyInstaller build does not). Whenever that wheel is installed, the same
+version's cp311-abi3 wheel, which works on every Python from 3.11, replaces it. Run with the Python whose packages need
+it; does nothing for any other cryptography wheel.
 """
 
 import subprocess
@@ -18,8 +19,14 @@ def imports():
                           capture_output=True).returncode == 0
 
 
+def abi3t_wheel():
+    """Whether the installed cryptography came from a wheel tagged for the free-threaded stable ABI too."""
+    found = metadata.distribution("cryptography").read_text("WHEEL") or ""
+    return any(line.startswith("Tag:") and "abi3t" in line for line in found.splitlines())
+
+
 def main():
-    if sys.platform != "win32" or imports():
+    if sys.platform != "win32" or not abi3t_wheel():
         return 0
     version = metadata.version("cryptography")
     with tempfile.TemporaryDirectory() as folder:
