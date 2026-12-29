@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mediaflo.cleanup_dialog import CorrectionDialog, SubtitleCleanupDialog, compared
+from mediaflo.subtitle_cleanup import DEFAULT_FIXES
 
 
 class QmlSubtitleCleanupTests(unittest.TestCase):
@@ -45,6 +46,26 @@ class QmlSubtitleCleanupTests(unittest.TestCase):
     def test_before_and_after_mark_only_what_changed(self):
         self.assertEqual(compared("lt's late,isn't it?", "It's late, isn't it?"),
                          ([["lt", True], ["'s late,isn't it?", False]], [["It", True], ["'s late,", False], [" ", True], ["isn't it?", False]]))
+
+    def test_the_new_fixes_are_listed_and_their_changes_shown_by_name_and_can_be_left_out(self):
+        self.subtitle.write_bytes(b"1\r\n00:00:01,000 --> 00:00:01,100\r\nWhat tirne is it ?\r\n\r\n"
+                                  b"1\r\n00:00:01,100 --> 00:00:02,000\r\nWhat tirne is it ?\r\n\r\n"
+                                  b"4\r\n00:00:03,000 --> 00:00:04,000\r\nI don\xe2\x80\x9dt know\r\n")
+        dialog = self.open(set(DEFAULT_FIXES))
+        self.assertEqual(sorted(dialog.ticked), sorted(DEFAULT_FIXES))
+        names = {chip["name"] for entry in dialog.entries for chip in entry.get("chips", [])}
+        self.assertTrue({"Fix look-alike letters", "Merge repeated subtitles", "Fix quotes and apostrophes", "Number the subtitles again"} <= names, names)
+        merged = next(entry for entry in dialog.entries if entry.get("kind") == "change" and entry["cue"] == 2)
+        self.assertEqual(merged["after"], "(removed)")
+        # Leaving out the merge leaves both subtitles, and the look-alike change stays.
+        dialog.set_change(dialog.entries.index(merged), "duplicates", False)
+        def shown():
+            return [entry["cue"] for entry in dialog.entries if entry["kind"] in ("change", "line") and entry["afterText"] == "What time is it?"]
+        deadline = time.monotonic() + 10
+        while shown() != [1, 2] and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(shown(), [1, 2])
 
     def test_a_file_folds_away_and_its_tick_box_ticks_every_change(self):
         dialog = self.open({"ocr", "spaces", "music"})

@@ -10,6 +10,7 @@ the original goes to the trash or is replaced.
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -250,11 +251,50 @@ def check_copy(original, copy, keep, default):
 
 def move_to_trash(path):
     """Move a file to the system trash; returns whether it worked."""
+    return trash_file(path) is not None
+
+
+def trash_file(path):
+    """Move a file to the system trash. Returns where it went, "" when it went somewhere that cannot be found (only the
+    Linux trash is looked in), and None when it could not be moved."""
     from PySide6.QtCore import QFile
-    result = QFile.moveToTrash(str(path))
-    return bool(result[0] if isinstance(result, tuple) else result)
+    path = os.path.abspath(path)
+    result = QFile.moveToTrash(path)
+    if not (result[0] if isinstance(result, tuple) else result):
+        return None
+    try:
+        return trash_location(path)
+    except OSError:
+        return ""
 
 
+def trash_location(original):
+    """Where the freedesktop trash (Linux) put the file that was at `original` a moment ago, or "": the newest of its
+    entries whose .trashinfo gives that path, in the user's trash or the one on the file's own drive."""
+    if not sys.platform.startswith("linux"):
+        return ""
+    from urllib.parse import unquote
+
+    original = os.path.join(os.path.realpath(os.path.dirname(original)), os.path.basename(original))
+    top = Path(original).parent
+    while not os.path.ismount(top) and top != top.parent:
+        top = top.parent
+    uid = os.getuid()
+    data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    found = []
+    for trash, base in ((Path(data) / "Trash", None), (top / ".Trash" / str(uid), top), (top / f".Trash-{uid}", top)):
+        for info in (trash / "info").glob("*.trashinfo"):
+            try:
+                stored = next((line[5:].strip() for line in info.read_text(encoding="utf-8").splitlines() if line.startswith("Path=")), "")
+                stored = unquote(stored)
+                if base is not None and not os.path.isabs(stored):
+                    stored = str(base / stored)
+                kept = trash / "files" / info.name[:-len(".trashinfo")]
+                if os.path.join(os.path.realpath(os.path.dirname(stored)), os.path.basename(stored)) == original and os.path.lexists(kept):
+                    found.append((info.stat().st_mtime, str(kept)))
+            except (OSError, UnicodeError):
+                continue
+    return max(found)[1] if found else ""
 def remove_audio_tracks(path, keep, default, trash=True, progress=lambda percent: None, cancelled=lambda: False):
     """Keep only the audio tracks whose stream indices are in `keep`, make `default` the default one, and copy
     everything else as it is. The copy is written beside the file and checked before it takes the file's place; the

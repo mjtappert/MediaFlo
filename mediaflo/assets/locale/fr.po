@@ -9556,3 +9556,213 @@ msgstr "Exécute MediaFlo et les parties Python de ses extensions."
 
 msgid "Draws MediaFlo's windows and plugins."
 msgstr "Dessine les fenêtres de MediaFlo et de ses extensions."
+
+msgid "Click a change's tag to leave just that change out, or untick the subtitle to leave all of them out. Double-click a subtitle to correct it yourself. Right-click a spelling or look-alike letters change to always leave a word alone."
+msgstr "Cliquez sur l'étiquette d'une modification pour l'écarter seule, ou décochez le sous-titre pour toutes les écarter. Double-cliquez sur un sous-titre pour le corriger vous-même. Faites un clic droit sur une modification d'orthographe ou de lettres semblables pour toujours laisser un mot tel quel."
+
+msgid "Words Fix spelling, Fix look-alike letters, and Restore missing accents never change, such as names. Right-click one of their changes in the preview to add a word."
+msgstr "Mots que « Corriger l'orthographe », « Corriger les lettres semblables » et « Rétablir les accents manquants » ne changent jamais, comme les noms. Faites un clic droit sur l'une de leurs modifications dans l'aperçu pour ajouter un mot."
+
+msgid "(joined to the one before)"
+msgstr "(joint à celui d'avant)"
+
+msgid "Remove [sounds], (sounds), even over two lines, and speaker names such as JOHN:."
+msgstr "Supprimer les [bruits], (bruits), même sur deux lignes, et les noms de locuteurs comme JEAN :."
+
+msgid "Fix italics tags"
+msgstr "Corriger les balises d'italique"
+
+msgid "Close an <i>, <b>, or <u> left open, and remove a closing tag with no opening one, tags inside the same tag, empty tags, and capitals or spaces in a tag."
+msgstr "Fermer une balise <i>, <b> ou <u> restée ouverte, et supprimer une balise fermante sans ouvrante, les balises dans une même balise, les balises vides, et les majuscules ou espaces dans une balise."
+
+msgid "Fix quotes and apostrophes"
+msgstr "Corriger les guillemets et apostrophes"
+
+msgid "Put right an apostrophe read as ” ` or ´, and '' or `` for \", and use the ' or ’ and the \" or “ ” the file uses most all through."
+msgstr "Corriger une apostrophe lue comme ” ` ou ´, et '' ou `` pour \", et utiliser partout l'apostrophe ' ou ’ et les guillemets \" ou “ ” que le fichier emploie le plus."
+
+msgid "Remove stray marks"
+msgstr "Supprimer les signes parasites"
+
+msgid "Remove a lone ` ´ | _ or ' left at the end of a line, and doubled commas."
+msgstr "Supprimer un ` ´ | _ ou ' isolé à la fin d'une ligne, et les virgules doublées."
+
+msgid "English: l and i that should be I, as in l'm, lt's, or a lone l, I'II for I'll, and 1O for 10. French: ]], [[, |l, ll, and || that should be Il, | that should be l, and I' or Ie for l' or le. Spanish: Io and Ia for lo and la. German: lch, lst, and lhr for Ich, Ist, and Ihr."
+msgstr "Anglais : l et i à lire I, comme dans l'm, lt's ou un l isolé, I'II pour I'll, et 1O pour 10. Français : ]], [[, |l, ll et || à lire Il, | à lire l, et I' ou Ie pour l' ou le. Espagnol : Io et Ia pour lo et la. Allemand : lch, lst et lhr pour Ich, Ist et Ihr."
+
+msgid "Fix known OCR misreadings"
+msgstr "Corriger les erreurs d'OCR connues"
+
+msgid "Replace words OCR reads wrongly in a known way, such as tñere for there, 0f for of, apres for après, and aujourdhui for aujourd'hui, from word lists made for the language."
+msgstr "Remplacer les mots que l'OCR lit mal de façon connue, comme tñere pour there, 0f pour of, apres pour après et aujourdhui pour aujourd'hui, à partir de listes de mots propres à la langue."
+
+msgid "Fix look-alike letters"
+msgstr "Corriger les lettres semblables"
+
+msgid "Correct a word the dictionary does not know when swapping letters that look alike (I, l, 1, and |; rn and m; O and 0; S and 5; cl and d; vv and w; li and h; in German ii and ü, and B and ß) makes a word it knows that is far more common than any other, as in tirne for time or wlth for with. Names and words the file uses often are left alone."
+msgstr "Corriger un mot que le dictionnaire ne connaît pas quand l'échange de lettres semblables (I, l, 1 et | ; rn et m ; O et 0 ; S et 5 ; cl et d ; vv et w ; li et h ; en allemand ii et ü, et B et ß) donne un mot connu bien plus courant que tout autre, comme tirne pour time ou wlth pour with. Les noms et les mots que le fichier emploie souvent sont laissés tels quels."
+
+msgid "Restore missing accents"
+msgstr "Rétablir les accents manquants"
+
+msgid "French, Spanish, and German: add the accent a word the dictionary does not know lacks when that makes a word it knows that is far more common than any other, such as tres for très or carino for cariño."
+msgstr "Français, espagnol et allemand : ajouter l'accent qui manque à un mot que le dictionnaire ne connaît pas quand cela donne un mot connu bien plus courant que tout autre, comme tres pour très ou carino pour cariño."
+
+msgid "Fix spaces around apostrophes"
+msgstr "Corriger les espaces autour des apostrophes"
+
+msgid "Remove the space in don 't, can' t, I' m, and It 's, and in French l' homme."
+msgstr "Supprimer l'espace dans don 't, can' t, I' m et It 's, et en français dans l' homme."
+
+msgid "Fix ¿ and ¡"
+msgstr "Corriger ¿ et ¡"
+
+msgid "Spanish: put back ¿ and ¡ read as i, j, 1, or ! at the start of a question or exclamation, as in iQué haces?"
+msgstr "Espagnol : rétablir ¿ et ¡ lus comme i, j, 1 ou ! au début d'une question ou d'une exclamation, comme dans iQué haces ?"
+
+msgid "Add missing ¿ and ¡"
+msgstr "Ajouter les ¿ et ¡ manquants"
+
+msgid "Spanish: add the ¿ or ¡ a question or exclamation lacks where its first word starts a sentence."
+msgstr "Espagnol : ajouter le ¿ ou ¡ qui manque à une question ou une exclamation dont le premier mot commence une phrase."
+
+msgid "Add the space before ? ! ; and :"
+msgstr "Ajouter l'espace avant ? ! ; et :"
+
+msgid "French: put the space French typography puts before ? ! ; and :, as in Pourquoi ?"
+msgstr "Français : mettre l'espace que la typographie française met avant ? ! ; et :, comme dans Pourquoi ?"
+
+msgid "Fix ellipses"
+msgstr "Corriger les points de suspension"
+
+msgid "Write .. or five or more dots, and spaced dots, as ..., and remove the space before an ellipsis that ends a line."
+msgstr "Écrire .. ou cinq points ou plus, et des points espacés, sous la forme ..., et supprimer l'espace avant des points de suspension en fin de ligne."
+
+msgid "Use one kind of ellipsis"
+msgstr "Utiliser un seul type de points de suspension"
+
+msgid "Use … or ..., whichever the file uses most, all through."
+msgstr "Utiliser … ou ..., celui que le fichier emploie le plus, partout."
+
+msgid "Fix dialogue dashes"
+msgstr "Corriger les tirets de dialogue"
+
+msgid "Write the dash that starts a line of dialogue one way all through the file: - Hi or -Hi, and - or –, whichever it uses most."
+msgstr "Écrire le tiret qui commence une réplique de la même façon dans tout le fichier : - Salut ou -Salut, et - ou –, celui qu'il emploie le plus."
+
+msgid "Join words split with a hyphen"
+msgstr "Joindre les mots coupés par un trait d'union"
+
+msgid "Join a word split over two lines, as in some- and thing, keeping the hyphen when the joined word is not in the dictionary."
+msgstr "Joindre un mot coupé sur deux lignes, comme dans some- et thing, en gardant le trait d'union quand le mot joint n'est pas dans le dictionnaire."
+
+msgid "Fix text in all capitals"
+msgstr "Corriger le texte tout en majuscules"
+
+msgid "Write a subtitle that is all capitals, in a file that is not, as sentences. Names the dictionary does not know keep their capital."
+msgstr "Écrire en phrases un sous-titre tout en majuscules dans un fichier qui ne l'est pas. Les noms que le dictionnaire ne connaît pas gardent leur majuscule."
+
+msgid "Join two short lines, break lines longer than 43 characters, even out three lines or a last line with one word, and remove empty lines."
+msgstr "Joindre deux lignes courtes, couper les lignes de plus de 43 caractères, équilibrer trois lignes ou une dernière ligne d'un seul mot, et supprimer les lignes vides."
+
+msgid "Close italics on every line"
+msgstr "Fermer l'italique à chaque ligne"
+
+msgid "Close italics, bold, and underline at the end of each line and open them again on the next, so each line stands alone."
+msgstr "Fermer l'italique, le gras et le souligné à la fin de chaque ligne et les rouvrir sur la suivante, pour que chaque ligne se suffise."
+
+msgid "Remove subtitles with no text left, or only a stray mark, and number the rest again."
+msgstr "Supprimer les sous-titres sans texte, ou avec seulement un signe parasite, et renuméroter les autres."
+
+msgid "Merge repeated subtitles"
+msgstr "Fusionner les sous-titres répétés"
+
+msgid "Join a subtitle to the one before it when they say the same and follow on, as a picture subtitle that was read twice."
+msgstr "Joindre un sous-titre à celui d'avant quand ils disent la même chose et se suivent, comme une image de sous-titre lue deux fois."
+
+msgid "Fix subtitles that are too short"
+msgstr "Corriger les sous-titres trop courts"
+
+msgid "Show a subtitle that lasts under half a second, or ends before it starts, for a second, as far as the next one allows."
+msgstr "Afficher pendant une seconde un sous-titre qui dure moins d'une demi-seconde ou finit avant de commencer, autant que le suivant le permet."
+
+msgid "Leave a gap between subtitles"
+msgstr "Laisser un écart entre les sous-titres"
+
+msgid "End a subtitle two frames (84 ms) before the next one starts when the gap is shorter."
+msgstr "Terminer un sous-titre deux images (84 ms) avant le début du suivant quand l'écart est plus court."
+
+msgid "Number the subtitles again"
+msgstr "Renuméroter les sous-titres"
+
+msgid "Number the subtitles 1, 2, 3 … when the numbers skip, repeat, or are out of order."
+msgstr "Numéroter les sous-titres 1, 2, 3 … quand les numéros sautent, se répètent ou sont dans le désordre."
+
+msgid "Only names and folders are read; nothing is changed until you choose. Add the files to the list to match them again, then apply to rename or move them. Files left without their video can go to the trash. Missing episodes are only those between ones you have."
+msgstr "Seuls les noms et les dossiers sont lus ; rien n'est modifié tant que vous ne choisissez pas. Ajoutez les fichiers à la liste pour les faire correspondre à nouveau, puis appliquez pour les renommer ou les déplacer. Les fichiers sans leur vidéo peuvent aller à la corbeille. Les épisodes manquants sont seulement ceux situés entre des épisodes que vous avez."
+
+msgid "Every show and movie in {v0} adds up: no episode twice, no gaps, no episode in another season's folder, one copy of each movie, and no subtitles, .nfo files, or images left without their video."
+msgstr "Chaque série et chaque film de {v0} est cohérent : aucun épisode en double, aucun trou, aucun épisode dans le dossier d'une autre saison, une seule copie de chaque film, et aucun sous-titre, fichier .nfo ou image resté sans sa vidéo."
+
+msgid "Move {v0} file left without its video to the trash"
+msgstr "Mettre à la corbeille {v0} fichier resté sans sa vidéo"
+
+msgid "Move {v0} files left without their video to the trash"
+msgstr "Mettre à la corbeille {v0} fichiers restés sans leur vidéo"
+
+msgid "It could not be moved to the trash."
+msgstr "Il n'a pas pu être mis à la corbeille."
+
+msgid "No video in this folder is named like it."
+msgstr "Aucune vidéo de ce dossier n'a un nom semblable."
+
+msgid "There is no video in this folder for it."
+msgstr "Il n'y a aucune vidéo dans ce dossier pour lui."
+
+msgid "{v0} has no videos left."
+msgstr "{v0} ne contient plus de vidéo."
+
+msgid "Move to the trash?"
+msgstr "Mettre à la corbeille ?"
+
+msgid "They go to the trash. Undo puts back the ones it can find there; you can restore the rest from the trash yourself."
+msgstr "Ils vont à la corbeille. Annuler remet ceux qu'il y trouve ; vous pouvez restaurer les autres vous-même depuis la corbeille."
+
+msgid "Move to the trash"
+msgstr "Mettre à la corbeille"
+
+msgid "Moved {v0} file to the trash."
+msgstr "{v0} fichier mis à la corbeille."
+
+msgid "Moved {v0} files to the trash."
+msgstr "{v0} fichiers mis à la corbeille."
+
+msgid "Undo puts it back."
+msgstr "Annuler le remet en place."
+
+msgid "Undo puts them back."
+msgstr "Annuler les remet en place."
+
+msgid "Moved {v0} file left without its video to the trash"
+msgstr "{v0} fichier resté sans sa vidéo mis à la corbeille"
+
+msgid "Moved {v0} files left without their video to the trash"
+msgstr "{v0} fichiers restés sans leur vidéo mis à la corbeille"
+
+msgid "Undo cannot put them back; restore them from the trash."
+msgstr "Annuler ne peut pas les remettre en place ; restaurez-les depuis la corbeille."
+
+msgid "{v0} file has no video left to go with. Move it to the trash?"
+msgstr "{v0} fichier n'a plus de vidéo avec laquelle aller. Le mettre à la corbeille ?"
+
+msgid "{v0} files have no video left to go with. Move them to the trash?"
+msgstr "{v0} fichiers n'ont plus de vidéo avec laquelle aller. Les mettre à la corbeille ?"
+
+msgid "Undo puts back {v0} of them; restore the rest from the trash."
+msgstr "Annuler en remet {v0} en place ; restaurez les autres depuis la corbeille."
+
+msgid "Not moved"
+msgstr "Non déplacé"
+
+msgid "Left without its video"
+msgstr "Resté sans sa vidéo"

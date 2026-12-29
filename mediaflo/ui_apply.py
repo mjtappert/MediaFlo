@@ -339,12 +339,53 @@ class Applying:
     def show_library_check(self, root, rows):
         if self.last_cancelled:
             return
+        from . import library_check
         dialog = LibraryCheckDialog(root, rows, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.action != "queue":
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        files = list(dict.fromkeys(path for path, _, _ in rows if path.is_file()))
-        if files:
-            self.add_paths(files)
+        if dialog.action == "queue":
+            files = library_check.addable(rows)
+            if files:
+                self.add_paths(files)
+        elif dialog.action == "trash":
+            self.trash_orphans(library_check.orphans(rows))
+
+    def trash_orphans(self, paths):
+        """Move the files the library check found without their video to the trash, after asking, with a record in
+        Undo."""
+        from . import library_check
+        from .audio_tracks import trash_file
+        if not paths:
+            return
+        shown = [str(path) for path in paths[:12]] + ([tr("…and {v0} more").format(v0=len(paths) - 12)] if len(paths) > 12 else [])
+        box = QMessageBox(QMessageBox.Icon.Question, tr("Move to the trash?"), plural(
+            len(paths), "{v0} file has no video left to go with. Move it to the trash?",
+            "{v0} files have no video left to go with. Move them to the trash?").format(v0=len(paths)) + "\n\n" + "\n".join(shown),
+            parent=dialog_parent(self))
+        box.setInformativeText(tr("They go to the trash. Undo puts back the ones it can find there; you can restore the rest from the trash yourself."))
+        move = box.addButton(tr("Move to the trash"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not move:
+            return
+        logs, problems = library_check.trash_orphans(paths, trash_file)
+        if logs:
+            self.history.record(plural(len(logs), "Moved {v0} file left without its video to the trash",
+                                       "Moved {v0} files left without their video to the trash").format(v0=len(logs)), logs)
+        moved = len(paths) - len(problems)
+        outcome = plural(moved, "Moved {v0} file to the trash.", "Moved {v0} files to the trash.").format(v0=moved)
+        if logs and len(logs) == moved:
+            outcome += " " + plural(moved, "Undo puts it back.", "Undo puts them back.")
+        elif moved:
+            outcome += " " + (tr("Undo puts back {v0} of them; restore the rest from the trash.").format(v0=len(logs)) if logs
+                              else tr("Undo cannot put them back; restore them from the trash."))
+        if problems:
+            from .dialogs import ResultsDialog
+            ResultsDialog("Move to the trash", outcome, [(name, tr("Not moved"), reason) for name, reason in problems], self).exec()
+        elif moved:
+            self.toast(outcome)
 
     def show_health(self, results):
         if not results or self.last_cancelled:

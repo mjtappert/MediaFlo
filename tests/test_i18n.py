@@ -162,6 +162,35 @@ class LanguageCatalogTests(unittest.TestCase):
         for label in ("English", "Français", "Español", "Deutsch"):
             self.assertIn(f'("{label}", ', source)
 
+    def test_a_plugin_in_english_takes_its_plural_forms_from_en_po(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+        from PySide6.QtCore import QUrl
+        from PySide6.QtQml import QQmlComponent, QQmlEngine
+        from PySide6.QtWidgets import QApplication
+        from mediaflo import appsettings, plugin_i18n
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "locale").mkdir()
+            (root / "locale" / "en.po").write_text('msgid "Save %n changes"\nmsgid_plural "Save %n changes"\n'
+                                                   'msgstr[0] "Save %n change"\nmsgstr[1] "Save %n changes"\n', encoding="utf-8")
+            (root / "Main.qml").write_text('import QtQuick\nItem { property string one: qsTr("Save %n changes", "", 1); '
+                                           'property string two: qsTr("Save %n changes", "", 2) }', encoding="utf-8")
+            plugin = SimpleNamespace(identifier="sample.plurals", entry=str(root / "Main.qml"))
+            self.addCleanup(plugin_i18n.forget)
+            i18n.configure("en")
+            with mock.patch.object(appsettings, "state_root", return_value=root / "state"):
+                self.assertEqual(plugin_i18n.translate(plugin, "Save %n changes", 1), "Save 1 change")
+                self.assertIsNotNone(plugin_i18n.install(plugin))
+            engine = QQmlEngine()
+            component = QQmlComponent(engine, QUrl.fromLocalFile(str(root / "Main.qml")))
+            item = component.create()
+            self.assertIsNotNone(item, component.errorString())
+            self.assertEqual((item.property("one"), item.property("two")), ("Save 1 change", "Save 2 changes"))
+
     def test_a_plugin_without_a_catalog_for_the_language_stays_in_english(self):
         import tempfile
         from pathlib import Path

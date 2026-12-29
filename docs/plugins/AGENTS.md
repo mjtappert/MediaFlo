@@ -9,6 +9,13 @@ automatically, add the link to that file in your plugin repository. For example:
 
 These instructions apply to MediaFlo builds that include **Settings → Plugins**.
 
+Before using a part of the API, check its tier in the [plugin API stability
+page](../plugin-api-stability.md): stable parts only grow, provisional ones
+(anything added in the last few minor versions) may change in any minor
+version, and a deprecated one keeps working for at least three minor versions
+and six months. The page also lists what each MediaFlo version added and how to
+check, in QML and in an adapter, that the MediaFlo a plugin runs in has a part.
+
 ## What to build
 
 - Build a Qt Quick panel, not a standalone application. Use a root `Item` and
@@ -933,3 +940,4 @@ when the queue was cleared.
   Keep file scanning or other slow work off the UI thread, and never present
   failed work as successful.
 - Run Qt tests with `QT_QPA_PLATFORM=offscreen` when testing without a display.
+- Set `"mediaflo"` in the manifest to the version that added the newest part you use, and look at the changelog's **For plugins** notes before each MediaFlo release: that is where changes to provisional parts and deprecations are announced (see [Plugin API stability](../plugin-api-stability.md)).
