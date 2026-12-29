@@ -859,6 +859,9 @@ class Server(QObject):
             recent.append(now)
             return 401, {"error": "The pairing code does not match."}
         self.failures.pop(peer, None)
+        seen = getattr(self.handler, "remote_client_seen", None)
+        if callable(seen):
+            seen()
         try:
             if path == "/api/v1/state":
                 if method != "GET":

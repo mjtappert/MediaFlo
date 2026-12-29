@@ -1236,7 +1236,9 @@ Connections {
 
 - Events reach the window while it is open and while it runs hidden, such as a
   tray plugin's. A plugin whose window has not been opened since MediaFlo
-  started is not sent what happened before.
+  started is not sent what happened before. A window that is hidden and has
+  nothing to do is unloaded (see [Hidden windows are unloaded](#hidden-windows-are-unloaded)),
+  and a window with no `onHostEvent` handler is not sent events after that.
 - `details` is a map of plain values. Paths are as this computer names them.
   Lists of files are cut at 200 entries; `count` is always the full number.
 - Events arrive on a later turn of MediaFlo's event loop, never inside the
@@ -1629,6 +1631,34 @@ msgstr[1] "%n fichiers"
   French uses the singular for 0 and 1, the others only for 1.
 - MediaFlo reads the language when it starts, so a change applies to plugins
   once MediaFlo is opened again, as it does to MediaFlo.
+
+## Hidden windows are unloaded
+
+Every plugin window keeps its own QML engine in memory, about 12 MB. A window
+that is hidden and idle for 10 minutes is closed to free it, and made again,
+as new, the next time anything opens it: the header, the launcher, the tray,
+another plugin that sends it files, a watch folder with new videos, or a
+Remote access `start_plugin`. What must survive belongs in the plugin's saved
+settings or its own files, not in QML properties.
+
+MediaFlo never unloads a window that is shown or minimized, or that:
+
+- is busy, has files in its queue, or reports work, such as an encode, a scan,
+  a transfer, or `transcoder.setActivity()` text. A plugin that works in the
+  background without a window open must report it with `setActivity`;
+- belongs to a plugin with background activity (an upload or an adapter's
+  work), or is waiting to be replaced by an update;
+- has a handler for `hostEvent` (a `Connections` with `onHostEvent`), since
+  only a loaded window is sent [host events](#host-events);
+- published a Remote access panel with `transcoder.setRemote()`, while Remote
+  access shares plugins and another computer has talked to this MediaFlo in
+  the last 10 minutes. After that the plugin is unloaded like any other, and
+  the other computer's **Start** opens it again.
+
+The `tray` and `app` fields do not keep a window loaded: they keep MediaFlo
+running. Metadata sources and adapters run from the plugin's Python and never
+needed the window. Set `MEDIAFLO_KEEP_PLUGINS=1` in the environment to turn
+unloading off while debugging.
 
 ## Plugins as apps
 

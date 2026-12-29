@@ -7,6 +7,7 @@
 - **Less CPU while idle.** MediaFlo watched every event in the app to keep dialogs over the window they were opened from, so each animation frame and timer anywhere, plugins' windows included, went through Python. It now watches only dialogs. On a setup with automation, sharing, and several plugins in the tray, that was most of the 6% of a core MediaFlo used while doing nothing.
 - **A diagnostic report.** Start MediaFlo with `MEDIAFLO_PROFILE=1` to have it write, every minute, what kept it busy: see docs/user-guide.md, Diagnostics.
 - **See what MediaFlo runs on.** Settings → About → Tools lists the Python MediaFlo runs on, whether it came with MediaFlo or from your computer, and its Qt and PySide6 versions. `mediaflo-cli --version` prints the same on a second line, handy when reporting a problem.
+- **Hidden plugin windows are unloaded.** A plugin window keeps its own QML engine in memory while hidden. One that has been hidden and idle for 10 minutes (nothing running, no files queued, no background work, no update waiting) is now closed and made again the next time it is opened, from the header, the launcher, the tray, another plugin, a watch folder, or Remote access. A plugin that handles host events stays loaded, and so does one with a Remote access panel while another computer has connected in the last 10 minutes. With five plugins loaded and hidden this frees about 43 MB (312 MB to 269 MB). `MEDIAFLO_KEEP_PLUGINS=1` turns it off.
 
 ## 1.20.1
 

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_idle, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (match_flags, match_flag_summary, score_text, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
@@ -130,6 +130,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.shown_once = False
         self.settings = QSettings()
         self.plugin_dialogs = {}
+        # Looks for hidden, idle plugin windows to close while any plugin window exists (plugin_idle).
+        self.plugin_idle_timer = QTimer(self)
+        self.plugin_idle_timer.setInterval(plugin_idle.CHECK_MS)
+        self.plugin_idle_timer.timeout.connect(self.unload_idle_plugins)
         self.settings_dialog = None
         self.pending_plugin_reloads = set()
         # Plugin updates the last check found, by plugin identifier, which each plugin's About popup offers.
@@ -1721,6 +1725,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             return self.plugin_dialogs[folder]
         dialog = TranscoderDialog(load_plugin(folder), self.settings, self)
         self.plugin_dialogs[folder] = dialog
+        self.plugin_idle_timer.start()
         dialog.changed.connect(self.sync_plugin_activity)
         dialog.pluginSettingsSaved.connect(self.refresh_targets)
         dialog.pluginSettingsSaved.connect(self.sync_metadata_plugins)
@@ -1742,6 +1747,34 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 except Exception:
                     pass
 
+    def close_plugin_window(self, folder):
+        """Close the plugin's window and forget it, as when its plugin is replaced or its memory is freed. The next
+        plugin_window makes a new one."""
+        dialog = self.plugin_dialogs.get(folder)
+        if dialog is None:
+            return
+        dialog.close_for_shutdown()
+        if self.plugin_dialogs.get(folder) is dialog:
+            self.plugin_closed(folder)
+
+    def unload_idle_plugins(self):
+        """Close the plugin windows that have been hidden and idle for a while, to free their QML engines (see
+        plugin_idle). A window in use has its idle time start again. Returns how many were closed."""
+        now = plugin_idle.clock()
+        closed = 0
+        for folder, dialog in list(self.plugin_dialogs.items()):
+            reason = plugin_idle.keep_reason(self, dialog, now)
+            if reason in plugin_idle.ACTIVE:
+                dialog.last_active = now
+            if not reason:
+                self.close_plugin_window(folder)
+                closed += 1
+        return closed
+
+    def remote_client_seen(self):
+        """Another computer just asked this MediaFlo something through Remote access."""
+        self.remote_client_at = plugin_idle.clock()
+
     def plugin_window_busy(self, dialog):
         """Whether reloading the plugin's window now would lose something: work running, files queued, or work its
         adapter is doing in the background."""
@@ -1762,9 +1795,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             return "waiting"
         self.pending_plugin_reloads.discard(folder)
         shown = dialog.isVisible()
-        dialog.close_for_shutdown()
-        if self.plugin_dialogs.get(folder) is dialog:
-            self.plugin_closed(folder)
+        self.close_plugin_window(folder)
         try:
             dialog = self.plugin_window(folder)
         except (OSError, ValueError, RuntimeError) as error:
@@ -1927,6 +1958,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def plugin_closed(self, folder):
         dialog = self.plugin_dialogs.pop(folder)
+        if not self.plugin_dialogs:
+            self.plugin_idle_timer.stop()
         if dialog.taskbar is not None:
             dialog.taskbar.update(None, force=True)
         dialog.deleteLater()
