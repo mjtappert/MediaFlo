@@ -1,5 +1,11 @@
 # Change notes
 
+## 1.20.1
+
+**Fixes**
+- **Windows and macOS builds.** 1.20.0's Windows installer and macOS app didn't build; this release has them.
+- **Batch rename at small sizes.** On a narrow window, **Move up** and **Move down** show as arrows, named in their tooltips, so the row fits.
+
 ## 1.20.0
 
 **RenameFlo**

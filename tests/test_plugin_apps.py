@@ -131,7 +131,7 @@ class PluginAppTests(unittest.TestCase):
         self.assertTrue((self.folder / "state" / "app-icons" / "renameflo.png").is_file())
         text = text.replace("Name=RenameFlo", "Name=Old")
         entry.write_text(text)
-        plugin_apps.refresh([])
+        plugin_apps.refresh([], "linux")
         self.assertIn("Name=RenameFlo\n", entry.read_text())
         plugin_apps.set_added(tool, False, "linux")
         self.assertFalse(entry.exists())
