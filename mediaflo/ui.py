@@ -637,6 +637,9 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.settings.setValue(f"plugins/last_offered/{item['id']}", item["version"])
         if offered:
             self.offer_plugin_updates(offered)
+        elif self.update_manual and not found:
+            # Asked for: say the plugins were checked too, not only MediaFlo.
+            self.toast(tr("Your plugins are up to date."))
 
     def offer_plugin_updates(self, found, installed=None):
         """Offer `found` plugin updates; `installed(plugin, problem)`, when given, is told as each one finishes, after

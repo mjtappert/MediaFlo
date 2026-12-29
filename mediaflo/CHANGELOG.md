@@ -3,6 +3,7 @@
 ## 1.20.4
 
 **Fixes**
+- **Plugins up to date, said out loud.** Checking for updates, or **Check plugins now** in Settings → Plugins, now shows a note when your plugins are up to date, as it does for MediaFlo itself.
 - **"No module named 'requests'" in the Windows, macOS, and Linux builds.** 1.20.2 and 1.20.3 started faster by loading the module MediaFlo uses for the internet only when it is first needed, and the builds left it out. Checking for updates, metadata lookups, the media server, the plugin list, and plugins that go online, such as metadata sources, failed. The builds bring it again, and each build now checks before release that every module MediaFlo loads this way, and HTTPS's certificates, are there.
 
 ## 1.20.3
