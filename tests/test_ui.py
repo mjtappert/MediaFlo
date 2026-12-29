@@ -6071,7 +6071,7 @@ class WindowTests(unittest.TestCase):
                 window.resize(width, 900)
                 QTest.qWait(120)
                 if width == 1500:
-                    window.splitter.setSizes([1150, 300])
+                    window.splitter.setSizes([1100, 350])
                     QTest.qWait(120)
                 pending = [window.inspector_view.root]
                 items = {}
