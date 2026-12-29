@@ -3740,6 +3740,9 @@ class SettingsDialog(QDialog):
                              for item in found)
         else:
             text = tr("Your plugins are up to date.")
+            toast = getattr(self.owner, "toast", None)
+            if callable(toast):
+                toast(text)
         unreadable = [name for name in unreadable if name not in {item["name"] for item in found}]
         if unreadable:
             text += "\n" + tr("Couldn't check GitHub for {v0}. A private repository can't be checked; put its release "

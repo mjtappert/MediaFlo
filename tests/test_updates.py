@@ -410,6 +410,16 @@ class PromptRuleTests(unittest.TestCase):
             self.window.plugin_updates_checked(found)
         offer.assert_called_once_with(found)
 
+    def test_a_check_asked_for_says_when_the_plugins_are_up_to_date(self):
+        with patch.object(self.window, "toast") as toast:
+            self.window.update_manual = True
+            self.window.plugin_updates_checked([])
+            toast.assert_called_once_with("Your plugins are up to date.")
+            # A check at startup stays quiet.
+            self.window.update_manual = False
+            self.window.plugin_updates_checked([])
+            toast.assert_called_once()
+
     def test_settings_keeps_a_plugin_repository_only_when_it_differs_from_the_manifest(self):
         import json
         from mediaflo.plugins import update_key

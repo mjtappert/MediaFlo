@@ -23,6 +23,20 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def lazy_modules():
+    """The modules MediaFlo imports by name the first time they are used (mediaflo/lazy.py NAMES), which PyInstaller
+    can't find on its own; read from the source so the build and the app can't disagree."""
+    import ast
+    tree = ast.parse((ROOT / "mediaflo" / "lazy.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(target, "id", "") == "NAMES" for target in node.targets):
+            return tuple(ast.literal_eval(node.value))
+    raise SystemExit("mediaflo/lazy.py has no NAMES")
+
+
+LAZY_MODULES = lazy_modules()
 HERE = Path(__file__).resolve().parent
 LAUNCHERS = HERE.parent / "windows"
 HOOKS = HERE.parent / "pyinstaller_hooks"
@@ -69,7 +83,7 @@ install()
 # keyring finds its Secret Service and KWallet backends through its package metadata.
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
-              hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker", "sqlite3"], excludes=["tkinter"],
+              hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker", "sqlite3", *{list(LAZY_MODULES)!r}, *collect_submodules("requests"), "certifi"], excludes=["tkinter"],
               # Bundles only the QML modules MediaFlo uses.
               hookspath=[{str(HOOKS)!r}])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)

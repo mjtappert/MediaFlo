@@ -6,6 +6,11 @@ import importlib
 import threading
 
 
+# Every module loaded this way. The builds list them for PyInstaller, which can't see imports made by name, and the
+# builds' smoke test checks each one loads: 1.20.2 shipped without requests because nothing did.
+NAMES = ("requests",)
+
+
 class LazyModule:
     """Stands in for a module; the first attribute asked for imports the real one."""
 
@@ -21,6 +26,8 @@ class LazyModule:
 
 
 def module(name):
+    if name not in NAMES:
+        raise ValueError(f"Add {name} to lazy.NAMES so the builds bring it")
     return LazyModule(name)
 
 
