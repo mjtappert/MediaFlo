@@ -159,6 +159,20 @@ class DeferredStartupTests(Scratch):
         self.windows.append(window)
         return window
 
+    def test_the_main_window_has_no_python_filter_and_still_follows_palette_changes(self):
+        from PySide6.QtGui import QColor
+        from mediaflo.shell import Shell
+        from mediaflo.theme import make_palette
+        window = self.window()
+        shell = window.shell
+        # A filter on the window sends each of its events through Python, a frame's update request and every mouse move.
+        self.assertNotIn("eventFilter", vars(Shell))
+        self.addCleanup(QApplication.setPalette, QApplication.palette())
+        with patch.object(shell.theme, "follow_palette") as follow, patch.object(window, "palette_changed") as changed:
+            QApplication.setPalette(make_palette(QColor("#101010"), QColor("#f0f0f0"), QColor("#3366ff")))
+        follow.assert_called()
+        changed.assert_called()
+
     def test_the_tray_and_the_metadata_sources_wait_for_finish_startup(self):
         self.plugin()
         self.settings.setValue(tray.SETTING, True)

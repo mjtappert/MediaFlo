@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QObject, QPoint, QRectF, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygon
 from PySide6.QtWidgets import QApplication, QGridLayout, QMenu, QMessageBox, QProxyStyle, QStyleFactory, QWidget
 
@@ -291,6 +291,9 @@ def tinted_pixmap(pixmap, color):
 
 
 class ThemeController(QObject):
+    # Only the corners changed: the palette did not, so the main window gets no palette signal.
+    cornersChanged = Signal()
+
     def __init__(self, app, settings, theme_path=None, parent=None):
         super().__init__(parent)
         self.app = app
@@ -396,9 +399,7 @@ class ThemeController(QObject):
             for widget in QApplication.allWidgets():
                 if hasattr(widget, "rootContext") and hasattr(widget, "images"):
                     QApplication.sendEvent(widget, QEvent(QEvent.Type.ApplicationPaletteChange))
-            for window in QGuiApplication.topLevelWindows():
-                if window.objectName() == "mainWindow":
-                    QApplication.sendEvent(window, QEvent(QEvent.Type.ApplicationPaletteChange))
+            self.cornersChanged.emit()
 
     @staticmethod
     def stylesheet(palette):

@@ -3,7 +3,7 @@ plain objects (see state_controls) and its menus in menus.Menu, as it did when i
 the window, `ScenePart` is one QML part of it with its own bridge and images, `Splitter` is where the file list ends
 and the details begin, and `ShellBridge` is what Main.qml reads and calls as `shell`."""
 
-from PySide6.QtCore import (Property, QByteArray, QDataStream, QEvent, QIODevice, QObject, QPoint, QPointF, QRect, Qt, QTimer,
+from PySide6.QtCore import (Property, QByteArray, QDataStream, QIODevice, QObject, QPoint, QPointF, QRect, Qt, QTimer,
                             QUrl, Signal, Slot)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
@@ -381,7 +381,13 @@ class Shell(QObject):
         self.menus.window = self.window
         for part in self.parts:
             part.attach()
-        self.window.installEventFilter(self)
+        # The application announces a palette change as a signal; a filter on the window would send every event it gets,
+        # each frame's update requests and every mouse move, through Python.
+        QGuiApplication.instance().paletteChanged.connect(self.palette_changed)
+        from .theme import ThemeController
+        controller = QGuiApplication.instance().findChild(ThemeController, "mediaflo-theme")
+        if controller is not None:
+            controller.cornersChanged.connect(self.palette_changed)
         return self.window
 
     def item(self, name):
@@ -399,8 +405,6 @@ class Shell(QObject):
             pending.extend(item.childItems())
         return None
 
-    def eventFilter(self, watched, event):
-        if watched is self.window and event.type() in (QEvent.Type.ApplicationPaletteChange, QEvent.Type.PaletteChange):
-            self.theme.follow_palette()
-            self.controller.palette_changed()
-        return False
+    def palette_changed(self, _palette=None):
+        self.theme.follow_palette()
+        self.controller.palette_changed()

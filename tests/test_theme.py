@@ -127,8 +127,12 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(theme_colors()["corner"], 0)
                     self.assertIn("border-radius: 0px", self.app.styleSheet())
                     self.assertNotRegex(self.app.styleSheet(), r"border-radius: [1-9]")
+                corner_signals = []
+                controller.cornersChanged.connect(lambda: corner_signals.append(1))
                 with patch.object(theme_module, "hyprland_rounding", return_value=6):
                     controller.reload()
+                    # The main window hears of a corners-only change by this signal; no palette event is sent to it.
+                    self.assertEqual(corner_signals, [1])
                     self.assertEqual(theme_colors()["corner"], 0.75)
                     controller.set_mode("dark")
                     self.assertEqual(theme_colors()["corner"], 1.0)
