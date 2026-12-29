@@ -158,8 +158,14 @@ class ThemeTests(unittest.TestCase):
         deadline = time.monotonic() + 2
         while theme.animation.state() != theme.animation.State.Running and time.monotonic() < deadline:
             QTest.qWait(5)
-        QTest.qWait(theme.DURATION // 2)
-        self.assertLess(0, theme.property("window").lightness())
-        self.assertLess(theme.property("window").lightness(), 255)
+        # Somewhere during the fade the color is between the two; a busy machine can skip the exact middle.
+        between = []
+        deadline = time.monotonic() + theme.DURATION / 1000 + 2
+        while not between and time.monotonic() < deadline and theme.animation.state() == theme.animation.State.Running:
+            lightness = theme.property("window").lightness()
+            if 0 < lightness < 255:
+                between.append(lightness)
+            QTest.qWait(5)
+        self.assertTrue(between, "the color jumped instead of fading")
         wait_for(lambda: theme.property("window").name() == "#ffffff", theme.DURATION + 3000)
         self.assertEqual(theme.property("window").name(), "#ffffff")
