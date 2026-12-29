@@ -78,10 +78,29 @@ class _DialogOwner(QObject):
         return False
 
 
+def _dialog_owner(app):
+    return app.findChild(_DialogOwner, "mediaflo-dialog-owner") if app is not None else None
+
+
+def watch_dialog(widget):
+    """Called as each widget is first polished, before it shows: a dialog or message box is watched so it is given its
+    owner window as it shows. Only those widgets' own events reach Python, not every event in MediaFlo."""
+    owner = _dialog_owner(QApplication.instance())
+    if owner is not None and isinstance(widget, (QDialog, QMessageBox)):
+        widget.installEventFilter(owner)
+
+
 def keep_dialogs_over_window():
-    """Keep dialogs, message boxes, and pickers over the window they were opened from; called once."""
+    """Keep dialogs, message boxes, and pickers over the window they were opened from; called once.
+
+    MediaFlo's style (theme.MenuStyle) hands each dialog to watch_dialog as it is polished. A filter on the whole
+    application would see every event, every animation frame's timers included, and each one costs a trip into Python,
+    which kept an idle MediaFlo at several percent of a core; it is only used with another style."""
     app = QApplication.instance()
-    if app.findChild(_DialogOwner, "mediaflo-dialog-owner") is None:
+    if _dialog_owner(app) is None:
         owner = _DialogOwner(app)
         owner.setObjectName("mediaflo-dialog-owner")
-        app.installEventFilter(owner)
+        # app.style() hands back Qt's base class, not MenuStyle, so the theme says whether its style is in use.
+        from .theme import ThemeController
+        if app.findChild(ThemeController, "mediaflo-theme") is None:
+            app.installEventFilter(owner)

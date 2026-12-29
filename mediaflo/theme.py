@@ -201,6 +201,9 @@ class MenuStyle(QProxyStyle):
     def polish(self, target):
         if isinstance(target, QMessageBox):
             target.installEventFilter(self)
+        if isinstance(target, QWidget):
+            from .pickers import watch_dialog
+            watch_dialog(target)
         if isinstance(target, QWidget) and (isinstance(target, QMenu) or target.inherits("QComboBoxPrivateContainer")
                                             or target.inherits("QTipLabel")):
             target.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
