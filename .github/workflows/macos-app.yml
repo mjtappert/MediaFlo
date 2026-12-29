@@ -25,7 +25,7 @@ jobs:
           ref: ${{ github.event.release.tag_name || github.ref }}
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Read the app version
         run: |
           version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' mediaflo/__init__.py)"
@@ -42,7 +42,7 @@ jobs:
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: sh packaging/macos/build_ffmpeg.sh
       - name: Install Python packages
-        run: python -m pip install --disable-pip-version-check -r requirements.txt "pyinstaller>=6.10,<7"
+        run: python -m pip install --disable-pip-version-check -r requirements.txt "pyinstaller>=6.22,<7"
       - name: Build and check the app and the disk image
         run: python packaging/macos/build.py
       - name: Keep the disk image

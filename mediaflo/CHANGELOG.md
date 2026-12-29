@@ -1,5 +1,10 @@
 # Change notes
 
+## Unreleased
+
+**Under the hood**
+- **Python 3.15.** The Windows, macOS, and Linux builds now bring Python 3.15 instead of 3.12. When the source install finds no Python 3.10 or newer, it now installs 3.15.
+
 ## 1.20.1
 
 **Fixes**
