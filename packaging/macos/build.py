@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -113,7 +114,15 @@ def make_disk_image(app, version):
     (staging / "Applications").symlink_to("/Applications")
     image = DIST / f"MediaFlo-{version}-macOS.dmg"
     image.unlink(missing_ok=True)
-    subprocess.run(["hdiutil", "create", "-volname", "MediaFlo", "-srcfolder", str(staging), "-ov", "-format", "UDZO", str(image)], check=True)
+    # On GitHub's Macs hdiutil sometimes fails with "Resource busy" while Spotlight or XProtect still holds the new app;
+    # it works a few seconds later.
+    for attempt in range(5):
+        made = subprocess.run(["hdiutil", "create", "-volname", "MediaFlo", "-srcfolder", str(staging), "-ov", "-format", "UDZO", str(image)])
+        if made.returncode == 0:
+            break
+        if attempt == 4:
+            raise subprocess.CalledProcessError(made.returncode, made.args)
+        time.sleep(5 * (attempt + 1))
     with tempfile.TemporaryDirectory() as mount:
         subprocess.run(["hdiutil", "attach", str(image), "-nobrowse", "-readonly", "-mountpoint", mount], check=True, stdout=subprocess.DEVNULL)
         try:

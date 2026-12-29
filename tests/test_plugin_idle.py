@@ -128,12 +128,12 @@ class UnloadTests(IdleCase):
         folder, dialog = self.hidden("alpha")
         dialog.show()
         pump()
-        dialog.last_active = 0.0
+        dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.assertEqual(self.window.unload_idle_plugins(), 0)
         self.assertTrue(self.loaded(folder))
         dialog.showMinimized()
         pump()
-        dialog.last_active = 0.0
+        dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.assertEqual(self.window.unload_idle_plugins(), 0)
         dialog.close_for_shutdown()
 
@@ -142,13 +142,13 @@ class UnloadTests(IdleCase):
         for values, then in (({"busy": True}, {"busy": False}), ({"inputs": [{"path": "/a.mkv"}]}, {"inputs": []}),
                              ({"pluginActivity": "Uploading"}, {"pluginActivity": ""}), ({"scanning": True}, {"scanning": False})):
             dialog.set_state(**values)
-            dialog.last_active = 0.0
+            dialog.last_active = float("-inf")  # long ago, however recently the machine started
             self.assertEqual(self.window.unload_idle_plugins(), 0, values)
             self.assertTrue(self.loaded(folder), values)
             # Its idle time starts again when the work ends, not when it began.
             self.assertGreater(dialog.last_active, 1.0)
             dialog.set_state(**then)
-            dialog.last_active = 0.0
+            dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.assertEqual(self.window.unload_idle_plugins(), 1)
 
     def test_a_plugin_with_background_activity_is_kept(self):
@@ -156,7 +156,7 @@ class UnloadTests(IdleCase):
         with patch.dict(plugin_upload._ACTIVITY, {"alpha": ("Alpha", "Uploading")}):
             self.assertEqual(plugin_idle.keep_reason(self.window, dialog), "background activity")
             self.assertEqual(self.window.unload_idle_plugins(), 0)
-        dialog.last_active = 0.0
+        dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.assertEqual(self.window.unload_idle_plugins(), 1)
 
     def test_a_window_waiting_for_its_update_is_kept(self):
@@ -165,7 +165,7 @@ class UnloadTests(IdleCase):
         self.assertEqual(plugin_idle.keep_reason(self.window, dialog), "reload pending")
         self.assertEqual(self.window.unload_idle_plugins(), 0)
         self.window.pending_plugin_reloads.clear()
-        dialog.last_active = 0.0
+        dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.assertEqual(self.window.unload_idle_plugins(), 1)
 
     def test_keep_plugins_turns_unloading_off(self):
@@ -244,7 +244,7 @@ class OpenAgainTests(IdleCase):
         self.assertTrue(self.window.open_plugin_id("alpha"))
         self.assertTrue(self.window.plugin_dialogs[folder].isVisible())
         self.window.plugin_dialogs[folder].hide()
-        self.window.plugin_dialogs[folder].last_active = 0.0
+        self.window.plugin_dialogs[folder].last_active = float("-inf")  # long ago, however recently the machine started
         self.window.unload_idle_plugins()
         self.assertFalse(self.loaded(folder))
         self.assertTrue(self.window.launch_plugin("alpha"))
@@ -304,7 +304,7 @@ class RemoteTests(IdleCase):
         self.assertEqual(plugin_idle.keep_reason(self.window, dialog), "")
 
     def test_a_remote_request_counts_as_activity(self):
-        before = self.dialog.last_active = 0.0
+        before = self.dialog.last_active = float("-inf")  # long ago, however recently the machine started
         self.dialog.remote_request({"action": "go", "paths": [], "items": []})
         self.assertGreater(self.dialog.last_active, before)
 
