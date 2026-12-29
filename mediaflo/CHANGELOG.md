@@ -8,6 +8,7 @@
 - **A diagnostic report.** Start MediaFlo with `MEDIAFLO_PROFILE=1` to have it write, every minute, what kept it busy: see docs/user-guide.md, Diagnostics.
 - **See what MediaFlo runs on.** Settings → About → Tools lists the Python MediaFlo runs on, whether it came with MediaFlo or from your computer, and its Qt and PySide6 versions. `mediaflo-cli --version` prints the same on a second line, handy when reporting a problem.
 - **Hidden plugin windows are unloaded.** A plugin window keeps its own QML engine in memory while hidden. One that has been hidden and idle for 10 minutes (nothing running, no files queued, no background work, no update waiting) is now closed and made again the next time it is opened, from the header, the launcher, the tray, another plugin, a watch folder, or Remote access. A plugin that handles host events stays loaded, and so does one with a Remote access panel while another computer has connected in the last 10 minutes. With five plugins loaded and hidden this frees about 43 MB (312 MB to 269 MB). `MEDIAFLO_KEEP_PLUGINS=1` turns it off.
+- **A smaller install.** MediaFlo asks for PySide6-Essentials instead of the whole PySide6, which brought Qt WebEngine, Qt PDF and the other add-on modules that MediaFlo and its plugins never import. A fresh source install's Python environment goes from 717 MB to 287 MB. An environment made earlier keeps working as it is; delete `.venv` (or `.venv-windows`) and run setup again to get the smaller one. Plugins can rely on the Essentials modules only: see docs/plugins.md.
 
 ## 1.20.1
 

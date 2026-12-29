@@ -67,7 +67,15 @@ catalog, and steps for running it as a local plugin and releasing it.
 The QML window is all a plugin needs. To do more than its window can, a plugin
 names a Python file in its manifest for each kind of work it takes on.
 Adapters run in MediaFlo's own Python, which has the standard library,
-`requests`, `paramiko`, and PySide6. From MediaFlo 1.19.5, its Windows, macOS,
+`requests`, `paramiko`, and PySide6's Essentials modules (`QtCore`, `QtGui`,
+`QtWidgets`, `QtQml`, `QtQuick`, `QtQuickControls2`, `QtNetwork`, `QtSvg`, `QtDBus`, `QtSql`, and the
+rest of [PySide6-Essentials](https://pypi.org/project/PySide6-Essentials/)).
+The Add-on modules (`QtWebEngine*`, `QtMultimedia*`, `QtPdf*`, `QtCharts`, `QtQuick3D`,
+`QtWebSockets`, and so on) are not installed with MediaFlo, so an adapter or a
+window must not import them; a source install made before this changed may
+still have them, which is not something to rely on. In QML, use `QtQuick`,
+`QtQuick.Controls`, `QtQuick.Layouts`, `QtQuick.Templates`, and
+`Qt.labs.qmlmodels`. From MediaFlo 1.19.5, its Windows, macOS,
 and Linux builds also bring `sqlite3`, for a plugin that keeps its data in a
 database; a plugin that needs it sets `"mediaflo": "1.19.5"`.
 
