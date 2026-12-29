@@ -284,3 +284,5 @@ If MediaFlo uses CPU while it should be idle, start it with `MEDIAFLO_PROFILE=1`
 
 Counting events makes MediaFlo a little busier while it is on, so compare the event and frame rates rather than the CPU figure. Without the variable nothing is loaded or started.
 
+MediaFlo closes a plugin's window that has been hidden and idle for 10 minutes, to free the memory it holds, and opens it again the next time it is needed (see the plugin guide, Hidden windows are unloaded). Start MediaFlo with `MEDIAFLO_KEEP_PLUGINS=1` to keep every plugin window it opens loaded, when looking into a plugin that loses what it was doing while hidden.
+
