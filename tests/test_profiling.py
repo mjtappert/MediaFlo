@@ -2,6 +2,7 @@ from tests import isolation  # noqa: F401  First: settings and app data go to a 
 import os
 import tempfile
 import threading
+import time
 from io import StringIO
 import unittest
 from pathlib import Path
@@ -45,10 +46,15 @@ class ProfilingTests(unittest.TestCase):
         if profiling.active is not None:
             profiling.active.stop()
 
-    def spin(self, milliseconds):
-        loop = QEventLoop()
-        QTimer.singleShot(milliseconds, loop.quit)
-        loop.exec()
+    def spin(self, milliseconds, until=None, limit=15):
+        """Handle events for `milliseconds`, and then, with `until`, for as long as `until()` is false, up to `limit`
+        seconds. Events are handled by hand rather than in a QEventLoop: once a test before this one has asked the app
+        to quit, every QEventLoop.exec() returns at once. The wait is generous because each report looks at every QML
+        engine, and after the rest of the suite there are dozens of hidden ones."""
+        start = time.monotonic()
+        while time.monotonic() - start < milliseconds / 1000 or (until is not None and not until() and time.monotonic() - start < limit):
+            self.app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 20)
+            time.sleep(0.002)
 
     def test_interval_from_the_variable(self):
         for value, expected in ((None, None), ("", None), ("0", None), ("off", None), ("1", 60.0), ("true", 60.0),
@@ -80,7 +86,7 @@ class ProfilingTests(unittest.TestCase):
             widget.setWindowTitle("Spinning test window")
             widget.setSource(QUrl.fromLocalFile(str(path)))
             widget.show()
-            self.spin(600)
+            self.spin(600, until=lambda: len(ticks) > 10)
             text = profiler.report()
             widget.close()
             timer.stop()
@@ -111,7 +117,7 @@ class ProfilingTests(unittest.TestCase):
     def test_the_interval_timer_writes_reports_and_quitting_writes_the_last(self):
         profiler = profiling.start(self.app, environment={"MEDIAFLO_PROFILE": "1"})
         profiler.timer.setInterval(100)
-        self.spin(450)
+        self.spin(450, until=lambda: self.log.exists() and self.log.read_text(encoding="utf-8").count("MediaFlo profile, interval") >= 2)
         self.assertGreaterEqual(self.log.read_text(encoding="utf-8").count("MediaFlo profile, interval"), 2)
         profiler.finish()
         self.assertIn("(final, on quit)", self.log.read_text(encoding="utf-8"))
