@@ -3,7 +3,8 @@
 MediaFlo plugins add a QML window to the app. They are trusted local code and
 run inside MediaFlo; they are not sandboxed. This guide describes the current
 plugin API. For detailed authoring rules and edge cases, see the
-[plugin authoring reference](plugins/AGENTS.md).
+[plugin authoring reference](plugins/AGENTS.md). Which parts are stable, and
+which may still change, is on the [stability page](plugin-api-stability.md).
 
 ## What a plugin contains
 
@@ -1739,6 +1740,12 @@ Entries with a missing or invalid field are skipped.
 Plugins should treat optional host features as capabilities: test the
 corresponding state flag or method before exposing a control or calling it.
 
+The [plugin API stability page](plugin-api-stability.md) says which parts of the
+API are stable, which are still provisional, how a part is deprecated (announced
+under **For plugins** in the changelog, kept working for at least three minor
+versions and six months, with a warning logged when a plugin uses it), and in
+which MediaFlo version each part appeared.
+
 The manifest's `"api"` is the plugin API it is written for; MediaFlo speaks
 API 1, and a plugin for a newer API is refused with a message to update
 MediaFlo. Features added within API 1 are dated by the manifest's `"mediaflo"`
@@ -1765,5 +1772,6 @@ relying on GitHub's source archive, which has no SHA-256 to check.
 ## Further reading
 
 - [Plugin authoring reference](plugins/AGENTS.md)
+- [Plugin API stability](plugin-api-stability.md)
 - [Plugin installation and management in the user guide](user-guide.md)
 - [Plugin release workflow](plugins/AGENTS.md#publish-a-release-users-can-install)

@@ -10,6 +10,11 @@
 **Check the library**
 - **Files left without their video.** Check the library now also lists subtitles (`.srt .ass .ssa .sub .idx .sup .vtt`), `.nfo` files, and images whose video is no longer there. Names are compared the way MediaFlo links them: a subtitle's language and flags (`.en.forced`, `.sdh`) and an image's `-thumb`, `-poster`, or `-fanart` are left off, a stacked video's `-cd1` is too, and a `Subs` folder goes with the videos beside it. A folder's own artwork and `.nfo` files (`poster.jpg`, `folder.jpg`, `season01-poster.jpg`, `tvshow.nfo`, `movie.nfo`) are only listed when the folder has no videos at all. **Move N files left without their video to the trash** asks first, and Undo puts back the ones it can find in the trash (on Linux); **Add N files to the list** takes the subtitles and images MediaFlo can match on their own.
 
+**For plugins**
+- **What is stable.** docs/plugin-api-stability.md says which parts of the plugin API are stable and which are provisional, how a plugin checks what the MediaFlo it runs in can do, and which MediaFlo version added each part, from 1.12.4 on. Parts added in 1.18 and earlier are stable and only grow. Parts added in 1.19 (host events, the library's titles, posters in remote panels, sample encodes, the window size in the manifest, and the rest of that list) are provisional, and become stable when 1.21 ships if they have not changed.
+- **How a part is deprecated.** It is announced here, under For plugins, and keeps working for at least three minor versions and six months, whichever is longer. From the release that announces it, MediaFlo logs a warning, once for each plugin and part, when a plugin uses it. Nothing is deprecated now.
+- **The page is tested.** A test checks its lists against the code: the manifest fields MediaFlo reads, the values in `transcoder.state`, the host methods, the events, and the shared controls.
+
 **Fixes**
 - **Batch rename and RenameFlo let go of their window when closed.** Each one stayed in memory, with its own QML engine, until MediaFlo quit, and they filled the terminal with "of null" warnings as it did.
 
