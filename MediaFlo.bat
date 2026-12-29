@@ -47,6 +47,8 @@ echo Installing MediaFlo dependencies. This may take a few minutes...
 if errorlevel 1 goto setup_error
 "%PYTHON%" -c "import mediaflo.ui"
 if errorlevel 1 goto setup_error
+rem Python 3.15 picks a cryptography build that needs a free-threaded Python; this swaps in one that works.
+"%PYTHON%" "%~dp0packaging\windows\fix_cryptography.py"
 copy /y "requirements.txt" ".venv-windows\mediaflo-requirements.txt" >nul
 if errorlevel 1 goto setup_error
 
