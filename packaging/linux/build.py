@@ -291,7 +291,7 @@ def smoke_test(command, label, environment=None):
 
 
 def check_cli(command, label, version):
-    output = subprocess.run([*command, "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+    output = subprocess.run([*command, "--version"], capture_output=True, text=True, timeout=120).stdout.strip().splitlines()[0]
     print(f"{label} --version: {output}")
     if output != f"MediaFlo {version}":
         raise SystemExit(f"{label} did not report MediaFlo {version}.")

@@ -564,9 +564,21 @@ def score_value(text):
     return score
 
 
+class VersionAction(argparse.Action):
+    """MediaFlo's version on the first line, which build checks read, then the Python and Qt it runs on."""
+
+    def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help="show MediaFlo's version and what it runs on"):
+        super().__init__(option_strings, dest=dest, default=default, nargs=0, help=help)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from . import runtime
+        print(f"MediaFlo {__version__}\n{runtime.summary()}")
+        parser.exit()
+
+
 def parser():
     main = argparse.ArgumentParser(prog="mediaflo-cli", description="Match, rename, and tag movies and TV episodes with MediaFlo's settings.")
-    main.add_argument("--version", action="version", version=f"MediaFlo {__version__}")
+    main.add_argument("--version", action=VersionAction)
     commands = main.add_subparsers(dest="command", required=True)
     scan = commands.add_parser("scan", help="list the files MediaFlo finds and how it reads their names")
     scan.add_argument("paths", nargs="+", help="files or folders; folders are searched with their subfolders")

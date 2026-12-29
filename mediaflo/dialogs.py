@@ -1164,6 +1164,15 @@ def tools_card():
                 details += f" ({html.escape(build)})"
         status = f"<span style='color: {tint(level, 1)}'>●</span> <b>{html.escape(state)}</b>{details}"
         card.add_text(Static(status, rich=True), label=name, note=use if location else use + " " + missing)
+    # What MediaFlo itself runs on, worth giving when reporting a problem.
+    from . import runtime
+    where = tr("Included with MediaFlo") if runtime.bundled() else tr("This computer's")
+    dot = f"<span style='color: {tint('ready', 1)}'>●</span>"
+    card.add_text(Static(f"{dot} <b>{html.escape(where)}</b> · {html.escape(tr('version {v0}').format(v0=runtime.python_version()))}", rich=True),
+                  label="Python", note=tr("Runs MediaFlo and its plugins' Python parts."))
+    qt, pyside = runtime.qt_versions()
+    card.add_text(Static(f"{dot} <b>{html.escape(tr('version {v0}').format(v0=qt))}</b> (PySide6 {html.escape(pyside)})", rich=True),
+                  label="Qt", note=tr("Draws MediaFlo's windows and plugins."))
     return card
 
 

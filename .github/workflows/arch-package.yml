@@ -61,7 +61,7 @@ jobs:
       - name: Install it with pacman and start it
         run: |
           pacman -U --noconfirm "/build/mediaflo-$VERSION-1-any.pkg.tar.zst"
-          test "$(mediaflo-cli --version)" = "MediaFlo $VERSION"
+          test "$(mediaflo-cli --version | head -n 1)" = "MediaFlo $VERSION"
           su builder -c 'cd /tmp && QT_QPA_PLATFORM=offscreen mediaflo --smoke-test /tmp/report.json; status=$?; cat /tmp/report.json; exit $status'
           desktop-file-validate /usr/share/applications/MediaFlo.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/mediaflo.svg
