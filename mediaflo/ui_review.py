@@ -1366,7 +1366,10 @@ class ReviewTabs:
         match_all_menu = Menu(self)
         match_all_menu.setToolTipsVisible(True)
         match_all_menu.aboutToShow.connect(lambda: self.fill_match_all_menu(match_all_menu))
-        self.fill_match_all_menu(match_all_menu)
+        self.match_all_menu = match_all_menu
+        # Filling it loads the plugins' metadata sources, which a launch that is not waiting for them does later.
+        if not getattr(self, "defer_startup", False):
+            self.fill_match_all_menu(match_all_menu)
         self.match_all_button = Button(tr("Match all ▾"), tr("Use the top result for every unmatched file (Ctrl+Shift+M). Pick a source to use only that one. Title mismatches are flagged."),
                                        "search", parent=self)
         self.match_all_button.setMenu(match_all_menu)

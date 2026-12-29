@@ -20,7 +20,7 @@ from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication
 
-from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_events, plugin_upload, plugin_watch, remote
+from . import appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_events, plugin_idle, plugin_upload, plugin_watch, remote
 from .i18n import tr
 from .plugins import plugins_isolated
 from .quick import QML_DIR
@@ -208,6 +208,7 @@ class PluginHostApi:
     def remote_image(self, token):
         """The bytes of the image `token` stands for, or None when it is unknown or the file is gone, changed into
         something else, or no longer inside the plugin's data folder."""
+        self.last_active = plugin_idle.clock()
         path = self.remote_images.get(token) if isinstance(token, str) else None
         found = remote.image_file(path, self.remote_image_folder()) if path else None
         if found is None or remote.image_token(found) != token:
@@ -227,6 +228,7 @@ class PluginHostApi:
         """Pass a request from another computer to the plugin, after checking it against what the plugin offers:
         {"setting": key, "value": value} or {"action": key, "paths": [...], "items": [...]}. Returns (ok, message)."""
         name = self.plugin.name
+        self.last_active = plugin_idle.clock()
         panel = self.remote_panel
         if panel is None:
             return False, tr("This version of {v0} cannot be controlled from another computer. Update {v0}.").format(v0=name)

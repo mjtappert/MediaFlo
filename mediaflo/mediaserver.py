@@ -17,7 +17,10 @@ from pathlib import PurePath
 
 import time
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from . import keystore
 from .i18n import tr

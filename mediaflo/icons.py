@@ -5,7 +5,7 @@ Widget buttons get them with set_icon(); QML gets the same drawings as `icons` a
 import math
 import weakref
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
@@ -120,12 +120,20 @@ def icon(name, color, disabled=None, gap=0):
 
 
 class _Tint(QObject):
-    """Redraws a button's icon when the theme changes, in the colour the style sheet gives that kind of button."""
+    """Redraws the buttons' icons when the theme changes, in the colour the style sheet gives that kind of button. It
+    listens for the application's palette signal; a filter on each button would send all of that button's events, hovers
+    and paints included, through Python."""
 
-    def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
-            _apply(watched)
-        return False
+    def __init__(self, app):
+        super().__init__(app)
+        app.paletteChanged.connect(self.retint)
+
+    def retint(self, _palette=None):
+        for button in list(_buttons):
+            try:
+                _apply(button)
+            except RuntimeError:
+                _buttons.discard(button)
 
 
 _tint = None
@@ -156,6 +164,5 @@ def set_icon(button, name):
     button.setProperty("mediafloIcon", name)
     if button not in _buttons:
         _buttons.add(button)
-        button.installEventFilter(_tint)
     _apply(button)
     return button

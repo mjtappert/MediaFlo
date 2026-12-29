@@ -12,7 +12,10 @@ import json
 import re
 from pathlib import Path
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from . import __version__
 from .i18n import current_language, tr

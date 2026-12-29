@@ -13,7 +13,10 @@ from functools import lru_cache
 from pathlib import Path
 from string import Formatter
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 from . import custom_fields, metadata_cache
 from .credits import MOVIE_INFO_ATOM, is_producer, joined_names, read_movie_info, write_movie_info
 from .i18n import plural, tr

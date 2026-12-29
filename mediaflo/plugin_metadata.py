@@ -13,7 +13,10 @@ import threading
 import time
 from dataclasses import dataclass
 
-import requests
+from . import lazy
+
+# Imported when first used: see lazy.py.
+requests = lazy.module("requests")
 
 from . import __version__, appsettings, custom_fields, keystore
 from .core import SOURCE_NAMES

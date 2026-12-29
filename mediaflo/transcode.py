@@ -7,6 +7,7 @@ import re
 import stat
 import shutil
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -22,7 +23,7 @@ from PySide6.QtGui import QIcon, QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtWidgets import QMessageBox
 
-from . import __version__, appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_upload, plugin_watch
+from . import __version__, appsettings, automation, keystore, pickers, plugin_apps, plugin_badges, plugin_idle, plugin_upload, plugin_watch
 from .audio_tracks import valid_language
 from .core import SUPPORTED, guess, known_year, listed_files, safe_component, save_location_problem
 from .dialogs import language_label, language_options, natural_filename_key
@@ -525,10 +526,20 @@ def vaapi_encodes(executable, encoder, pixel):
     return result.returncode == 0
 
 
-@lru_cache(maxsize=1)
+# One asker at a time: MediaFlo can ask for the backends on another thread while it starts (mediaflo.__main__), and a
+# window that is made meanwhile waits for that answer rather than asking FFmpeg again.
+_BACKENDS_ASKED = threading.Lock()
+
+
 def available_backends():
     """The backends this computer's FFmpeg can use: the CPU always, and each GPU whose encoders it has (and, for AMD on
-    Linux, a GPU render node to run them on)."""
+    Linux, a GPU render node to run them on). Asked of FFmpeg once."""
+    with _BACKENDS_ASKED:
+        return _available_backends()
+
+
+@lru_cache(maxsize=1)
+def _available_backends():
     found = {"software"}
     for executable in dict.fromkeys((ffmpeg_executable(), find_installed("ffmpeg"))):
         if not executable:
@@ -543,6 +554,9 @@ def available_backends():
                     vaapi_device() and vaapi_encodes(executable, "h264_vaapi", "nv12"))):
                 found.add(backend)
     return [backend for backend in BACKENDS if backend in found]
+
+
+available_backends.cache_clear = _available_backends.cache_clear
 ENCODING_PRESETS = ("veryfast", "fast", "medium", "slow", "veryslow")
 PICTURE_FIELDS = ("crop", "crop_top", "crop_bottom", "crop_left", "crop_right", "deinterlace", "detelecine", "denoise",
                   "denoise_method", "deblock", "sharpen", "grayscale", "rotate", "flip", "max_width", "scaler",
@@ -1357,8 +1371,12 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
     # AutomationFlo asks the plugin to show its settings: the "configure" key its flow gave (flow.py), or "settings".
     configureRequested = Signal(str)
 
+    # When the window was last shown, hidden, changed, or asked for something, for unloading it once it has been idle (plugin_idle).
+    last_active = 0.0
+
     def __init__(self, plugin, settings, parent=None):
         super().__init__(plugin.name, parent, size=(988, 700))
+        self.last_active = plugin_idle.clock()
         self.settings = settings
         self.defaults_key = f"plugins/{plugin.identifier}/transcode_defaults"
         self.destination_options_key = f"plugins/{plugin.identifier}/destination_options"
@@ -1529,6 +1547,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.last_active = plugin_idle.clock()
         self._refresh_subtitle_settings()
         self._claim_taskbar_identity()
         QTimer.singleShot(0, self, lambda: self.update_taskbar(force=True))
@@ -1600,6 +1619,7 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         self._queue_window_state()
 
     def hideEvent(self, event):
+        self.last_active = plugin_idle.clock()
         # Full screen is not reopened; the size before it is kept instead.
         if not self.isFullScreen():
             self.settings.setValue(self.geometry_key, self.saveGeometry())
@@ -2174,7 +2194,10 @@ class TranscoderDialog(PluginHostApi, WindowSizes, QuickDialog):
         row = getattr(self, "row", None) if encoding else None
         values.update(activePath=row["path"] if row else "",
                       queuedPaths=[job[0]["path"] for job in getattr(self, "pending", [])] if encoding else [])
+        before = self._state
         super().set_state(**values)
+        if self._state is not before:
+            self.last_active = plugin_idle.clock()
 
     def _replan_waiting(self, inputs, video_overrides):
         """Replan every waiting job of the running encode for the given rows and video settings. Nothing changes and

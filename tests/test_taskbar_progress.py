@@ -38,6 +38,8 @@ class TaskbarProgressTests(unittest.TestCase):
         for standalone in (False, True):
             dialog = QDialog()
             dialog.setProperty(pickers.STANDALONE, standalone)
+            # Polished as show() does first, which is when MediaFlo's style hands a dialog to pickers.watch_dialog.
+            dialog.ensurePolished()
             dialog.create()
             QApplication.sendEvent(dialog, QEvent(QEvent.Type.Show))
             self.assertEqual(dialog.windowHandle().property("transientParent") is None, standalone)

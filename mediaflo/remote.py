@@ -33,10 +33,21 @@ has "layout" ("list" or "posters") and "details" (the page of the item last open
 
 and plugin_action also takes a key from the page's "actions", with the page's id (or a row's) as items.
 
+Since MediaFlo 1.20.2, GET /api/v1/state answers with `ETag: "<hex>"`, 32 hex digits of the SHA-256 of the exact JSON
+body. A request that carries `If-None-Match: "<hex>"` with the ETag of a body it already has is answered `304 Not
+Modified` with no body (`Content-Length: 0`, the same ETag) when the state, asked for the same way, has not changed;
+otherwise it gets the 200 and body as before. The ETag belongs to one query: ?search, ?filter, and ?limit each give
+their own state, and so their own ETag. Only /api/v1/state does this, after the pairing code has been checked. A
+list of ETags, `W/` prefixes, and `*` in If-None-Match are understood. MediaFlo that does not know it ignores
+If-None-Match and sends no ETag, and a device that does not know it ignores the ETag, so both keep working. The
+shared MediaFlo keeps the state it built for each query for STATE_KEPT seconds, which every device asking in that time
+shares, and forgets it as soon as it is asked to do anything.
+
 The window that shows the other MediaFlo is RemoteWindow,
 in remote_view.py; what the shared one answers with is in ui_remote.py.
 """
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -689,7 +700,20 @@ def browse(path, extensions=()):
             "more": more}
 
 
-REASONS = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
+# How long the state built for one query is reused (see Server.state_body); shorter than the devices' polls.
+STATE_KEPT = 1.0
+
+
+def matches_etag(header, tag):
+    """Whether an If-None-Match header names `tag`: one ETag or a list, `W/` marks ignored, `*` for any."""
+    for given in header.split(","):
+        given = given.strip()
+        if given == "*" or given.removeprefix("W/") == tag:
+            return True
+    return False
+
+
+REASONS = {200: "OK", 304: "Not Modified", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
            409: "Conflict", 413: "Payload Too Large", 429: "Too Many Requests", 500: "Internal Server Error"}
 
 
@@ -724,6 +748,8 @@ class Server(QObject):
         self.sockets = set()
         self.decided = set()
         self.failures = {}
+        # The state built for each query: {query: (when, JSON body, ETag)}; see state_body().
+        self.states = {}
 
     def use_certificate(self, pem, key):
         """Serve HTTPS with this certificate and key (PEM)."""
@@ -839,49 +865,91 @@ class Server(QObject):
             return
         del self.buffers[socket]
         secure = isinstance(socket, QSslSocket) and socket.isEncrypted()
-        status, answer = self.handle(method, target, headers, body[:length], socket.peerAddress().toString(), secure)
-        self._respond(socket, status, answer)
+        status, answer, extra = self.answer(method, target, headers, body[:length], socket.peerAddress().toString(), secure)
+        self._respond(socket, status, answer, extra)
 
     def handle(self, method, target, headers, body, peer, secure=False):
         """(status, JSON answer) for one request. `secure` says it came over this computer's TLS."""
+        status, answer, _headers = self.answer(method, target, headers, body, peer, secure)
+        if isinstance(answer, bytes):
+            answer = json.loads(answer.decode("utf-8")) if answer else {}
+        return status, answer
+
+    def answer(self, method, target, headers, body, peer, secure=False):
+        """(status, answer, extra headers) for one request. The answer is a dict, or JSON already written as bytes (the
+        state), or empty bytes for a 304."""
         peer = peer.split("%")[0]
         path, _, query = target.partition("?")
         if path == "/api/v1/hello":
-            return self.hello(method, query, secure)
+            return (*self.hello(method, query, secure), {})
         now = time.monotonic()
         recent = [moment for moment in self.failures.get(peer, []) if now - moment < FAILURE_WINDOW]
         self.failures[peer] = recent
         if len(recent) >= MAX_FAILURES:
-            return 429, {"error": "Too many wrong pairing codes. Wait a few minutes and try again."}
+            return 429, {"error": "Too many wrong pairing codes. Wait a few minutes and try again."}, {}
         scheme, _, given = headers.get("authorization", "").partition(" ")
         expected = clean_code(self.code)
         if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(clean_code(given).encode(), expected.encode()):
             recent.append(now)
-            return 401, {"error": "The pairing code does not match."}
+            return 401, {"error": "The pairing code does not match."}, {}
         self.failures.pop(peer, None)
+        seen = getattr(self.handler, "remote_client_seen", None)
+        if callable(seen):
+            seen()
         try:
             if path == "/api/v1/state":
                 if method != "GET":
-                    return 405, {"error": "Use GET"}
+                    return 405, {"error": "Use GET"}, {}
                 # ?search=, ?filter=review|matched|unmatched, and ?limit= ask for part of the file list.
                 from urllib.parse import parse_qs
                 asked = {key: values[0] for key, values in parse_qs(query).items() if key in ("search", "filter", "limit") and values}
-                return 200, self.handler.remote_state(asked) if asked else self.handler.remote_state()
+                body, tag = self.state_body(asked)
+                if matches_etag(headers.get("if-none-match", ""), tag):
+                    return 304, b"", {"ETag": tag}
+                return 200, body, {"ETag": tag}
             if path == "/api/v1/action":
                 if method != "POST":
-                    return 405, {"error": "Use POST"}
+                    return 405, {"error": "Use POST"}, {}
                 try:
                     request = json.loads(body.decode("utf-8") or "{}")
                 except (UnicodeDecodeError, ValueError):
-                    return 400, {"error": "The request is not JSON"}
+                    return 400, {"error": "The request is not JSON"}, {}
                 if not isinstance(request, dict) or not isinstance(request.get("action"), str):
-                    return 400, {"error": "The request names no action"}
-                answer = self.handler.remote_action(request)
-                return (200 if answer.get("ok") else 409), answer
+                    return 400, {"error": "The request names no action"}, {}
+                # What the action changes must show in the next state asked for, so none built before it is reused.
+                self.states.clear()
+                try:
+                    answer = self.handler.remote_action(request)
+                finally:
+                    self.states.clear()
+                return (200 if answer.get("ok") else 409), answer, {}
         except Exception:
             logger.exception("Remote access could not answer %s %s", method, path)
-            return 500, {"error": "MediaFlo could not answer. See its log for details."}
-        return 404, {"error": "Not found"}
+            return 500, {"error": "MediaFlo could not answer. See its log for details."}, {}
+        return 404, {"error": "Not found"}, {}
+
+    def state_body(self, asked):
+        """(the state's JSON, its ETag) for a query. The state is built from the file list, automation, jobs, and plugin
+        windows, which change in too many places to flag each one, so what was built less than STATE_KEPT seconds ago
+        is reused, by every device asking, and the ETag is the hash of the JSON, so a device told nothing changed has
+        what it has. Anything that changes the state through the server (an action) forgets it at once, and `forget()`
+        does for a caller that knows better."""
+        key = tuple(sorted(asked.items()))
+        now = time.monotonic()
+        kept = self.states.get(key)
+        if kept is not None and now - kept[0] < STATE_KEPT:
+            return kept[1], kept[2]
+        state = self.handler.remote_state(asked) if asked else self.handler.remote_state()
+        body = json.dumps(state).encode("utf-8")
+        tag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        if len(self.states) >= 16:
+            self.states.clear()
+        self.states[key] = (now, body, tag)
+        return body, tag
+
+    def forget(self):
+        """Build the state again the next time it is asked for."""
+        self.states.clear()
 
     def hello(self, method, query, secure):
         """Proof for a device given this address by hand that the certificate it was shown is this computer's, which
@@ -895,10 +963,12 @@ class Server(QObject):
             return 400, {"error": "Ask over HTTPS with a nonce"}
         return 200, {"api": API, "fingerprint": self.print, "proof": hello_proof(self.code, nonce, self.print)}
 
-    def _respond(self, socket, status, answer):
+    def _respond(self, socket, status, answer, headers=None):
         self.buffers.pop(socket, None)
-        body = json.dumps(answer).encode("utf-8")
-        head = (f"HTTP/1.1 {status} {REASONS.get(status, 'Error')}\r\nContent-Type: application/json; charset=utf-8\r\n"
+        body = answer if isinstance(answer, bytes) else json.dumps(answer).encode("utf-8")
+        extra = "".join(f"{name}: {value}\r\n" for name, value in (headers or {}).items())
+        kind = "" if status == 304 else "Content-Type: application/json; charset=utf-8\r\n"
+        head = (f"HTTP/1.1 {status} {REASONS.get(status, 'Error')}\r\n{kind}{extra}"
                 f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
         socket.write(head.encode("ascii") + body)
         socket.flush()
@@ -910,6 +980,8 @@ class Client(QObject):
     `actionFinished` with whether an action was done and what it said, and `failed` with why it could not be reached."""
 
     stateReceived = Signal(dict)
+    # The other MediaFlo said the state is what it last sent (304): nothing to draw again.
+    stateUnchanged = Signal()
     actionFinished = Signal(bool, str)
     # An action whose whole answer is wanted, such as file_details: its name, whether it was done, the message, and the answer.
     answered = Signal(str, bool, str, dict)
@@ -934,6 +1006,8 @@ class Client(QObject):
         self.greeting = None
         self.seen = ""
         self.nonce = ""
+        # The ETag of the state last received and the query it was for; sent back as If-None-Match for the same query.
+        self.etag = ("", "")
 
     def url(self, path):
         host = self.session["address"]
@@ -1009,7 +1083,12 @@ class Client(QObject):
     def _fetch(self):
         from urllib.parse import urlencode
         asked = {key: value for key, value in self.view.items() if value}
-        self.fetching = self.network.get(self.request("/api/v1/state" + ("?" + urlencode(asked) if asked else "")))
+        query = urlencode(asked)
+        request = self.request("/api/v1/state" + ("?" + query if query else ""))
+        if self.etag[0] and self.etag[1] == query:
+            request.setRawHeader(b"If-None-Match", self.etag[0].encode("ascii"))
+        self.fetching = self.network.get(request)
+        self.fetching.setProperty("query", query)
         self.pending.add(self.fetching)
         self.fetching.finished.connect(lambda reply=self.fetching: self._state_finished(reply))
 
@@ -1105,12 +1184,27 @@ class Client(QObject):
         self.fetching = None
         if self.again:
             QTimer.singleShot(0, self, self.fetch_state)
+        query = reply.property("query") or ""
+        tag = bytes(reply.rawHeader("ETag").data()).decode("latin-1").strip()
+        sent = bytes(reply.request().rawHeader("If-None-Match").data()).decode("latin-1").strip()
+        if reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) == 304:
+            self.pending.discard(reply)
+            reply.deleteLater()
+            if sent and (sent, query) == self.etag:
+                self.stateUnchanged.emit()
+            else:
+                # Told nothing changed without having asked: ask again, for the whole state.
+                self.etag = ("", "")
+                QTimer.singleShot(0, self, self.fetch_state)
+            return
         status, answer, problem = self._answer(reply)
+        self.etag = ("", "")
         if problem or answer is None or status != 200:
             self.failed.emit(problem or tr("{v0} did not answer.").format(v0=self.session["name"]))
         elif answer.get("api") != API:
             self.failed.emit(tr("{v0} runs a different version of MediaFlo. Update MediaFlo on both computers.").format(v0=self.session["name"]))
         else:
+            self.etag = (tag, query)
             self.stateReceived.emit(answer)
 
     def _action_finished(self, reply):

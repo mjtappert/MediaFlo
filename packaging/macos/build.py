@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +67,12 @@ def pyinstaller_spec(icon, version):
     return f"""# Made by packaging/macos/build.py; changes here are lost on the next build.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
+# Leaves out the Qt plugins, translations, and files MediaFlo does not use (see packaging/qt_prune.py).
+import sys
+sys.path.insert(0, {str(HOOKS.parent)!r})
+from qt_prune import install, prune
+install()
+
 # The spellchecker's word lists, used to clean up subtitles, are data files beside its code.
 common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") + collect_data_files("spellchecker"),
               hiddenimports=collect_submodules("keyring.backends") + collect_submodules("paramiko") + ["spellchecker", "sqlite3"], excludes=["tkinter"],
@@ -73,6 +80,8 @@ common = dict(pathex=[{str(ROOT)!r}], datas={data!r} + copy_metadata("keyring") 
               hookspath=[{str(HOOKS)!r}])
 app = Analysis([{str(LAUNCHERS / "launch.py")!r}], **common)
 cli = Analysis([{str(LAUNCHERS / "cli.py")!r}], **common)
+for part in (app, cli):
+    part.binaries, part.datas = prune(part.binaries), prune(part.datas)
 app_exe = EXE(PYZ(app.pure), app.scripts, [], exclude_binaries=True, name="MediaFlo", icon={str(icon)!r}, console=False,
               target_arch="arm64", upx=False)
 cli_exe = EXE(PYZ(cli.pure), cli.scripts, [], exclude_binaries=True, name="mediaflo-cli", console=True,
@@ -113,7 +122,15 @@ def make_disk_image(app, version):
     (staging / "Applications").symlink_to("/Applications")
     image = DIST / f"MediaFlo-{version}-macOS.dmg"
     image.unlink(missing_ok=True)
-    subprocess.run(["hdiutil", "create", "-volname", "MediaFlo", "-srcfolder", str(staging), "-ov", "-format", "UDZO", str(image)], check=True)
+    # On GitHub's Macs hdiutil sometimes fails with "Resource busy" while Spotlight or XProtect still holds the new app;
+    # it works a few seconds later.
+    for attempt in range(5):
+        made = subprocess.run(["hdiutil", "create", "-volname", "MediaFlo", "-srcfolder", str(staging), "-ov", "-format", "UDZO", str(image)])
+        if made.returncode == 0:
+            break
+        if attempt == 4:
+            raise subprocess.CalledProcessError(made.returncode, made.args)
+        time.sleep(5 * (attempt + 1))
     with tempfile.TemporaryDirectory() as mount:
         subprocess.run(["hdiutil", "attach", str(image), "-nobrowse", "-readonly", "-mountpoint", mount], check=True, stdout=subprocess.DEVNULL)
         try:

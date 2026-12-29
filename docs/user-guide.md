@@ -273,3 +273,20 @@ The phone shows the same connection pill, **Test connection**, and when each com
 
 To add a computer, open **Settings → Remote access** on it and choose **Show QR code** under **Pair a phone or tablet**, then in the app choose **Add computer** and **Scan QR code**. **Copy link** copies the same details as a `mediaflo://pair` link to paste in the app instead, or the name, address, port, and code can be typed in. The QR code and link hold the pairing code, so they stay hidden until you show them; hide them again once your device has them. If you changed the port or made a new code, save first.
 
+### Polling and ETags (MediaFlo 1.20.2)
+
+A device that shows another MediaFlo asks `GET /api/v1/state` every few seconds. Since 1.20.2 the answer carries `ETag: "<hex>"`, the first 32 hex digits of the SHA-256 of the exact JSON body. Sent back as `If-None-Match: "<hex>"`, a matching ETag gets `304 Not Modified` with no body (`Content-Length: 0`, the same `ETag`), so a device only downloads the state when it changed. Each query (`?search`, `?filter`, `?limit`) has its own ETag, so send the ETag with the query it came from. Only `/api/v1/state` does this, and the pairing code is checked first. A list of ETags, `W/` prefixes, and `*` in `If-None-Match` work. An older MediaFlo ignores `If-None-Match` and sends no ETag, and an older device ignores the ETag, so every pairing keeps working; MediaFlo Remote 0.3.5 on a phone uses it. MediaFlo builds the state for a query at most once a second however many devices ask, and builds it again at once after any action a device sends.
+
+## Diagnostics
+
+If MediaFlo uses CPU while it should be idle, start it with `MEDIAFLO_PROFILE=1` and leave it for a few minutes. Every 60 seconds (or `MEDIAFLO_PROFILE=<seconds>`), and once more when it quits, it writes a report of what kept it busy: the Python code on its main thread, the Qt events and timers it handled each second, how many frames each window drew and which QML animations and timers were running, its threads' CPU, and its windows. Reports go to the terminal and are added to `profile.log` in MediaFlo's data folder (`~/.local/share/MediaFlo/MediaFlo` on Linux, `%LOCALAPPDATA%\MediaFlo\MediaFlo` on Windows, `~/Library/Application Support/MediaFlo/MediaFlo` on macOS). Quit MediaFlo first, so this one doesn't hand its launch to the one already running.
+
+- **Source install, from the MediaFlo folder:** `MEDIAFLO_PROFILE=1 .venv/bin/python -m mediaflo`
+- **Linux packages:** `MEDIAFLO_PROFILE=1 mediaflo`, or for the AppImage `MEDIAFLO_PROFILE=1 ./MediaFlo-<version>-x86_64.AppImage`
+- **Windows (PowerShell):** `$env:MEDIAFLO_PROFILE=1; & "$env:LOCALAPPDATA\Programs\MediaFlo\MediaFlo.exe"`
+- **macOS:** `MEDIAFLO_PROFILE=1 /Applications/MediaFlo.app/Contents/MacOS/MediaFlo`
+
+Counting events makes MediaFlo a little busier while it is on, so compare the event and frame rates rather than the CPU figure. Without the variable nothing is loaded or started.
+
+MediaFlo closes a plugin's window that has been hidden and idle for 10 minutes, to free the memory it holds, and opens it again the next time it is needed (see the plugin guide, Hidden windows are unloaded). Start MediaFlo with `MEDIAFLO_KEEP_PLUGINS=1` to keep every plugin window it opens loaded, when looking into a plugin that loses what it was doing while hidden.
+

@@ -1,10 +1,21 @@
 # Change notes
 
-## Unreleased
+## 1.20.2
+
+**MediaFlo Remote**
+- **Less to download.** A phone or another computer showing this MediaFlo now only downloads its state when it changed: each answer carries an `ETag`, and asking again with it gets a short "not modified" while nothing is different, which is most polls. This MediaFlo also builds the state once a second however many devices ask, and the Remote window no longer redraws when nothing changed. MediaFlo Remote 0.3.5 on phones asks this way; older apps and older MediaFlo keep working as before. The protocol is in docs/user-guide.md.
 
 **Under the hood**
+- **No more "of null" warnings in the terminal** when AutomationFlo, MediaFlo Remote, or a menu closes, or when MediaFlo quits: their windows unload their QML before they go.
+- **Less CPU in the main window.** The main window and the icons on buttons no longer ask Python about every event they get, such as each frame's update and every mouse move; they listen for the theme changing instead, and still follow Light, Dark, and the Omarchy theme and its corners.
+- **Smaller Linux, Windows, and macOS builds.** The builds leave out Qt files MediaFlo and its plugins never use: Qt's translations for languages MediaFlo has no catalog for, plugins for boards without a desktop (EGLFS, framebuffer, VNC, evdev input), QML debugging, TIFF, TGA, ICNS and WBMP picture formats, Qt Quick Controls' designer files, PySide6's typing stubs, the GTK 3 platform theme with the GTK libraries it pulled in, and on Windows the software OpenGL renderer (opengl32sw.dll). The Linux folder went from 450 MB to 381 MB.
 - **Python 3.15.** The Windows, macOS, and Linux builds now bring Python 3.15 instead of 3.12. When the source install finds no Python 3.10 or newer, it now installs 3.15.
+- **Less CPU while idle.** MediaFlo watched every event in the app to keep dialogs over the window they were opened from, so each animation frame and timer anywhere, plugins' windows included, went through Python. It now watches only dialogs. On a setup with automation, sharing, and several plugins in the tray, that was most of the 6% of a core MediaFlo used while doing nothing.
+- **A diagnostic report.** Start MediaFlo with `MEDIAFLO_PROFILE=1` to have it write, every minute, what kept it busy: see docs/user-guide.md, Diagnostics.
 - **See what MediaFlo runs on.** Settings → About → Tools lists the Python MediaFlo runs on, whether it came with MediaFlo or from your computer, and its Qt and PySide6 versions. `mediaflo-cli --version` prints the same on a second line, handy when reporting a problem.
+- **Hidden plugin windows are unloaded.** A plugin window keeps its own QML engine in memory while hidden. One that has been hidden and idle for 10 minutes (nothing running, no files queued, no background work, no update waiting) is now closed and made again the next time it is opened, from the header, the launcher, the tray, another plugin, a watch folder, or Remote access. A plugin that handles host events stays loaded, and so does one with a Remote access panel while another computer has connected in the last 10 minutes. With five plugins loaded and hidden this frees about 43 MB (312 MB to 269 MB). `MEDIAFLO_KEEP_PLUGINS=1` turns it off.
+- **A smaller install.** MediaFlo asks for PySide6-Essentials instead of the whole PySide6, which brought Qt WebEngine, Qt PDF and the other add-on modules that MediaFlo and its plugins never import. A fresh source install's Python environment goes from 717 MB to 287 MB. An environment made earlier keeps working as it is; delete `.venv` (or `.venv-windows`) and run setup again to get the smaller one. Plugins can rely on the Essentials modules only: see docs/plugins.md.
+- **Faster start.** The window you open now appears before MediaFlo has finished starting: the tray icon, the metadata sources plugins supply, and Remote access follow once it has drawn, and the networking library is loaded when first used. Opened from its app launcher icon, a plugin no longer waits for the main window's file list, which is read when the main window is first opened from the tray, and asks FFmpeg for its encoders and the keyring for its secrets while the rest of MediaFlo is made. Measured from launch until the window is drawn, the median of 10 to 15 starts each: the main window from 0.83 s to 0.60 s, a plugin opened as an app from 1.30 s to 0.92 s, and RenameFlo from 0.96 s to 0.72 s.
 
 ## 1.20.1
 

@@ -66,6 +66,10 @@ class FlowLinks:
 class FlowWindow(FlowLinks, WindowSizes, QDialog):
     changed = Signal()
 
+    def deleteLater(self):
+        QuickPanel.release_all(self)
+        super().deleteLater()
+
     def __init__(self, main):
         super().__init__(dialog_parent(main))
         keep_open(self, main)

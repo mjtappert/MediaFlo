@@ -67,7 +67,8 @@ T.MenuItem {
                 : control.iconName !== "" && typeof icons !== "undefined" && icons[control.iconName]
                   ? "data:image/svg+xml;utf8," + encodeURIComponent(icons[control.iconName].replace("COLOR", String(control.ink)))
                   : ""
-        readonly property real fit: implicitHeight > 0 ? Math.min(control.leadWidth / implicitWidth, (control.logo !== "" ? 9 : 12) / implicitHeight) : 0
+        // `control` is null for a moment while a closed menu is taken down.
+        readonly property real fit: control && implicitHeight > 0 ? Math.min(control.leadWidth / implicitWidth, (control.logo !== "" ? 9 : 12) / implicitHeight) : 0
         width: control.logo !== "" ? implicitWidth * fit : 12
         height: control.logo !== "" ? implicitHeight * fit : 12
         sourceSize: control.logo !== "" ? Qt.size(0, 40) : Qt.size(24, 24)

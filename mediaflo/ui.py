@@ -7,7 +7,7 @@ import shutil
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
+from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QEvent, QItemSelection, QItemSelectionModel, QObject, QPoint, QProcess,
                             QRect, QSettings, QSize, QStandardPaths, QThreadPool, QTimer, QUrl, Qt, Slot)
 from PySide6.QtGui import (QActionGroup, QCloseEvent, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence,
                            QPainter, QPixmap, QShortcut, QStandardItem)
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIco
 
 from .i18n import plural, tr
 from .icons import ICONS
-from . import __version__, appsettings, automation, autostart, custom_fields, keystore, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
+from . import __version__, appsettings, automation, autostart, custom_fields, keystore, lazy, library, mediaserver, metadata_cache, pickers, queue_rules, plugin_apps, plugin_badges, plugin_events, plugin_idle, plugin_index, plugin_metadata, plugin_upload, plugin_watch, remote, system_package, tray
 from .core import (match_flags, match_flag_summary, score_text, DEFAULT_TAG_DELIMITERS, DEFAULT_TEMPLATES, FIELDS, collect, collect_sidecars, companion_folds, guess, item_collection, parse_labels,
                    pending_change,
                    set_tag_delimiters, read_existing, sidecar_kind, subtitle_concern, subtitle_entries, unlinked_sidecars)
@@ -115,11 +115,37 @@ class TaskbarButtonFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
+class PaintOnce(QObject):
+    """Runs `action` on the turn of the event loop after `widget` first paints, or after `limit` milliseconds if it never
+    does, then goes away."""
+
+    def __init__(self, widget, action, limit=1500):
+        super().__init__(widget)
+        self.action = action
+        self.done = False
+        widget.installEventFilter(self)
+        QTimer.singleShot(limit, self, self.run)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Paint:
+            self.run()
+        return False
+
+    def run(self):
+        if not self.done:
+            self.done = True
+            QTimer.singleShot(0, self.action)
+            self.deleteLater()
+
+
 class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject):
     """The main window. Main.qml draws all of it (see shell.py); this object keeps its state and logic, and offers the
     few window functions callers use (show, close, geometry, and so on), which act on the QML window."""
 
-    def __init__(self, check_updates=False, restore_queue=False, automate=False):
+    def __init__(self, check_updates=False, restore_queue=False, automate=False, defer_startup=False):
+        """`defer_startup` is for a launch that shows its first window before MediaFlo has finished starting, as the real
+        app does: the tray icon, the plugins' metadata sources, and what only the main window needs (the saved file
+        list, the missing-key note) wait until finish_startup() and until the main window is first shown."""
         super().__init__()
         self.setObjectName("mainController")
         self.status_line = StatusLine(self)
@@ -128,8 +154,18 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self._icon = QIcon(str(Path(__file__).with_name("assets") / "mediaflo.svg"))
         self._size = QSize(1250, 850)
         self.shown_once = False
+        self.defer_startup = defer_startup
+        # finish_startup() has run, and the main window's own startup work (complete_main_startup) has been started.
+        self.startup_finished = not defer_startup
+        self.main_startup_done = not defer_startup
+        # The saved file list is left on disk until the main window is first shown, or another computer asks for it.
+        self.queue_restore_pending = False
         self.settings = QSettings()
         self.plugin_dialogs = {}
+        # Looks for hidden, idle plugin windows to close while any plugin window exists (plugin_idle).
+        self.plugin_idle_timer = QTimer(self)
+        self.plugin_idle_timer.setInterval(plugin_idle.CHECK_MS)
+        self.plugin_idle_timer.timeout.connect(self.unload_idle_plugins)
         self.settings_dialog = None
         self.pending_plugin_reloads = set()
         # Plugin updates the last check found, by plugin identifier, which each plugin's About popup offers.
@@ -205,14 +241,17 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.queue_store = QueueStore(self.state_root() / "queue")
         self.build_ui()
         self.build_shortcuts()
-        if restore_queue:
+        if restore_queue and defer_startup:
+            self.queue_restore_pending = True
+        elif restore_queue:
             QTimer.singleShot(0, self.restore_saved_queue)
         if check_updates and self.settings.value("updates/check_on_start", True, type=bool):
             QTimer.singleShot(3000, lambda: self.start_update_check(manual=False))
         self.restore_window_rect()
-        self.refresh_key_banner()
+        if not defer_startup:
+            self.refresh_key_banner()
         self.schedule_automation()
-        self.setup_remote()
+        self.setup_remote(start=not defer_startup)
         plugin_upload.activity_hub().changed.connect(self.sync_plugin_activity)
         if automate:
             # Transfers a plugin left unfinished when MediaFlo last quit carry on, once the window is up.
@@ -804,6 +843,56 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         self.activity_dialog.raise_()
         self.activity_dialog.activateWindow()
 
+    def finish_startup(self):
+        """What a launch that showed its first window before finishing (defer_startup) still had to do: the tray icon
+        and the metadata sources plugins supply. Does nothing the second time."""
+        if self.startup_finished:
+            return
+        self.startup_finished = True
+        self.sync_metadata_plugins()
+        self.fill_match_all_menu(self.match_all_menu)
+        self.schedule_automation()
+        self.update_remote_server()
+        # What the first metadata search and the update check will import, loaded while nobody waits for it.
+        lazy.preload("requests")
+
+    def finish_startup_after_paint(self, widget):
+        """finish_startup() once `widget`, the window the launch asked for, has painted."""
+        PaintOnce(widget, self.finish_startup)
+
+    def complete_main_startup(self):
+        """What only the main window needs, done once it is first shown, or at once when another computer asks for
+        its file list: the saved file list (or the startup folder) and the missing-key note."""
+        self.finish_startup()
+        if self.main_startup_done:
+            return
+        self.main_startup_done = True
+        self.refresh_key_banner()
+        self.ensure_queue_restored()
+
+    def ensure_queue_restored(self):
+        """Read the saved file list now if it was left for later (defer_startup). It arrives a moment later, as at start."""
+        if self.queue_restore_pending:
+            self.queue_restore_pending = False
+            QTimer.singleShot(0, self, self.restore_saved_queue)
+
+    def after_first_frame(self, action):
+        """Run `action` once the window has drawn its first frame, so work that is not needed to see the window does not
+        delay it; after a second and a half at most, if no frame comes (a window kept hidden)."""
+        done = []
+
+        def run(*_args):
+            if not done:
+                done.append(True)
+                try:
+                    self.quick_window.frameSwapped.disconnect(run)
+                except (RuntimeError, TypeError):
+                    pass
+                QTimer.singleShot(0, self, action)
+
+        self.quick_window.frameSwapped.connect(run)
+        QTimer.singleShot(1500, self, run)
+
     def prepare_library(self):
         """Read the save location's shows and movies in the background if MediaFlo has not yet, so the first file
         applied does not wait while a large library or network share is read."""
@@ -815,6 +904,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         """Show MediaFlo's tray icon when it is to keep running with its window closed, and say in its tooltip what
         automation is doing."""
         wanted = owner and self.automate and tray.keeps_running(self.settings) and tray.available()
+        # Made by finish_startup() when the first window should not wait for it; MediaFlo keeps running meanwhile.
+        coming = wanted and self.tray is None and not self.startup_finished
+        if coming:
+            wanted = False
         if wanted and self.tray is None:
             self.tray = tray.Tray(self)
             self.tray.show()
@@ -832,7 +925,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 status = plural(chosen.interval, "Automation on, looking every {v0} minute", "Automation on, looking every {v0} minutes").format(v0=chosen.interval)
             self.tray.icon.setToolTip(tr("MediaFlo: {v0}").format(v0=status))
         # With the window hidden, closing a message box must not end MediaFlo.
-        QApplication.instance().setQuitOnLastWindowClosed(self.tray is None)
+        QApplication.instance().setQuitOnLastWindowClosed(self.tray is None and not coming)
 
     def pause_automation(self, paused):
         self.automation_paused = paused
@@ -1077,7 +1170,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         for folder, dialog in list(getattr(self, "plugin_dialogs", {}).items()):
             if dialog.plugin.identifier in off:
                 dialog.close()
-        self.sync_metadata_plugins()
+        if getattr(self, "startup_finished", True):
+            self.sync_metadata_plugins()
         self.enable_tray_for_plugins()
         if getattr(self, "automate", False):
             plugin_apps.refresh(self.plugins)
@@ -1721,6 +1815,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             return self.plugin_dialogs[folder]
         dialog = TranscoderDialog(load_plugin(folder), self.settings, self)
         self.plugin_dialogs[folder] = dialog
+        self.plugin_idle_timer.start()
         dialog.changed.connect(self.sync_plugin_activity)
         dialog.pluginSettingsSaved.connect(self.refresh_targets)
         dialog.pluginSettingsSaved.connect(self.sync_metadata_plugins)
@@ -1742,6 +1837,34 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 except Exception:
                     pass
 
+    def close_plugin_window(self, folder):
+        """Close the plugin's window and forget it, as when its plugin is replaced or its memory is freed. The next
+        plugin_window makes a new one."""
+        dialog = self.plugin_dialogs.get(folder)
+        if dialog is None:
+            return
+        dialog.close_for_shutdown()
+        if self.plugin_dialogs.get(folder) is dialog:
+            self.plugin_closed(folder)
+
+    def unload_idle_plugins(self):
+        """Close the plugin windows that have been hidden and idle for a while, to free their QML engines (see
+        plugin_idle). A window in use has its idle time start again. Returns how many were closed."""
+        now = plugin_idle.clock()
+        closed = 0
+        for folder, dialog in list(self.plugin_dialogs.items()):
+            reason = plugin_idle.keep_reason(self, dialog, now)
+            if reason in plugin_idle.ACTIVE:
+                dialog.last_active = now
+            if not reason:
+                self.close_plugin_window(folder)
+                closed += 1
+        return closed
+
+    def remote_client_seen(self):
+        """Another computer just asked this MediaFlo something through Remote access."""
+        self.remote_client_at = plugin_idle.clock()
+
     def plugin_window_busy(self, dialog):
         """Whether reloading the plugin's window now would lose something: work running, files queued, or work its
         adapter is doing in the background."""
@@ -1762,9 +1885,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             return "waiting"
         self.pending_plugin_reloads.discard(folder)
         shown = dialog.isVisible()
-        dialog.close_for_shutdown()
-        if self.plugin_dialogs.get(folder) is dialog:
-            self.plugin_closed(folder)
+        self.close_plugin_window(folder)
         try:
             dialog = self.plugin_window(folder)
         except (OSError, ValueError, RuntimeError) as error:
@@ -1927,6 +2048,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
 
     def plugin_closed(self, folder):
         dialog = self.plugin_dialogs.pop(folder)
+        if not self.plugin_dialogs:
+            self.plugin_idle_timer.stop()
         if dialog.taskbar is not None:
             dialog.taskbar.update(None, force=True)
         dialog.deleteLater()
@@ -3220,6 +3343,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
         return self.keeps_queue and self.settings.value("session/restore_queue", True, type=bool)
 
     def restore_saved_queue(self):
+        self.queue_restore_pending = False
         if self.busy:
             return
         if not self.restores_queue():
@@ -3365,6 +3489,8 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
             self.shown_once = True
             self.fit_pill_columns()
             self.fit_layout_to_width()
+        if visible and not self.main_startup_done:
+            self.after_first_frame(self.complete_main_startup)
         if visible:
             self.update_taskbar_progress(force=True)
 
@@ -3430,7 +3556,10 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
                 self.statusBar().showMessage(tr("Closing once the current file has been written…"))
             return
         self.save_current()
-        if self.restores_queue():
+        if self.restores_queue() and self.queue_restore_pending:
+            # Never read this session, so there is nothing newer than what is saved.
+            pass
+        elif self.restores_queue():
             try:
                 self.queue_store.save(self.items)
             except OSError as error:
@@ -3460,7 +3589,7 @@ class MainWindow(ReviewTabs, Naming, Matching, Applying, RemoteControl, QObject)
     def save_session(self):
         """Save the file list and layout when the window is hidden to the tray, as closing it would."""
         self.save_current()
-        if self.restores_queue():
+        if self.restores_queue() and not self.queue_restore_pending:
             try:
                 self.queue_store.save(self.items)
             except OSError:

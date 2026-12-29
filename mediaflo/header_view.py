@@ -29,8 +29,11 @@ def ink_nudge(text, family, pixel_size, bold=True):
     painter.setPen(Qt.GlobalColor.black)
     painter.drawText(QPointF(pad, pad + metrics.ascent()), text)
     painter.end()
-    rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).alpha() > 96 for x in range(image.width()))]
-    columns = [x for x in range(image.width()) if any(image.pixelColor(x, y).alpha() > 96 for y in rows)]
+    # The alpha of every pixel, read in one go rather than pixel by pixel: this runs for each step when the window opens.
+    width = image.width()
+    alpha = bytes(image.constBits())[3::4]
+    rows = [y for y in range(image.height()) if max(alpha[y * width:(y + 1) * width]) > 96]
+    columns = [x for x in range(width) if max(alpha[x::width]) > 96]
     if not rows:
         return [0.0, 0.0]
     line = math.ceil((metrics.ascent() + metrics.descent()) / scale) * scale
