@@ -86,6 +86,50 @@ class LinuxBuildTests(unittest.TestCase):
         self.assertLess(text.index("install()"), text.index("Analysis("))
         self.assertIn(str(ROOT / "packaging"), text)
 
+    def test_every_build_brings_the_modules_mediaflo_imports_by_name(self):
+        # 1.20.2 and 1.20.3 shipped without requests: it is imported by name, which PyInstaller can't see, so
+        # metadata lookups, update checks, and plugins that use it failed with "No module named 'requests'".
+        import ast
+        import re
+        from mediaflo import lazy
+        self.assertIn("requests", lazy.NAMES)
+        with self.assertRaises(ValueError):
+            lazy.module("something_not_listed")
+        found = set()
+        for path in (ROOT / "mediaflo").glob("*.py"):
+            found |= set(re.findall(r'lazy\.(?:module|preload)\("([^"]+)"', path.read_text(encoding="utf-8")))
+        self.assertTrue(found and found <= set(lazy.NAMES), found)
+        for name in ("linux", "macos", "windows"):
+            text = (ROOT / "packaging" / name / "build.py").read_text(encoding="utf-8")
+            self.assertIn("*{list(LAZY_MODULES)!r}", text, name)
+            self.assertIn('collect_submodules("requests")', text, name)
+        self.assertEqual(build.LAZY_MODULES, lazy.NAMES)
+        self.assertIn("'requests'", build.pyinstaller_spec())
+
+    def test_the_smoke_test_fails_when_a_module_imported_by_name_is_missing(self):
+        import importlib
+        import json
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as folder:
+            report = Path(folder) / "smoke.json"
+            # A Python that can't import requests, as the 1.20.2 builds were.
+            script = ("import builtins, importlib, sys\n"
+                      "real = importlib.import_module\n"
+                      "def blocked(name, *args, **kwargs):\n"
+                      "    if name == 'requests': raise ModuleNotFoundError(\"No module named 'requests'\")\n"
+                      "    return real(name, *args, **kwargs)\n"
+                      "importlib.import_module = blocked\n"
+                      f"sys.argv = ['mediaflo', '--smoke-test', {str(report)!r}]\n"
+                      "from mediaflo.__main__ import main\n"
+                      "sys.exit(main())\n")
+            result = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                                    env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+            self.assertEqual(result.returncode, 1, result.stderr[-2000:])
+            found = json.loads(report.read_text(encoding="utf-8"))
+            self.assertIsNone(found["lazy_modules"]["requests"])
+            self.assertIn("requests", found["lazy_errors"]["requests"])
+
     def test_the_smoke_test_reports_qml_that_cannot_find_its_modules(self):
         self.assertEqual(qml_errors(), [])
         with tempfile.TemporaryDirectory() as folder:

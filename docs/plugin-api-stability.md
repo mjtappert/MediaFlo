@@ -6,7 +6,7 @@ it runs in can do, and in which MediaFlo version each part appeared. The API
 itself is described in the [plugin guide](plugins.md) and the [plugin authoring
 reference](plugins/AGENTS.md); this page only classifies it.
 
-The plugin API is `"api": 1`. MediaFlo 1.20.3 speaks it and refuses a plugin
+The plugin API is `"api": 1`. MediaFlo 1.20.4 speaks it and refuses a plugin
 for a newer one. Everything below is within API 1.
 
 ## Tiers

@@ -1,3 +1,4 @@
+import importlib
 import os
 import sys
 import threading
@@ -71,6 +72,24 @@ def smoke_test(report):
     except Exception as error:
         found["sqlite"] = None
         found["sqlite_error"] = str(error)
+    # Every module MediaFlo loads only when it is first used, such as requests for metadata lookups and update
+    # checks: PyInstaller can't see those imports, so the build must list them, and a missing one only shows here.
+    from . import lazy
+    found["lazy_modules"] = {}
+    for name in lazy.NAMES:
+        try:
+            module = importlib.import_module(name)
+            found["lazy_modules"][name] = getattr(module, "__version__", "ok")
+        except Exception as error:
+            found["lazy_modules"][name] = None
+            found.setdefault("lazy_errors", {})[name] = str(error)
+    # HTTPS needs the certificate bundle requests uses.
+    try:
+        import certifi
+        found["certificates"] = os.path.isfile(certifi.where())
+    except Exception as error:
+        found["certificates"] = False
+        found["certificates_error"] = str(error)
     # Programs started while MediaFlo loads, which the build log shows; none opens a console window.
     found["programs_started"] = list(programs_started)
     # Subtitle spellchecking needs the word lists bundled with the spellchecker.
@@ -82,7 +101,8 @@ def smoke_test(report):
     window.close()
     with open(report, "w", encoding="utf-8") as output:
         json.dump(found, output, indent=1)
-    return 0 if found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and found["sqlite"] and not found["qml_errors"] else 1
+    return 0 if (found["icon"] and found["ffprobe"] and found["ffmpeg"] and found["spelling"] and found["sftp"] and found["sqlite"] and not found["qml_errors"]
+                 and all(found["lazy_modules"].values()) and found["certificates"]) else 1
 
 
 def launch_request(arguments):

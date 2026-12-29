@@ -533,7 +533,9 @@ class LoadedLaterTests(unittest.TestCase):
         self.assertEqual(result.stdout.split(), ["False", "True", "True", "True", "mediaflo.metadata_cache", "Session"])
 
     def test_the_lazy_module_forwards_to_the_real_one_and_can_be_patched(self):
-        proxy = lazy.module("json")
+        # Only modules the builds are told about may be loaded this way.
+        with patch.object(lazy, "NAMES", (*lazy.NAMES, "json")):
+            proxy = lazy.module("json")
         self.assertEqual(proxy.dumps({"a": 1}), '{"a": 1}')
         with patch.object(proxy, "dumps", return_value="patched"):
             self.assertEqual(proxy.dumps({}), "patched")
